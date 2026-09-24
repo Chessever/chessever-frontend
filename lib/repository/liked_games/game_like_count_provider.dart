@@ -1,6 +1,7 @@
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/liked_games/like_realtime.dart';
 import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
+import 'package:chessever2/utils/owned_stream.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -26,7 +27,7 @@ final _likeChangesProvider = StreamProvider.autoDispose.family<int, String>((
 ) {
   final client = ref.watch(_likeSessionProvider)?.client;
   if (client == null || likeId.isEmpty) return const Stream.empty();
-  return gameLikeChanges(client, likeId);
+  return ownedStream(ref, gameLikeChanges(client, likeId));
 });
 
 typedef _LikeSummary = ({int count, bool? liked});
