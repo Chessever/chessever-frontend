@@ -1,0 +1,379 @@
+name: chessever2
+description: "A new Flutter project."
+# The following line prevents the package from being accidentally published to
+# pub.dev using `flutter pub publish`. This is preferred for private packages.
+publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+
+# The following defines the version and build number for your application.
+# A version number is three numbers separated by dots, like 1.2.43
+# followed by an optional build number separated by a +.
+# Both the version and the builder number may be overridden in flutter
+# build by specifying --build-name and --build-number, respectively.
+# In Android, build-name is used as versionName while build-number used as versionCode.
+# Read more about Android versioning at https://developer.android.com/studio/publish/versioning
+# In iOS, build-name is used as CFBundleShortVersionString while build-number is used as CFBundleVersion.
+# Read more about iOS versioning at
+# https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
+# In Windows, build-name is used as the major, minor, and patch parts
+# of the product and file versions while build-number is used as the build suffix.
+version: 37.3.0+3729
+environment:
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
+
+# Dependencies specify other packages that your package needs in order to work.
+# To automatically upgrade your package dependencies to the latest versions
+# consider running `flutter pub upgrade --major-versions`. Alternatively,
+# dependencies can be manually updated by changing the version numbers below to
+# the latest version available on pub.dev. To see which dependencies have newer
+# versions available, run `flutter pub outdated`.
+dependencies:
+  flutter:
+    sdk: flutter
+  # Apple Watch companion. Phone plugins never initialize in main_watch.dart.
+  flutter_watchos:
+    git:
+      url: https://github.com/flutterwatch/flutter-watchos.git
+      ref: ad4dffc3550ffb8b44004c08fab406a695ce8fbc
+      path: packages/flutter_watchos
+  flutter_watch_link: ^0.1.1
+  shared_preferences_watchos: ^0.1.1
+  chessever_watch_bridge:
+    path: packages/chessever_watch_bridge
+  flutter_markdown_plus: ^1.0.12
+  flutter_localizations:
+    sdk: flutter
+
+  #for localization
+  intl: ^0.20.2
+
+  #for network query
+  http: ^1.2.1
+
+  # The following adds the Cupertino Icons font to your application.
+  # Use with the CupertinoIcons class for iOS style icons.
+  cupertino_icons: ^1.0.8
+
+  #for widget testing
+  # device_preview_plus: ^2.4.2
+
+  #for state management
+  flutter_hooks: ^0.21.2
+  hooks_riverpod: ^2.6.1
+
+  #for icons library
+  font_awesome_flutter: ^10.8.0
+  #render svg icons
+  flutter_svg: ^2.3.0
+
+  #for custom dropdown button and country picker and flags
+  country_flags: ^4.1.2
+  flutter_country_flags: ^0.0.1  # For England, Scotland, Wales flags
+  dropdown_button2: ^2.3.9
+  country_picker: ^2.0.25
+  country_code: ^1.1.0
+  skeletonizer: ^2.1.3
+
+  #cached network image
+  cached_network_image: ^3.4.1
+
+
+  #supabase
+  supabase_flutter: ^2.12.0
+
+  #authentication
+  google_sign_in: ^7.2.0
+  sign_in_with_apple: ^7.0.1
+  sentry_flutter: ^9.10.0
+
+  #for hashing
+  crypto: ^3.0.6
+
+  # Desktop-compatible compressed PGN intake in Prepare.
+  archive: ^4.0.9
+  libcompress: ^1.2.1
+
+  #secure key storage
+  flutter_dotenv: ^5.1.0
+
+
+  #for settings persistence (minimal - only Supabase auth)
+  shared_preferences: ^2.5.4
+
+  #for SQLite local storage (replacing most SharedPreferences usage)
+  sqflite: ^2.4.1
+  # My Prep and Build Tree opening indexes. Synchronous FFI bindings; the
+  # build hook bundles its own SQLite, so iOS/Android need no extra setup.
+  # Keep 3.5.2 eligible for Flutter SDKs that still pin meta to 1.18.0.
+  sqlite3: ^3.5.2
+  path: ^1.9.0
+
+  #for class origin
+  equatable: ^2.0.7
+
+  #for late action for frequent calls
+  easy_debounce: ^2.0.3
+
+  #for launching url
+  url_launcher: ^6.3.1
+
+  # Event stream embeds (YouTube, Twitch, Kick).
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  webview_flutter_wkwebview: ^3.26.1
+
+  chess: ^0.8.1
+  stockfish: ^1.8.1
+  ffi: ^2.1.4
+  onesignal_flutter: ^5.6.7
+  firebase_core: ^3.4.0
+
+  # NOTE: do not re-add permission_handler. It has zero call sites here, and its
+  # iOS half (AudioVideoPermissionStrategy.m) links AVCaptureDevice, which under
+  # SPM static linking lands in the Runner binary and earns ITMS-90683
+  # ("missing NSCameraUsageDescription") on every upload. Under CocoaPods it hid
+  # inside its own dynamic framework; SPM surfaced it. Use app_settings for
+  # deep-links into Settings; ask each SDK (OneSignal, ATT) for its own prompt.
+
+  flutter_native_splash: ^2.4.7
+  purchases_flutter: ^10.13.1
+  talker: ^5.1.17
+  collection: ^1.19.1
+
+  chessground: ^10.1.1
+  dartchess: ^0.13.1
+  fast_immutable_collections: ^11.2.0
+  flutter_soloud: 4.0.10
+
+  scrollable_positioned_list: ^0.3.8
+  smooth_page_indicator: ^1.2.1
+  sprung: ^3.0.1
+  clarity_flutter: ^1.9.0
+  amplitude_flutter: ^4.3.9
+  upgrader: ^12.1.0
+  screenshot: ^3.0.0
+  share_plus: ^10.1.4
+  path_provider: ^2.1.5
+  flutter_animate: ^4.5.0
+  # NOTE: do not re-add gal. It had zero call sites and only contributed a Photos
+  # framework link (NSPhotoLibrary*UsageDescription) plus an Android
+  # WRITE_EXTERNAL_STORAGE declaration. Rendered images go out through
+  # screenshot + share_plus, which need no photo-library access. If a real
+  # save-to-camera-roll feature ever lands, re-add it *and* the purpose strings
+  # together.
+  package_info_plus: ^8.1.3
+  dart_mappable: ^4.8.0
+  icons_launcher: ^3.1.0
+  heroine: ^0.7.2
+  motor: ^1.1.0
+  smooth_sheets: ^0.15.0
+  app_links: ^6.4.1
+  dio: ^5.9.0
+  app_settings: ^7.0.0
+  terminate_restart: ^1.1.0
+  shorebird_code_push: ^2.0.5
+  showcaseview: ^5.0.1
+  in_app_review: ^2.0.11
+  marionette_flutter: ^0.5.0
+  logarte: ^1.4.0
+  appsflyer_sdk: ^6.17.9+1-rc1
+  app_tracking_transparency: ^2.0.6+1
+
+  # PGN import: browse device files (both platforms) + handle files opened
+  # from Files / file managers / share sheets (iOS CFBundleDocumentTypes,
+  # Android ACTION_VIEW intent-filters).
+  file_picker: ^8.1.4
+  # 1.9.0 is SPM-only. Stay on 1.8.1 until the first successful iOS
+  # run has written FlutterGeneratedPluginSwiftPackage into the Xcode
+  # project; bump after that.
+  receive_sharing_intent: 1.8.1
+  lottie: ^3.3.3
+  flutter_screenshot_detect: ^0.1.7
+  firebase_messaging: ^15.2.10
+  flutter_local_notifications: ^19.5.0
+  google_mobile_ads: ^9.1.0
+  firebase_remote_config: 5.5.0
+  flutter_timezone: ^5.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  # Mock the native player adapter's lifecycle without opening a real WebView.
+  webview_flutter_platform_interface: ^2.15.1
+
+  flutter_launcher_icons: ^0.14.4
+
+  # The "flutter_lints" package below contains a set of recommended lints to
+  # encourage good coding practices. The lint set provided by the package is
+  # activated in the `analysis_options.yaml` file located at the root of your
+  # package. See that file for information about deactivating specific lint
+  # rules and activating additional ones.
+  flutter_lints: ^5.0.0
+  build_runner: ^2.4.15
+  dart_mappable_builder: ^4.9.0
+  # riverpod_generator: ^2.6.5
+  riverpod_annotation: ^2.6.1
+  patrol: ^4.3.0
+  patrol_finders: ^3.1.0
+  sentry_dart_plugin: ^3.0.0
+
+
+dependency_overrides:
+  # Vendored chessground 10.1.1 (verbatim) + a 4-line guard on the controller's
+  # detached animation getters — fixes fatal Sentry CHESSEVER-1N2
+  # (ChessboardController.fadeAnimation null-check on phone reparent/remount).
+  # Keep this at the NEWEST published chessground: on bump, re-vendor and reapply
+  # the patch. See third_party/chessground/PATCH.md.
+  chessground:
+    path: third_party/chessground
+  # Vendored file_picker 8.3.7, Dart untouched: its iOS Package.swift is patched
+  # to compile the plugin document-picker-only. Upstream links the whole
+  # DKImagePickerController product (DKCamera → AVCaptureDevice) plus
+  # MPMediaPickerController, which under SPM static linking lands in the Runner
+  # binary and earns ITMS-90683. We only ever pick .pgn files.
+  # See third_party/file_picker/PATCH.md.
+  file_picker:
+    path: third_party/file_picker
+  app_links: ^6.4.1
+
+# For information on the generic Dart part of this file, see the
+# following page: https://dart.dev/tools/pub/pubspec
+
+# The following section is specific to Flutter packages.
+flutter:
+  # Keep existing no-flavor production CI and developer commands working after
+  # adding the independently installable ChessEver Test flavor.
+  default-flavor: production
+
+  config:
+    enable-swift-package-manager: true
+
+  # The following line ensures that the Material Icons font is
+  # included with your application, so that you can use the icons in
+  # the material Icons class.
+  uses-material-design: true
+
+  generate: true # Added for localization
+
+  # To add assets to your application, add an assets section, like this:
+  assets:
+    - assets/fonts/Inter-Bold.otf
+    - assets/fonts/Inter-Medium.otf
+    - assets/fonts/Inter-Regular.otf
+    - assets/svgs/
+    - assets/svgs/hamburger/
+    - assets/pngs/
+    - assets/lottie/
+    - assets/sfx/
+    - assets/launch.webp
+    - assets/app_icon.png
+    - assets/data/memorial-player-catalog.json
+    - assets/data/memorial-player-about.json
+    - assets/data/memorial-player-history.json
+    # .env is gitignored, so declaring it here breaks any build from a fresh
+    # clone or CI checkout. main.dart already loads it opportunistically in
+    # debug and falls back to --dart-define values when it isn't bundled.
+    # - .env
+    - shorebird.yaml
+
+  # My Space door tiles: pixel-block chess art with glint, flicker and sparkles.
+  shaders:
+    - shaders/space_door.frag
+
+  # An image asset can refer to one or more resolution-specific "variants", see
+  # https://flutter.dev/to/resolution-aware-images
+
+  # For details regarding adding assets from package dependencies, see
+  # https://flutter.dev/to/asset-from-package
+
+  # To add custom fonts to your application, add a fonts section here,
+  # in this "flutter" section. Each entry in this list should have a
+  # "family" key with the font family name, and a "fonts" key with a
+  # list giving the asset and other descriptors for the font. For
+  # example:
+  fonts:
+    - family: InterDisplay
+      fonts:
+        - asset: assets/fonts/Inter-Regular.otf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.otf
+          weight: 500
+        - asset: assets/fonts/Inter-Bold.otf
+          weight: 700
+
+patrol:
+  android:
+    package_name: com.chessEver.app
+  ios:
+    bundle_id: com.chessever.app
+  #   - family: Schyler
+  #     fonts:
+  #       - asset: fonts/Schyler-Regular.ttf
+  #       - asset: fonts/Schyler-Italic.ttf
+  #         style: italic
+  #   - family: Trajan Pro
+  #     fonts:
+  #       - asset: fonts/TrajanPro.ttf
+  #       - asset: fonts/TrajanPro_Bold.ttf
+  #         weight: 700
+  #
+  # For details regarding fonts from package dependencies,
+  # see https://flutter.dev/to/font-from-package
+
+#setting up splash screen settings
+flutter_native_splash:
+  color: "#0C0C0E"
+  image: assets/launch.webp
+  color_dark: "#0C0C0E"
+  image_dark: assets/launch.webp
+
+  # Platform settings
+  android: true
+  ios: true
+  web: false
+
+  # Fullscreen settings
+  fullscreen: false
+
+  # Additional settings for better fullscreen experience
+  android_gravity: fill
+  ios_content_mode: aspectFill
+
+  # Android 12+ specific settings (required for proper splash on modern Android)
+  android_12:
+    color: "#0C0C0E"
+    color_dark: "#0C0C0E"
+    # Use the app logo as the centered icon (Android 12 forces centered icon)
+    # Icon should be 1152x1152 pixels, will be shown in a circle
+    image: assets/pngs/new_app_logo.webp
+    image_dark: assets/pngs/new_app_logo.webp
+    # Dark background for the icon circle
+    icon_background_color: "#0C0C0E"
+    icon_background_color_dark: "#0C0C0E"
+
+icons_launcher:
+  image_path: "assets/pngs/new_app_logo.webp"
+  platforms:
+    android:
+      enable: true
+      adaptive_background_color: '#0C0C0E'
+      adaptive_foreground_image: "assets/pngs/new_app_logo.webp"
+      notification_image: "assets/pngs/notification_icon.png"
+    ios:
+      enable: true
+
+# Sentry debug-symbol upload. Enables symbolication of native (Android .so /
+# iOS) and Dart-AOT crashes so unsymbolicated SIGABRTs like CHESSEVER-Q2/1B7
+# become diagnosable. This is NOT part of `flutter build` — it only runs when
+# explicitly invoked AFTER a build:
+#   flutter build apk --obfuscate --split-debug-info=build/symbols
+#   SENTRY_AUTH_TOKEN=<org token> dart run sentry_dart_plugin
+# Skips silently when SENTRY_AUTH_TOKEN is unset, so it never breaks CI.
+sentry:
+  org: algorithm-squad-fze
+  project: chessever
+  url: https://de.sentry.io/
+  upload_debug_symbols: true
+  upload_sources: false
+  upload_source_maps: false
+  # auth_token is read from the SENTRY_AUTH_TOKEN environment variable.

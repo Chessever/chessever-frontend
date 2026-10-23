@@ -1,0 +1,487 @@
+import 'dart:async';
+
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/home_top_bar.dart';
+import 'package:flutter/material.dart';
+import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/widgets/svg_widget.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/widgets/search/search_motion.dart';
+import 'package:motor/motor.dart';
+
+class SimpleSearchBar extends StatefulWidget {
+  const SimpleSearchBar({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.onCloseTap,
+    required this.onOpenFilter,
+    this.hintText = '',
+    this.autofocus = false,
+    this.onChanged,
+    this.filterBadgeCount = 0,
+    this.textFieldKey,
+    this.filterButtonKey,
+    this.compactFilter = false,
+    this.rotatingHints,
+    this.rotationInterval = const Duration(seconds: 2),
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final VoidCallback onCloseTap;
+  final VoidCallback? onOpenFilter;
+  final String hintText;
+  final bool autofocus;
+  final ValueChanged<String>? onChanged;
+  final int filterBadgeCount;
+  final Key? textFieldKey;
+  final Key? filterButtonKey;
+
+  /// Detail search bars keep the filter icon within their existing row height.
+  final bool compactFilter;
+
+  /// Optional list of words cycled after the static [hintText]. When provided
+  /// the hint reads as "`hintText` word" and the trailing word animates in
+  /// with a slide+fade swap every [rotationInterval]. Rotation pauses while
+  /// the field has text.
+  final List<String>? rotatingHints;
+  final Duration rotationInterval;
+
+  @override
+  State<SimpleSearchBar> createState() => _SimpleSearchBarState();
+}
+
+class _SimpleSearchBarState extends State<SimpleSearchBar> {
+  Timer? _rotationTimer;
+  Timer? _fadeOutTimer;
+  int _hintIndex = 0;
+  // Rotation runs exactly one full cycle through [rotatingHints] and then
+  // stops, leaving the plain static hintText — this keeps the affordance
+  // subtle on first view without drawing the eye forever.
+  bool _cycleDone = false;
+  // Set between the last word and _cycleDone: SpringHintWord receives an
+  // empty string so the final word spring-fades out instead of snapping.
+  bool _cycleFadingOut = false;
+  // Must comfortably cover SpringHintWord's 420ms spring so the word has
+  // fully settled before the plain hintText takes over.
+  static const Duration _cycleFadeOutDuration = Duration(milliseconds: 460);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onTextChanged);
+    _restartRotation();
+  }
+
+  @override
+  void didUpdateWidget(covariant SimpleSearchBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      widget.controller.addListener(_onTextChanged);
+    }
+    if (!_listsEqual(oldWidget.rotatingHints, widget.rotatingHints) ||
+        oldWidget.rotationInterval != widget.rotationInterval) {
+      _hintIndex = 0;
+      _cycleDone = false;
+      _cycleFadingOut = false;
+      _fadeOutTimer?.cancel();
+      _restartRotation();
+    }
+  }
+
+  @override
+  void dispose() {
+    _rotationTimer?.cancel();
+    _fadeOutTimer?.cancel();
+    widget.controller.removeListener(_onTextChanged);
+    super.dispose();
+  }
+
+  bool _listsEqual(List<String>? a, List<String>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  bool get _canRotate {
+    final hints = widget.rotatingHints;
+    return hints != null && hints.length > 1;
+  }
+
+  void _restartRotation() {
+    _rotationTimer?.cancel();
+    if (!_canRotate ||
+        widget.controller.text.isNotEmpty ||
+        _cycleDone ||
+        _cycleFadingOut) {
+      return;
+    }
+    _rotationTimer = Timer.periodic(widget.rotationInterval, (_) {
+      if (!mounted) return;
+      final next = _hintIndex + 1;
+      if (next >= widget.rotatingHints!.length) {
+        _rotationTimer?.cancel();
+        // Kick off the spring fade of the final word, then flip to the
+        // static hintText once the spring has settled — prevents the
+        // abrupt "snap" the user reported at cycle end.
+        setState(() => _cycleFadingOut = true);
+        _fadeOutTimer?.cancel();
+        _fadeOutTimer = Timer(_cycleFadeOutDuration, () {
+          if (!mounted) return;
+          setState(() => _cycleDone = true);
+        });
+      } else {
+        setState(() => _hintIndex = next);
+      }
+    });
+  }
+
+  void _onTextChanged() {
+    final isEmpty = widget.controller.text.isEmpty;
+    final isRunning = _rotationTimer?.isActive ?? false;
+    if (isEmpty && !isRunning) {
+      _restartRotation();
+    } else if (!isEmpty && isRunning) {
+      _rotationTimer?.cancel();
+    }
+    // Note: no setState here. The clear-icon slot watches the controller
+    // + focus node directly via ListenableBuilder so it can toggle without
+    // rebuilding the whole search bar (and blowing away keyboard focus on
+    // each keystroke).
+  }
+
+  Widget? _buildRotatingHint() {
+    if (_cycleDone) return null;
+    final hints = widget.rotatingHints;
+    if (hints == null || hints.isEmpty) return null;
+    // Empty string during fade-out lets SpringHintWord spring the last word
+    // away instead of popping it off in a single frame.
+    final word = _cycleFadingOut ? '' : hints[_hintIndex % hints.length];
+    final prefix = widget.hintText.isEmpty ? '' : '${widget.hintText} ';
+    // Scales down only when the hint would overflow (accessibility text
+    // sizes on narrow phones); at every size where it fits it is untouched.
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (prefix.isNotEmpty)
+            Text(prefix, style: AppTypography.textMdRegular),
+          SpringHintWord(word: word, style: AppTypography.textMdRegular),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rotatingHint = _buildRotatingHint();
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 8.sp, vertical: 4.sp),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // Tint only. The magnifier used to spin a quarter turn on focus,
+          // which is decorative motion competing with the field morph — and a
+          // rotating glyph is the one thing in this row the eye cannot help
+          // tracking. The colour lift says "focused" without the pirouette.
+          _FocusTint(
+            focusNode: widget.focusNode,
+            builder:
+                (context, color) => SvgWidget(
+                  SvgAsset.searchIcon,
+                  height: 20.h,
+                  width: 20.w,
+                  colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                ),
+          ),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: TextField(
+              key: widget.textFieldKey,
+              controller: widget.controller,
+              focusNode: widget.focusNode,
+              autofocus: widget.autofocus,
+              onChanged: widget.onChanged,
+              style: AppTypography.textMdRegular,
+              decoration: InputDecoration(
+                hintText: rotatingHint == null ? widget.hintText : null,
+                hint: rotatingHint,
+                hintStyle: AppTypography.textMdRegular,
+                border: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          // Clear/reset suffix icon — visible while the field has focus OR
+          // contains text. Scoped to a ListenableBuilder so toggling it
+          // doesn't rebuild the TextField and cause IME / focus churn.
+          ListenableBuilder(
+            listenable: Listenable.merge([widget.controller, widget.focusNode]),
+            builder: (context, _) {
+              final visible =
+                  widget.focusNode.hasFocus ||
+                  widget.controller.text.isNotEmpty;
+              // Grows out of the field edge on the same spring as the morph
+              // instead of appearing in a single frame. Width and scale come
+              // off one value so the button fills its slot exactly and is
+              // never clipped mid-travel.
+              return SqueezeSlot(
+                open: visible,
+                motion: SearchMotion.accent,
+                // A 44pt reach in the home top bar without growing the row.
+                child: HomeTopBarTapTarget(
+                  child: GestureDetector(
+                    onTap: widget.onCloseTap,
+                    child: Container(
+                      padding: EdgeInsets.all(4.sp),
+                      decoration: BoxDecoration(
+                        color: context.colors.surfaceRecessed,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.close,
+                        size: 16.ic,
+                        color: context.colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+
+          if (widget.onOpenFilter != null) ...[
+            SizedBox(width: 8.w),
+            // A 44pt reach in the home top bar without growing the row.
+            HomeTopBarTapTarget(
+              child: GestureDetector(
+                key: widget.filterButtonKey,
+                onTap: widget.onOpenFilter,
+                child: Container(
+                  padding: widget.compactFilter
+                      ? EdgeInsets.symmetric(horizontal: 8.sp)
+                      : EdgeInsets.all(8.sp),
+                  decoration: BoxDecoration(
+                    color: context.colors.surfaceRecessed,
+                    borderRadius: BorderRadius.circular(8.br),
+                  ),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (widget.filterBadgeCount > 0)
+                        SvgWidget(
+                          SvgAsset.listFilterIcon,
+                          height: 20.h,
+                          width: 20.w,
+                          colorFilter: ColorFilter.mode(
+                            context.colors.textPrimary,
+                            BlendMode.srcIn,
+                          ),
+                        )
+                      else
+                        _FocusTint(
+                          focusNode: widget.focusNode,
+                          builder:
+                              (context, color) => SvgWidget(
+                                SvgAsset.listFilterIcon,
+                                height: 20.h,
+                                width: 20.w,
+                                colorFilter: ColorFilter.mode(
+                                  color,
+                                  BlendMode.srcIn,
+                                ),
+                              ),
+                        ),
+                      if (widget.filterBadgeCount > 0)
+                        Positioned(
+                          right: -4.w,
+                          top: -4.h,
+                          child: Container(
+                            padding: EdgeInsets.all(4.w),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFEF4444),
+                              shape: BoxShape.circle,
+                            ),
+                            constraints: BoxConstraints(
+                              minWidth: 16.w,
+                              minHeight: 16.h,
+                            ),
+                            child: Text(
+                              '${widget.filterBadgeCount}',
+                              style: AppTypography.textXsBold.copyWith(
+                                color: context.colors.textPrimary,
+                                fontSize: 10.sp,
+                                height: 1,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Lifts an icon from its resting tint to the brand tint while the field holds
+/// focus, on [SearchMotion.accent].
+///
+/// Listening to the focus node here rather than reading `hasFocus` during the
+/// parent's build is what lets [SimpleSearchBar] stay built across a focus
+/// change — rebuilding the row would rebuild the [TextField] and churn the IME.
+class _FocusTint extends StatelessWidget {
+  const _FocusTint({required this.focusNode, required this.builder});
+
+  final FocusNode focusNode;
+  final Widget Function(BuildContext context, Color color) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final resting = context.colors.iconSecondary;
+    final active = context.colors.brand;
+    return ListenableBuilder(
+      listenable: focusNode,
+      builder:
+          (context, _) => ParkedMotionBuilder(
+            value: focusNode.hasFocus ? 1.0 : 0.0,
+            motion: SearchMotion.accent,
+            builder:
+                (context, t, __) => builder(
+                  context,
+                  Color.lerp(resting, active, t.clamp(0.0, 1.0))!,
+                ),
+          ),
+    );
+  }
+}
+
+/// Cross-fades a single hint word with a tight iOS-style spring. Reused by
+/// the home-page search bar and the library/TWIC search bar so the
+/// `Search {rotating word}` affordance feels identical everywhere.
+class SpringHintWord extends StatefulWidget {
+  const SpringHintWord({super.key, required this.word, required this.style});
+
+  final String word;
+  final TextStyle style;
+
+  @override
+  State<SpringHintWord> createState() => _SpringHintWordState();
+}
+
+class _SpringHintWordState extends State<SpringHintWord>
+    with SingleTickerProviderStateMixin {
+  // iOS "smooth" spring — critically damped, no overshoot. Ideal for text so
+  // the glyphs settle crisply instead of wobbling. The short duration keeps
+  // the 2s rotation cadence feeling tight.
+  static const _motion = CupertinoMotion.smooth(
+    duration: Duration(milliseconds: 420),
+  );
+
+  late final SingleMotionController _controller;
+  late String _current;
+  String? _previous;
+
+  @override
+  void initState() {
+    super.initState();
+    _current = widget.word;
+    _controller = SingleMotionController(
+      motion: _motion,
+      vsync: this,
+      initialValue: 1,
+    );
+    _controller.addStatusListener(_onStatus);
+  }
+
+  @override
+  void didUpdateWidget(covariant SpringHintWord oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.word != widget.word) {
+      _previous = _current;
+      _current = widget.word;
+      _controller.value = 0;
+      _controller.animateTo(1);
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && _previous != null) {
+      setState(() => _previous = null);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeStatusListener(_onStatus)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final progress = _controller.value;
+          final inOpacity = progress.clamp(0.0, 1.0);
+          final outOpacity = (1 - progress).clamp(0.0, 1.0);
+          final travel = (widget.style.fontSize ?? 14.sp) * 0.9;
+          final inDy = (1 - progress) * travel;
+          final outDy = -progress * travel;
+          final current = Transform.translate(
+            offset: Offset(0, inDy),
+            child: Opacity(
+              opacity: inOpacity,
+              child: Text(
+                _current,
+                style: widget.style,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.clip,
+              ),
+            ),
+          );
+          if (_previous == null) return current;
+          return Stack(
+            clipBehavior: Clip.hardEdge,
+            alignment: Alignment.centerLeft,
+            children: [
+              Transform.translate(
+                offset: Offset(0, outDy),
+                child: Opacity(
+                  opacity: outOpacity,
+                  child: Text(
+                    _previous!,
+                    style: widget.style,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.clip,
+                  ),
+                ),
+              ),
+              current,
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

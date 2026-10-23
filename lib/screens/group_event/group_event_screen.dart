@@ -1,0 +1,834 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:chessever2/e2e/e2e_ids.dart';
+import 'package:chessever2/providers/event_favorite_players_provider.dart';
+import 'package:chessever2/providers/favorite_events_provider.dart';
+import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/screens/group_event/widget/search_results_widget.dart';
+import 'package:chessever2/screens/group_event/widget/all_events_tab_widget.dart';
+import 'package:chessever2/screens/group_event/widget/events_load_error_state.dart';
+import 'package:chessever2/screens/group_event/widget/upcoming_events_empty_state.dart';
+import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
+import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
+import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
+import 'package:chessever2/screens/home/home_screen_provider.dart';
+import 'package:chessever2/screens/home/start_screen.dart';
+import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
+import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever2/screens/group_event/providers/sorting_all_event_provider.dart';
+import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup.dart';
+import 'package:chessever2/providers/for_you_games_provider.dart';
+import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
+import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/home_top_bar.dart';
+import 'package:chessever2/widgets/search/enhanced_rounded_search_bar.dart';
+import 'package:chessever2/widgets/skeleton_widget.dart';
+import 'package:chessever2/widgets/stable_height_slot.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/widgets/segmented_switcher.dart';
+
+/// The Events section's lists: Past | Current | Upcoming
+/// ([eventsHomeCategories]), plus [search] while a query is active. The
+/// personalised feed is not an Events list; it lives in For You > Today.
+enum GroupEventCategory { past, current, upcoming, search }
+
+/// The Events segments shown when no search is active, in display order.
+const eventsHomeCategories = <GroupEventCategory>[
+  GroupEventCategory.past,
+  GroupEventCategory.current,
+  GroupEventCategory.upcoming,
+];
+
+/// The segments the Events switcher renders. Search is appended (never
+/// inserted) so the home segments keep their page index while a query runs.
+List<GroupEventCategory> visibleEventCategories({
+  required bool hasActiveSearch,
+}) =>
+    hasActiveSearch
+        ? const [...eventsHomeCategories, GroupEventCategory.search]
+        : eventsHomeCategories;
+
+/// Provider for the current search query used in search tab
+final searchTabQueryProvider = StateProvider<String>((ref) => '');
+
+final _mappedName = {
+  GroupEventCategory.past: 'Past',
+  GroupEventCategory.current: 'Current',
+  GroupEventCategory.upcoming: 'Upcoming',
+  GroupEventCategory.search: 'Search',
+};
+
+/// The list Events opens on unless a Premium viewer picked another (hold a
+/// segment, or hold the Events tab while on it). Search is a transient
+/// segment, never a start page.
+const GroupEventCategory kDefaultEventsCategory = GroupEventCategory.current;
+
+const String defaultEventsCategoryPrefsKey = 'default_events_tab_v1';
+
+GroupEventCategory readDefaultEventsCategory() {
+  final name = SharedPreferencesService.instance.prefsOrNull?.getString(
+    defaultEventsCategoryPrefsKey,
+  );
+  if (name == null) return kDefaultEventsCategory;
+  for (final category in eventsHomeCategories) {
+    if (category.name == name) return category;
+  }
+  return kDefaultEventsCategory;
+}
+
+Future<void> writeDefaultEventsCategory(GroupEventCategory category) async {
+  assert(eventsHomeCategories.contains(category));
+  final prefs =
+      SharedPreferencesService.instance.prefsOrNull ??
+      await SharedPreferencesService.instance.ensureInitialized();
+  await prefs?.setString(defaultEventsCategoryPrefsKey, category.name);
+}
+
+/// The Events segment label, shared with the start-screen confirmation.
+String groupEventCategoryLabel(GroupEventCategory category) =>
+    _mappedName[category]!;
+
+final selectedGroupCategoryProvider = StateProvider<GroupEventCategory>(
+  (ref) => readDefaultEventsCategory(),
+);
+
+final groupEventSearchTabControllerProvider =
+    Provider<GroupEventSearchTabController>(GroupEventSearchTabController.new);
+
+class GroupEventSearchTabController {
+  GroupEventSearchTabController(this._ref);
+
+  final Ref _ref;
+  GroupEventCategory _categoryBeforeSearch = readDefaultEventsCategory();
+
+  /// The list Events returns to when the search ends: the one the viewer was
+  /// on before it began.
+  GroupEventCategory get categoryBeforeSearch => _categoryBeforeSearch;
+
+  void showSearch() {
+    final currentCategory = _ref.read(selectedGroupCategoryProvider);
+    if (currentCategory != GroupEventCategory.search) {
+      _categoryBeforeSearch = currentCategory;
+    }
+    _ref.read(selectedGroupCategoryProvider.notifier).state =
+        GroupEventCategory.search;
+  }
+
+  void restorePreviousTab() {
+    if (_ref.read(selectedGroupCategoryProvider) != GroupEventCategory.search) {
+      return;
+    }
+    _ref.read(selectedGroupCategoryProvider.notifier).state =
+        _categoryBeforeSearch;
+  }
+}
+
+/// Builds the body of one Events list around the scroll controller the screen
+/// owns for it (re-tapping the nav item scrolls that controller to the top).
+typedef GroupEventPageBuilder =
+    Widget Function(
+      BuildContext context,
+      GroupEventCategory category,
+      ScrollController scrollController,
+    );
+
+class GroupEventScreen extends HookConsumerWidget {
+  const GroupEventScreen({super.key, this.pageBuilder});
+
+  /// Replaces the list bodies, so widget tests can drive the screen (its top
+  /// bar above all) without the network- and database-backed lists. Null in
+  /// the app.
+  @visibleForTesting
+  final GroupEventPageBuilder? pageBuilder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final searchController = useTextEditingController();
+    final searchTabDebounce = useRef<Timer?>(null);
+    useEffect(() => () => searchTabDebounce.value?.cancel(), const []);
+    final selectedTourEvent = ref.watch(selectedGroupCategoryProvider);
+    final searchQuery = ref.watch(searchTabQueryProvider);
+    final hasActiveSearch = searchQuery.trim().isNotEmpty;
+    final appliedFilterState = ref.watch(eventAppliedFilterProvider);
+
+    int activeFilterCount(FilterPopupState state) {
+      return state.formatsAndStates.length +
+          (state.hasEloFilter ? 1 : 0) +
+          (state.eco.isAll ? 0 : 1);
+    }
+
+    final filterBadgeCount = activeFilterCount(appliedFilterState);
+
+    // Search tab only appears when searching.
+    final visibleCategories = visibleEventCategories(
+      hasActiveSearch: hasActiveSearch,
+    );
+    // Search can outlive its query by a frame while the tab is restored; show
+    // Current then instead of whatever page the index clamp would land on.
+    final activeCategory =
+        visibleCategories.contains(selectedTourEvent)
+            ? selectedTourEvent
+            : GroupEventCategory.current;
+
+    final pageController = usePageController(
+      initialPage: visibleCategories.indexOf(activeCategory),
+    );
+    final pastScrollController = useScrollController();
+    final currentScrollController = useScrollController();
+    final upcomingScrollController = useScrollController();
+    final searchScrollController = useScrollController();
+    final isAnimating = useRef(false);
+    final focusNode = useFocusNode();
+
+    ScrollController scrollControllerFor(GroupEventCategory category) {
+      return switch (category) {
+        GroupEventCategory.past => pastScrollController,
+        GroupEventCategory.upcoming => upcomingScrollController,
+        GroupEventCategory.search => searchScrollController,
+        GroupEventCategory.current => currentScrollController,
+      };
+    }
+
+    // No `isSearching` state here on purpose. Mirroring the focus node into a
+    // hook rebuilt this entire screen — four tabs, their lists and the
+    // PageView — on the frame the keyboard came up, right as the search field
+    // started its morph. The avatar now collapses from inside the search bar,
+    // which listens to the focus node itself.
+
+    useEffect(() {
+      if (!focusNode.hasFocus && searchController.text != searchQuery) {
+        searchController.value = TextEditingValue(
+          text: searchQuery,
+          selection: TextSelection.collapsed(offset: searchQuery.length),
+        );
+      }
+      return null;
+    }, [searchQuery, focusNode]);
+
+    useEffect(() {
+      final newIndex = visibleCategories.indexOf(activeCategory);
+      if (newIndex >= 0 &&
+          pageController.hasClients &&
+          pageController.page?.round() != newIndex) {
+        isAnimating.value = true;
+        pageController
+            .animateToPage(
+              newIndex,
+              duration: const Duration(milliseconds: 100),
+              curve: Curves.easeInOut,
+            )
+            .then((_) => isAnimating.value = false);
+      }
+      return null;
+    }, [activeCategory, visibleCategories]);
+
+    ref.listen<GroupEventCategory>(selectedGroupCategoryProvider, (
+      previous,
+      next,
+    ) {
+      if (previous == null) return;
+      // Don't clear search when switching TO the search tab
+      // Only clear when switching between non-search tabs
+      if (next == GroupEventCategory.search) return;
+
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          // Only clear search-related state if we're leaving the search tab
+          if (previous == GroupEventCategory.search) {
+            ref.read(searchQueryProvider.notifier).state = '';
+            ref.read(searchTabQueryProvider.notifier).state = '';
+            searchController.clear();
+          }
+          FocusScope.of(context).unfocus();
+          // ignore: unused_result
+          ref.refresh(groupEventScreenProvider);
+        }
+      });
+    });
+
+    void scrollActiveEventsTabToTop() {
+      final target = scrollControllerFor(activeCategory);
+      if (!target.hasClients) return;
+      target.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    }
+
+    ref.listen<BottomNavBarReTapRequest>(bottomNavBarReTapRequestProvider, (
+      previous,
+      next,
+    ) {
+      if (next.item == BottomNavBarItem.tournaments) {
+        scrollActiveEventsTabToTop();
+      }
+    });
+
+    void onScroll() {
+      if (!context.mounted || activeCategory != GroupEventCategory.past) {
+        return;
+      } else {
+        final max = pastScrollController.position.maxScrollExtent;
+        final current = pastScrollController.position.pixels;
+        if (max - current <= 200) {
+          ref.read(groupEventScreenProvider.notifier).loadMorePast();
+        }
+      }
+    }
+
+    useEffect(() {
+      pastScrollController.addListener(onScroll);
+      return () => pastScrollController.removeListener(onScroll);
+    }, [pastScrollController, activeCategory]);
+
+    // The segments share the top bar's gutter.
+    final horizontalPadding = HomeTopBarMetrics.horizontalPadding;
+
+    return Material(
+      key: e2eKey(E2eIds.eventsRoot),
+      color: context.colors.background,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: ResponsiveHelper.contentMaxWidth,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // The home bar's shared frame: the same inset and gutter as
+              // every other home tab, so the avatar never moves on a switch.
+              HomeTopBarFrame(
+                // Plain SizedBox, not an AnimatedSwitcher: the switcher's child
+                // key never changed, so it never transitioned — it only added a
+                // Stack for the search bar's own morph to relayout through
+                // every frame.
+                child: SizedBox(
+                  width: double.infinity,
+                  child: EnhancedRoundedSearchBar(
+                    focusNode: focusNode,
+                    controller: searchController,
+                    textFieldKey: e2eKey(E2eIds.eventsSearchField),
+                    filterButtonKey: e2eKey(E2eIds.eventsFilterButton),
+                    hintText: 'Search',
+                    rotatingHints: const [
+                      'player',
+                      'tournament',
+                      'openings',
+                      'FIDE country',
+                    ],
+                    filterBadgeCount: filterBadgeCount,
+                    onChanged: (value) {
+                      // Tab switch is instant; the query that drives the
+                      // search fan-out (network + local scoring) is
+                      // debounced so keystrokes never trigger heavy work.
+                      final trimmed = value.trim();
+                      final previousQuery = ref.read(searchTabQueryProvider);
+                      searchTabDebounce.value?.cancel();
+                      if (trimmed.isNotEmpty) {
+                        ref
+                            .read(groupEventSearchTabControllerProvider)
+                            .showSearch();
+                        if (previousQuery.isEmpty) {
+                          // First keystroke must apply instantly: the search
+                          // tab is only rendered while the query is
+                          // non-empty (sub-2-char queries short-circuit in
+                          // the provider, so this is cheap).
+                          ref.read(searchTabQueryProvider.notifier).state =
+                              trimmed;
+                        } else {
+                          searchTabDebounce.value = Timer(
+                            const Duration(milliseconds: 300),
+                            () {
+                              ref.read(searchTabQueryProvider.notifier).state =
+                                  trimmed;
+                            },
+                          );
+                        }
+                      } else {
+                        ref.read(searchTabQueryProvider.notifier).state = '';
+                        if (previousQuery.isNotEmpty) {
+                          // Only switch tabs when user actively clears a
+                          // non-empty search (not on tapping an empty field)
+                          searchAnimatedEventIds.clear();
+                          ref
+                              .read(groupEventSearchTabControllerProvider)
+                              .restorePreviousTab();
+                          // ignore: unused_result
+                          ref.refresh(groupEventScreenProvider);
+                        }
+                      }
+                    },
+                    onTournamentSelected:
+                        (t) => ref
+                            .read(groupEventScreenProvider.notifier)
+                            .onSelectTournament(context: context, id: t.id),
+                    onPlayerSelected: (player) {
+                      FocusScope.of(context).unfocus();
+                      HapticFeedbackService.buttonPress();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder:
+                              (_) => PlayerProfileScreen(
+                                fideId: player.fideId,
+                                playerName: player.name,
+                                title: player.title,
+                                federation: player.fed,
+                                rating: player.rating,
+                                gamebasePlayerId: player.gamebasePlayerId,
+                                memorialSourceIdentity:
+                                    player.memorialSourceIdentity,
+                                memorialRouteId: player.memorialRouteId,
+                              ),
+                        ),
+                      );
+                    },
+                    onOpeningSelected: (opening) {
+                      FocusScope.of(context).unfocus();
+                      HapticFeedbackService.buttonPress();
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder:
+                              (_) => SmartEventScreen(
+                                request: SmartEventRequest.forOpeningSelection(
+                                  opening,
+                                ),
+                              ),
+                        ),
+                      );
+                    },
+                    onFilterTap: () {
+                      ref
+                          .read(filterPopupProvider.notifier)
+                          .setState(appliedFilterState);
+
+                      showAlertModal<void>(
+                        context: context,
+                        horizontalPadding: 0,
+                        child: FilterPopup(
+                          onApplyFilters: (filterState) {
+                            ref
+                                .read(eventAppliedFilterProvider.notifier)
+                                .state = filterState;
+                            ref.invalidate(forYouEventsProvider);
+                          },
+                          onResetFilters: () {
+                            ref
+                                .read(eventAppliedFilterProvider.notifier)
+                                .state = defaultFilterPopupState;
+                            ref.invalidate(forYouEventsProvider);
+                          },
+                        ),
+                      );
+                    },
+                    onProfileTap: () => Scaffold.maybeOf(context)?.openDrawer(),
+                    onClearSearchField: () {
+                      // ignore: unused_result
+                      ref.refresh(groupEventScreenProvider);
+                      // Clear search tab state and switch back if on search tab
+                      ref.read(searchTabQueryProvider.notifier).state = '';
+                      searchAnimatedEventIds.clear();
+                      ref
+                          .read(groupEventSearchTabControllerProvider)
+                          .restorePreviousTab();
+                    },
+                  ),
+                ),
+              ),
+
+              SizedBox(height: 16.h),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _SegmentedSwitcher(
+                        searchController: searchController,
+                        selectedTourEvent: activeCategory,
+                        visibleCategories: visibleCategories,
+                        onSelectedChanged: (index) {
+                          final newCategory = visibleCategories[index];
+                          final currentCategory = activeCategory;
+
+                          // If tapping the same tab, scroll to top
+                          if (newCategory == currentCategory) {
+                            final controller = scrollControllerFor(
+                              newCategory,
+                            );
+
+                            if (controller.hasClients) {
+                              controller.animateTo(
+                                0,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOutCubic,
+                              );
+                            }
+                            return; // Don't change category
+                          }
+
+                          ref
+                              .read(selectedGroupCategoryProvider.notifier)
+                              .state = newCategory;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              SizedBox(height: 12.h),
+              Expanded(
+                child: StableHeightSlot(
+                  child: PageView.builder(
+                    controller: pageController,
+                    itemCount: visibleCategories.length,
+                    onPageChanged: (index) {
+                      if (!isAnimating.value &&
+                          index < visibleCategories.length) {
+                        final newCategory = visibleCategories[index];
+                        ref.read(selectedGroupCategoryProvider.notifier).state =
+                            newCategory;
+                      }
+                    },
+                    itemBuilder: (context, index) {
+                      if (index >= visibleCategories.length) {
+                        return const SizedBox.shrink();
+                      }
+                      final currentCategory = visibleCategories[index];
+                      final isPast = currentCategory == GroupEventCategory.past;
+                      final isUpcoming =
+                          currentCategory == GroupEventCategory.upcoming;
+                      final isSearch =
+                          currentCategory == GroupEventCategory.search;
+                      final scrollController = scrollControllerFor(
+                        currentCategory,
+                      );
+
+                      // Only load data for the currently selected tab. Heavy
+                      // tabs keep their provider caches, not their widget trees.
+                      if (currentCategory != activeCategory) {
+                        return const SizedBox.shrink();
+                      }
+
+                      final buildPage = pageBuilder;
+                      if (buildPage != null) {
+                        return buildPage(
+                          context,
+                          currentCategory,
+                          scrollController,
+                        );
+                      }
+
+                      // Special handling for "Search" tab - show search results
+                      if (isSearch) {
+                        return SearchResultsWidget(
+                          scrollController: searchScrollController,
+                          searchQuery: searchQuery,
+                        );
+                      }
+
+                      return ref
+                          .watch(groupEventScreenProvider)
+                          .when(
+                            data: (filteredEvents) {
+                              final isLoadingMore =
+                                  isPast &&
+                                  ref
+                                      .read(groupEventScreenProvider.notifier)
+                                      .isFetchingMore;
+
+                              // Get favorites from unified favorites system (Supabase + local cache)
+                              final favoritesAsync = ref.watch(
+                                favoriteEventsProvider,
+                              );
+                              final favoriteEvents =
+                                  favoritesAsync.valueOrNull ?? [];
+
+                              // Extract event IDs from favorites
+                              final allFavorites =
+                                  favoriteEvents
+                                      .map((e) => e.eventId)
+                                      .where((id) => id.isNotEmpty)
+                                      .toList();
+
+                              // Build timestamp map for sorting within groups
+                              final favoriteTimestamps = <String, DateTime>{};
+                              for (final fav in favoriteEvents) {
+                                favoriteTimestamps[fav.eventId] = fav.createdAt;
+                              }
+
+                              final isSearching =
+                                  searchController.text.trim().isNotEmpty;
+
+                              // Get cached favorite player data (populated by event cards as they render)
+                              final cachedEventFavoritePlayers = ref.watch(
+                                eventFavoritePlayersCacheProvider,
+                              );
+
+                              // Past keeps its date order; Upcoming keeps its
+                              // soonest-first order with starred events pinned
+                              // on top; Current ranks favourites and hearts.
+                              final List<GroupEventCardModel> finalEvents;
+                              if (isSearching || isPast) {
+                                finalEvents = filteredEvents;
+                              } else if (isUpcoming) {
+                                finalEvents = sortUpcomingEvents(
+                                  filteredEvents,
+                                  starredIds: allFavorites.toSet(),
+                                );
+                              } else {
+                                finalEvents = ref
+                                    .read(tournamentSortingServiceProvider)
+                                    .sortBasedOnFavorite(
+                                      tours: filteredEvents,
+                                      favorites: allFavorites,
+                                      eventFavoritePlayersMap:
+                                          cachedEventFavoritePlayers,
+                                      favoriteTimestamps: favoriteTimestamps,
+                                    );
+                              }
+                              return RefreshIndicator(
+                                onRefresh:
+                                    ref.read(homeScreenProvider).onPullRefresh,
+                                color: context.colors.textSecondary,
+                                backgroundColor: context.colors.surface,
+                                displacement: 60.h,
+                                strokeWidth: 3.w,
+                                child:
+                                    isUpcoming && finalEvents.isEmpty
+                                        ? UpcomingEventsEmptyState(
+                                          filtersActive: filterBadgeCount > 0,
+                                          onResetFilters: () {
+                                            HapticFeedbackService.buttonPress();
+                                            ref
+                                                .read(
+                                                  eventAppliedFilterProvider
+                                                      .notifier,
+                                                )
+                                                .state = defaultFilterPopupState;
+                                            ref.invalidate(
+                                              forYouEventsProvider,
+                                            );
+                                          },
+                                          scrollController: scrollController,
+                                        )
+                                        : AllEventsTabWidget(
+                                          filteredEvents: finalEvents,
+                                          onSelect:
+                                              (tourEventCardModel) => ref
+                                                  .read(
+                                                    groupEventScreenProvider
+                                                        .notifier,
+                                                  )
+                                                  .onSelectTournament(
+                                                    context: context,
+                                                    id: tourEventCardModel.id,
+                                                  ),
+                                          isLoadingMore: isLoadingMore,
+                                          scrollController: scrollController,
+                                        ),
+                              );
+                            },
+                            loading:
+                                () => SkeletonWidget(
+                                  child: AllEventsTabWidget(
+                                    onSelect: (_) {},
+                                    filteredEvents: List.generate(
+                                      10,
+                                      (index) => GroupEventCardModel(
+                                        id: 'tour_001',
+                                        title: 'World Chess Championship 2025',
+                                        dates: 'Mar 15 - 25,2025',
+                                        timeUntilStart: 'Starts in 8 months',
+                                        tourEventCategory:
+                                            TourEventCategory
+                                                .values[Random().nextInt(
+                                              TourEventCategory.values.length,
+                                            )],
+                                        maxAvgElo: 0,
+                                        timeControl: 'Standard',
+                                        endDate: null,
+                                        startDate: null,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            // A failed load (nothing cached to fall back on)
+                            // says so and offers Retry on every tab; only a
+                            // successful empty load shows an empty state.
+                            error:
+                                (error, stackTrace) => RefreshIndicator(
+                                  onRefresh:
+                                      ref
+                                          .read(homeScreenProvider)
+                                          .onPullRefresh,
+                                  color: context.colors.textSecondary,
+                                  backgroundColor: context.colors.surface,
+                                  displacement: 60.h,
+                                  strokeWidth: 3.w,
+                                  child: EventsLoadErrorState(
+                                    key: ValueKey(
+                                      'events_load_error_${currentCategory.name}',
+                                    ),
+                                    error: error,
+                                    fallbackMessage:
+                                        isUpcoming
+                                            ? "Couldn't load upcoming events."
+                                            : "Couldn't load these events.",
+                                    scrollController: scrollController,
+                                    onRetry: () {
+                                      HapticFeedbackService.buttonPress();
+                                      unawaited(
+                                        ref
+                                            .read(
+                                              groupEventScreenProvider.notifier,
+                                            )
+                                            .loadTours(),
+                                      );
+                                    },
+                                  ),
+                                ),
+                          );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SegmentedSwitcher extends ConsumerWidget {
+  const _SegmentedSwitcher({
+    required this.searchController,
+    required this.selectedTourEvent,
+    required this.visibleCategories,
+    required this.onSelectedChanged,
+  });
+
+  final TextEditingController searchController;
+  final GroupEventCategory selectedTourEvent;
+  final List<GroupEventCategory> visibleCategories;
+  final ValueChanged<int> onSelectedChanged;
+
+  /// Formats search query for tab display with title casing and smart truncation.
+  /// Examples:
+  ///   "magnus carlsen" -> "Magnus Carlsen"
+  ///   "world championship 2024" -> "World Cham…" (truncated gracefully)
+  ///   "HIKARU" -> "Hikaru"
+  String _formatSearchTabTitle(String query, {int maxLength = 12}) {
+    if (query.isEmpty) return query;
+
+    // Apply title case: capitalize first letter of each word
+    final titleCased = query
+        .split(' ')
+        .map((word) {
+          if (word.isEmpty) return word;
+          return word[0].toUpperCase() + word.substring(1).toLowerCase();
+        })
+        .join(' ');
+
+    // If it fits, return as-is
+    if (titleCased.length <= maxLength) {
+      return titleCased;
+    }
+
+    // Smart truncation: try to break at word boundary
+    final words = titleCased.split(' ');
+    final buffer = StringBuffer();
+
+    for (int i = 0; i < words.length; i++) {
+      final word = words[i];
+      final separator = i > 0 ? ' ' : '';
+      final potentialLength = buffer.length + separator.length + word.length;
+
+      // If adding this word would exceed limit (leaving room for ellipsis)
+      if (potentialLength > maxLength - 1) {
+        // If we have at least one word, truncate at word boundary
+        if (buffer.isNotEmpty) {
+          return '${buffer.toString().trim()}…';
+        }
+        // First word is too long, truncate mid-word
+        return '${word.substring(0, maxLength - 1)}…';
+      }
+
+      if (i > 0) buffer.write(' ');
+      buffer.write(word);
+    }
+
+    return buffer.toString();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Tab labels depend only on the debounced query; watching the raw
+    // per-keystroke searchQueryProvider here rebuilt the whole tab bar on
+    // every character for no benefit.
+    final searchTabQuery = ref.watch(searchTabQueryProvider);
+
+    final options =
+        visibleCategories.map((category) {
+          if (category == GroupEventCategory.search &&
+              searchTabQuery.isNotEmpty) {
+            return _formatSearchTabTitle(searchTabQuery);
+          }
+          return _mappedName[category]!;
+        }).toList();
+
+    final optionLabels =
+        visibleCategories.map((category) {
+          String baseLabel;
+          if (category == GroupEventCategory.search &&
+              searchTabQuery.isNotEmpty) {
+            baseLabel = _formatSearchTabTitle(searchTabQuery);
+          } else {
+            baseLabel = _mappedName[category]!;
+          }
+          return Text(baseLabel);
+        }).toList();
+
+    return SegmentedSwitcher(
+      dotScope: 'events.tab',
+      backgroundColor: context.colors.popup,
+      selectedBackgroundColor: context.colors.popup,
+      options: options,
+      optionLabels: optionLabels,
+      currentSelection: visibleCategories
+          .indexOf(selectedTourEvent)
+          .clamp(0, visibleCategories.length - 1),
+      onSelectionChanged: onSelectedChanged,
+      notifyOnReselect: true,
+      // Search is a transient segment and never a start page.
+      longPressFor: (index) {
+        final category = visibleCategories[index];
+        if (category == GroupEventCategory.search) return null;
+        return () => unawaited(
+          makeStartScreenDefault(
+            context,
+            ref,
+            section: BottomNavBarItem.tournaments,
+            page: eventsStartPage(category),
+          ),
+        );
+      },
+      longPressHint: (index) => startScreenHint(
+        BottomNavBarItem.tournaments,
+        eventsStartPage(visibleCategories[index]),
+      ),
+    );
+  }
+}

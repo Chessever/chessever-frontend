@@ -1,0 +1,620 @@
+import 'dart:async';
+
+import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:dartchess/dartchess.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+class _FakeGameStreamRepository extends GameStreamRepository {
+  _FakeGameStreamRepository(this.stream);
+
+  final Stream<Map<String, dynamic>?> stream;
+  int individualSubscriptions = 0;
+  int batchSubscriptions = 0;
+  int roundSubscriptions = 0;
+  int tourSubscriptions = 0;
+
+  @override
+  Stream<Map<String, dynamic>?> subscribeToGameUpdates(String gameId) {
+    individualSubscriptions++;
+    return stream;
+  }
+
+  @override
+  Stream<LiveGameUpdate?> subscribeToLiveGameUpdate(String gameId) {
+    individualSubscriptions++;
+    return stream.map(
+      (update) =>
+          update == null ? null : LiveGameUpdate.fromLegacyMap(gameId, update),
+    );
+  }
+
+  @override
+  Stream<Map<String, LiveGameUpdate>> subscribeToLiveGameUpdatesBatch(
+    List<String> gameIds,
+  ) {
+    batchSubscriptions++;
+    return _liveGameUpdatesForIds(gameIds);
+  }
+
+  @override
+  Stream<Map<String, LiveGameUpdate>> subscribeToLiveGameUpdatesForRound(
+    String roundId,
+  ) {
+    roundSubscriptions++;
+    return _liveGameUpdatesForIds(const ['game-1']);
+  }
+
+  @override
+  Stream<Map<String, LiveGameUpdate>> subscribeToLiveGameUpdatesForTour(
+    String tourId,
+  ) {
+    tourSubscriptions++;
+    return _liveGameUpdatesForIds(const ['game-1']);
+  }
+
+  Stream<Map<String, LiveGameUpdate>> _liveGameUpdatesForIds(
+    List<String> gameIds,
+  ) {
+    return stream.map((update) {
+      if (update == null) return const <String, LiveGameUpdate>{};
+      return {
+        for (final gameId in gameIds)
+          gameId: LiveGameUpdate.fromLegacyMap(gameId, update),
+      };
+    });
+  }
+}
+
+PlayerCard _player(String name) {
+  return PlayerCard(
+    name: name,
+    federation: 'USA',
+    title: 'GM',
+    rating: 2700,
+    countryCode: 'USA',
+    team: null,
+  );
+}
+
+GamesTourModel _game({
+  required String id,
+  required GameStatus status,
+  GameSource source = GameSource.supabase,
+  String? fen,
+  String? pgn,
+  String? lastMove,
+  DateTime? lastMoveTime,
+  int? whiteClockSeconds,
+  int? blackClockSeconds,
+}) {
+  return GamesTourModel(
+    gameId: id,
+    source: source,
+    whitePlayer: _player('White'),
+    blackPlayer: _player('Black'),
+    whiteTimeDisplay: '--:--',
+    blackTimeDisplay: '--:--',
+    whiteClockCentiseconds: 0,
+    blackClockCentiseconds: 0,
+    gameStatus: status,
+    roundId: 'round-1',
+    tourId: 'tour-1',
+    fen: fen,
+    pgn: pgn,
+    lastMove: lastMove,
+    lastMoveTime: lastMoveTime,
+    whiteClockSeconds: whiteClockSeconds,
+    blackClockSeconds: blackClockSeconds,
+  );
+}
+
+class _LiveGameProbe extends ConsumerWidget {
+  const _LiveGameProbe({required this.game, required this.onBuild});
+
+  final GamesTourModel game;
+  final void Function(GamesTourModel game) onBuild;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final liveGame = watchLiveGame(ref, game, batchKey: _batchKey());
+    onBuild(liveGame);
+    return const SizedBox.shrink();
+  }
+}
+
+LiveGamesBatchKey _batchKey([List<String> gameIds = const ['game-1']]) {
+  return LiveGamesBatchKey(
+    scopeId: 'test:${gameIds.join(',')}',
+    gameIds: gameIds,
+  );
+}
+
+void main() {
+  group('liveGameCardProvider', () {
+    testWidgets('covered cards release live batches while the switcher stays enabled', (tester) async {
+      final updates = StreamController<Map<String, dynamic>?>.broadcast();
+      final repository = _FakeGameStreamRepository(updates.stream);
+      final container = ProviderContainer(overrides: [
+        gameStreamRepositoryProvider.overrideWithValue(repository),
+      ]);
+      final visible = ValueNotifier(true);
+      var latest = _game(id: 'game-1', status: GameStatus.ongoing);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: visible,
+          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
+          child: _LiveGameProbe(game: latest, onBuild: (game) => latest = game),
+        ),
+      ));
+      await tester.pump();
+      expect(updates.hasListener, isTrue);
+      visible.value = false;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(container.read(shouldStreamProvider), isTrue);
+      expect(updates.hasListener, isFalse);
+      visible.value = true;
+      await tester.pump();
+      await tester.pump();
+      updates.add({'status': '1-0', 'pgn': '1. e4 1-0'});
+      await tester.pump();
+      await tester.pump();
+      expect(latest.gameStatus, GameStatus.whiteWins);
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await tester.pump(const Duration(milliseconds: 1));
+      await updates.close();
+      visible.dispose();
+    });
+
+    const afterE4 =
+        'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+    const afterE4E5 =
+        'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+    const pgnAfterE4E5 = '''
+[Event "Test"]
+
+1. e4 e5 *
+''';
+
+    test('finished base games do not consume the live row stream', () async {
+      final repository = _FakeGameStreamRepository(
+        const Stream<Map<String, dynamic>?>.empty(),
+      );
+
+      final container = ProviderContainer(
+        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      container.read(baseGameProvider('game-1').notifier).state = _game(
+        id: 'game-1',
+        status: GameStatus.whiteWins,
+        fen: afterE4,
+        lastMove: 'e2e4',
+      );
+
+      final sub = container.listen(
+        scopedLiveGameCardProvider(
+          LiveGameWatchParams(gameId: 'game-1', batchKey: _batchKey()),
+        ),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+
+      expect(sub.read()?.fen, afterE4);
+      expect(repository.batchSubscriptions, 0);
+
+      final liveGame = sub.read();
+      expect(liveGame?.gameStatus, GameStatus.whiteWins);
+      expect(liveGame?.lastMove, 'e2e4');
+      expect(liveGame?.fen, afterE4);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(baseGameProvider('game-1'))?.fen, afterE4);
+    });
+
+    test('context batch keys include only subscribable live game ids', () {
+      final liveGame = _game(id: 'game-1', status: GameStatus.ongoing);
+      final finishedGame = _game(id: 'game-2', status: GameStatus.draw);
+      final databaseGame = _game(
+        id: 'gamebase-1',
+        status: GameStatus.ongoing,
+        source: GameSource.gamebase,
+      );
+
+      final key = liveContextBatchKeyForGame(
+        game: liveGame,
+        contextGames: [liveGame, finishedGame, databaseGame],
+        scopePrefix: 'test_context',
+      );
+
+      expect(key, isNotNull);
+      expect(key!.gameIds, ['game-1']);
+      expect(
+        liveContextBatchKeyForGame(
+          game: finishedGame,
+          contextGames: [liveGame, finishedGame, databaseGame],
+          scopePrefix: 'test_context',
+        ),
+        isNull,
+      );
+      expect(
+        liveContextBatchKeyForGame(
+          game: databaseGame,
+          contextGames: [liveGame, finishedGame, databaseGame],
+          scopePrefix: 'test_context',
+        ),
+        isNull,
+      );
+    });
+
+    test('live batch key map chunks only subscribable games', () {
+      final liveGames = [
+        for (var i = 0; i < 26; i++)
+          _game(
+            id: 'live-${i.toString().padLeft(2, '0')}',
+            status: GameStatus.ongoing,
+          ),
+      ];
+      final finishedGame = _game(id: 'finished-1', status: GameStatus.draw);
+      final databaseGame = _game(
+        id: 'database-1',
+        status: GameStatus.ongoing,
+        source: GameSource.gamebase,
+      );
+
+      final keys = liveBatchKeysForGames(
+        games: [...liveGames, finishedGame, databaseGame],
+        scopePrefix: 'test_chunk',
+        batchSize: 25,
+      );
+
+      expect(keys.length, 26);
+      expect(keys.containsKey(finishedGame.gameId), isFalse);
+      expect(keys.containsKey(databaseGame.gameId), isFalse);
+      expect(keys['live-00'], same(keys['live-24']));
+      expect(keys['live-00'], isNot(same(keys['live-25'])));
+      expect(keys['live-00']!.gameIds.length, 25);
+      expect(keys['live-25']!.gameIds, ['live-25']);
+    });
+
+    testWidgets(
+      'parent rebuilds cannot overwrite newer streamed clocks at the same ply',
+      (tester) async {
+        final controller = StreamController<Map<String, dynamic>?>();
+        addTearDown(controller.close);
+
+        final container = ProviderContainer(
+          overrides: [
+            gameStreamRepositoryProvider.overrideWithValue(
+              _FakeGameStreamRepository(controller.stream),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final moveTime = DateTime.utc(2026, 4, 29, 12);
+        final parentGame = _game(
+          id: 'game-1',
+          status: GameStatus.ongoing,
+          fen: afterE4E5,
+          pgn: pgnAfterE4E5,
+          lastMove: 'e7e5',
+          lastMoveTime: moveTime,
+          whiteClockSeconds: 120,
+          blackClockSeconds: 130,
+        );
+
+        GamesTourModel? renderedGame;
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: _LiveGameProbe(
+              game: parentGame,
+              onBuild: (game) => renderedGame = game,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        controller.add({
+          'fen': afterE4E5,
+          'pgn': pgnAfterE4E5,
+          'last_move': 'e7e5',
+          'last_move_time': moveTime.toIso8601String(),
+          'last_clock_white': 100,
+          'last_clock_black': 110,
+          'status': '*',
+        });
+        await tester.pump();
+        await tester.pump();
+
+        expect(renderedGame?.whiteClockSeconds, 100);
+        expect(renderedGame?.blackClockSeconds, 110);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: _LiveGameProbe(
+              game: parentGame,
+              onBuild: (game) => renderedGame = game,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(renderedGame?.whiteClockSeconds, 100);
+        expect(renderedGame?.blackClockSeconds, 110);
+        expect(
+          container.read(baseGameProvider('game-1'))?.whiteClockSeconds,
+          100,
+        );
+        // The metadata cache is app-owned: dispose it before fake_async checks
+        // for timers, rather than waiting for addTearDown after that check.
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+        await tester.pump(const Duration(milliseconds: 1));
+      },
+    );
+
+    test('disabled stream gate pauses card realtime subscriptions', () async {
+      final controller = StreamController<Map<String, dynamic>?>();
+      addTearDown(controller.close);
+      final repository = _FakeGameStreamRepository(controller.stream);
+
+      final container = ProviderContainer(
+        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      container.read(shouldStreamProvider.notifier).state = false;
+      container.read(baseGameProvider('game-1').notifier).state = _game(
+        id: 'game-1',
+        status: GameStatus.ongoing,
+        fen: afterE4,
+        lastMove: 'e2e4',
+      );
+
+      final sub = container.listen(
+        scopedLiveGameCardProvider(
+          LiveGameWatchParams(gameId: 'game-1', batchKey: _batchKey()),
+        ),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+
+      expect(repository.individualSubscriptions, 0);
+      expect(sub.read()?.fen, afterE4);
+
+      controller.add({'fen': afterE4E5, 'last_move': 'e7e5', 'status': '*'});
+      await Future<void>.delayed(Duration.zero);
+      expect(sub.read()?.fen, afterE4);
+
+      container.read(shouldStreamProvider.notifier).state = true;
+      await Future<void>.delayed(Duration.zero);
+      expect(repository.individualSubscriptions, 0);
+      expect(repository.batchSubscriptions, 1);
+
+      controller.add({
+        'fen': afterE4,
+        'pgn': pgnAfterE4E5,
+        'last_move': 'e7e5',
+        'status': '*',
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(sub.read()?.lastMove, 'e7e5');
+      expect(sub.read()?.fen, afterE4E5);
+    });
+
+    test('scroll pause does not freeze grid-card live positions', () async {
+      final controller = StreamController<Map<String, dynamic>?>();
+      addTearDown(controller.close);
+      final repository = _FakeGameStreamRepository(controller.stream);
+
+      final container = ProviderContainer(
+        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      container.read(liveGameCardsPauseReasonsProvider.notifier).state = {
+        'scrolling',
+      };
+      container.read(baseGameProvider('game-1').notifier).state = _game(
+        id: 'game-1',
+        status: GameStatus.ongoing,
+        fen: afterE4,
+        lastMove: 'e2e4',
+      );
+
+      final sub = container.listen(
+        liveGamePositionProvider(
+          LiveGameWatchParams(gameId: 'game-1', batchKey: _batchKey()),
+        ),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+
+      expect(repository.individualSubscriptions, 0);
+      expect(repository.batchSubscriptions, 1);
+      expect(sub.read()?.fen, afterE4);
+      expect(sub.read()?.activePlayer, Side.black);
+
+      controller.add({
+        'fen': afterE4,
+        'pgn': pgnAfterE4E5,
+        'last_move': 'e7e5',
+        'status': '*',
+      });
+      await Future<void>.delayed(Duration.zero);
+
+      expect(sub.read()?.lastMove, 'e7e5');
+      expect(sub.read()?.fen, afterE4E5);
+      expect(sub.read()?.activePlayer, Side.white);
+    });
+
+    test('clock updates carry the matching side-to-move anchor', () async {
+      final controller = StreamController<Map<String, dynamic>?>();
+      addTearDown(controller.close);
+      final repository = _FakeGameStreamRepository(controller.stream);
+
+      final container = ProviderContainer(
+        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      container.read(liveGameCardsPauseReasonsProvider.notifier).state = {
+        'scrolling',
+      };
+      container.read(baseGameProvider('game-1').notifier).state = _game(
+        id: 'game-1',
+        status: GameStatus.ongoing,
+        fen: afterE4,
+        lastMove: 'e2e4',
+        lastMoveTime: DateTime.utc(2026, 4, 29, 12),
+        whiteClockSeconds: 120,
+        blackClockSeconds: 130,
+      );
+
+      final sub = container.listen(
+        liveGameClockProvider(
+          LiveGameWatchParams(gameId: 'game-1', batchKey: _batchKey()),
+        ),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+
+      expect(sub.read()?.activePlayer, Side.black);
+      expect(sub.read()?.blackClockSeconds, 130);
+
+      final moveTime = DateTime.utc(2026, 4, 29, 12, 1);
+      controller.add({
+        'fen': afterE4,
+        'pgn': pgnAfterE4E5,
+        'last_move': 'e7e5',
+        'last_move_time': moveTime.toIso8601String(),
+        'last_clock_white': 100,
+        'last_clock_black': 110,
+        'status': '*',
+      });
+      await Future<void>.delayed(Duration.zero);
+
+      final liveClockGame = sub.read();
+      expect(liveClockGame?.lastMove, 'e7e5');
+      expect(liveClockGame?.lastMoveTime, moveTime);
+      expect(liveClockGame?.fen, afterE4E5);
+      expect(liveClockGame?.activePlayer, Side.white);
+      expect(liveClockGame?.whiteClockSeconds, 100);
+      expect(liveClockGame?.blackClockSeconds, 110);
+    });
+
+    test(
+      'disabled per-card stream gate avoids realtime subscriptions',
+      () async {
+        final repository = _FakeGameStreamRepository(
+          const Stream<Map<String, dynamic>?>.empty(),
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            gameStreamRepositoryProvider.overrideWithValue(repository),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        container.read(baseGameProvider('game-1').notifier).state = _game(
+          id: 'game-1',
+          status: GameStatus.ongoing,
+          fen: afterE4,
+          lastMove: 'e2e4',
+        );
+
+        final sub = container.listen(
+          scopedLiveGameCardProvider(
+            const LiveGameWatchParams(gameId: 'game-1', streamEnabled: false),
+          ),
+          (_, __) {},
+          fireImmediately: true,
+        );
+        addTearDown(sub.close);
+
+        expect(repository.individualSubscriptions, 0);
+        expect(sub.read()?.fen, afterE4);
+      },
+    );
+
+    test('cards without a realtime context do not open per-game channels', () {
+      final repository = _FakeGameStreamRepository(
+        const Stream<Map<String, dynamic>?>.empty(),
+      );
+
+      final container = ProviderContainer(
+        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      container.read(baseGameProvider('gamebase-1').notifier).state = _game(
+        id: 'gamebase-1',
+        source: GameSource.gamebase,
+        status: GameStatus.ongoing,
+        fen: afterE4,
+      );
+
+      final sub = container.listen(
+        scopedLiveGameCardProvider(
+          const LiveGameWatchParams(gameId: 'gamebase-1'),
+        ),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+
+      expect(repository.individualSubscriptions, 0);
+      expect(repository.batchSubscriptions, 0);
+      expect(repository.roundSubscriptions, 0);
+      expect(repository.tourSubscriptions, 0);
+      expect(sub.read()?.fen, afterE4);
+    });
+
+    test('supabase cards without context do not open round-wide channels', () {
+      final repository = _FakeGameStreamRepository(
+        const Stream<Map<String, dynamic>?>.empty(),
+      );
+
+      final container = ProviderContainer(
+        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+
+      container.read(baseGameProvider('game-1').notifier).state = _game(
+        id: 'game-1',
+        status: GameStatus.ongoing,
+        fen: afterE4,
+      );
+
+      final sub = container.listen(
+        scopedLiveGameCardProvider(const LiveGameWatchParams(gameId: 'game-1')),
+        (_, __) {},
+        fireImmediately: true,
+      );
+      addTearDown(sub.close);
+
+      expect(repository.individualSubscriptions, 0);
+      expect(repository.batchSubscriptions, 0);
+      expect(repository.roundSubscriptions, 0);
+      expect(repository.tourSubscriptions, 0);
+      expect(sub.read()?.fen, afterE4);
+    });
+  });
+}

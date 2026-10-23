@@ -1,0 +1,88 @@
+# Mirrors Chessever/chessever-frontend `stable` into this repository's `main`.
+# The watch app is developed and released there, inside the iPhone app; this
+# repository is its public watch-app home. Each sync is one new commit holding
+# the current tree, so no older history is ever copied here.
+#
+# README.md and .github/workflows/ belong to this repository and are not
+# synced (the workflow token cannot change workflow files anyway). A commit
+# made here outside those paths stops the sync, so it is never overwritten.
+name: Sync from chessever-frontend
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: sync-from-chessever-frontend
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Copy stable
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Refuse to overwrite work made here
+        run: |
+          last="$(git log --format='%H %(trailers:key=Mirrors,valueonly,separator=)' | awk 'NF > 1 { print $1; exit }')"
+          if [ -z "$last" ]; then
+            echo '::error::No earlier mirror commit found on main.'
+            exit 1
+          fi
+          changed="$(git diff --name-only "$last" HEAD -- . ':(exclude)README.md' ':(exclude).github/workflows')"
+          if [ -n "$changed" ]; then
+            echo '::error::These files changed here since the last sync. Make the change in Chessever/chessever-frontend instead, then revert it here:'
+            echo "$changed"
+            exit 1
+          fi
+
+      - name: Copy the stable tree
+        id: copy
+        run: |
+          source_dir="$RUNNER_TEMP/chessever-frontend"
+          git clone -q --depth 1 --branch stable https://github.com/Chessever/chessever-frontend.git "$source_dir"
+          source_sha="$(git -C "$source_dir" rev-parse HEAD)"
+          rsync -a --delete \
+            --exclude /.git \
+            --exclude /README.md \
+            --exclude /.github/workflows/ \
+            "$source_dir"/ ./
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Already at Chessever/chessever-frontend@$source_sha."
+            exit 0
+          fi
+          watch_changed=false
+          changed_files="$(git diff --cached --name-only)"
+          if grep -qE '^(lib/watch/|lib/main_watch\.dart|lib/services/watch_companion_service\.dart|packages/chessever_watch_bridge/|test/watch/|watchos/|scripts/embed_watch_companion\.sh|scripts/ci/watch_build\.sh|pubspec\.(yaml|lock)$)' <<< "$changed_files"; then
+            watch_changed=true
+          fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Sync chessever-frontend stable ($source_sha)" \
+            -m "Mirrors: Chessever/chessever-frontend@$source_sha"
+          git push -q origin HEAD:main
+          echo "Synced Chessever/chessever-frontend@$source_sha."
+          echo "watch_changed=$watch_changed" >> "$GITHUB_OUTPUT"
+
+      - name: Check the watch app
+        # A push made with the workflow token starts no workflows, so start
+        # the check here when the copy touched the watch app.
+        if: steps.copy.outputs.watch_changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run watch-companion-check.yml --repo "$GITHUB_REPOSITORY" --ref main

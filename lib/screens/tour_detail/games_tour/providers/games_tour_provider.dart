@@ -1,0 +1,615 @@
+import 'dart:async';
+import 'package:chessever2/providers/event_video_provider.dart';
+
+import 'package:flutter/scheduler.dart';
+import 'package:chessever2/repository/supabase/round/round_repository.dart';
+import 'games_app_bar_provider.dart'
+    show pendingRoundNavigationProvider, userSelectedRoundProvider;
+import 'initial_tour_round.dart';
+import 'live_rounds_id_provider.dart';
+
+import 'package:chessever2/repository/local_storage/tournament/games/games_local_storage.dart';
+import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart';
+import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:flutter/foundation.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+final shouldStreamProvider = StateProvider((ref) => true);
+// The board switcher can enable card streams while this route is covered.
+// Its switch must never restart the tournament-wide safety-net poll.
+final tournamentDetailVisibleProvider = StateProvider((ref) => false);
+final tournamentDataActiveProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(tournamentDetailVisibleProvider) &&
+      ref.watch(shouldStreamProvider),
+);
+final liveGameCardsPauseReasonsProvider = StateProvider<Set<String>>(
+  (ref) => const <String>{},
+);
+final liveGameCardsPausedProvider = Provider<bool>(
+  (ref) => ref.watch(liveGameCardsPauseReasonsProvider).isNotEmpty,
+);
+
+void setLiveGameCardsPaused(
+  WidgetRef ref, {
+  required String reason,
+  required bool paused,
+}) {
+  setLiveGameCardsPausedWithNotifier(
+    ref.read(liveGameCardsPauseReasonsProvider.notifier),
+    reason: reason,
+    paused: paused,
+  );
+}
+
+void setLiveGameCardsPausedWithNotifier(
+  StateController<Set<String>> notifier, {
+  required String reason,
+  required bool paused,
+}) {
+  if (reason.isEmpty) return;
+
+  final current = notifier.state;
+  final hasReason = current.contains(reason);
+  if (paused == hasReason) return;
+
+  if (paused) {
+    notifier.state = <String>{...current, reason};
+  } else {
+    notifier.state = <String>{...current}..remove(reason);
+  }
+}
+
+bool _usesLiveEventData(TournamentDetailScreenMode mode) =>
+    mode == TournamentDetailScreenMode.games ||
+    mode == TournamentDetailScreenMode.bracket ||
+    mode == TournamentDetailScreenMode.standings ||
+    mode == TournamentDetailScreenMode.players;
+
+@visibleForTesting
+List<Games> retainGamesAcrossTransientEmptyRefresh(
+  List<Games> currentGames,
+  List<Games> incomingGames,
+) {
+  if (currentGames.isNotEmpty && incomingGames.isEmpty) {
+    return currentGames;
+  }
+  return incomingGames;
+}
+
+final gamesTourProvider = AutoDisposeStateNotifierProvider.family<
+  GamesTourNotifier,
+  AsyncValue<List<Games>>,
+  String
+>((ref, tourId) => GamesTourNotifier(ref: ref, tourId: tourId));
+
+/// Consumers calculating event totals must never use the early round preview.
+/// Errors in the background catalog surface here without blanking visible games.
+final completeGamesTourProvider = Provider.autoDispose
+    .family<AsyncValue<List<Games>>, String>((ref, tourId) {
+      final games = ref.watch(gamesTourProvider(tourId));
+      final loader = ref.read(gamesTourProvider(tourId).notifier);
+      if (loader.isCatalogComplete) return games;
+      final error = loader.catalogError;
+      if (error != null) return AsyncValue.error(error, StackTrace.current);
+      return const AsyncValue.loading();
+    });
+
+/// Awaitable complete catalog for standings. The preview never resolves this
+/// future, so a loading/error state cannot become a table of partial totals.
+final completeGamesTourFutureProvider = FutureProvider.autoDispose
+    .family<List<Games>, String>((ref, tourId) {
+      final complete = ref.watch(completeGamesTourProvider(tourId));
+      if (complete.hasValue) return complete.requireValue;
+      if (complete.hasError) {
+        Error.throwWithStackTrace(complete.error!, complete.stackTrace!);
+      }
+      return ref
+          .read(gamesTourProvider(tourId).notifier)
+          .waitForCompleteCatalog();
+    });
+
+/// Notifier that manages the list of games for a tournament.
+///
+/// **Architecture:**
+/// - A complete round paints first, followed by the complete tour catalog
+/// - It does NOT maintain individual Supabase Realtime streams per game
+/// - Its safety net periodically fetches standings fields without PGN/FEN;
+///   a full snapshot is fetched only when game membership changes
+/// - Individual game cards use `liveGameCardProvider` with `.autoDispose`
+///   to get realtime updates only for VISIBLE games
+/// - When a game card scrolls out of view, its stream is disposed
+///
+/// This approach minimizes Supabase Realtime connections while still
+/// providing instant updates for games the user is actively viewing.
+class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
+  GamesTourNotifier({required this.ref, required this.tourId})
+    : super(const AsyncValue.loading()) {
+    _loadFinished = _loadInitialGames();
+    ref.onCancel(() {
+      _observed = false;
+      _stopPeriodicRefresh();
+    });
+    ref.onResume(() {
+      _observed = true;
+      _startPeriodicRefresh();
+    });
+
+    // Listen to shouldStreamProvider changes
+    _shouldStreamListener = ref.listen<bool>(tournamentDataActiveProvider, (
+      previous,
+      next,
+    ) {
+      if (next && _isEventDataTabVisible) {
+        _startPeriodicRefresh();
+      } else {
+        _stopPeriodicRefresh();
+      }
+    });
+    _selectedModeListener = ref.listen<TournamentDetailScreenMode>(
+      selectedTourModeProvider,
+      (_, next) {
+        if (_usesLiveEventData(next) &&
+            ref.read(tournamentDataActiveProvider)) {
+          _startPeriodicRefresh();
+        } else {
+          _stopPeriodicRefresh();
+        }
+      },
+    );
+    _primaryTourListener = ref.listen<String?>(
+      tourDetailScreenProvider.select(
+        (value) => value.valueOrNull?.aboutTourModel.id,
+      ),
+      (previous, next) {
+        if (previous == next || !_shouldRunSafetyNet) return;
+        _startPeriodicRefresh();
+      },
+    );
+  }
+
+  final Ref ref;
+  final String tourId;
+  late Future<void> _loadFinished;
+  bool isCatalogComplete = false;
+  Object? catalogError;
+  int _loadGeneration = 0;
+  ProviderSubscription? _shouldStreamListener;
+  ProviderSubscription? _selectedModeListener;
+  ProviderSubscription? _primaryTourListener;
+  Timer? _refreshTimer;
+  bool _refreshLoopActive = false;
+  bool _safetyNetRefreshInFlight = false;
+  int _refreshGeneration = 0;
+  int _resultRevision = 0;
+  bool _observed = true;
+  bool _reconcilePending = false;
+  StreamSubscription<TourGameSafetyNetSnapshot?>? _standingsSubscription;
+  Timer? _reconcileTimer;
+
+  Future<void> _loadInitialGames() async {
+    final generation = ++_loadGeneration;
+    _stopPeriodicRefresh();
+    bool isCurrent() => mounted && generation == _loadGeneration;
+    final visibleGames = state.valueOrNull ?? const <Games>[];
+    var networkFinished = false;
+    var roundPublished = false;
+    catalogError = null;
+    try {
+      // Gamebase-only event (sentinel tour id): build games from the cached
+      // gamebase event view; these are finished games with no live feed, so
+      // skip the Supabase fetch/cache and the periodic refresh entirely.
+      if (isVirtualGamebaseId(tourId)) {
+        final virtualKey = virtualEventKeyFromId(tourId);
+        final view =
+            virtualKey == null
+                ? null
+                : await ref.read(
+                  gamebaseEventViewProvider(
+                    GamebaseEventViewRequest(
+                      eventName: virtualKey.eventName,
+                      site: virtualKey.site,
+                      slug: virtualKey.slug,
+                    ),
+                  ).future,
+                );
+        if (isCurrent()) {
+          isCatalogComplete = true;
+          state = AsyncValue.data(
+            view == null
+                ? const <Games>[]
+                : virtualGamesFromView(view, virtualId: tourId),
+          );
+        }
+        return;
+      }
+
+      final gamesLocalStorageProvider = ref.read(gamesLocalStorage);
+      if (visibleGames.isEmpty) {
+        // A saved complete roster can paint while the fresh request runs.
+        // Never let a slow disk read replace a newer network result.
+        unawaited(
+          gamesLocalStorageProvider.getCachedGames(tourId).then((cached) {
+            if (isCurrent() &&
+                !networkFinished &&
+                !roundPublished &&
+                cached.isNotEmpty) {
+              isCatalogComplete = true;
+              state = AsyncValue.data(cached);
+            }
+          }),
+        );
+      }
+      String? priorityRoundId;
+      try {
+        final rounds = await ref
+            .read(roundRepositoryProvider)
+            .getRoundsByTourId(tourId);
+        if (!isCurrent()) return;
+        final selection = ref.read(userSelectedRoundProvider);
+        priorityRoundId = initialTourRoundId(
+          rounds: rounds,
+          now: DateTime.now(),
+          requestedRoundId:
+              ref.read(pendingRoundNavigationProvider) ??
+              (selection?.userSelected == true ? selection!.id : null),
+          liveRoundIds:
+              ref.exists(liveRoundsIdProvider)
+                  ? ref.read(liveRoundsIdProvider).valueOrNull ?? const []
+                  : const [],
+        );
+        // Fetch metadata while the roster loads, with the opening round first.
+        ref.read(eventVideoMetadataProvider.notifier).prefetch([
+          if (priorityRoundId != null)
+            EventVideoKey(tourId: tourId, roundId: priorityRoundId),
+          for (final round in rounds)
+            EventVideoKey(tourId: tourId, roundId: round.id),
+        ]);
+        priorityRoundId ??=
+            (await ref
+                .read(roundRepositoryProvider)
+                .getLatestRoundByLastMove(tourId))?.id;
+      } catch (_) {
+        // Round metadata is an optimization, not a prerequisite for the catalog.
+      }
+      if (!isCurrent()) return;
+      final games = await gamesLocalStorageProvider.fetchAndSaveGames(
+        tourId,
+        priorityRoundId: priorityRoundId,
+        rethrowErrors: true,
+        onPriorityRound: (roundGames) {
+          if (!isCurrent()) return;
+          roundPublished = true;
+          isCatalogComplete = false;
+          final current = state.valueOrNull ?? const <Games>[];
+          final roundIds = roundGames.map((game) => game.roundId).toSet();
+          state = AsyncValue.data([
+            ...roundGames,
+            ...current.where((game) => !roundIds.contains(game.roundId)),
+          ]);
+        },
+        // Yield a frame after publishing the preview before starting the
+        // remaining catalog and its correctness fallbacks.
+        afterPriorityRound: () => SchedulerBinding.instance.endOfFrame,
+      );
+      networkFinished = true;
+
+      if (isCurrent()) {
+        if (games.isEmpty &&
+            !isCatalogComplete &&
+            (state.valueOrNull?.isNotEmpty ?? false)) {
+          throw StateError(
+            'Complete catalog unavailable; retaining round preview',
+          );
+        }
+        isCatalogComplete = true;
+        state = AsyncValue.data(
+          retainGamesAcrossTransientEmptyRefresh(
+            state.valueOrNull ?? visibleGames,
+            games,
+          ),
+        );
+
+        // Only start periodic refresh if streaming is enabled
+        if (_shouldRunSafetyNet) {
+          _startPeriodicRefresh();
+        }
+      }
+    } catch (error, stackTrace) {
+      if (isCurrent()) {
+        catalogError = error;
+        // A manual or automatic refresh must not blank already-visible boards
+        // because one request failed. Initial-load errors still surface.
+        if ((state.valueOrNull ?? visibleGames).isEmpty) {
+          state = AsyncValue.error(error, stackTrace);
+        } else {
+          state = AsyncValue.data(state.valueOrNull ?? visibleGames);
+          debugPrint(
+            '🔥 GamesTourNotifier: Keeping visible games after refresh error: '
+            '$error',
+          );
+        }
+      }
+    } finally {
+      networkFinished = true;
+    }
+  }
+
+  // Per-MOVE updates for visible games come from batched Supabase Realtime
+  // channels (see liveGameCardProvider / LiveGamesBatchKey), NOT this poll.
+  // This timer is only a slow safety net for set-level changes the per-game
+  // streams don't cover: newly added games, round rollovers, completions that
+  // arrive while a card is off-screen. Keep the selected tour responsive, but
+  // avoid starting a synchronized network loop for every sibling stage in
+  // multi-stage events.
+  static const Duration _primarySafetyNetInterval = Duration(seconds: 5);
+  static const Duration _siblingSafetyNetInterval = Duration(seconds: 45);
+  static const Duration _primaryFirstSafetyNetDelay = Duration(seconds: 2);
+  static const Duration _siblingFirstSafetyNetDelayBase = Duration(seconds: 24);
+
+  bool get _isPrimaryTour {
+    final primaryTourId =
+        ref.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id;
+    return primaryTourId != null &&
+        primaryTourId.isNotEmpty &&
+        primaryTourId == tourId;
+  }
+
+  bool get _isEventDataTabVisible =>
+      _usesLiveEventData(ref.read(selectedTourModeProvider));
+
+  bool get _shouldRunSafetyNet =>
+      _observed &&
+      ref.read(tournamentDataActiveProvider) &&
+      _isEventDataTabVisible;
+
+  int get _stableTourJitterSeconds {
+    var hash = 0;
+    for (final codeUnit in tourId.codeUnits) {
+      hash = (hash * 31 + codeUnit) & 0x7fffffff;
+    }
+    return hash % 12;
+  }
+
+  Duration get _safetyNetInterval =>
+      _isPrimaryTour ? _primarySafetyNetInterval : _siblingSafetyNetInterval;
+
+  Duration get _firstSafetyNetDelay =>
+      _isPrimaryTour
+          ? _primaryFirstSafetyNetDelay
+          : _siblingFirstSafetyNetDelayBase +
+              Duration(seconds: _stableTourJitterSeconds);
+
+  void _startPeriodicRefresh() {
+    // Gamebase-only events are finished with no live feed; never poll Supabase
+    // for them (it would return nothing and wipe the synthesized games).
+    if (isVirtualGamebaseId(tourId) ||
+        !_shouldRunSafetyNet ||
+        !isCatalogComplete ||
+        state.valueOrNull == null) {
+      return;
+    }
+
+    _stopPeriodicRefresh();
+
+    final interval = _safetyNetInterval;
+    final firstDelay = _firstSafetyNetDelay;
+    _refreshLoopActive = true;
+    final generation = ++_refreshGeneration;
+
+    // Games has visible-card streams already. Aggregate views need results for
+    // every board, including sibling stages and boards outside the viewport.
+    if (ref.read(selectedTourModeProvider) !=
+        TournamentDetailScreenMode.games) {
+      _standingsSubscription = ref
+          .read(gameRepositoryProvider)
+          .watchTourStandingsChanges(tourId)
+          .listen(
+            (fresh) {
+              if (!_isRefreshActive(generation)) return;
+              final games = state.valueOrNull;
+              if (games == null) return;
+              final index = fresh == null
+                  ? -1
+                  : games.indexWhere((game) => game.id == fresh.id);
+              if (index < 0) {
+                _scheduleReconciliation(generation);
+                return;
+              }
+              if (!fresh!.differsFrom(games[index])) return;
+              _resultRevision++;
+              state = AsyncValue.data([
+                for (var i = 0; i < games.length; i++)
+                  i == index ? fresh.mergeInto(games[i]) : games[i],
+              ]);
+              _refreshSourceStandings();
+            },
+            onError: (Object error) {
+              // Polling repairs missed events while the channel reconnects.
+              if (_isRefreshActive(generation)) {
+                _scheduleReconciliation(generation);
+              }
+            },
+          );
+    }
+
+    _refreshTimer = Timer(firstDelay, () async {
+      await _checkForNewGames(generation);
+      if (!_isRefreshActive(generation)) return;
+
+      _refreshTimer = Timer.periodic(interval, (_) async {
+        if (!_isRefreshActive(generation)) return;
+        await _checkForNewGames(generation);
+      });
+    });
+
+    debugPrint(
+      '🔥 GamesTourNotifier: Started safety-net refresh '
+      '(${interval.inSeconds}s interval, first in ${firstDelay.inSeconds}s) '
+      'for tour $tourId',
+    );
+  }
+
+  void _refreshSourceStandings() {
+    ref.read(tourDetailScreenProvider.notifier).scheduleStandingsRefresh();
+  }
+
+  void _scheduleReconciliation(int generation) {
+    // Coalesce a batch of newly paired boards into one paginated snapshot.
+    if (_reconcileTimer?.isActive == true) return;
+    _reconcileTimer = Timer(const Duration(milliseconds: 200), () {
+      _reconcilePending = true;
+      unawaited(_checkForNewGames(generation));
+    });
+  }
+
+  void _stopPeriodicRefresh() {
+    _refreshLoopActive = false;
+    _refreshGeneration += 1;
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+    _reconcileTimer?.cancel();
+    _reconcileTimer = null;
+    _reconcilePending = false;
+    final subscription = _standingsSubscription;
+    _standingsSubscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    debugPrint(
+      '🔥 GamesTourNotifier: Stopped periodic refresh for tour $tourId',
+    );
+  }
+
+  bool _isRefreshActive(int generation) =>
+      mounted &&
+      _refreshLoopActive &&
+      generation == _refreshGeneration &&
+      _shouldRunSafetyNet;
+
+  Future<void> _checkForNewGames(int generation) async {
+    if (!_isRefreshActive(generation) || _safetyNetRefreshInFlight) return;
+    _safetyNetRefreshInFlight = true;
+    _reconcilePending = false;
+    final revision = _resultRevision;
+    try {
+      final currentGames = state.valueOrNull;
+      if (currentGames == null) return;
+
+      final safetySnapshots = await ref
+          .read(gameRepositoryProvider)
+          .getTourGamesSafetyNet(tourId)
+          .timeout(const Duration(seconds: 12));
+      if (!_isRefreshActive(generation)) return;
+      // A result received after this HTTP read began is newer than its snapshot.
+      if (revision != _resultRevision) {
+        _reconcilePending = true;
+        return;
+      }
+
+      final currentById = {for (final game in currentGames) game.id: game};
+      final safetyById = {
+        for (final snapshot in safetySnapshots) snapshot.id: snapshot,
+      };
+      final membershipChanged =
+          safetyById.length != currentById.length ||
+          safetyById.keys.any((id) => !currentById.containsKey(id));
+
+      if (membershipChanged) {
+        await _refreshAfterMembershipChange(currentGames, generation, revision);
+        return;
+      }
+
+      var hasChanges = false;
+      final mergedGames = <Games>[];
+      for (final current in currentGames) {
+        final fresh = safetyById[current.id];
+        if (fresh == null) continue;
+        if (fresh.differsFrom(current)) {
+          hasChanges = true;
+        }
+        mergedGames.add(fresh.mergeInto(current));
+      }
+
+      if (hasChanges && _isRefreshActive(generation)) {
+        state = AsyncValue.data(mergedGames);
+        _refreshSourceStandings();
+      }
+    } catch (error) {
+      // Suppress noise from races where the notifier is disposed mid-await.
+      if (!mounted) return;
+      debugPrint('🔥 GamesTourNotifier: Error checking for new games: $error');
+    } finally {
+      _safetyNetRefreshInFlight = false;
+      if (_reconcilePending && _shouldRunSafetyNet) {
+        _scheduleReconciliation(_refreshGeneration);
+      }
+    }
+  }
+
+  Future<void> _refreshAfterMembershipChange(
+    List<Games> currentGames,
+    int generation,
+    int revision,
+  ) async {
+    final freshGames = await ref
+        .read(gamesLocalStorage)
+        .fetchAndSaveGames(tourId, forceRefresh: true, rethrowErrors: true)
+        .timeout(const Duration(seconds: 12));
+    if (!_isRefreshActive(generation)) return;
+    if (revision != _resultRevision) {
+      _reconcilePending = true;
+      return;
+    }
+
+    debugPrint(
+      '🔥 GamesTourNotifier: Detected game count change! Current: '
+      '${currentGames.length}, Fresh: ${freshGames.length}',
+    );
+    final currentById = {for (final game in currentGames) game.id: game};
+    final mergedGames = freshGames
+        .map((fresh) {
+          final current = currentById[fresh.id];
+          if (current == null) return fresh;
+          return TourGameSafetyNetSnapshot(
+            id: fresh.id,
+            roundId: fresh.roundId,
+            roundSlug: fresh.roundSlug,
+            status: fresh.status,
+            players: fresh.players,
+            boardNr: fresh.boardNr,
+          ).mergeInto(current);
+        })
+        .toList(growable: false);
+    state = AsyncValue.data(
+      retainGamesAcrossTransientEmptyRefresh(currentGames, mergedGames),
+    );
+    _refreshSourceStandings();
+  }
+
+  Future<List<Games>> waitForCompleteCatalog() async {
+    await _loadFinished;
+    if (!mounted) throw StateError('Tournament closed while loading');
+    if (!isCatalogComplete) {
+      throw catalogError ?? StateError('Catalog unavailable');
+    }
+    return state.requireValue;
+  }
+
+  Future<void> refreshGames() async {
+    await _loadFinished;
+    if (!mounted) return;
+    _loadFinished = _loadInitialGames();
+    await _loadFinished;
+  }
+
+  @override
+  void dispose() {
+    _stopPeriodicRefresh();
+    _shouldStreamListener?.close();
+    _selectedModeListener?.close();
+    _primaryTourListener?.close();
+    super.dispose();
+  }
+}

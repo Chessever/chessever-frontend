@@ -1,0 +1,457 @@
+# Releases on GitHub Actions
+
+GitHub Actions replacement for Codemagic, which is too expensive now that
+both apps are public open source (standard GitHub-hosted runners are free for
+public repositories).
+
+| Repository | Workflow file | Replaces (Codemagic) |
+|---|---|---|
+| `chessever-frontend` | `.github/workflows/mobile-release.yml` | app `chessever-frontend-mobile`, workflow "Flutter-Default Workflow" |
+| `chessever_frontend_desktop` | `.github/workflows/desktop-release.yml` | `macos-desktop-release-arm64`, `macos-desktop-release-x64`, `windows-desktop-release`, `linux-desktop-release` in `codemagic.yaml` |
+| `chessever_frontend_desktop` | `.github/workflows/desktop-macos-flutter-master.yml` | `macos-desktop-master` in `codemagic.yaml` |
+| `chessever_frontend_desktop` | `.github/workflows/desktop-app-store.yml` | Separate universal Mac App Store package and manual App Review submission |
+
+This file covers both repositories (the desktop repo keeps its markdown
+docs local, so the shared guide lives here).
+
+## Mobile release
+
+Actions -> **Mobile release** -> Run workflow, on `stable`.
+
+GitHub Actions is the production mobile build service. Do not trigger Codemagic.
+By default a run uploads to **TestFlight** and **Google Play internal testing**
+and submits nothing for review. Submitting for review is a deliberate choice
+(`store: review`), usually made instead in the store consoles by promoting a
+build that testers have already checked. Store submission and public release
+stay separate: every submitted version must wait for a person to release it.
+
+| Input | Default | Effect |
+|---|---|---|
+| `android` | on | Build the App Bundle on `ubuntu-24.04` |
+| `ios` | on | Build the IPA on `macos-26` (Xcode 26.6) |
+| `watch` | off | Also build the Apple Watch app with flutter-watchos and embed it in the IPA. Needs `ios` and the `FLUTTERWATCH_TOKEN` secret. Off, the IPA ships without the watch app |
+| `store` | `testing` | `testing`: upload the IPA to TestFlight and the AAB to the Play `internal` track, no review. `review`: submit Google Play `production` and App Store versions for review, held for manual release. `build-only`: upload nothing and keep the AAB/IPA as run artifacts |
+| `managed_publishing_confirmed` | off | `review` only. Confirm Managed publishing is ON in the production app's Play Console; required for Android submissions on every run |
+| `android_draft` | off | `review` only. Upload Android to Play production as a draft, without review or rollout; does not require Managed publishing confirmation |
+| `replace_pending_ios_review` | off | `review` only. Explicitly replace an earlier review or approved manual hold with this version; release remains MANUAL |
+| `source_run` | empty | Reuse the AAB/IPA from a successful Mobile release run instead of compiling again |
+| `source_sha` | empty | Full reviewed source commit SHA; required with `source_run` |
+| `upload_symbols` | off | Keep R8 `mapping.txt` and dSYMs as run artifacts for 7 days |
+
+Codemagic built both platforms one after the other on a single Mac. Here they
+run in parallel, each on its own free runner. Independent setup steps also use
+GitHub's native `background: true` with `wait-all` barriers before consuming
+their tools or environment changes. Failures at a barrier stop the build.
+The release commands explicitly select the production flavor and `lib/main.dart`.
+Build-only runs retain the AAB and IPA for seven days. The remaining commands run
+in the same order:
+
+To upload an already validated build, set `source_run` and `source_sha` to
+the successful build-only run and its exact commit, with `store` set to
+`testing` or `review`.
+The downloader requires a successful manual `stable` run of this workflow in
+this repository and verifies the complete version plus build number against
+the current `pubspec.yaml`. Pull-request, fork, failed, and mismatched-version
+artifacts are rejected before download. Signing and compilation are skipped;
+the protected store steps upload the original validated binaries.
+
+When Android's Managed publishing hold is not yet verified, `android_draft`
+allows uploading its binary without sending it for review or changing rollout.
+After the hold is verified, promote the uploaded draft and send it for review
+in Play Console. Do not upload the same Android version code twice.
+Each platform's job has its own concurrency group, so a slow iOS submission
+does not block Android; two submissions for the same platform stay serialized.
+
+| Codemagic step | GitHub step |
+|---|---|
+| Flutter `stable`, Xcode `latest` (26.6), Java 17 | `subosito/flutter-action` (stable), `xcode-select` 26.6, `setup-java` 17 |
+| Post-clone: decode `GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST` | "Write Firebase config ..." steps |
+| Code signing: `app-store-connect fetch-signing-files com.chessever.app --type IOS_APP_STORE --create`, keystore | "Set up code signing" (same `codemagic-cli-tools` 0.70.0 command); keystore is written to the git-ignored `android/key.properties` that `build.gradle.kts` already reads |
+| Pre-build: NDK 27.0.12077973 + 28.2.13676358, required-variable check, `aps-environment` check, `xcode-project use-profiles` | "Install Android NDKs", the checks in each step, "Set up code signing" |
+| `flutter build appbundle --release <defines>` | `scripts/ci/mobile_flutter_build.sh appbundle` (public client defines; upstream Gamebase key excluded) |
+| `flutter build ipa --release --export-options-plist ... <defines>` | `scripts/ci/mobile_flutter_build.sh ipa --export-options-plist ...` |
+| Post-build: embedded profile must carry production APNs | "Check IPA signing" |
+| Store upload | `scripts/ci/mobile_store_submit.sh <platform> <testing\|review>`: `testing` uploads Android to the `internal` track and iOS to TestFlight (`scripts/ci/testflight_upload.py`); `review` submits Android production with Managed publishing confirmed and iOS App Store review with explicit `--release-type MANUAL` |
+| Email to info@, brky29cn@, flutterdev77@ | Not ported. GitHub emails the person who started a failed run. |
+
+### Testing builds (the default)
+
+- **Android:** the bundle goes to the `internal` track as a completed release.
+  Internal testing is not covered by Managed publishing and skips review, so
+  testers on the internal list get it within minutes (Google reviews only the
+  first internal release, or the next one after a rejection). To ship it,
+  promote that release to production in Play Console and send it for review
+  there; do not upload the same version code again.
+- **iOS:** `testflight_upload.py` verifies the production package identity and
+  full source version, uploads only when that build is absent, and stops. It
+  never adds `--app-store` or `--testflight` (external beta review). Internal
+  testers see the build once Apple finishes processing, usually 5 to 15
+  minutes; `ITSAppUsesNonExemptEncryption` is `false` in `Info.plist`, so no
+  export-compliance question blocks it. To ship it, pick that build for the
+  next version in App Store Connect and submit it with manual release.
+
+### Apple Watch app (`watch`)
+
+The watch companion (`docs/watch-companion.md`) ships inside the IPA. With
+`watch` on, the iOS job also:
+
+1. clones flutter-watchos at the commit `pubspec.yaml` pins for
+   `flutter_watchos` and signs in from `FLUTTERWATCH_TOKEN`;
+2. builds `lib/main_watch.dart` in release mode, unsigned, before code signing
+   (flutter-watchos forces automatic signing, which would need an Xcode account
+   and mint a development certificate per run);
+3. registers the `com.chessever.app.watchkitapp` bundle ID if it is missing,
+   so `fetch-signing-files` creates its App Store profile and `use-profiles`
+   assigns it and adds it to the export options;
+4. signs the watch app with that profile, builds the IPA with
+   `CHESSEVER_WATCH=require` so the embed phase refuses a missing or
+   mismatched watch app, and checks the watch app inside the IPA.
+
+With `watch` off the embed phase is told `CHESSEVER_WATCH=skip` and the IPA is
+iPhone-only, as before. Once a build with the watch app has been released, keep
+`watch` on: an iPhone update without it removes the app from users' watches.
+App Store review (not TestFlight) also needs Apple Watch screenshots.
+
+The **Watch companion check** workflow compiles the watch app for the Simulator
+and embeds it in a Simulator iPhone build on every push that touches the watch
+code. It needs no secrets and signs or uploads nothing.
+
+### Review without automatic release
+
+Applies only to `store: review`.
+
+- **Android:** Before starting a submission, open production ChessEver in Google
+  Play Console -> Publishing overview and verify **Managed publishing is on**.
+  Only then select `managed_publishing_confirmed`. Google does not expose this
+  setting in the publishing API; a successful upload cannot prove the hold is on.
+  The preflight and submission script both refuse Android submission without
+  this per-run confirmation. A production release is sent for review; after
+  approval it must stay in Changes ready to publish until a person publishes it.
+  Internal-track upload does not provide this review-and-hold behavior.
+- **iOS:** The upload command includes `--app-store --release-type MANUAL`, waits
+  for build processing, and submits for App Review. Approval must leave the
+  version in Pending Developer Release. There is no automatic-release option
+  in the submission script. Replacing an existing review requires the separate,
+  explicit `replace_pending_ios_review` input.
+
+Apple can approve the previous version while the next binary is building.
+The shared `scripts/ci/app_store_review.py` controller handles that race on iOS
+and Mac: it verifies the production package identity and full source version,
+uploads only when that build is absent, and waits for a VALID build before
+replacing anything. Explicit replacement withdraws the older unreleased version
+and updates its existing version slot, preserving screenshots and review details.
+It never releases a version. A retry of the same submitted build leaves its
+review intact. Apple documents withdrawal from
+[Pending Developer Release](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/remove-a-submission-from-review/).
+
+The publisher runs silently with its stdout/stderr captured in memory. Public
+logs contain a selected receipt (app, platform, version, build, review state and
+MANUAL release), rather than App Store resource dumps containing callback URLs
+or review-account metadata. Failed commands expose only numeric error codes.
+
+- Release notes live in `scripts/ci/mobile_release_notes.txt` and the matching
+  Play JSON file. Update them when preparing the next store submission.
+- Both jobs require the protected `release` environment. Inspect the exact
+  `stable` commit before approving deployment. GitHub deployment approval only
+  allows building and submitting; it does not authorize public store release.
+- `codemagic-cli-tools` is a pinned open-source signing/upload utility running
+  on GitHub's runners. Using it does not start a Codemagic build or use its
+  hosted service.
+
+See [GitHub's parallel-step syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsbackground)
+and [Google's Managed publishing requirements](https://support.google.com/googleplay/android-developer/answer/9859654).
+
+## Desktop release
+
+In `chessever_frontend_desktop`: Actions -> **Desktop release** -> Run
+workflow, on `main`. The release scripts under `scripts/` run unchanged; the
+workflow gives them the `CM_*` variables they read (`CM_BUILD_DIR`,
+`CM_BRANCH`, `CM_BUILD_URL`, ...).
+
+| Input | Default | Runner | Replaces |
+|---|---|---|---|
+| `macos_arm64` | on | `macos-26`, Xcode 26.6 | `macos-desktop-release-arm64` |
+| `macos_x64` | on | `macos-26`, Xcode 26.6 | `macos-desktop-release-x64` |
+| `windows` | on | `windows-2022` (Visual Studio 2022, Inno Setup 6) | `windows-desktop-release` |
+| `linux` | on | `ubuntu-24.04` (same glibc floor as Codemagic's `linux_x2`) | `linux-desktop-release` |
+| `publish` | on | | Off passes `--skip-upload` / `-SkipUpload`: still builds, signs and notarizes, uploads nothing to R2 |
+
+Each job runs Codemagic's steps in Codemagic's order: Telegram "started",
+verify environment, `flutter pub get`, the same pre-flight tests, build,
+publish, success marker, then Telegram "finished" (always, read from the
+marker). Runs with `publish` off keep the installers (`.dmg`, `.exe`,
+`.deb`) as run artifacts for 7 days so they can be tried by hand, and their
+Telegram messages say "(dry run)". Published runs keep none; the installers
+are on R2.
+
+- **macOS.** Both architectures build on Apple Silicon, as on Codemagic
+  (`MACOS_ENGINE_ARCH` selects the slice). The frozen names hold: Apple
+  Silicon publishes as updater platform `macos` with `Chessever.dmg`, Intel
+  as `macos-x64` with `Chessever-intel.dmg`, and
+  `scripts/codemagic_publish_macos.sh` still decides them. The Developer ID
+  `.p12` goes into a temporary keychain using the same `keychain`,
+  `app-store-connect profiles get SUW9J8GQ8V` and `xcode-project use-profiles`
+  commands Codemagic ran.
+- **Concurrency.** The four jobs publish in parallel, as on Codemagic;
+  `r2_publish_release.py` updates the manifests with ETag compare-and-swap.
+  Whole runs are queued (`concurrency: desktop-release`) so two versions never
+  prune each other.
+- **Runner sizes.** Free macOS runners have 3 vCPUs and 7 GB of memory, far
+  less than Codemagic's `mac_mini_m4`. Every platform job has a 30-minute hard limit; build steps stop after 20 minutes.
+- **Linux.** `codemagic_publish_linux.sh` launches the built app with
+  `--verify-release-env`, and the GTK runner opens a window first. Hosted
+  Ubuntu has no display, so the publish step runs under `xvfb-run`.
+
+**macOS desktop (Flutter master)** ports `macos-desktop-master`: unsigned,
+ad-hoc signed, never published, zipped `.app` kept for 7 days. It reads only
+the app-config organization secrets, so it needs no `release` environment and
+no approval.
+
+**Mac App Store review** builds the separate universal store edition with
+`MAC_APP_STORE=true`, Apple purchases, sandboxed engines and App Store updates.
+It uses its own application/installer identities and provisioning profile;
+direct downloads keep their existing Stripe and updater behavior. The default
+`submit_review` input uploads and submits with `--release-type MANUAL`.
+Unchecked, it uploads to App Store Connect only. Replacing an existing pending
+review requires the separate `replace_pending_review` input. This workflow
+receives no R2 publisher or Telegram credentials.
+
+## How the secrets are protected
+
+Both repositories are public, so their Actions logs and artifacts are public
+too. The setup splits values by what a leak would cost.
+
+1. **Organization secrets and variables** (Settings -> Secrets and variables ->
+   Actions, at the organization) hold the values compiled into the apps:
+   Supabase anon key, Sentry DSN, analytics IDs, Firebase config, and so on.
+   Anyone can already pull these out of a store build. Each one is visible
+   only to the repositories that use it ("Selected repositories").
+2. **`release` environment secrets** (per repository) hold everything that
+   signs or publishes: keystore, store API keys, distribution certificates, R2
+   credentials. A job gets them only if it runs on the release branch
+   (`stable` here, `main` on desktop) and a reviewer approves the run.
+   The setup script also switches off admin bypass, so none of the six admins
+   per repository can skip the approval.
+
+The workflows add:
+
+- Manual trigger only. No `pull_request` or `pull_request_target`, so a
+  fork's pull request can never reach a secret.
+- `GITHUB_TOKEN` limited to `contents: read` and `actions: read` for verified
+  artifact downloads; checkout does not persist it.
+- Every action pinned to a full commit SHA, and the Python tools
+  (`codemagic-cli-tools`, `boto3`) installed with `--require-hashes` from a
+  lock file covering every dependency (`scripts/ci/release-tools.txt`;
+  regenerate with the `uv` command in its header).
+- Secrets are passed only to the steps that use them, never job-wide, so
+  setup actions never see them.
+- Flutter passes dart-defines to Gradle and Xcode base64-encoded, and GitHub
+  masks only the literal secret. The build scripts also mask each encoded
+  define, so a failing native step cannot print them.
+- Anyone signed in to GitHub can download a public repository's artifacts.
+  Mobile retains AAB/IPA files only for build-only runs, and symbols are opt-in. Desktop keeps
+  only installers, and only from dry runs. No job uploads build logs.
+- Keystore, `key.properties`, Firebase files, keychain and certificates are
+  deleted at the end of every job, pass or fail.
+
+## Secret catalogue
+
+Codemagic never reveals a secure value, so each one has to come from its
+original source. Where a credential can be issued twice, create a new one for
+GitHub (a new Play service-account key, App Store Connect API key, R2 token).
+Then Codemagic's copies can be revoked on their own when it is switched off.
+
+### Organization variables (public)
+
+Set by the setup script with values that already ship in the apps.
+
+| Name | Repositories |
+|---|---|
+| `CHESSEVER_CLOUDFLARE_API_BASE` | both |
+| `GOOGLE_WEB_CLIENT_ID` | mobile |
+| `GOOGLE_IOS_CLIENT_ID` | mobile |
+
+### Organization secrets: `org-shared/` (both repositories)
+
+Identical in both Codemagic apps today.
+
+| Name | Source |
+|---|---|
+| `SUPABASE_URL` | Production Supabase project -> Settings -> API |
+| `SUPABASE_ANON_KEY` | Same page (anon key) |
+| `SENTRY_FLUTTER` | Sentry project DSN |
+
+### Organization secrets: `org-mobile/` (chessever-frontend)
+
+| Name | Codemagic name | Source |
+|---|---|---|
+| `REVENUECAT_API_KEY` | `RevenueCatAPIKey` | RevenueCat -> API keys |
+| `AMPLITUDE` | same | Amplitude project API key |
+| `CLARITY_PROJECT_ID` | same | Microsoft Clarity project |
+| `ONESIGNAL_APP_ID` | same | OneSignal app settings |
+| `APPSFLYER_DEV_KEY` | same | AppsFlyer dev key |
+| `GOOGLE_SERVICES_JSON_B64` | `GOOGLE_SERVICES_JSON` | Firebase -> Android app `com.chessEver.app` -> `google-services.json` (raw file) |
+| `GOOGLE_SERVICE_INFO_PLIST_B64` | `GOOGLE_SERVICE_INFO_PLIST` | Firebase -> iOS app `com.chessever.app` -> `GoogleService-Info.plist` (raw file) |
+
+Most of these also sit in the local git-ignored `.env`. Check they are the
+production values before using them.
+
+### Organization secrets: `org-desktop/` (chessever_frontend_desktop)
+
+| Name | Source |
+|---|---|
+| `GOOGLE_DESKTOP_CLIENT_ID` | Google Cloud -> OAuth desktop client |
+| `GOOGLE_DESKTOP_CLIENT_SECRET` | Same client |
+
+### `release` environment: `release-mobile/` (chessever-frontend)
+
+| Name | Source |
+|---|---|
+| `ANDROID_KEYSTORE_B64` | Upload keystore `my-release-key.jks`, alias `my-key-alias` (raw file) |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_PASSWORD` | Key password |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | Google Cloud -> the service account Codemagic publishes with -> new JSON key |
+| `APP_STORE_CONNECT_ISSUER_ID` | App Store Connect -> Users and Access -> Integrations |
+| `APP_STORE_CONNECT_KEY_IDENTIFIER` | Same page (key ID) |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | The key's `AuthKey_<id>.p8` (downloadable once; create a new App Manager key if it is gone) |
+| `IOS_DISTRIBUTION_CERTIFICATE_KEY` | PEM private key of the Apple Distribution certificate (below) |
+| `FLUTTERWATCH_TOKEN` (optional) | flutterwatch.dev account token for the Apple Watch app's release engines: run `flutter-watchos login` on a Mac, then copy `token` from `~/.flutter-watchos/credentials.json`. Only `watch` runs read it |
+
+**`IOS_DISTRIBUTION_CERTIFICATE_KEY`.** `fetch-signing-files` reuses the
+Apple Distribution certificate whose private key you give it, and with
+`--create` it issues a new one when none matches. Either:
+
+- export the existing certificate's key from its `.p12`:
+  `openssl pkcs12 -in distribution.p12 -nocerts -nodes -legacy | openssl rsa -out IOS_DISTRIBUTION_CERTIFICATE_KEY`
+  (drop `-legacy` if OpenSSL rejects it), or
+- create a fresh key with `openssl genrsa -out IOS_DISTRIBUTION_CERTIFICATE_KEY 2048`.
+  The first run then creates a new Apple Distribution certificate and
+  matching App Store profiles. Apple caps distribution certificates per team,
+  so revoke an unused one first if the cap is reached. Codemagic keeps
+  working with its own certificate.
+
+### `release` environment: `release-desktop/` (chessever_frontend_desktop)
+
+| Name | Codemagic name | Source |
+|---|---|---|
+| `APP_STORE_CONNECT_ISSUER_ID` | same | As above (notarization and profile download) |
+| `APP_STORE_CONNECT_KEY_IDENTIFIER` | same | As above |
+| `APP_STORE_CONNECT_PRIVATE_KEY` | same | As above |
+| `MACOS_DEVELOPER_ID_P12_B64` | `CM_CERTIFICATE` | "Developer ID Application: ChessEver LLC" exported from Keychain Access as `.p12` (raw file) |
+| `MACOS_DEVELOPER_ID_P12_PASSWORD` | `CM_CERTIFICATE_PASSWORD` | Password chosen at export |
+| `R2_ACCOUNT_ID` | same | Cloudflare account ID |
+| `R2_ACCESS_KEY_ID` | same | Cloudflare -> R2 -> API token, Object Read and Write on the releases bucket only |
+| `R2_SECRET_ACCESS_KEY` | same | Same token |
+| `TELEGRAM_BOT_TOKEN` | same | Release-notification bot |
+| `TELEGRAM_CHAT_ID` | same | Release-notification destination (CI only) |
+| `R2_BUCKET` (optional) | same | Defaults to `chessever-releases` |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` (optional) | not set | Windows symbol upload; skipped when absent, as on Codemagic |
+
+Not carried over: `CODEMAGIC_PUBLISHER_KEY` and `CODEMAGIC_PUBLISH_REMOTE`
+(the old droplet upload; nothing reads them since the move to R2),
+`GAMEBASE_API_KEY` in either frontend (both use the server proxy), and the
+mobile `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` (no mobile step uses them).
+
+Gamebase requests carry only the public Supabase project key and the caller's
+session. The upstream Gamebase key belongs in the production `gamebase-proxy`
+function's server secrets. Never add it to Dart defines, app assets, or either
+frontend repository's Actions secrets.
+
+Flutter setup is vendored under `.github/actions/setup-flutter` from the pinned
+upstream release. Its two nested cache actions also use full commit pins, so
+repository-wide SHA enforcement remains enabled without mutable nested actions.
+
+## One-time setup
+
+Run on a Mac (the script uses `plutil` to check the plist).
+
+1. Put every value in a private directory outside all git checkouts, one file
+   per value, file name = secret name. Raw files go under the `*_B64` names
+   and the script encodes them.
+
+   ```text
+   ~/.chessever-ci/
+     org-shared/SUPABASE_URL
+     org-mobile/GOOGLE_SERVICES_JSON_B64        <- raw google-services.json
+     release-mobile/ANDROID_KEYSTORE_B64        <- raw my-release-key.jks
+     release-desktop/MACOS_DEVELOPER_ID_P12_B64 <- raw .p12
+     ...
+   ```
+
+   `chmod -R go-rwx ~/.chessever-ci`
+
+2. Give `gh` access to organization secrets:
+   `gh auth refresh -h github.com -s admin:org`
+3. Check the plan, then apply it:
+
+   ```bash
+   scripts/ci/setup_github_release.sh ~/.chessever-ci          # lists ok / MISSING / INVALID
+   scripts/ci/setup_github_release.sh ~/.chessever-ci --apply
+   ```
+
+   The script sets the organization variables and secrets, creates the
+   `release` environment in both repositories (deploys from `stable` and
+   `main` only, approval by `devberkay`; set `RELEASE_REVIEWERS="a b"` to
+   change), switches off admin bypass and fills the environment secrets. It
+   is safe to run again. Before writing anything it stops if an organization
+   secret or variable of the same name already exists with another scope,
+   because setting it would replace that value for everything that uses it.
+4. If the script ends with "GitHub kept admin bypass on", untick **Allow
+   administrators to bypass configured protection rules** under Settings ->
+   Environments -> `release` in the repositories it names.
+5. Recommended: protect `stable` in the phone repo (desktop `main` already
+   is). The environment checks only the branch name, so anyone who can push
+   to `stable` can change a workflow there, and the approval dialog does not
+   show that change. Until then, check the run's commit before approving.
+6. Optional: Organization -> Settings -> Actions -> General -> enable
+   **Require actions to be pinned to a full-length commit SHA**. These
+   workflows already comply; confirm Copilot code review and Dependabot still
+   run afterwards.
+7. When the GitHub runs are trusted, delete the values directory, switch off
+   the Codemagic workflows and revoke the credentials only Codemagic used.
+
+## First runs
+
+1. Run **Mobile release** and **Desktop release** with `publish` off. This
+   signs, notarizes and builds everything without uploading, so it checks
+   every secret except the upload-only ones (Play service account, R2).
+   Mobile AAB/IPA files and desktop installers are available as run artifacts.
+   An App Store IPA still requires store distribution or suitable provisioning to install.
+2. Run them again with `publish` on for a real release. Google Play and App
+   Store Connect reject a build number they have already seen, and R2 refuses
+   to overwrite an archive with different bytes, so bump `pubspec.yaml` as
+   usual and do not release the same version from Codemagic too.
+
+Expect approval prompts: each run waits on the `release` environment until a
+reviewer clicks **Review deployments**.
+
+## Device checks after the first build
+
+- Android Botvinnik: long-press Paste inserts once with focus retained; a tap
+  outside dismisses the keyboard. On iOS, native Copy/Paste still works.
+- Standings: search a non-Latin and an accented name, leave missing ratings
+  blank, and confirm official A/B squads never share each other's boards.
+- Stream coaching: two separate downward drags trigger it; OK clears the demo
+  and ends the camera pulse after two seconds. Check large text, reduced motion,
+  both themes and persistent Don't show again.
+- Long annotations start expanded and still support collapse and editing.
+- Mobile and desktop feedback: submit text and a picture; confirm receipt in
+  the feedback destination. On mobile, offline delivery must show failure.
+
+## Operational limits
+
+- Feedback bot credentials are intentionally excluded from both apps. Feedback
+  goes through the production `chessever-feedback` Worker with bounded payloads,
+  per-address and aggregate rate limits, and server-configured destinations.
+  CI must never compile a bot token into a public app. Existing organization copies are not read by these workflows.
+  Desktop build notifications still use CI-only release environment secrets.
+- Free hosted macOS runners have 3 vCPUs and 7 GB of memory, so the iOS
+  build is slower than on Codemagic's M2. The job has a 30-minute hard limit and a 20-minute build limit.
+- The Android job keeps Codemagic's `JAVA_TOOL_OPTIONS=-Xmx10g`, which applies
+  to every JVM including the Kotlin daemon. The runner has 16 GB. If a build
+  is killed for memory, drop that line first.
+
+Platform jobs stop after 30 minutes, including setup, packaging and upload.
+Build steps stop after 20 minutes; mobile and Mac App Store upload/review steps
+stop after 10 minutes. Apple processing is external: a timeout is a failed run,
+not proof of submission. An already uploaded build is reused on a submission retry.

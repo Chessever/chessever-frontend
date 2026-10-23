@@ -1,0 +1,1453 @@
+import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
+import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
+import 'services/direct_push_service.dart';
+import 'services/watch_companion_service.dart';
+import 'package:flutter_watchos/flutter_watchos.dart';
+import 'main_watch.dart' as watch;
+import 'dart:async';
+import 'screens/chessboard/contextual_swipe_coaching.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui';
+import 'package:chessever2/providers/event_video_provider.dart';
+import 'package:logarte/logarte.dart';
+import 'package:chessever2/e2e/e2e_config.dart';
+import 'package:chessever2/e2e/e2e_ids.dart';
+import 'package:chessever2/config/app_environment.dart';
+import 'package:chessever2/config/test_network_isolation.dart';
+import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/localization/locale_provider.dart';
+import 'package:chessever2/screens/authentication/auth_screen.dart';
+import 'package:chessever2/screens/calendar/calendar_detail_screen.dart';
+import 'package:chessever2/screens/favorites/favorites_tab_screen.dart';
+import 'package:chessever2/screens/home/home_screen.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_lifecycle_provider.dart';
+import 'package:marionette_flutter/marionette_flutter.dart';
+import 'package:chessever2/screens/countryman_games_screen.dart';
+import 'package:chessever2/screens/library/library_screen.dart';
+import 'package:chessever2/screens/players/player_screen.dart';
+import 'package:chessever2/screens/players/providers/player_providers.dart';
+import 'package:chessever2/screens/onboarding/onboarding_flow_screen.dart';
+import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
+import 'package:chessever2/screens/splash/splash_screen.dart';
+import 'package:chessever2/screens/standings/score_card_screen.dart';
+import 'package:chessever2/screens/tour_detail/team_tour/team_score_card_screen.dart';
+import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen.dart';
+import 'package:chessever2/screens/tour_detail/tournament_detail_screen.dart';
+import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/screens/calendar/calendar_screen.dart';
+import 'package:chessever2/utils/audio_player_service.dart';
+import 'package:chessever2/utils/chessground_image_cache.dart';
+import 'package:chessever2/utils/foreground_task_scheduler.dart';
+import 'package:chessever2/utils/lifecycle_event_handler.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/auth_state_listener.dart';
+import 'package:chessever2/widgets/board_color_dialog.dart';
+import 'package:chessever2/widgets/custom_upgrade_alert.dart';
+import 'package:chessever2/widgets/dismiss_keyboard.dart';
+import 'package:chessever2/widgets/guest_session_gate_listener.dart';
+import 'package:chessground/chessground.dart';
+import 'package:onesignal_flutter/onesignal_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_native_splash/flutter_native_splash.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/repository/gamebase/memorial_player_local_search.dart';
+import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
+import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
+import 'package:chessever2/repository/local_storage/supabase_safe_storage.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:terminate_restart/terminate_restart.dart';
+import 'package:clarity_flutter/clarity_flutter.dart';
+import 'package:chessever2/services/clarity_identity.dart';
+import 'package:heroine/heroine.dart';
+import 'package:chessever2/services/phone_store_upgrader.dart';
+import 'package:chessever2/widgets/phone_update_route_observer.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
+import 'revenue_cat_service/revenue_cat_service.dart';
+import 'services/analytics/analytics_service.dart';
+import 'services/appsflyer_service.dart';
+import 'services/deep_link_service.dart';
+import 'services/pgn_file_intake_service.dart';
+import 'services/push_notifications_service.dart';
+import 'theme/app_theme.dart';
+import 'theme/theme_provider.dart';
+import 'package:chessever2/repository/authentication/auth_repository.dart';
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
+import 'package:chessever2/providers/push_token_sync_provider.dart';
+
+final RouteObserver<ModalRoute<void>> routeObserver =
+    RouteObserver<ModalRoute<void>>();
+
+/// Page-scoped route observer. Unlike [routeObserver] (which tracks every
+/// [ModalRoute], including popup menus, dialogs and bottom sheets), this only
+/// fires `didPushNext`/`didPopNext` when a full [PageRoute] covers/uncovers the
+/// subscriber. Screens that tear themselves down while covered must subscribe
+/// here — otherwise a transient popup (e.g. the event card share/copy-pgn menu)
+/// would blank the page underneath it.
+final RouteObserver<PageRoute<dynamic>> pageRouteObserver =
+    RouteObserver<PageRoute<dynamic>>();
+
+// Global navigator key for upgrader dialog
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+/// Drops Sentry events that are expected, transient, or user-driven rather than
+/// actionable bugs: offline/DNS network failures, supabase auth retries while
+/// offline, user-cancelled Google sign-in, and benign plugin platform
+/// exceptions. Keeps the dashboard focused on real crashes. Matches on
+/// exception type + message so it survives release obfuscation of our frames.
+bool _shouldDropSentryEvent(SentryEvent event) {
+  final haystack = StringBuffer();
+  final throwable = event.throwable;
+  if (throwable != null) haystack.write(throwable.toString());
+  final exceptions = event.exceptions;
+  if (exceptions != null) {
+    for (final ex in exceptions) {
+      haystack
+        ..write(' ')
+        ..write(ex.type ?? '')
+        ..write(' ')
+        ..write(ex.value ?? '');
+    }
+  }
+  final hay = haystack.toString().toLowerCase();
+  if (hay.isEmpty) return false;
+
+  const dropContains = <String>[
+    'failed host lookup', // offline / DNS
+    'socketexception',
+    'authretryablefetchexception', // supabase auth retry while offline
+    'connection closed while receiving data',
+    'connection closed before full header',
+    'connection reset by peer',
+    'network is unreachable',
+    'handshakeexception', // TLS handshake dropped mid-flight (CHESSEVER-15E)
+    'bad_decrypt', // corrupted TLS record on flaky network (CHESSEVER-12B)
+    'decryption_failed_or_bad_record_mac', // same TLS record corruption
+    'software caused connection abort', // OS killed the socket (CHESSEVER-1NK)
+    // The same dead socket as reported by package:http's ClientException:
+    // iOS closes it while the app is suspended, Android drops it on a
+    // network switch (CHESSEVER-1NK/1VH, CHESSEVER-23A).
+    'clientexception: bad file descriptor',
+    'clientexception: read failed',
+    'no internet connection', // NetworkException
+    'connection timeout', // DioException slow network (CHESSEVER-12B)
+    'receive timeout', // DioException slow network
+    'send timeout', // DioException slow network
+    'no active stream to cancel', // benign EventChannel cancel race
+    // Sentry Cocoa's native failed-request capture. Our own traffic is Dart
+    // sockets, which it never sees, so every one is a third-party SDK's 5xx:
+    // RevenueCat receipts, Firebase Remote Config, Google consent, OneSignal
+    // (CHESSEVER-XM). Nothing in the app can act on them.
+    'httpclienterror',
+    // Self-healing Stockfish engine lifecycle resets: the singleton already
+    // retries up to 7x with native quit + back-off and reinitialises on the
+    // next request, so these are non-fatal degradations rather than bugs.
+    'multiple instances are not supported', // CHESSEVER-108
+    'force recovery', // CHESSEVER-103
+    'stockfish did not become ready', // CHESSEVER-158 engine init timeout
+  ];
+  for (final needle in dropContains) {
+    if (hay.contains(needle)) return true;
+  }
+  // User-cancelled Google sign-in is a normal flow, not an error.
+  if (hay.contains('googlesigninexception') && hay.contains('cancel')) {
+    return true;
+  }
+  // Apple sign-in cancel / "couldn't be completed" (error 1000/1001) is a normal
+  // user-driven outcome, not an actionable bug (CHESSEVER-Q9).
+  if (hay.contains('signinwithappleauthorizationexception') &&
+      (hay.contains('cancel') ||
+          hay.contains('error 1000') ||
+          hay.contains('error 1001') ||
+          hay.contains('authorizationerrorcode.unknown') ||
+          hay.contains('authorizationerrorcode.canceled'))) {
+    return true;
+  }
+  return false;
+}
+
+/// Helper function to get environment variables.
+///
+/// * Prefer compile-time values provided via `--dart-define` or
+///   `--dart-define-from-file`.
+/// * In local debug runs we can still read an already-loaded `.env` via
+///   `flutter_dotenv`, but `.env` must not be bundled as an app asset.
+///   See [_releaseEnvValues] for the list of required keys.
+String _getEnv(String key) {
+  final releaseValue = _releaseEnvValues[key];
+  if (releaseValue != null && releaseValue.isNotEmpty) {
+    return releaseValue;
+  }
+
+  if (kDebugMode && !AppEnvironment.isTest && dotenv.isInitialized) {
+    final value = dotenv.env[key];
+    if (value == null || value.isEmpty) {
+      throw Exception('Missing env variable in .env file: $key');
+    }
+    return value;
+  }
+
+  final value = releaseValue;
+  if (value == null || value.isEmpty) {
+    throw Exception(
+      'Missing env variable "$key". '
+      'Ensure you pass --dart-define=$key=... when building the app.',
+    );
+  }
+  return value;
+}
+
+String _getOptionalEnv(String key) {
+  final releaseValue = _releaseEnvValues[key]?.trim();
+  if (releaseValue != null && releaseValue.isNotEmpty) return releaseValue;
+  if (kDebugMode && !AppEnvironment.isTest && dotenv.isInitialized) {
+    return dotenv.env[key]?.trim() ?? '';
+  }
+  return '';
+}
+
+/// Compile-time environment values injected via `--dart-define`.
+/// Codemagic example:
+/// `flutter build apk --dart-define=SUPABASE_URL=$SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY ...`
+const Map<String, String> _releaseEnvValues = {
+  'AMPLITUDE': String.fromEnvironment('AMPLITUDE', defaultValue: ''),
+  'SUPABASE_URL': String.fromEnvironment('SUPABASE_URL', defaultValue: ''),
+  'SUPABASE_ANON_KEY': String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: '',
+  ),
+  'GOOGLE_WEB_CLIENT_ID': String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+    defaultValue: '',
+  ),
+  'GOOGLE_IOS_CLIENT_ID': String.fromEnvironment(
+    'GOOGLE_IOS_CLIENT_ID',
+    defaultValue: '',
+  ),
+  'SENTRY_FLUTTER': String.fromEnvironment('SENTRY_FLUTTER', defaultValue: ''),
+  'CLARITY_PROJECT_ID': String.fromEnvironment(
+    'CLARITY_PROJECT_ID',
+    defaultValue: '',
+  ),
+  'RevenueCatAPIKey': String.fromEnvironment(
+    'RevenueCatAPIKey',
+    defaultValue: '',
+  ),
+  'ONESIGNAL_APP_ID': String.fromEnvironment(
+    'ONESIGNAL_APP_ID',
+    defaultValue: '',
+  ),
+  'APPSFLYER_DEV_KEY': String.fromEnvironment(
+    'APPSFLYER_DEV_KEY',
+    defaultValue: '',
+  ),
+};
+
+String _resolveAmplitudeApiKey() {
+  final envApiKey = _getOptionalEnv('AMPLITUDE');
+  if (envApiKey.isNotEmpty) return envApiKey;
+  if (AppEnvironment.isTest) return '';
+  return AnalyticsService.fallbackApiKey;
+}
+
+String _resolveOneSignalAppId() {
+  return _getOptionalEnv('ONESIGNAL_APP_ID');
+}
+
+void _e2eStartupLog(String message) {
+  if (!E2eConfig.isEnabled) {
+    return;
+  }
+
+  final line = '[E2E][main] $message';
+  try {
+    final traceFile = File(
+      '${Directory.systemTemp.path}/chessever_e2e_trace.log',
+    );
+    traceFile.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+  } catch (_) {}
+
+  debugPrint(line);
+}
+
+Future<void> main() async {
+  if (FlutterWatchosPlatform.isWatch) {
+    watch.main();
+    return;
+  }
+  await runChessEver(AppFlavor.production);
+}
+
+Future<void> runChessEver(AppFlavor flavor) async {
+  AppEnvironment.configure(flavor);
+  installTestNetworkIsolation();
+  await runZonedGuarded(
+    () async {
+      _e2eStartupLog('runZonedGuarded entered');
+      WidgetsBinding widgetsBinding;
+      if (kDebugMode && !E2eConfig.isEnabled && !AppEnvironment.isTest) {
+        widgetsBinding = MarionetteBinding.ensureInitialized();
+      } else if (E2eConfig.isEnabled) {
+        widgetsBinding = WidgetsFlutterBinding.ensureInitialized();
+      } else {
+        widgetsBinding = SentryWidgetsFlutterBinding.ensureInitialized();
+      }
+      _e2eStartupLog('binding initialized: ${widgetsBinding.runtimeType}');
+
+      // Warm the small reviewed Memorial index only after first paint. Its JSON
+      // parse runs in a worker isolate and never enters the normal network
+      // search path.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(warmBundledMemorialPlayerCatalog());
+      });
+
+      // Image cache headroom: dense game-card lists (flags, avatars, board
+      // snapshots) across deep navigation stacks thrash the default 100MB
+      // budget and force re-decodes on back-navigation. More headroom keeps
+      // popped screens warm so scrolling and back-nav stay smooth.
+      PaintingBinding.instance.imageCache
+        ..maximumSize = 1500
+        ..maximumSizeBytes = 200 * 1024 * 1024;
+
+      FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
+      _e2eStartupLog('native splash preserved');
+      await _preloadStartupChessgroundAssets();
+
+      FlutterError.onError = (details) {
+        // Verbose, colorful, full-stacktrace console log (copy-paste ready).
+        talker.handle(details.exception, details.stack, 'FlutterError.onError');
+        // Keep feeding the in-app logarte overlay too.
+        logarte.log(
+          'FLUTTER ERROR: ${details.exception}',
+          stackTrace: details.stack,
+          source: 'FlutterError.onError',
+        );
+        FlutterError.presentError(details);
+      };
+      PlatformDispatcher.instance.onError = (error, stack) {
+        talker.handle(error, stack, 'PlatformDispatcher.onError');
+        logarte.log(
+          'PLATFORM ERROR: $error',
+          stackTrace: stack,
+          source: 'PlatformDispatcher.onError',
+        );
+        return false; // Return false so the error continues to Sentry / runZonedGuarded
+      };
+
+      // Local debug builds may provide values through --dart-define-from-file.
+      // Production-flavor local workflows may still bundle a dotenv asset.
+      // Test launches use only their explicit defines, never that shared file.
+      if (kDebugMode && !E2eConfig.isEnabled && !AppEnvironment.isTest) {
+        try {
+          _e2eStartupLog('loading .env');
+          await dotenv.load(fileName: ".env");
+          _e2eStartupLog('.env loaded');
+        } catch (_) {
+          _e2eStartupLog('.env not bundled; using dart-define values only');
+        }
+      }
+
+      // Sentry init with timeout - don't let it block app startup indefinitely
+      try {
+        _e2eStartupLog('starting SentryFlutter.init');
+        await SentryFlutter.init(
+          (options) {
+            options.dsn = _getOptionalEnv('SENTRY_FLUTTER');
+            options.sendDefaultPii = true;
+
+            // ========== PERFORMANCE OPTIMIZATIONS ==========
+            // Disable performance tracing - causes frame drops
+            options.tracesSampleRate = 0.0;
+            // ignore: experimental_member_use
+            options.profilesSampleRate = 0.0;
+            options.enableAutoPerformanceTracing = false;
+            options.enableUserInteractionTracing = false;
+
+            // Disable expensive features that can block UI
+            options.attachScreenshot = false;
+            // ignore: experimental_member_use
+            options.attachViewHierarchy = false;
+
+            // Limit breadcrumbs to reduce memory/processing overhead
+            options.maxBreadcrumbs = 50;
+            options.enableAutoNativeBreadcrumbs = false;
+            options.enableUserInteractionBreadcrumbs = false;
+
+            // Disable app lifecycle tracking overhead
+            options.enableAutoSessionTracking = false;
+            options.anrEnabled = false; // ANR detection can cause overhead
+
+            // Sample rate for errors (1.0 = 100% of errors sent)
+            options.sampleRate = 1.0;
+
+            // ========== BUG FIXES ==========
+            // Disable LoadContextsIntegration to avoid "type 'int' is not a subtype of type 'double?'"
+            // error on Android when native layer returns int instead of double for device properties
+            for (final integration in List.of(options.integrations)) {
+              if (integration.runtimeType.toString() ==
+                  'LoadContextsIntegration') {
+                options.removeIntegration(integration);
+              }
+            }
+
+            // Add beforeSend to catch any remaining errors and ensure non-blocking
+            options.beforeSend = (event, hint) {
+              // Drop expected/transient noise (offline network, cancelled
+              // sign-in, benign plugin platform exceptions) so the dashboard
+              // only surfaces actionable crashes.
+              if (_shouldDropSentryEvent(event)) return null;
+              return event;
+            };
+          },
+          // Don't use SentryWidget - it adds performance monitoring overhead
+          // Just run the app directly
+          appRunner: () => runApp(ProviderScope(child: StartupGate())),
+        ).timeout(
+          const Duration(seconds: 5),
+          onTimeout: () {
+            _e2eStartupLog(
+              'SentryFlutter.init timed out, running app directly',
+            );
+            debugPrint(
+              '⚠️ SentryFlutter.init() timed out - starting app anyway',
+            );
+            runApp(ProviderScope(child: StartupGate()));
+          },
+        );
+        _e2eStartupLog('SentryFlutter.init completed');
+      } catch (e) {
+        _e2eStartupLog('Sentry init failed: $e');
+        debugPrint('⚠️ Sentry init failed: $e - starting app anyway');
+        runApp(ProviderScope(child: StartupGate()));
+      }
+    },
+    (error, stackTrace) {
+      logarte.log(
+        'GLOBAL ERROR: $error',
+        stackTrace: stackTrace,
+        source: 'runZonedGuarded',
+      );
+      // Wrap in try-catch to prevent recursive errors if Sentry itself fails
+      try {
+        // Use unawaited to make error capture non-blocking
+        unawaited(
+          Sentry.captureException(
+            error,
+            stackTrace: stackTrace,
+          ).catchError((_) => SentryId.empty()),
+        );
+      } catch (_) {
+        // Silently ignore Sentry errors - don't let monitoring break the app
+      }
+    },
+  );
+}
+
+Future<void> _preloadStartupChessgroundAssets() async {
+  try {
+    await ChessgroundPieceImageCache.ensurePieceSetLoaded(PieceSet.cburnett);
+    _e2eStartupLog('default chessground piece images preloaded');
+  } catch (e, st) {
+    debugPrint('⚠️ Chessground piece image preload failed: $e');
+    if (kDebugMode) {
+      debugPrintStack(stackTrace: st);
+    }
+  }
+}
+
+/// One-time migration: Clear all SharedPreferences except Supabase auth token
+/// SQLite takes over all app storage from this version onwards
+/// Has a timeout to prevent blocking if SharedPreferences is corrupted
+Future<void> _migrateToSqliteStorage(String supabaseAuthKey) async {
+  try {
+    final db = AppDatabase.instance;
+    const migrationKey = 'sqlite_migration_complete_v1';
+
+    // Check if already migrated (stored in SQLite)
+    final alreadyMigrated = await db.getBool(migrationKey) ?? false;
+    if (alreadyMigrated) return;
+
+    debugPrint('🔄 SQLite Migration: Cleaning up old SharedPreferences...');
+
+    // Get SharedPreferences with timeout to prevent hang on corrupted prefs
+    SharedPreferences prefs;
+    try {
+      prefs = await SharedPreferences.getInstance().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {
+          throw TimeoutException('SharedPreferences.getInstance() timed out');
+        },
+      );
+    } catch (e) {
+      debugPrint(
+        '⚠️ SQLite Migration: SharedPreferences timed out, skipping cleanup',
+      );
+      // Mark as migrated anyway - SQLite will be used going forward
+      // Old corrupted prefs will just be ignored
+      await db.setBool(migrationKey, true);
+      return;
+    }
+
+    final allKeys = prefs.getKeys().toList();
+
+    // Keys to preserve (Supabase auth related)
+    final keysToPreserve = <String>{
+      supabaseAuthKey,
+      'flutter.$supabaseAuthKey', // Flutter prefix variant
+    };
+
+    int removedCount = 0;
+    for (final key in allKeys) {
+      // Preserve Supabase auth keys
+      if (keysToPreserve.any((preserve) => key.contains(preserve))) {
+        continue;
+      }
+      // Preserve any key containing 'auth-token' or 'supabase' for safety
+      if (key.contains('auth-token') || key.contains('supabase')) {
+        continue;
+      }
+
+      // Remove everything else
+      try {
+        await prefs.remove(key).timeout(const Duration(milliseconds: 500));
+        removedCount++;
+      } catch (_) {
+        // Skip keys that timeout
+      }
+    }
+
+    // Mark migration as complete in SQLite
+    await db.setBool(migrationKey, true);
+
+    debugPrint(
+      '✅ SQLite Migration complete: Removed $removedCount old SharedPreferences keys',
+    );
+  } catch (e, st) {
+    debugPrint('❌ SQLite Migration error: $e');
+    if (kDebugMode) {
+      debugPrintStack(stackTrace: st);
+    }
+    // Don't block app startup on migration errors
+  }
+}
+
+/// Initialize RevenueCat for subscription management
+Future<void> _initializeRevenueCat() async {
+  try {
+    // Production keeps its existing platform keys. The test app has no
+    // fallback: CI must inject the key for its separate RevenueCat app.
+    final configuredTestKey = _getOptionalEnv('RevenueCatAPIKey');
+    if (AppEnvironment.isTest && configuredTestKey.isEmpty) {
+      debugPrint(
+        'RevenueCat disabled: ChessEver Test API key is not configured.',
+      );
+      return;
+    }
+    final apiKey = AppEnvironment.isTest
+        ? configuredTestKey
+        : Platform.isIOS
+        ? 'appl_hggBdZrNsqmMHEorxxxLYjyHTzz'
+        : 'goog_ZmINjxirbMFvSsVMUfviZwrpfBY';
+
+    // If a Supabase session is already restored at boot, configure RC with
+    // that UID directly. Without this, RC starts anonymous ($RCAnonymousID:…)
+    // and any webhook fired before the auth-listener calls Purchases.logIn(uid)
+    // arrives with the anonymous id — the affiliate webhook then can't match
+    // it back to affiliate_referrals.referred_user_id and silently drops it.
+    //
+    // An expired access token still names the same reader: Supabase refreshes
+    // it moments later, and if it cannot (signed out elsewhere) the auth
+    // listener logs RC out. Offline it cannot refresh at all, and only
+    // configuring as that reader lets RC answer from its cached customer
+    // info, since Purchases.logIn needs the network.
+    String? bootUserId;
+    try {
+      final session = Supabase.instance.client.auth.currentSession;
+      final user = Supabase.instance.client.auth.currentUser;
+      if (session != null && user != null) {
+        bootUserId = user.id;
+      }
+    } catch (_) {}
+
+    final configuration = () async {
+      await Purchases.configure(
+        PurchasesConfiguration(apiKey)..appUserID = bootUserId,
+      );
+      RevenueCatService().markSdkReady();
+      debugPrint(
+        '✅ RevenueCat initialized for ${Platform.isIOS ? 'iOS' : 'Android'} '
+        '(appUserID=${bootUserId ?? 'anonymous'})',
+      );
+
+      // Sync purchases at app startup (non-blocking)
+      unawaited(RevenueCatService().syncPurchases());
+    }();
+    await configuration.timeout(
+      const Duration(seconds: 8),
+      onTimeout: () {
+        final error = TimeoutException(
+          'RevenueCat configuration did not finish within 8 seconds',
+        );
+        RevenueCatService().markSdkConfigurationFailed(error);
+        debugPrint('❌ $error');
+        // Do not cancel [configuration]. If the native SDK finishes late, its
+        // success path above marks the SDK ready and reloads offerings.
+      },
+    );
+  } catch (e, st) {
+    RevenueCatService().markSdkConfigurationFailed(e);
+    debugPrint('❌ Error initializing RevenueCat: $e');
+    if (kDebugMode) {
+      debugPrintStack(stackTrace: st);
+    }
+  }
+}
+
+String _buildPersistSessionKey(String supabaseUrl) {
+  final supabaseHost = Uri.parse(supabaseUrl).host.split('.').first;
+  return 'sb-$supabaseHost-auth-token';
+}
+
+Future<void> _initializeSqliteWithRecovery() async {
+  try {
+    await AppDatabase.instance.database;
+  } catch (e) {
+    debugPrint('⚠️ SQLite init failed: $e');
+    await AppDatabase.instance.reset();
+    await AppDatabase.instance.database;
+  }
+}
+
+Future<void> _sanitizeSupabasePersistedSession(String persistSessionKey) async {
+  final prefs = await SharedPreferencesService.instance.ensureInitialized();
+  if (prefs == null) return;
+
+  final keys = <String>[persistSessionKey, 'flutter.$persistSessionKey'];
+
+  for (final key in keys) {
+    final raw = prefs.getString(key);
+    if (raw == null || raw.isEmpty) continue;
+    try {
+      jsonDecode(raw);
+    } catch (_) {
+      await prefs.remove(key);
+      debugPrint('🧹 Cleared corrupted Supabase session token: $key');
+    }
+  }
+}
+
+Future<void> _clearSupabasePersistedSession(String persistSessionKey) async {
+  final prefs = await SharedPreferencesService.instance.ensureInitialized();
+  if (prefs == null) return;
+  await prefs.remove(persistSessionKey);
+  await prefs.remove('flutter.$persistSessionKey');
+}
+
+bool _isSupabaseInitialized() {
+  try {
+    Supabase.instance.client;
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+Future<void> _initializeSupabaseWithRecovery({
+  required String supabaseUrl,
+  required String supabaseAnonKey,
+  required String persistSessionKey,
+}) async {
+  if (_isSupabaseInitialized()) {
+    return;
+  }
+
+  // Clean corrupted persisted sessions before init to avoid hard crashes.
+  await _sanitizeSupabasePersistedSession(persistSessionKey);
+
+  final authOptions = FlutterAuthClientOptions(
+    localStorage: SafeSupabaseLocalStorage(
+      persistSessionKey: persistSessionKey,
+    ),
+    pkceAsyncStorage: SafeGotrueAsyncStorage(),
+  );
+
+  Future<void> initialize() {
+    return Supabase.initialize(
+      url: supabaseUrl,
+      publishableKey: supabaseAnonKey,
+      authOptions: authOptions,
+    ).timeout(
+      const Duration(seconds: 6),
+      onTimeout: () {
+        throw TimeoutException('Supabase.initialize timed out');
+      },
+    );
+  }
+
+  try {
+    await initialize();
+  } catch (e) {
+    debugPrint('⚠️ Supabase init failed: $e');
+    if (_isSupabaseInitialized()) {
+      return;
+    }
+    // Retry once, but never clear auth storage here. A slow network or a
+    // refresh race must not turn a valid persisted session into a logout.
+    await initialize();
+  }
+}
+
+Future<void> _initializeCoreServices() async {
+  await _initializeSqliteWithRecovery();
+
+  final supabaseUrl = _getEnv('SUPABASE_URL');
+  final supabaseAnonKey = _getEnv('SUPABASE_ANON_KEY');
+  AppEnvironment.validateSupabaseUrl(supabaseUrl);
+  final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
+
+  await _initializeSupabaseWithRecovery(
+    supabaseUrl: supabaseUrl,
+    supabaseAnonKey: supabaseAnonKey,
+    persistSessionKey: persistSessionKey,
+  );
+}
+
+Future<void> _bootstrapE2eSession(WidgetRef ref) async {
+  if (!E2eConfig.isEnabled) {
+    return;
+  }
+
+  if (!E2eConfig.hasCredentials) {
+    throw StateError(
+      'E2E mode requires E2E_TEST_EMAIL and E2E_TEST_PASSWORD dart defines.',
+    );
+  }
+
+  final auth = Supabase.instance.client.auth;
+  final sessionManager = ref.read(sessionManagerProvider);
+  final onboardingRepository = ref.read(onboardingRepositoryProvider);
+
+  try {
+    await auth.signOut(scope: SignOutScope.local);
+  } catch (_) {}
+
+  await sessionManager.clearLocalStorage();
+
+  final response = await auth.signInWithPassword(
+    email: E2eConfig.testEmail.trim(),
+    password: E2eConfig.testPassword,
+  );
+
+  final session = response.session;
+  final user = response.user;
+  if (session == null || user == null) {
+    throw StateError('Supabase did not return an authenticated E2E session.');
+  }
+
+  await sessionManager.saveSession(session, user);
+
+  if (E2eConfig.resetOnboarding) {
+    await onboardingRepository.resetOnboarding(userId: user.id);
+  } else {
+    await onboardingRepository.markAsSeen(userId: user.id);
+  }
+}
+
+void _initializePostStartupServices(WidgetRef ref) {
+  final supabaseUrl = _getEnv('SUPABASE_URL');
+  if (!AppEnvironment.isTest && !E2eConfig.isEnabled) {
+    unawaited(WatchCompanionService.instance.initialize(
+      client: Supabase.instance.client,
+      publicKey: _getEnv('SUPABASE_ANON_KEY'), url: supabaseUrl,
+      openGame: (id) => DeepLinkService.instance.handleNotificationData(
+        {'type': 'game_started', 'game_id': id}, navigatorKey, ref),
+    ));
+  }
+  final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
+
+  // ONE-TIME MIGRATION: Clean up all SharedPreferences except Supabase auth token
+  unawaited(_migrateToSqliteStorage(persistSessionKey));
+
+  // Add lifecycle observer
+  WidgetsBinding.instance.addObserver(
+    LifecycleEventHandler(
+      onAppExit: () async {
+        StockfishSingleton().markAppBackgrounded();
+        // Fully dispose the engine on background to free native resources.
+        // On Android this prevents the OS from aggressively killing the app
+        // due to background native thread activity. The engine will lazily
+        // reinitialize on the next evaluatePosition() call after resume.
+        //
+        // IMPORTANT: Skip this in debug mode to prevent hot-restarts from
+        // triggering native FFI teardowns that crash the VM (Service disappeared).
+        if (!kDebugMode) {
+          await StockfishSingleton().disposeAsync();
+        }
+      },
+      onAppResume: () async {
+        StockfishSingleton().markAppForegrounded();
+        if (kDebugMode) {
+          unawaited(
+            Sentry.captureMessage(
+              'app resumed while debugging share/deep link flow',
+              level: SentryLevel.info,
+              withScope: (scope) {
+                scope.setTag('area', 'deep_link');
+                scope.setTag('stage', 'app_resume');
+                scope.setContexts('deep_link', {
+                  'source': 'lifecycle_event_handler',
+                });
+              },
+            ),
+          );
+        }
+        // Engine was disposed on background — it will lazily reinitialize
+        // on the next evaluatePosition() call. Only force recovery if a
+        // stale engine reference remains in a broken state.
+        ForegroundTaskScheduler.schedule(
+          key: 'root_stockfish_recovery',
+          delay: kForegroundHeavyRefreshDelay,
+          task: () async {
+            final stockfish = StockfishSingleton();
+            if (stockfish.requiresRecovery) {
+              await stockfish.forceRecovery();
+            } else if (!Platform.isAndroid) {
+              await stockfish.warmUp();
+            }
+            notifyStockfishForegroundResumed(ref);
+          },
+        );
+
+        // NOTE: We intentionally do NOT refresh the auth token on resume here.
+        // The Supabase SDK already owns this: its lifecycle observer calls
+        // startAutoRefresh() on AppLifecycleState.resumed, which fires an
+        // immediate refresh tick (see supabase_flutter SupabaseAuth /
+        // gotrue startAutoRefresh). A second manual auth.refreshSession() races
+        // the SDK's refresh and can replay an already-rotated refresh token,
+        // tripping GoTrue reuse-detection → whole-session-family revocation →
+        // a forced "signedOut" the next time the SDK refreshes. Let the SDK be
+        // the single refresh authority.
+
+        ForegroundTaskScheduler.schedule(
+          key: 'root_revenuecat_resume_sync',
+          delay: kForegroundHeavyRefreshDelay,
+          task: () {
+            // Sync purchases when app comes to foreground.
+            final revenueCat = RevenueCatService();
+            if (revenueCat.onAppResumeCallback != null) {
+              unawaited(revenueCat.onAppResumeCallback!());
+            } else {
+              unawaited(revenueCat.syncPurchases());
+            }
+          },
+        );
+
+        // Let data owners (event lists, live-id snapshots) catch up on
+        // whatever changed server-side while the app was backgrounded.
+        ForegroundTaskScheduler.schedule(
+          key: 'root_app_resumed_signal',
+          delay: kForegroundHeavyRefreshDelay,
+          task: () {
+            ref.read(appResumedSignalProvider.notifier).state++;
+          },
+        );
+      },
+    ),
+  );
+
+  // Initialize OneSignal (non-blocking)
+  final oneSignalAppId = _resolveOneSignalAppId();
+  final oneSignalStarted =
+      !E2eConfig.suppressInterruptivePrompts &&
+      oneSignalAppId.trim().isNotEmpty;
+  if (oneSignalStarted) {
+    unawaited(
+      PushNotificationsService.instance.initialize(appId: oneSignalAppId),
+    );
+  }
+
+  unawaited(DirectPushService.instance.initialize());
+
+  // Handle OneSignal notification taps.
+  //
+  // This listener is registered here, during startup, and NOT from the widget
+  // tree. A terminated-app tap is replayed by the native SDK as soon as a click
+  // listener exists, which on a cold start is long before `MyApp` has painted —
+  // so a listener that only comes up with the first frame leaves a window where
+  // the tap has nobody to deliver it to. That window does not exist when the app
+  // is merely backgrounded, which is exactly why a backgrounded tap routed
+  // correctly while a cold-start tap landed on Home.
+  //
+  // The payload is handed to DeepLinkService, which routes it immediately if the
+  // app can already navigate and buffers it otherwise. Nothing here needs a
+  // WidgetRef, so registration cannot be blocked on the tree being ready.
+  //
+  // Gated on OneSignal actually having been started: the native side resolves
+  // this through OneSignal.getNotifications(), which throws before
+  // initWithContext, and the plugin latches "a listener was requested" before it
+  // makes that call — so registering against a dead SDK is not a no-op, it burns
+  // the one registration attempt.
+  if (oneSignalStarted) {
+    OneSignal.Notifications.addClickListener((event) {
+      final data = event.notification.additionalData;
+      if (data == null) return;
+      unawaited(DirectPushService.instance.recordOneSignalOpen(data));
+      DeepLinkService.instance.ingestNotificationData(data);
+    });
+  }
+
+  // Non-critical initializers - run in parallel, don't block app startup
+  unawaited(
+    Future.wait([
+      // Initialize Amplitude (with error handling)
+      () async {
+        try {
+          await AnalyticsService.instance
+              .initialize(apiKey: _resolveAmplitudeApiKey())
+              .timeout(const Duration(seconds: 5));
+        } catch (e) {
+          debugPrint('⚠️ Analytics init failed: $e');
+        }
+      }(),
+      // Initialize RevenueCat for subscriptions
+      _initializeRevenueCat(),
+    ]),
+  );
+
+  // Initialize TerminateRestart (for user-triggered Shorebird updates only)
+  TerminateRestart.instance.initialize();
+
+  ForegroundTaskScheduler.schedule(
+    key: 'startup_audio_assets',
+    // Past the splash→auth brand-logo assemble so native audio init stall
+    // can't make the wall-clock logo controller skip frames. See
+    // [kAudioWarmupDelay].
+    delay: kAudioWarmupDelay,
+    task: () => AudioPlayerService.instance.initializeAndLoadAllAssets(),
+  );
+
+  if (!Platform.isAndroid) {
+    ForegroundTaskScheduler.schedule(
+      key: 'startup_stockfish_warmup',
+      delay: kStartupWarmupDelay + const Duration(seconds: 1),
+      task: () => StockfishSingleton().warmUp(),
+    );
+  }
+}
+
+class StartupGate extends ConsumerStatefulWidget {
+  const StartupGate({super.key});
+
+  @override
+  ConsumerState<StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends ConsumerState<StartupGate> {
+  bool _ready = false;
+  bool _inFlight = false;
+  bool _postStartupInitialized = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _startInitialization();
+  }
+
+  /// Tear down native resources before hot restart to prevent orphaned
+  /// isolates/threads from blocking Flutter's reassemble mechanism.
+  ///
+  /// Any open Supabase Realtime WebSocket keeps a native socket + its Dart
+  /// stream callback alive across the isolate swap — which is exactly what
+  /// hangs "Performing hot restart…". Tear everything down synchronously
+  /// before super.reassemble().
+  /// Runs on both hot reload and hot restart (Flutter framework doesn't
+  /// distinguish here). Must be safe for hot reload — any aggressive cleanup
+  /// (provider invalidation, refresh cancellation flags, etc.) will visibly
+  /// reset state that hot reload is supposed to preserve.
+  ///
+  /// Hot restart on mobile is a known Flutter limitation (issue #69949):
+  /// widgets are NOT disposed, so native resources (Supabase WebSockets,
+  /// Stockfish FFI, etc.) leak. We disconnect Supabase's realtime socket as
+  /// a best-effort mitigation — Supabase Flutter itself does this on web via
+  /// `hot_restart_cleanup_web.dart` but has a no-op stub on mobile.
+  @override
+  void reassemble() {
+    StockfishSingleton().prepareForHotRestart();
+    try {
+      // Terminates the realtime WebSocket. On hot reload, a new socket gets
+      // opened lazily when any `from().stream()` call fires again. On hot
+      // restart, this prevents the old socket from lingering and causing
+      // duplicate realtime events.
+      Supabase.instance.client.realtime.disconnect();
+    } catch (_) {}
+    super.reassemble();
+  }
+
+  Future<void> _startInitialization() async {
+    if (!mounted || _inFlight) return;
+    _inFlight = true;
+    setState(() {
+      _errorMessage = null;
+    });
+
+    try {
+      _e2eStartupLog('StartupGate: initializeCoreServices start');
+      await _initializeCoreServices();
+      _e2eStartupLog('StartupGate: initializeCoreServices done');
+      _e2eStartupLog('StartupGate: bootstrapE2eSession start');
+      await _bootstrapE2eSession(ref);
+      _e2eStartupLog('StartupGate: bootstrapE2eSession done');
+      if (!_postStartupInitialized) {
+        _e2eStartupLog('StartupGate: initializePostStartupServices start');
+        _initializePostStartupServices(ref);
+        _postStartupInitialized = true;
+        _e2eStartupLog('StartupGate: initializePostStartupServices done');
+      }
+      if (!mounted) return;
+      FlutterNativeSplash.remove();
+      _e2eStartupLog('StartupGate: splash removed, app ready');
+      setState(() {
+        _ready = true;
+      });
+    } catch (e, st) {
+      _e2eStartupLog('StartupGate: failed with $e');
+      debugPrint('❌ Startup failed: $e');
+      if (kDebugMode) {
+        debugPrintStack(stackTrace: st);
+      }
+      FlutterNativeSplash.remove();
+      if (!mounted) return;
+      setState(() {
+        _ready = false;
+        _errorMessage = _friendlyStartupError(e);
+      });
+    } finally {
+      _inFlight = false;
+    }
+  }
+
+  Future<void> _resetAndRetry() async {
+    try {
+      final supabaseUrl = _getEnv('SUPABASE_URL');
+      final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
+      await AppDatabase.instance.reset();
+      await _clearSupabasePersistedSession(persistSessionKey);
+    } catch (e) {
+      debugPrint('⚠️ Failed to reset local state: $e');
+    }
+    await _startInitialization();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ready) {
+      return const MyApp();
+    }
+
+    if (_errorMessage != null) {
+      return _StartupFailureApp(
+        message: _errorMessage!,
+        onRetry: _startInitialization,
+        onResetAndRetry: _resetAndRetry,
+      );
+    }
+
+    return const _StartupLoadingApp();
+  }
+}
+
+String _friendlyStartupError(Object error) {
+  if (error is TimeoutException) {
+    return 'Startup timed out. Please check your connection and try again.';
+  }
+  return 'Startup failed. Please retry.';
+}
+
+class _StartupLoadingApp extends StatelessWidget {
+  const _StartupLoadingApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        key: e2eKey(E2eIds.splashRoot),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/launch.webp',
+              fit: BoxFit.cover,
+              cacheWidth:
+                  (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .toInt(),
+              cacheHeight:
+                  (MediaQuery.sizeOf(context).height *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .toInt(),
+            ),
+            const Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: 64),
+                child: CircularProgressIndicator(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StartupFailureApp extends StatelessWidget {
+  const _StartupFailureApp({
+    required this.message,
+    required this.onRetry,
+    required this.onResetAndRetry,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback onResetAndRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/launch.webp',
+              fit: BoxFit.cover,
+              cacheWidth:
+                  (MediaQuery.sizeOf(context).width *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .toInt(),
+              cacheHeight:
+                  (MediaQuery.sizeOf(context).height *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .toInt(),
+            ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 64,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      color: Colors.white70,
+                      size: 32,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: 180,
+                      height: 44,
+                      child: ElevatedButton(
+                        onPressed: onRetry,
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: 220,
+                      height: 44,
+                      child: OutlinedButton(
+                        onPressed: onResetAndRetry,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white70,
+                          side: const BorderSide(color: Colors.white54),
+                        ),
+                        child: const Text('Reset Local Data & Retry'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// Initialize logarte globally
+// Console logs disabled — Talker owns the console so errors print once,
+// verbose with full stacktrace. Logarte keeps the in-app overlay + network logs.
+final logarte = Logarte(password: 'devr0ll', disableDebugConsoleLogs: true);
+
+class MyApp extends HookConsumerWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Dark stays the default for everyone who never picked a theme; the
+    // Settings → Appearance choice (Dark / Auto / Light) is restored from prefs.
+    final themeMode = ref.watch(themeModeProvider);
+    final locale = ref.watch(localeProvider);
+    ref.watch(pushTokenSyncProvider);
+    ref.watch(eventVideoPreloadProvider);
+
+    // Listen to auth state changes to set AppsFlyer Customer User ID and
+    // ensure the install/launch event fires. startSdk is idempotent — for
+    // new users who completed the onboarding ATT pre-prompt this is a no-op.
+    // For users who skip onboarding by signing in directly from the welcome
+    // page, this is the trigger that gets startSDK to fire so their install
+    // is reported (without IDFA, since they bypassed the ATT prompt).
+    ref.listen(authStateProvider, (previous, next) {
+      final user = next.value?.user;
+      if (user != null) {
+        AppsflyerService.instance.setCustomerUserId(user.id);
+        AppsflyerService.instance.startSdkIfNotYetStarted();
+      }
+    });
+
+    /// Initializing Responsive Unit
+    ResponsiveHelper.init(context);
+
+    // Set orientation based on device type - tablets get landscape, phones stay portrait
+    // Also ensure status bar is visible and UI is edge-to-edge
+    useEffect(() {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      final platformDark =
+          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+      final resolvedDark = switch (themeMode) {
+        ThemeMode.dark => true,
+        ThemeMode.light => false,
+        ThemeMode.system => platformDark,
+      };
+      SystemChrome.setSystemUIOverlayStyle(
+        AppTheme.overlayFor(resolvedDark ? Brightness.dark : Brightness.light),
+      );
+
+      if (ResponsiveHelper.isTablet) {
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]);
+      } else {
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+        ]);
+      }
+      return null;
+    }, [themeMode]);
+
+    final upgrader = useMemoized(
+      () => PhoneStoreUpgrader(messages: CustomUpgraderMessages()),
+      const [],
+    );
+    final updateRouteObserver = useMemoized(
+      PhoneUpdateRouteObserver.new,
+      const [],
+    );
+
+    useEffect(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        // Give the notification router its navigator and ref first, and outside
+        // the `context.mounted` guard below: the click listener registered in
+        // main() may already be holding a cold-start tap, and this is the call
+        // that lets it through. A tap must never be lost to an early return.
+        DeepLinkService.instance.attachNotificationRouter(navigatorKey, ref);
+
+        if (!context.mounted) {
+          return;
+        }
+
+        // Cold-start universal links (a shared chessever.com game/event opened
+        // from the browser) are read by DeepLinkService.initialize via
+        // getInitialLink. That must not ride ForegroundTaskScheduler: it drops
+        // the task outright when the lifecycle isn't `resumed` at fire time and
+        // never retries, so a link that launched the app would vanish. Run it
+        // directly — it is a single platform channel read.
+        unawaited(
+          DeepLinkService.instance.initialize(navigatorKey, ref).catchError((
+            Object e,
+            StackTrace st,
+          ) {
+            debugPrint('Failed to initialize deep link service: $e');
+            if (kDebugMode) {
+              debugPrintStack(stackTrace: st);
+            }
+          }),
+        );
+
+        ForegroundTaskScheduler.schedule(
+          key: 'startup_deep_link_services',
+          delay: const Duration(milliseconds: 250),
+          task: () async {
+            try {
+              // Handle PGN files opened from Files / file managers / share sheet.
+              await PgnFileIntakeService.instance.initialize(navigatorKey, ref);
+              // Initialize AppsFlyer for marketing attribution and OneLink.
+              await AppsflyerService.instance.initialize(navigatorKey, ref);
+            } catch (e, st) {
+              if (kDebugMode) {
+                debugPrint(
+                  'Failed to initialize deep link or appsflyer service: $e',
+                );
+                debugPrintStack(stackTrace: st);
+              }
+            }
+          },
+        );
+
+        ForegroundTaskScheduler.schedule(
+          key: 'startup_favorites_service',
+          delay: kForegroundHeavyRefreshDelay,
+          task: () async {
+            try {
+              await _initializeFavoritesService(ref);
+            } catch (e, st) {
+              if (kDebugMode) {
+                debugPrint('Failed to initialize favorites service: $e');
+                debugPrintStack(stackTrace: st);
+              }
+            }
+          },
+        );
+
+        if (!kDebugMode) {
+          ForegroundTaskScheduler.schedule(
+            key: 'startup_clarity',
+            delay: kStartupWarmupDelay,
+            task: () {
+              if (!context.mounted) return;
+              try {
+                final projectId = _getOptionalEnv('CLARITY_PROJECT_ID');
+                if (projectId.isEmpty) return;
+                final clarityConfig = ClarityConfig(projectId: projectId);
+
+                final initialized = Clarity.initialize(context, clarityConfig);
+                debugPrint('Clarity initialized: $initialized');
+                if (initialized) {
+                  ClarityIdentity.instance.start(Supabase.instance.client);
+                }
+              } catch (e, st) {
+                debugPrint('Failed to initialize Clarity: $e');
+                debugPrintStack(stackTrace: st);
+              }
+            },
+          );
+        }
+      });
+
+      return () {
+        ClarityIdentity.instance.stop();
+        DeepLinkService.instance.detachNotificationRouter();
+        DeepLinkService.instance.dispose();
+        PgnFileIntakeService.instance.dispose();
+      };
+    }, const []);
+
+    return AuthStateListener(
+      navigatorKey: navigatorKey,
+      child: GuestSessionGateListener(
+        navigatorKey: navigatorKey,
+        child: MaterialApp(
+          locale: locale,
+          // supportedLocales: AppLocalizations.supportedLocales,
+          // localizationsDelegates: AppLocalizations.localizationsDelegates,
+          // builder: DevicePreview.appBuilder,
+          debugShowCheckedModeBanner: false,
+          title: 'ChessEver',
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: themeMode,
+          navigatorKey: navigatorKey,
+          navigatorObservers: [
+            RewardedNavigationObserver.instance,
+            routeObserver,
+            contextualSwipeCoaching,
+            pageRouteObserver,
+            HeroineController(),
+            AnalyticsService.instance.routeObserver,
+            // Tells the guest gate which screen is visible, so an upgrade
+            // prompt never interrupts splash/onboarding/auth or stacks on top
+            // of an open sheet.
+            GuestGateRouteObserver.instance,
+            updateRouteObserver,
+          ],
+          initialRoute: '/',
+          builder: (context, child) => DismissKeyboard(
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: AppTheme.overlayFor(Theme.of(context).brightness),
+              child: CustomUpgradeAlert(
+                upgrader: upgrader,
+                navigatorKey: navigatorKey,
+                routeObserver: updateRouteObserver,
+                child: RewardedAccessHost(
+                  navigatorKey: navigatorKey,
+                  upgrade: (context) => showPremiumPaywallSheet(
+                    context: context,
+                    allowRewarded: false,
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+          routes: {
+            '/': (context) => const SplashScreen(),
+            '/auth_screen': (context) => const AuthScreen(),
+            '/home_screen': (context) => const HomeScreen(),
+            '/group_event_screen': (context) => const GroupEventScreen(),
+            '/tournament_detail_screen': (context) =>
+                const TournamentDetailScreen(),
+            '/calendar_screen': (context) => const CalendarScreen(),
+            '/library_screen': (context) => const LibraryScreen(),
+            '/favorites_screen': (context) => const FavoritesTabScreen(),
+            '/scorecard_screen': (context) => const ScoreCardScreen(),
+            '/team_scorecard_screen': (context) => const TeamScoreCardScreen(),
+            '/player_list_screen': (context) => const PlayerListScreen(),
+            '/countryman_games_screen': (context) =>
+                const CountrymanGamesScreen(),
+            '/standings': (context) => const PlayerTourScreen(),
+            '/calendar_detail_screen': (context) => CalendarDetailsScreen(),
+            '/Board_sheet': (context) => BoardColorDialog(),
+            '/onboarding': (context) => const OnboardingFlowScreen(),
+            '/player_selection_screen': (context) =>
+                const PlayerSelectionScreen(),
+          },
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _initializeFavoritesService(WidgetRef ref) async {
+  final playerViewModel = ref.read(playerViewModelProvider);
+  await playerViewModel.initialize();
+}

@@ -1,0 +1,1074 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/string_utils_provider.dart';
+import 'package:chessever2/widgets/app_button.dart';
+import 'package:chessever2/widgets/atomic_countdown_text.dart';
+import 'package:chessever2/widgets/backfilled_federation_flag.dart';
+import 'package:dartchess/dartchess.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/screens/chessboard/widgets/context_pop_up_menu.dart';
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
+import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
+
+class GameCard extends ConsumerWidget {
+  const GameCard({
+    required this.matchComparison,
+    required this.onPinToggle,
+    required this.pinnedIds,
+    required this.onTap,
+    this.onShare,
+    this.allowStockfishFallback = true,
+    this.footerDetail,
+    this.showPin = true,
+    this.menuActions,
+    super.key,
+  });
+
+  /// Replaces the long-press menu's rows (Pin, Share, My Space) for a host
+  /// whose game is its own thing (a saved like: open the copy, edit, remove).
+  final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
+
+  final MatchWithComparison matchComparison;
+  final FutureOr<void> Function(GamesTourModel game) onPinToggle;
+
+  /// Optional metadata line for the footer strip, used by archive lists where
+  /// the game never "started" so there is no clock and no last move to show.
+  /// Ignored once either of those has something to render.
+  final String? footerDetail;
+
+  /// Whether the long-press menu offers Pin. Archive lists have no pin target,
+  /// so they drop the item instead of showing one that does nothing.
+  final bool showPin;
+
+  /// Opens the share flow for this game. When null, the long-press Share
+  /// action is a no-op (the menu just closes).
+  final FutureOr<void> Function(GamesTourModel game)? onShare;
+  final List<String> pinnedIds;
+  final Function() onTap;
+  final bool allowStockfishFallback;
+
+  bool get isPinned => pinnedIds.contains(matchComparison.game.gameId);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return TappableScale(
+      onTap: () {
+        HapticFeedbackService.cardTap();
+        onTap();
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPress: () => _showContextMenu(context, ref),
+        child: _surface(context, allowStockfishFallback: allowStockfishFallback),
+      ),
+    );
+  }
+
+  /// The card as drawn in the list. The long-press menu lifts this same
+  /// surface (pin mark, footer and light-theme edge included), so the card in
+  /// focus is the card the user pressed rather than a look-alike.
+  Widget _surface(
+    BuildContext context, {
+    required bool allowStockfishFallback,
+  }) {
+    final body = SizedBox(
+      width: double.infinity,
+      child: Stack(
+        children: [
+          _GameCardContent(
+            matchComparison: matchComparison,
+            allowStockfishFallback: allowStockfishFallback,
+            footerDetail: footerDetail,
+          ),
+          if (isPinned) PinIconOverlay(right: 8.sp, top: 2.sp),
+        ],
+      ),
+    );
+
+    // In light theme, lift the card with the same iOS-style treatment as the
+    // settings page _SettingCard: faint divider border + soft shadow. The
+    // inner sections already round to 12br, so the outer wrapper matches.
+    // Dark theme is unchanged — no wrapper. One lift for every row
+    // ([GameCardFrame.lift]), so a saved opening's row cannot drift from it.
+    return GameCardFrame.lift(context, child: body);
+  }
+
+  /// One menu, everywhere. This used to be a bespoke blurred overlay that
+  /// scaled the whole card up behind an 18-sigma backdrop blur — a heavier,
+  /// visually unrelated treatment to the one the Library cards use. Both now
+  /// go through [showLibraryContextMenu], so a long press feels the same
+  /// wherever the user does it.
+  void _showContextMenu(BuildContext context, WidgetRef ref) {
+    final game = matchComparison.game;
+    final spaceDraft = gameSpaceShortcutDraft(game);
+    showLibraryContextMenu(
+      context: context,
+      // The lifted copy never starts the engine: the list card already owns
+      // any evaluation, and the copy only lives while the menu is open.
+      previewBuilder:
+          (previewContext) =>
+              _surface(previewContext, allowStockfishFallback: false),
+      onPreviewTap: () {
+        HapticFeedbackService.cardTap();
+        onTap();
+      },
+      actions:
+          menuActions?.call(context) ??
+          [
+            if (showPin)
+              LibraryMenuAction(
+                icon: isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                label: isPinned ? 'Unpin' : 'Pin',
+                onSelected: () => onPinToggle(game),
+              ),
+            LibraryMenuAction(
+              icon: Icons.ios_share_rounded,
+              label: 'Share',
+              onSelected: () => onShare?.call(game),
+            ),
+            if (spaceDraft != null)
+              spaceMenuAction(context: context, ref: ref, draft: spaceDraft),
+          ],
+    );
+  }
+}
+
+/// The compact game row without a game: its 60.h player strip (a start
+/// slot where the first player stands, then an end slot) over its 24.h
+/// footer strip, in the row's exact surfaces, radii and light-theme edge.
+/// For a thing that sits among game rows and must read as one of them (a
+/// saved opening: its name and ECO where a player's name and rating stand,
+/// its board at the end, its line where the last move goes).
+///
+/// [startFlex] widens the start slot over the end one (a row of a game
+/// gives each player a third).
+class GameCardFrame extends StatelessWidget {
+  const GameCardFrame({
+    super.key,
+    required this.start,
+    this.end,
+    this.footer,
+    this.startFlex = 1,
+  });
+
+  final Widget start;
+  final Widget? end;
+  final Widget? footer;
+  final int startFlex;
+
+  /// A player's name on the strip.
+  static TextStyle nameStyle(BuildContext context) =>
+      AppTypography.textXsMedium.copyWith(
+        color: context.isLightTheme ? context.colors.textPrimary : kBlackColor,
+      );
+
+  /// A player's title and rating under the name.
+  static TextStyle detailStyle(BuildContext context) =>
+      AppTypography.textXsMedium.copyWith(
+        color:
+            context.isLightTheme
+                ? context.colors.textSecondary
+                : context.colors.surface,
+      );
+
+  /// The last move in the footer.
+  static TextStyle footerStyle(BuildContext context) =>
+      AppTypography.textXsMedium.copyWith(color: context.colors.textPrimary);
+
+  /// The player strip's height.
+  static double get stripHeight => 60.h;
+
+  /// The footer strip's height.
+  static double get footerHeight => 24.h;
+
+  /// The row's player strip around [child]: its height, inset, surface,
+  /// top corners and (on paper) the divider under it. [GameCard] draws its
+  /// players in this very strip.
+  static Widget playerStrip(BuildContext context, {required Widget child}) {
+    final isLight = context.isLightTheme;
+    final style = nameStyle(context);
+    final lineHeight =
+        MediaQuery.textScalerOf(context).scale(style.fontSize!) *
+        (style.height ?? 1);
+    return Container(
+      // Two text lines must remain inside the strip at accessibility sizes.
+      height: math.max(stripHeight, lineHeight * 2 + 16.sp),
+      padding: EdgeInsets.symmetric(horizontal: 16.sp),
+      decoration: BoxDecoration(
+        color: isLight ? context.colors.surface : context.colors.textPrimaryMuted,
+        borderRadius: BorderRadius.only(
+          topLeft: Radius.circular(12.br),
+          topRight: Radius.circular(12.br),
+        ),
+        border:
+            isLight
+                ? Border(
+                  bottom: BorderSide(
+                    color: context.colors.divider.withValues(alpha: 0.6),
+                    width: 1,
+                  ),
+                )
+                : null,
+      ),
+      child: child,
+    );
+  }
+
+  /// The row's footer strip around [child] (clocks and the last move on a
+  /// game): its height, inset, surface and bottom corners.
+  static Widget footerStrip(BuildContext context, {required Widget child}) {
+    final style = footerStyle(context);
+    final lineHeight =
+        MediaQuery.textScalerOf(context).scale(style.fontSize!) *
+        (style.height ?? 1);
+    return Container(
+      height: math.max(footerHeight, lineHeight + 4.sp),
+      padding: EdgeInsets.symmetric(horizontal: 16.sp),
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        borderRadius: BorderRadius.only(
+          bottomLeft: Radius.circular(12.br),
+          bottomRight: Radius.circular(12.br),
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  /// The row's lift: on paper a faint divider edge and a tight shadow around
+  /// the rounded card; dark stands on its tone, unwrapped.
+  static Widget lift(BuildContext context, {required Widget child}) {
+    if (!context.isLightTheme) return child;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12.br),
+        border: Border.all(
+          color: context.colors.divider.withValues(alpha: 0.5),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: context.colors.shadow,
+            blurRadius: 10,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12.br),
+        child: child,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trailing = end;
+    return lift(
+      context,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          playerStrip(
+            context,
+            child: Row(
+              children: [
+                Expanded(flex: startFlex, child: start),
+                if (trailing != null)
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: trailing,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          footerStrip(
+            context,
+            child: Center(child: footer ?? const SizedBox.shrink()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GameCardContent extends ConsumerWidget {
+  const _GameCardContent({
+    required this.matchComparison,
+    this.showClock = true,
+    this.allowStockfishFallback = true,
+    this.footerDetail,
+  });
+
+  final MatchWithComparison matchComparison;
+  final bool showClock;
+  final bool allowStockfishFallback;
+  final String? footerDetail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      children: [
+        _TopSection(
+          matchComparison: matchComparison,
+          allowStockfishFallback: allowStockfishFallback,
+        ),
+        _BottomSection(
+          matchComparison: matchComparison,
+          showClock: showClock,
+          footerDetail: footerDetail,
+        ),
+      ],
+    );
+  }
+}
+
+/// Public wrapper for GameCardContent to be used in other screens
+class GamesTourGameCardBody extends ConsumerWidget {
+  const GamesTourGameCardBody({
+    required this.matchComparison,
+    this.eventName,
+    this.showClock = true,
+    this.allowStockfishFallback = true,
+    super.key,
+  });
+
+  final MatchWithComparison matchComparison;
+  final String? eventName;
+  final bool showClock;
+  final bool allowStockfishFallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Event name header (only shown when eventName is provided)
+        if (eventName != null && eventName!.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+            decoration: BoxDecoration(
+              color: context.colors.surfaceRecessed,
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(12.br),
+                topRight: Radius.circular(12.br),
+              ),
+            ),
+            child: Text(
+              eventName!,
+              style: AppTypography.textXsMedium.copyWith(
+                color: context.colors.textPrimary.withValues(alpha: 0.7),
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        // Main card content with adjusted corners
+        ClipRRect(
+          borderRadius: BorderRadius.only(
+            topLeft: Radius.circular(
+              eventName != null && eventName!.isNotEmpty ? 0 : 12.br,
+            ),
+            topRight: Radius.circular(
+              eventName != null && eventName!.isNotEmpty ? 0 : 12.br,
+            ),
+            bottomLeft: Radius.circular(12.br),
+            bottomRight: Radius.circular(12.br),
+          ),
+          child: _GameCardContent(
+            matchComparison: matchComparison,
+            showClock: showClock,
+            allowStockfishFallback: allowStockfishFallback,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TopSection extends ConsumerWidget {
+  const _TopSection({
+    required this.matchComparison,
+    required this.allowStockfishFallback,
+  });
+
+  final MatchWithComparison matchComparison;
+  final bool allowStockfishFallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final orderedPlayers = teamOrderedPlayers(matchComparison);
+    final player1 = orderedPlayers.teamOne;
+    final player2 = orderedPlayers.teamTwo;
+    // Light theme: use a flat white surface card for the chip strip and let
+    // the divider separate it from the bottom row. Dark theme keeps the
+    // historical translucent-text-as-bg trick that the user signed off on.
+    return GameCardFrame.playerStrip(
+      context,
+      child: Row(
+        children: [
+          Expanded(child: _GamesRound(player: player1)),
+          Expanded(
+            child: _CenterContent(
+              matchWithComparison: matchComparison,
+              allowStockfishFallback: allowStockfishFallback,
+            ),
+          ),
+          Expanded(child: _GamesRound(player: player2)),
+        ],
+      ),
+    );
+  }
+}
+
+class _CenterContent extends ConsumerWidget {
+  const _CenterContent({
+    required this.matchWithComparison,
+    required this.allowStockfishFallback,
+  });
+
+  final MatchWithComparison matchWithComparison;
+  final bool allowStockfishFallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Use effectiveGameStatus to handle DB update lag
+    final effectiveStatus = matchWithComparison.game.effectiveGameStatus;
+
+    // Check if engine gauge is enabled in settings
+    final showEngineGauge = ref.watch(
+      engineSettingsProviderNew.select(
+        (state) => state.valueOrNull?.shouldShowEngineGaugeInGrid ?? true,
+      ),
+    );
+
+    // Status text sits on the chip strip — light theme = white surface so we
+    // need a dark ink, dark theme = translucent-light bg so the original
+    // kBlackColor / surface tokens read fine.
+    final isLight = context.isLightTheme;
+    // .select() narrows this card's rebuilds to the one derived flag it needs:
+    // it no longer rebuilds when unrelated fields of EventNoSpoilersState churn.
+    // (Riverpod best practice — minimize rebuild surface on a widget that
+    // renders in every game-card list, including deep navigation stacks.)
+    //
+    // Only broadcast games consult it: archive sources (gamebase, TWIC, saved)
+    // put an event *name* in tourId, which never matches a stored key, so the
+    // read only cost a sqlite hit per distinct event and left the result blank
+    // for a frame before popping in.
+    final hideSpoilers =
+        matchWithComparison.game.source == GameSource.supabase &&
+        ref.watch(
+          eventNoSpoilersProvider(
+            matchWithComparison.game.tourId,
+          ).select((state) => state.isLoading || state.enabled),
+        );
+
+    // If game is not ongoing, show result text unless this event is spoiler-free.
+    if (effectiveStatus != GameStatus.ongoing) {
+      // The effective status, as printed below: a game that has just lost on
+      // the clock is finished here before the database says so.
+      if (hideSpoilers && effectiveStatus.isFinished) {
+        return const SizedBox.shrink();
+      }
+      return Center(
+        child: StatusText(
+          status: _displayTextSupporter(matchWithComparison),
+          color: isLight ? context.colors.textPrimary : kBlackColor,
+        ),
+      );
+    }
+
+    // If game hasn't started yet, show "VS" instead of eval bar
+    if (!matchWithComparison.game.hasStarted) {
+      return Center(
+        child: StatusText(
+          status: 'VS',
+          color:
+              isLight ? context.colors.textSecondary : context.colors.surface,
+        ),
+      );
+    }
+
+    // No Spoilers also hides live evaluation. Keep a neutral live-state marker
+    // so the card still communicates that moves and clocks are updating.
+    if (hideSpoilers) {
+      return Center(child: StatusText(status: 'LIVE', color: context.colors.accentText));
+    }
+
+    // A stored unfinished PGN is a recorded position, not a live broadcast.
+    if (!showEngineGauge) {
+      return Center(
+        child: StatusText(
+          status: matchWithComparison.game.source == GameSource.supabase
+              ? 'LIVE'
+              : '*',
+          color: context.colors.accentText,
+        ),
+      );
+    }
+
+    // Show the eval progress bar
+    return Center(
+      child:
+          matchWithComparison.comparison == MatchComparison.sameOrder
+              ? ChessProgressBar(
+                gamesTourModel: matchWithComparison.game,
+                allowStockfishFallback: allowStockfishFallback,
+              )
+              : ChessProgressBar.reversedMode(
+                gamesTourModel: matchWithComparison.game,
+                allowStockfishFallback: allowStockfishFallback,
+              ),
+    );
+  }
+}
+
+class _BottomSection extends ConsumerWidget {
+  const _BottomSection({
+    required this.matchComparison,
+    this.showClock = true,
+    this.footerDetail,
+  });
+
+  final MatchWithComparison matchComparison;
+  final bool showClock;
+  final String? footerDetail;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lastMoveWidget = Expanded(
+      child: _LastMoveNotation(
+        lastMove: matchComparison.game.lastMove,
+        fen: matchComparison.game.fen,
+      ),
+    );
+
+    final game = matchComparison.game;
+    final storedWithoutClocks =
+        game.source != GameSource.supabase &&
+        game.whiteClockSeconds == null &&
+        game.blackClockSeconds == null &&
+        game.whiteClockCentiseconds == 0 &&
+        game.blackClockCentiseconds == 0;
+    // A stored game may have real moves but no recorded clocks. Its move
+    // notation remains useful; placeholder timers do not.
+    if (!showClock || !game.hasStarted || storedWithoutClocks) {
+      final detail = footerDetail?.trim() ?? '';
+      final hasNotation =
+          formatGameCardLastMoveNotation(
+            lastMove: matchComparison.game.lastMove,
+            fen: matchComparison.game.fen,
+          )?.isNotEmpty ??
+          false;
+      return GameCardFrame.footerStrip(
+        context,
+        child: Row(
+          children: [
+            if (!hasNotation && detail.isNotEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    detail,
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+            else
+              lastMoveWidget,
+          ],
+        ),
+      );
+    }
+
+    return GameCardFrame.footerStrip(
+      context,
+      child: Row(
+        children:
+            matchComparison.comparison == MatchComparison.sameOrder
+                ? [
+                  SizedBox(
+                    width: 60.w, // Fixed width for clock
+                    child: _TimerWidget(
+                      turn: matchComparison.game.activePlayer == Side.white,
+                      time: matchComparison.game.whiteTimeDisplay,
+                      gamesTourModel: matchComparison.game,
+                      isWhitePlayer: true,
+                    ),
+                  ),
+                  lastMoveWidget,
+                  SizedBox(
+                    width: 60.w, // Fixed width for clock
+                    child: _TimerWidget(
+                      turn: matchComparison.game.activePlayer == Side.black,
+                      time: matchComparison.game.blackTimeDisplay,
+                      gamesTourModel: matchComparison.game,
+                      isWhitePlayer: false,
+                    ),
+                  ),
+                ]
+                : [
+                  SizedBox(
+                    width: 60.w, // Fixed width for clock
+                    child: _TimerWidget(
+                      turn: matchComparison.game.activePlayer == Side.black,
+                      time: matchComparison.game.blackTimeDisplay,
+                      gamesTourModel: matchComparison.game,
+                      isWhitePlayer: false,
+                    ),
+                  ),
+                  lastMoveWidget,
+                  SizedBox(
+                    width: 60.w, // Fixed width for clock
+                    child: _TimerWidget(
+                      turn: matchComparison.game.activePlayer == Side.white,
+                      time: matchComparison.game.whiteTimeDisplay,
+                      gamesTourModel: matchComparison.game,
+                      isWhitePlayer: true,
+                    ),
+                  ),
+                ],
+      ),
+    );
+  }
+}
+
+class _GamesRound extends ConsumerWidget {
+  const _GamesRound({required this.player});
+
+  final PlayerCard player;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final federationForFlag =
+        player.countryCode.trim().isNotEmpty
+            ? player.countryCode
+            : player.federation;
+
+    // Light theme: chip strip is a white surface, so name uses textPrimary
+    // and rating uses textSecondary for hierarchy. Dark theme: chip strip is
+    // a translucent-light bg, original kBlackColor / surface tokens read OK.
+    final isLight = context.isLightTheme;
+    final nameColor = isLight ? context.colors.textPrimary : kBlackColor;
+    final ratingColor =
+        isLight ? context.colors.textSecondary : context.colors.surface;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          ref.read(stringUtilsProvider).getTrimmedString(player.name),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.textXsMedium.copyWith(color: nameColor),
+        ),
+        Row(
+          children: [
+            BackfilledFederationFlag(
+              federation: federationForFlag,
+              fideId: player.fideId,
+              height: 12.h,
+              width: 16.w,
+              borderRadius: BorderRadius.circular(2.br),
+            ),
+            SizedBox(width: 4.w),
+            Flexible(
+              child: Text(
+                [
+                  if (player.title.trim().isNotEmpty) player.title.trim(),
+                  if (player.rating > 0) '${player.rating}',
+                ].join(' '),
+                style: AppTypography.textXsMedium.copyWith(color: ratingColor),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class StatusText extends StatelessWidget {
+  const StatusText({required this.status, this.color = kBlackColor, super.key});
+
+  final String status;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      status,
+      textAlign: TextAlign.center,
+      style: AppTypography.textXsMedium.copyWith(color: color),
+    );
+  }
+}
+
+class _TimerWidget extends StatelessWidget {
+  const _TimerWidget({
+    required this.turn,
+    required this.time,
+    required this.gamesTourModel,
+    required this.isWhitePlayer,
+  });
+
+  final bool turn;
+  final String time;
+  final GamesTourModel gamesTourModel;
+  final bool isWhitePlayer;
+
+  @override
+  Widget build(BuildContext context) {
+    // Use effectiveGameStatus to detect if game is actually finished
+    final effectiveStatus = gamesTourModel.effectiveGameStatus;
+    final isGameFinished = effectiveStatus.isFinished;
+
+    final isClockRunning =
+        gamesTourModel.source == GameSource.supabase &&
+        !isGameFinished &&
+        gamesTourModel.gameStatus.isOngoing &&
+        gamesTourModel.lastMoveTime != null &&
+        gamesTourModel.activePlayer != null &&
+        ((isWhitePlayer && gamesTourModel.activePlayer == Side.white) ||
+            (!isWhitePlayer && gamesTourModel.activePlayer == Side.black));
+    final shouldHighlightClock = turn && isClockRunning;
+
+    final clockCentiseconds =
+        isWhitePlayer
+            ? gamesTourModel.whiteClockCentiseconds
+            : gamesTourModel.blackClockCentiseconds;
+
+    final clockSeconds =
+        isWhitePlayer
+            ? gamesTourModel.whiteClockSeconds
+            : gamesTourModel.blackClockSeconds;
+
+    if (gamesTourModel.source != GameSource.supabase &&
+        clockSeconds == null &&
+        clockCentiseconds == 0) {
+      return const SizedBox.shrink();
+    }
+
+    return Center(
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+        decoration: BoxDecoration(
+          color:
+              shouldHighlightClock
+                  ? kPrimaryColor.withValues(alpha: 0.1)
+                  : Colors.transparent,
+          borderRadius: BorderRadius.circular(4.br),
+          border:
+              shouldHighlightClock
+                  ? Border.all(
+                    color: context.colors.accentText.withValues(alpha: 0.4),
+                    width: 0.7,
+                  )
+                  : null,
+        ),
+        child: FittedBox(
+          // Clock box is fixed-width; scale down instead of clipping digits
+          // off both ends (e.g. "1:07:32" rendering as "1:07:3").
+          fit: BoxFit.scaleDown,
+          child: AtomicCountdownText(
+            clockSeconds:
+                clockSeconds, // Primary source: time in seconds from last_clock fields
+            clockCentiseconds:
+                clockCentiseconds, // Fallback source: raw database clock
+            lastMoveTime: gamesTourModel.lastMoveTime,
+            isActive:
+                isClockRunning, // Clock frozen if game is effectively finished
+            style: AppTypography.textXsMedium.copyWith(
+              color:
+                  isGameFinished
+                      ? context.colors.textPrimary
+                      : (shouldHighlightClock
+                          ? context.colors.accentText
+                          : context.colors.textPrimaryMuted),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LastMoveNotation extends StatelessWidget {
+  const _LastMoveNotation({required this.lastMove, required this.fen});
+
+  final String? lastMove;
+  final String? fen;
+  static final RegExp _uciMovePattern = RegExp(
+    r'^[a-h][1-8][a-h][1-8][qrbn]?$',
+  );
+
+  /// Extracts move number and side from FEN
+  /// Returns (moveNumber, wasWhiteMove) or null if parsing fails
+  (int, bool)? _getMoveInfo() {
+    if (fen == null || fen!.isEmpty) return null;
+
+    try {
+      final parts = fen!.split(' ');
+      if (parts.length < 6) return null;
+
+      final sideToMove = parts[1]; // 'w' or 'b'
+      final fullmoveNumber = int.tryParse(parts[5]);
+
+      if (fullmoveNumber == null) return null;
+
+      // If it's black's turn, white just moved (use fullmove number)
+      // If it's white's turn, black just moved (use fullmove - 1)
+      if (sideToMove == 'b') {
+        return (fullmoveNumber, true); // White just moved
+      } else {
+        return (fullmoveNumber - 1, false); // Black just moved
+      }
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /// Converts UCI move (like "b8e8") to SAN notation (like "Re8", "Nf3", etc.)
+  String? _convertUciToSan() {
+    final uci = lastMove?.trim().toLowerCase();
+    if (uci == null || uci.isEmpty) {
+      return null;
+    }
+
+    if (!_uciMovePattern.hasMatch(uci)) return null;
+
+    if (uci.length < 4) return null;
+
+    final fromSquare = uci.substring(0, 2);
+    final toSquare = uci.substring(2, 4);
+    final promotion = uci.length == 5 ? uci[4] : null;
+    final castlingSan = _castlingSan(fromSquare, toSquare);
+
+    // If FEN is not available, at least show the destination square
+    if (fen == null || fen!.isEmpty) return castlingSan ?? toSquare;
+
+    try {
+      // Parse the current FEN (position AFTER the move)
+      final currentSetup = Setup.parseFen(fen!);
+      final currentPosition = Chess.fromSetup(currentSetup);
+
+      if (castlingSan != null) {
+        return _withCheckSuffix(castlingSan, currentPosition);
+      }
+
+      // Parse destination square using dartchess
+      final move = Move.parse(uci);
+      if (move == null) {
+        // If Move.parse fails, just return destination square
+        return toSquare;
+      }
+
+      // Get the piece at the destination square in current position
+      final destSquare = move.to;
+      final piece = currentPosition.board.pieceAt(destSquare);
+
+      if (piece == null) {
+        // Move might have been a capture, just return destination
+        return toSquare;
+      }
+
+      // Format the move based on piece type
+      final pieceSymbol = _getPieceSymbol(piece.role);
+      final moveStr = StringBuffer();
+
+      // Add piece symbol (except for pawns)
+      if (piece.role != Role.pawn) {
+        moveStr.write(pieceSymbol);
+      }
+
+      // For pawn captures, include the file
+      if (piece.role == Role.pawn && fromSquare[0] != toSquare[0]) {
+        moveStr.write(fromSquare[0]); // from file letter
+        moveStr.write('x');
+      }
+
+      // Add destination square
+      moveStr.write(toSquare);
+
+      // Add promotion piece if any
+      if (promotion != null) {
+        moveStr.write('=');
+        moveStr.write(promotion.toUpperCase());
+      }
+
+      // Add check/checkmate symbols if needed
+      if (currentPosition.isCheckmate) {
+        moveStr.write('#');
+      } else if (currentPosition.isCheck) {
+        moveStr.write('+');
+      }
+
+      return moveStr.toString();
+    } catch (e) {
+      // If conversion fails, at least return the destination square
+      return castlingSan ?? toSquare;
+    }
+  }
+
+  String? _castlingSan(String fromSquare, String toSquare) {
+    final rank = switch (fromSquare) {
+      'e1' => '1',
+      'e8' => '8',
+      _ => null,
+    };
+    if (rank == null) return null;
+
+    if (toSquare == 'g$rank' || toSquare == 'h$rank') return 'O-O';
+    if (toSquare == 'c$rank' || toSquare == 'a$rank') return 'O-O-O';
+    return null;
+  }
+
+  String _withCheckSuffix(String san, Position position) {
+    if (position.isCheckmate) return '$san#';
+    if (position.isCheck) return '$san+';
+    return san;
+  }
+
+  String _getPieceSymbol(Role role) {
+    switch (role) {
+      case Role.king:
+        return 'K';
+      case Role.queen:
+        return 'Q';
+      case Role.rook:
+        return 'R';
+      case Role.bishop:
+        return 'B';
+      case Role.knight:
+        return 'N';
+      case Role.pawn:
+        return '';
+    }
+  }
+
+  /// Formats the move with move number (e.g., "49.Ba3" or "49...Ba3")
+  String _formatMoveWithNumber(String move) {
+    final moveInfo = _getMoveInfo();
+    if (moveInfo == null) return move;
+
+    final (moveNumber, wasWhiteMove) = moveInfo;
+    if (moveNumber <= 0) return move;
+
+    if (wasWhiteMove) {
+      return '$moveNumber.$move';
+    } else {
+      return '$moveNumber...$move';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final displayText = formatGameCardLastMoveNotation(
+      lastMove: lastMove,
+      fen: fen,
+    );
+
+    if (displayText == null || displayText.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Center(
+      child: Text(
+        displayText,
+        style: AppTypography.textXsMedium.copyWith(
+          color: context.colors.textPrimary,
+        ),
+        textAlign: TextAlign.center,
+        overflow: TextOverflow.ellipsis,
+        maxLines: 1,
+      ),
+    );
+  }
+}
+
+// Bounded memo cache. The displayed notation is a PURE function of
+// (lastMove, fen), so we cache it to keep the expensive FEN parse
+// (Setup.parseFen + Chess.fromSetup) off the scroll path — it would otherwise
+// run for every visible card on every rebuild/scroll frame.
+final Map<String, String?> _lastMoveNotationCache = <String, String?>{};
+const int _lastMoveNotationCacheCap = 4096;
+
+String? formatGameCardLastMoveNotation({
+  required String? lastMove,
+  required String? fen,
+}) {
+  final cacheKey = '${lastMove ?? ''}|${fen ?? ''}';
+  final cached = _lastMoveNotationCache[cacheKey];
+  if (cached != null || _lastMoveNotationCache.containsKey(cacheKey)) {
+    return cached;
+  }
+
+  final notation = _LastMoveNotation(lastMove: lastMove, fen: fen);
+  final moveNotation = notation._convertUciToSan() ?? lastMove;
+  final String? result =
+      (moveNotation == null || moveNotation.isEmpty)
+          ? null
+          : notation._formatMoveWithNumber(moveNotation);
+
+  // Cheap FIFO eviction keeps the cache bounded across long live sessions.
+  if (_lastMoveNotationCache.length >= _lastMoveNotationCacheCap) {
+    _lastMoveNotationCache.remove(_lastMoveNotationCache.keys.first);
+  }
+  _lastMoveNotationCache[cacheKey] = result;
+  return result;
+}
+
+String _displayTextSupporter(MatchWithComparison game) {
+  // Use effectiveGameStatus to show correct result even if DB hasn't updated
+  final effectiveStatus = game.game.effectiveGameStatus;
+
+  if (game.comparison == MatchComparison.sameOrder) {
+    switch (effectiveStatus) {
+      case GameStatus.whiteWins:
+        return '1–0';
+      case GameStatus.blackWins:
+        return '0–1';
+      case GameStatus.draw:
+        return '½–½';
+      case GameStatus.ongoing:
+        return '*';
+      case GameStatus.unknown:
+        return '';
+    }
+  } else {
+    switch (effectiveStatus) {
+      case GameStatus.whiteWins:
+        return '0–1';
+      case GameStatus.blackWins:
+        return '1–0';
+      case GameStatus.draw:
+        return '½–½';
+      case GameStatus.ongoing:
+        return '*';
+      case GameStatus.unknown:
+        return '';
+    }
+  }
+}
+
+/// Motor-powered popup wrapper for smooth spring animations

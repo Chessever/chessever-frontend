@@ -1,0 +1,2542 @@
+openapi: 3.1.0
+info:
+  title: Chess Database API
+  description: API for querying chess game positions and player data
+  version: 1.1.0
+
+servers:
+  - url: http://localhost:3232
+    description: Development server
+  - url: https://service.chessever.com
+    description: Production server
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  /api/game-position/aggregates:
+    get:
+      summary: Get move aggregates for a position
+      description: |
+        Returns aggregated statistics for all moves played from a given FEN position.
+        For each move, returns win/draw/loss counts, total games, and the most recent game date.
+        If only one game exists for a move, includes the gameId.
+
+        **Coverage:** This GET endpoint uses the pre-indexed `game_position` table (opening window).
+        For deeper exploration (beyond the indexed window), use `POST /api/game-position/aggregates/query`
+        and include the explored move list.
+      operationId: getPositionAggregates
+      tags:
+        - Game Position
+      parameters:
+        - name: fen
+          in: query
+          required: true
+          description: |
+            FEN string representing the chess position.
+            The halfmove clock and fullmove number (last two FEN fields) are ignored for matching.
+          schema:
+            type: string
+          example: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        - name: playerId
+          in: query
+          required: false
+          description: Filter by player UUID
+          schema:
+            type: string
+            format: uuid
+        - name: timeControl
+          in: query
+          required: false
+          description: |
+            Filter games by their classified time control category.
+            Classification is based on the PGN TimeControl header when available,
+            with fallback to event-name heuristics for common TWIC events.
+          schema:
+            type: string
+            enum:
+              - CLASSICAL
+              - RAPID
+              - BLITZ
+        - name: minRating
+          in: query
+          required: false
+          description: |
+            Minimum rating filter (player to move at this position).
+            Aggregates use 100-point rating buckets, so precision is ±99.
+          schema:
+            type: integer
+            minimum: 1
+        - name: maxRating
+          in: query
+          required: false
+          description: |
+            Maximum rating filter (player to move at this position).
+            Aggregates use 100-point rating buckets, so precision is ±99.
+          schema:
+            type: integer
+            minimum: 1
+        - name: color
+          in: query
+          required: false
+          description: Filter by the player's color at this position
+          schema:
+            type: string
+            enum: [white, black]
+        - name: result
+          in: query
+          required: false
+          description: Filter by game result (W, B, D)
+          schema:
+            type: string
+            enum: [W, B, D]
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Successful response with move aggregates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    type: object
+                    properties:
+                      moves:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/MoveAggregate"
+              example:
+                status: success
+                data:
+                  moves:
+                    - uci: "e2e4"
+                      white: 150
+                      black: 120
+                      draws: 80
+                      total: 350
+                      lastPlayed: "2025-12-18T00:00:00.000Z"
+                    - uci: "d2d4"
+                      white: 140
+                      black: 130
+                      draws: 90
+                      total: 360
+                      lastPlayed: "2026-01-09T00:00:00.000Z"
+                      gameId: "550e8400-e29b-41d4-a716-446655440000"
+        "400":
+          description: Invalid request (e.g., invalid FEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/game-position/aggregates/query:
+    post:
+      summary: Query move aggregates (supports deep lines)
+      description: |
+        Returns aggregated statistics for all moves played from a given FEN position.
+        Same response shape as `GET /api/game-position/aggregates`.
+
+        This endpoint supports deep exploration by accepting the explored move list (`moves`).
+        When the position is beyond the indexed opening window, the server computes aggregates
+        from the stored move lists in `game.data` using a precomputed key for the first 21 moves,
+        and caches results in Redis.
+      operationId: postPositionAggregatesQuery
+      tags:
+        - Game Position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PositionAggregatesQueryRequest"
+      responses:
+        "200":
+          description: Successful response with move aggregates
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    type: object
+                    properties:
+                      moves:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/MoveAggregate"
+        "400":
+          description: Invalid request (e.g., invalid FEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/game-position/games:
+    get:
+      summary: List games for a position
+      description: |
+        Returns a paginated list of games where the given position occurred.
+        If `uci` is provided, only returns games where that move was played from
+        the position.
+
+        This endpoint is intended for Opening Explorer UI previews and avoids
+        expensive `COUNT(*)` queries by relying on `hasMore` pagination.
+
+        **Coverage:** Position data is indexed for the first 21 plies (~10-11 full moves) of each game.
+        For deeper exploration, use `POST /api/game-position/games/query` and provide
+        the explored `moves` line in UCI notation.
+
+        Pass `notationPlies` (1–20) to include a UCI continuation slice per row, starting from the queried position. Off by default.
+      operationId: getPositionGames
+      tags:
+        - Game Position
+      parameters:
+        - name: fen
+          in: query
+          required: true
+          description: |
+            FEN string representing the chess position.
+            The halfmove clock and fullmove number (last two FEN fields) are ignored for matching.
+          schema:
+            type: string
+          example: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        - name: uci
+          in: query
+          required: false
+          description: Filter by next move in UCI notation (e.g. "e2e4", "e7e8q")
+          schema:
+            type: string
+            pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          example: "e2e4"
+        - name: playerId
+          in: query
+          required: false
+          description: Filter by player UUID (matches the player who played the move from this position)
+          schema:
+            type: string
+            format: uuid
+        - name: timeControl
+          in: query
+          required: false
+          description: Filter by time control
+          schema:
+            type: string
+            enum:
+              - CLASSICAL
+              - RAPID
+              - BLITZ
+        - name: minRating
+          in: query
+          required: false
+          description: Minimum player rating filter
+          schema:
+            type: integer
+            minimum: 1
+        - name: maxRating
+          in: query
+          required: false
+          description: Maximum player rating filter
+          schema:
+            type: integer
+            minimum: 1
+        - name: color
+          in: query
+          required: false
+          description: Filter by the player's color at this position
+          schema:
+            type: string
+            enum: [white, black]
+        - name: result
+          in: query
+          required: false
+          description: Filter by game result (W, B, D)
+          schema:
+            type: string
+            enum: [W, B, D]
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games
+          schema:
+            type: boolean
+        - name: sortBy
+          in: query
+          required: false
+          description: Field to sort by (e.g. avgElo, whiteElo, blackElo, date)
+          schema:
+            type: string
+        - name: sortDirection
+          in: query
+          required: false
+          description: Sort direction (asc or desc)
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: pageNumber
+          in: query
+          required: false
+          description: Page number (0-indexed)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          description: Number of results per page (max 50)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: notationPlies
+          in: query
+          required: false
+          description: |
+            Number of plies of continuation to include per row, in UCI notation, starting
+            from the queried position (exclusive of the move that reached it). `0` (default)
+            disables the field. Values above 20 are clamped to 20.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 20
+            default: 0
+      responses:
+        "200":
+          description: Successful response with games
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PositionGamesResponse"
+        "400":
+          description: Invalid request (e.g., invalid FEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/game-position/games/query:
+    post:
+      summary: Query games for a position (supports deep lines)
+      description: |
+        Returns a paginated list of games where the given position occurred.
+        Same response shape as `GET /api/game-position/games`.
+
+        This endpoint supports deep exploration by accepting the explored move list (`moves`).
+        When the position is beyond the indexed opening window, the server uses the first
+        21 plies as a key and validates the rest of the line from stored game move lists.
+
+        Pass `notationPlies` (1–20) to include a UCI continuation slice per row, starting from the queried position. Off by default.
+      operationId: postPositionGamesQuery
+      tags:
+        - Game Position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PositionGamesQueryRequest"
+      responses:
+        "200":
+          description: Successful response with games
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PositionGamesResponse"
+        "400":
+          description: Invalid request (e.g., invalid FEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/game-position/fen/games:
+    get:
+      summary: List games by FEN position
+      description: |
+        Returns a paginated list of games where the given FEN position occurred,
+        regardless of the move order used to reach it.
+
+        Matching uses the position-relevant FEN fields only: board, side to move,
+        castling rights, and en-passant square. The halfmove clock and fullmove
+        number are ignored.
+
+        **Coverage:** Uses the existing indexed position data, currently through
+        the 150-ply opening/deep-position window.
+
+        Supports the same filter and sort surface as `GET /api/game-position/games`,
+        with the exception of the explorer's `moves` parameter (the FEN is the
+        lookup key directly here). For multi-key sort, use
+        `POST /api/game-position/fen/games/query`.
+
+        Pass `notationPlies` (1–20) to include a UCI continuation slice per row, starting from the queried position. Off by default.
+      operationId: getFenPositionGames
+      tags:
+        - Game Position
+      parameters:
+        - name: fen
+          in: query
+          required: true
+          description: FEN string representing the position. Four-field and six-field FEN inputs are accepted.
+          schema:
+            type: string
+          example: "r1bq1rk1/p1p2ppp/1p2p3/b7/Q1Pn4/B1N3P1/P2P1PBP/R4RK1 w - - 0 14"
+        - name: uci
+          in: query
+          required: false
+          description: |
+            Filter to games where the next move played from this position equals this UCI move
+            (e.g. `e2e4`, `e7e8q`). Lowercase.
+          schema:
+            type: string
+            pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          example: "e2e4"
+        - name: playerId
+          in: query
+          required: false
+          description: Filter by player UUID (player who reached this position in the game)
+          schema:
+            type: string
+            format: uuid
+        - name: timeControl
+          in: query
+          required: false
+          description: Filter by time control
+          schema:
+            type: string
+            enum:
+              - CLASSICAL
+              - RAPID
+              - BLITZ
+        - name: minRating
+          in: query
+          required: false
+          description: Minimum average rating (mean of white and black Elo)
+          schema:
+            type: integer
+            minimum: 1
+        - name: maxRating
+          in: query
+          required: false
+          description: Maximum average rating (mean of white and black Elo)
+          schema:
+            type: integer
+            minimum: 1
+        - name: yearFrom
+          in: query
+          required: false
+          description: Inclusive lower bound on game year
+          schema:
+            type: integer
+        - name: yearTo
+          in: query
+          required: false
+          description: Inclusive upper bound on game year
+          schema:
+            type: integer
+        - name: color
+          in: query
+          required: false
+          description: When combined with `playerId`, restrict to games where that player had this color
+          schema:
+            type: string
+            enum: [white, black]
+        - name: result
+          in: query
+          required: false
+          description: Filter by game result (W=White wins, B=Black wins, D=Draw)
+          schema:
+            type: string
+            enum: [W, B, D]
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games (Online games have "INT" in their Site tag)
+          schema:
+            type: boolean
+        - name: sortBy
+          in: query
+          required: false
+          description: |
+            Field to sort by. Allowed values include `id`, `date`, `eco`, `opening`, `variation`,
+            `event`, `site`, `whiteName`, `blackName`, `whiteTitle`, `blackTitle`, `whiteFideId`,
+            `blackFideId`, `whiteElo`, `blackElo`, `whiteFed`, `blackFed`, `whitePlayerId`,
+            `blackPlayerId`, `timeControl`, `result`, `avgElo`. Default sort is `date DESC, id DESC`.
+          schema:
+            type: string
+        - name: sortDirection
+          in: query
+          required: false
+          description: Sort direction (asc or desc). Default `desc`.
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: pageNumber
+          in: query
+          required: false
+          description: Page number (0-indexed)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          description: Number of results per page (max 50)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 20
+        - name: notationPlies
+          in: query
+          required: false
+          description: |
+            Number of plies of continuation to include per row, in UCI notation, starting
+            from the queried position (exclusive of the move that reached it). `0` (default)
+            disables the field. Values above 20 are clamped to 20.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 20
+            default: 0
+      responses:
+        "200":
+          description: Successful response with games
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PositionGamesResponse"
+        "400":
+          description: Invalid request (e.g., invalid FEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/game-position/fen/games/query:
+    post:
+      summary: Query games by FEN position (multi-key sort)
+      description: |
+        Returns a paginated list of games where the given FEN position occurred,
+        regardless of the move order used to reach it. Same response shape as
+        `GET /api/game-position/fen/games`.
+
+        Use this endpoint when you need multi-key sort via `orderBy`. Filter
+        semantics are identical to the GET variant.
+
+        Pass `notationPlies` (1–20) to include a UCI continuation slice per row, starting from the queried position. Off by default.
+      operationId: postFenPositionGamesQuery
+      tags:
+        - Game Position
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FenPositionGamesQueryRequest"
+      responses:
+        "200":
+          description: Successful response with games
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PositionGamesResponse"
+        "400":
+          description: Invalid request (e.g., invalid FEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/search:
+    get:
+      summary: Global Search
+      description: |
+        Search across players and games.
+
+        Supports fielded tokens in `q` for game search. **All tokens are combined with AND logic.**
+
+        **Available tokens:**
+        - `eco:C45` - ECO opening code
+        - `opening:"Sicilian Defense"` - Opening name
+        - `variation:"Najdorf"` - Opening variation
+        - `event:"Wijk aan Zee"` - Tournament/event name
+        - `site:"London"` - Venue/location
+        - `player:Carlsen` - Player on either side (**repeatable for AND logic**)
+        - `white:"Kasparov, Garry"` - White player only
+        - `black:Karpov` - Black player only
+        - `country:"Turkiye"` - Player federation (uses FIDE country names)
+
+        **Multi-player search (AND logic):**
+        - `player:Carlsen player:Caruana` - Games where both players appear (head-to-head)
+        - `player:Nakamura player:Carlsen` - Games between Nakamura and Carlsen
+
+        **Combined queries:**
+        - `event:London player:Eljanov` - Eljanov's games at London events
+        - `opening:Sicilian country:Russia` - Sicilian games by Russian players
+        - `mustafa country:Turkiye` - Turkish players named "Mustafa"
+
+        **Country name notes:**
+        Use FIDE country names, not ISO codes. Examples:
+        - `Turkiye` (not `Turkey` or `TUR`)
+        - `United States of America` or `United` (not `USA`)
+      operationId: globalSearch
+      tags:
+        - Search
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: |
+            Search query string.
+
+            Note: clients may send `*` to represent an "empty query" while still applying filters
+            (e.g. `timeControl`, `result`, `yearFrom/yearTo`, `ratingFrom/ratingTo`).
+          schema:
+            type: string
+        - name: resources
+          in: query
+          required: false
+          description: Limit results to specific resource types
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              enum: [player, game]
+        - name: result
+          in: query
+          required: false
+          description: Filter games by result (accepts `1-0`, `0-1`, `1/2-1/2`, `½-½` or `W/B/D`)
+          schema:
+            type: string
+        - name: color
+          in: query
+          required: false
+          description: |
+            Color filter used for rating filters (and typical UI usage where you're filtering games of a player by side).
+            Values: `all`, `white`, `black`.
+          schema:
+            type: string
+            enum: [all, white, black]
+            default: all
+        - name: timeControl
+          in: query
+          required: false
+          description: Filter games by time control
+          schema:
+            type: string
+            enum: [CLASSICAL, RAPID, BLITZ]
+        - name: yearFrom
+          in: query
+          required: false
+          description: Minimum game year (inclusive)
+          schema:
+            type: integer
+        - name: yearTo
+          in: query
+          required: false
+          description: Maximum game year (inclusive)
+          schema:
+            type: integer
+        - name: ratingFrom
+          in: query
+          required: false
+          description: Minimum Elo (inclusive)
+          schema:
+            type: integer
+        - name: ratingTo
+          in: query
+          required: false
+          description: Maximum Elo (inclusive)
+          schema:
+            type: integer
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games (Online games have "INT" in their Site tag)
+          schema:
+            type: boolean
+        - name: pageNumber
+          in: query
+          description: Page number
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalSearchResponse"
+
+  /api/search/events:
+    get:
+      summary: Search Aggregated Events
+      description: |
+        Returns aggregated TWIC events for the same query/filter semantics used by `GET /api/search` game search.
+
+        Fielded query tokens in `q` are supported (`event:`, `player:`, `white:`, `black:`, `opening:`, `site:`, etc).
+        Response is grouped by event and optimized for "top event chips/cards" UX.
+      operationId: searchEvents
+      tags:
+        - Search
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: |
+            Search query string.
+
+            Supports the same fielded token syntax as `GET /api/search`.
+            Use `*` (or omit) to fetch events with only structured filters.
+          schema:
+            type: string
+            default: "*"
+        - name: result
+          in: query
+          required: false
+          description: Filter games by result (accepts `1-0`, `0-1`, `1/2-1/2`, `½-½` or `W/B/D`)
+          schema:
+            type: string
+        - name: color
+          in: query
+          required: false
+          description: |
+            Color filter used for rating filters.
+            Values: `all`, `white`, `black`.
+          schema:
+            type: string
+            enum: [all, white, black]
+            default: all
+        - name: timeControl
+          in: query
+          required: false
+          description: Filter games by time control
+          schema:
+            type: string
+            enum: [CLASSICAL, RAPID, BLITZ]
+        - name: yearFrom
+          in: query
+          required: false
+          description: Minimum game year (inclusive)
+          schema:
+            type: integer
+        - name: yearTo
+          in: query
+          required: false
+          description: Maximum game year (inclusive)
+          schema:
+            type: integer
+        - name: ratingFrom
+          in: query
+          required: false
+          description: Minimum Elo (inclusive)
+          schema:
+            type: integer
+        - name: ratingTo
+          in: query
+          required: false
+          description: Maximum Elo (inclusive)
+          schema:
+            type: integer
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games (Online games have "INT" in their Site tag)
+          schema:
+            type: boolean
+        - name: pageNumber
+          in: query
+          description: Page number
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          description: Page size
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: Aggregated event search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventSearchResponse"
+
+  /api/search/metadata:
+    get:
+      summary: Get Search Metadata
+      description: Returns available resources and columns for advanced search
+      operationId: getSearchMetadata
+      tags:
+        - Search
+      responses:
+        "200":
+          description: Metadata response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchMetadataResponse"
+
+  /api/search/query:
+    post:
+      summary: Advanced Resource Query
+      description: Query a specific resource with complex filters
+      operationId: queryResource
+      tags:
+        - Search
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchQueryRequest"
+      responses:
+        "200":
+          description: Query results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchQueryResponse"
+
+  /api/player:
+    get:
+      summary: Search for players
+      description: Search for players by name with pagination support
+      operationId: getPlayers
+      tags:
+        - Player
+      parameters:
+        - name: name
+          in: query
+          required: false
+          description: Player name to search for (case-insensitive, partial match)
+          schema:
+            type: string
+          example: "Carlsen"
+        - name: fideId
+          in: query
+          required: false
+          description: Exact FIDE ID match (preferred for deterministic cross-database mapping)
+          schema:
+            type: string
+          example: "1503014"
+        - name: sortBy
+          in: query
+          required: false
+          description: Field to sort by (e.g. avgElo, whiteElo, blackElo, date)
+          schema:
+            type: string
+        - name: sortDirection
+          in: query
+          required: false
+          description: Sort direction (asc or desc)
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: pageNumber
+          in: query
+          required: false
+          description: Page number (0-indexed)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          description: Number of results per page (max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Successful response with player list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Player"
+                  metadata:
+                    type: object
+                    properties:
+                      pageNumber:
+                        type: integer
+                      pageSize:
+                        type: integer
+              example:
+                status: success
+                data:
+                  - id: "550e8400-e29b-41d4-a716-446655440000"
+                    fideId: "1503014"
+                    name: "Carlsen, Magnus"
+                    fed: "Norway"
+                    gender: "MALE"
+                    title: "GM"
+                    ratingClassical: 2830
+                    ratingRapid: 2820
+                    ratingBlitz: 2850
+                metadata:
+                  pageNumber: 0
+                  pageSize: 20
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/player/{id}:
+    get:
+      summary: Get player by ID
+      description: Retrieve a player by their unique identifier
+      operationId: getPlayerById
+      tags:
+        - Player
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Player UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Successful response with player data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    $ref: "#/components/schemas/Player"
+              example:
+                status: success
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  fideId: "1503014"
+                  name: "Carlsen, Magnus"
+                  fed: "Norway"
+                  gender: "MALE"
+                  title: "GM"
+                  ratingClassical: 2830
+                  ratingRapid: 2820
+                  ratingBlitz: 2850
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/player/{id}/games:
+    get:
+      summary: List games for a player
+      description: >
+        List games for a player, with fast server-side filtering (color, time control, outcome, opening, event, opponent).
+        Returns lightweight game previews. Fetch full game data via `GET /api/game/{id}` when needed.
+      operationId: getPlayerGames
+      tags:
+        - Player
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Player UUID
+          schema:
+            type: string
+            format: uuid
+        - name: color
+          in: query
+          required: false
+          description: Filter by the player's color in the game
+          schema:
+            type: string
+            enum: [all, white, black]
+            default: all
+        - name: timeControl
+          in: query
+          required: false
+          description: Filter by time control bucket
+          schema:
+            type: string
+            enum: [CLASSICAL, RAPID, BLITZ]
+        - name: outcome
+          in: query
+          required: false
+          description: Filter by outcome from the player's perspective
+          schema:
+            type: string
+            enum: [win, loss, draw]
+        - name: opponentId
+          in: query
+          required: false
+          description: Filter by opponent player UUID
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          required: false
+          description: Search by player, event, or site
+          schema:
+            type: string
+        - name: eco
+          in: query
+          required: false
+          description: ECO prefix or substring (e.g. `B9`, `C45`)
+          schema:
+            type: string
+        - name: opening
+          in: query
+          required: false
+          description: Opening name substring (case-insensitive)
+          schema:
+            type: string
+        - name: variation
+          in: query
+          required: false
+          description: Variation substring (case-insensitive)
+          schema:
+            type: string
+        - name: event
+          in: query
+          required: false
+          description: Event substring (case-insensitive)
+          schema:
+            type: string
+        - name: site
+          in: query
+          required: false
+          description: Site substring (case-insensitive)
+          schema:
+            type: string
+        - name: dateFrom
+          in: query
+          required: false
+          description: Start date (inclusive)
+          schema:
+            type: string
+            format: date-time
+        - name: dateTo
+          in: query
+          required: false
+          description: End date (exclusive)
+          schema:
+            type: string
+            format: date-time
+        - name: ratingFrom
+          in: query
+          required: false
+          description: Minimum Elo (inclusive)
+          schema:
+            type: integer
+        - name: ratingTo
+          in: query
+          required: false
+          description: Maximum Elo (inclusive)
+          schema:
+            type: integer
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games
+          schema:
+            type: boolean
+        - name: sortBy
+          in: query
+          required: false
+          description: Field to sort by (e.g. avgElo, whiteElo, blackElo, date)
+          schema:
+            type: string
+        - name: sortDirection
+          in: query
+          required: false
+          description: Sort direction (asc or desc)
+          schema:
+            type: string
+            enum: [asc, desc]
+        - name: pageNumber
+          in: query
+          required: false
+          description: Page number (0-indexed)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          description: Number of results per page (max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Successful response with player games
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerGamesResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/player/{id}/events:
+    get:
+      summary: List events for a player
+      description: >
+        Lists tournaments/events that contain games by a specific Gamebase player. Results are aggregated
+        from the player's games, ordered by each event's latest game date descending, and paginated with
+        0-indexed pages. This endpoint is intended for TWIC player profile event lists.
+      operationId: getPlayerEvents
+      tags:
+        - Player
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Player UUID
+          schema:
+            type: string
+            format: uuid
+        - name: color
+          in: query
+          required: false
+          description: Filter by the player's color in the game
+          schema:
+            type: string
+            enum: [all, white, black]
+            default: all
+        - name: timeControl
+          in: query
+          required: false
+          description: Filter by time control bucket
+          schema:
+            type: string
+            enum: [CLASSICAL, RAPID, BLITZ]
+        - name: outcome
+          in: query
+          required: false
+          description: Filter by outcome from the player's perspective
+          schema:
+            type: string
+            enum: [win, loss, draw]
+        - name: opponentId
+          in: query
+          required: false
+          description: Filter by opponent player UUID
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          required: false
+          description: Search within the player's games by player, event, opening, site, result, or date
+          schema:
+            type: string
+        - name: eco
+          in: query
+          required: false
+          description: ECO prefix or substring (e.g. `B9`, `C45`)
+          schema:
+            type: string
+        - name: opening
+          in: query
+          required: false
+          description: Opening name substring (case-insensitive)
+          schema:
+            type: string
+        - name: variation
+          in: query
+          required: false
+          description: Variation substring (case-insensitive)
+          schema:
+            type: string
+        - name: event
+          in: query
+          required: false
+          description: Event substring (case-insensitive)
+          schema:
+            type: string
+        - name: site
+          in: query
+          required: false
+          description: Site substring (case-insensitive)
+          schema:
+            type: string
+        - name: dateFrom
+          in: query
+          required: false
+          description: Start date (inclusive)
+          schema:
+            type: string
+            format: date-time
+        - name: dateTo
+          in: query
+          required: false
+          description: End date (exclusive)
+          schema:
+            type: string
+            format: date-time
+        - name: ratingFrom
+          in: query
+          required: false
+          description: Minimum opponent Elo (inclusive)
+          schema:
+            type: integer
+        - name: ratingTo
+          in: query
+          required: false
+          description: Maximum opponent Elo (inclusive)
+          schema:
+            type: integer
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games
+          schema:
+            type: boolean
+        - name: pageNumber
+          in: query
+          required: false
+          description: Page number (0-indexed)
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: pageSize
+          in: query
+          required: false
+          description: Number of events per page (max 100)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: Successful response with player events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerEventsResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/player/{id}/stats:
+    get:
+      summary: Get exact player stats
+      description: >
+        Returns exact aggregated stats for a player, using the same server-side filters as
+        `GET /api/player/{id}/games`. Useful for TWIC player profile analytics without relying on
+        paginated game prefetch.
+      operationId: getPlayerStats
+      tags:
+        - Player
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Player UUID
+          schema:
+            type: string
+            format: uuid
+        - name: color
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [all, white, black]
+            default: all
+        - name: timeControl
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [CLASSICAL, RAPID, BLITZ]
+        - name: outcome
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [win, loss, draw]
+        - name: opponentId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          required: false
+          description: Search by player, event, or site
+          schema:
+            type: string
+        - name: eco
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: opening
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: variation
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: event
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: site
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: dateFrom
+          in: query
+          required: false
+          description: Start date (inclusive)
+          schema:
+            type: string
+            format: date-time
+        - name: dateTo
+          in: query
+          required: false
+          description: End date (exclusive)
+          schema:
+            type: string
+            format: date-time
+        - name: ratingFrom
+          in: query
+          required: false
+          description: Minimum Elo (inclusive)
+          schema:
+            type: integer
+        - name: ratingTo
+          in: query
+          required: false
+          description: Maximum Elo (inclusive)
+          schema:
+            type: integer
+        - name: isOnline
+          in: query
+          required: false
+          description: Filter by online vs OTB games
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Successful response with exact player stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlayerStatsResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Player not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/game/{id}:
+    get:
+      summary: Get game by ID
+      description: Retrieve a chess game by its unique identifier
+      operationId: getGameById
+      tags:
+        - Game
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Game UUID
+          schema:
+            type: string
+            format: uuid
+        - name: includePgn
+          in: query
+          required: false
+          description: When true, includes the raw PGN from `pgn_game.raw_pgn` (if available)
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Successful response with game data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    oneOf:
+                      - $ref: "#/components/schemas/Game"
+                      - $ref: "#/components/schemas/GameWithPgn"
+              example:
+                status: success
+                data:
+                  id: "550e8400-e29b-41d4-a716-446655440000"
+                  date: "2024-01-15T00:00:00.000Z"
+                  whitePlayerId: "123e4567-e89b-12d3-a456-426614174000"
+                  blackPlayerId: "987fcdeb-51a2-3bc4-d567-890123456789"
+                  result: "W"
+                  timeControl: "CLASSICAL"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Game not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/eval:
+    get:
+      summary: Get evaluation for a position
+      description: |
+        Returns a precomputed engine evaluation for a given FEN position.
+        The evaluation is sourced from the Lichess evaluation database.
+      operationId: getEval
+      tags:
+        - Eval
+      parameters:
+        - name: fen
+          in: query
+          required: true
+          description: |
+            FEN string representing the chess position.
+            Accepts either a standard 6-field FEN or a normalized 4-field FEN.
+            The halfmove clock and fullmove number (last two FEN fields) are ignored for matching.
+          schema:
+            type: string
+          example: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+      responses:
+        "200":
+          description: Successful response with evaluation data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [success]
+                  data:
+                    $ref: "#/components/schemas/PositionEval"
+              example:
+                status: success
+                data:
+                  fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -"
+                  source: "lichess_db_eval"
+                  depth: 36
+                  knodes: 206765
+                  pvs:
+                    - cp: 35
+                      mate: null
+                      moves: ["e2e4", "e7e5", "g1f3"]
+                      whitePerspective: true
+        "400":
+          description: Invalid request (e.g., invalid FEN)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Missing or invalid API key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Evaluation not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key for authentication
+
+  schemas:
+    PositionAggregatesQueryRequest:
+      type: object
+      required:
+        - fen
+      properties:
+        fen:
+          type: string
+          description: |
+            FEN string representing the chess position.
+            The halfmove clock and fullmove number (last two FEN fields) are ignored for matching.
+        moves:
+          type: array
+          description: |
+            Explored mainline moves (UCI), from the start position to the current position.
+            Required for deep exploration beyond the indexed opening window.
+          items:
+            type: string
+            pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          example: ["e2e4", "e7e5", "g1f3", "b8c6"]
+        playerId:
+          type: string
+          format: uuid
+          description: Filter by player UUID (player to move at this position)
+        timeControl:
+          type: string
+          enum: [CLASSICAL, RAPID, BLITZ]
+          description: |
+            Filter games by their classified time control category.
+            Classification is based on the PGN TimeControl header when available,
+            with fallback to event-name heuristics for common TWIC events.
+        minRating:
+          type: integer
+          minimum: 1
+          description: |
+            Minimum rating filter (player to move at this position).
+            Aggregates use 100-point rating buckets, so precision is ±99.
+        maxRating:
+          type: integer
+          minimum: 1
+          description: |
+            Maximum rating filter (player to move at this position).
+            Aggregates use 100-point rating buckets, so precision is ±99.
+        color:
+          type: string
+          enum: [white, black]
+          description: Filter by the player's color at this position
+        result:
+          type: string
+          enum: [W, B, D]
+          description: Filter by game result (W, B, D)
+        isOnline:
+          type: boolean
+          description: Filter by online vs OTB games
+        orderBy:
+          type: array
+          description: Sorting criteria
+          items:
+            type: object
+            required: [field, direction]
+            properties:
+              field: { type: string }
+              direction: { type: string, enum: [asc, desc] }
+    FenPositionGamesQueryRequest:
+      type: object
+      required:
+        - fen
+      properties:
+        fen:
+          type: string
+          description: |
+            FEN string representing the chess position. Four-field and six-field FEN inputs
+            are accepted. The halfmove clock and fullmove number are ignored for matching.
+        uci:
+          type: string
+          pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          description: Filter by next move in UCI notation (e.g. "e2e4", "e7e8q")
+        playerId:
+          type: string
+          format: uuid
+          description: Filter by player UUID (player who reached this position in the game)
+        color:
+          type: string
+          enum: [white, black]
+          description: When combined with `playerId`, restrict to games where that player had this color
+        timeControl:
+          type: string
+          enum: [CLASSICAL, RAPID, BLITZ]
+          description: Filter by time control
+        result:
+          type: string
+          enum: [W, B, D]
+          description: Filter by game result (W=White wins, B=Black wins, D=Draw)
+        isOnline:
+          type: boolean
+          description: Filter by online vs OTB games
+        minRating:
+          type: integer
+          minimum: 1
+          description: Minimum average rating (mean of white and black Elo)
+        maxRating:
+          type: integer
+          minimum: 1
+          description: Maximum average rating (mean of white and black Elo)
+        yearFrom:
+          type: integer
+          description: Inclusive lower bound on game year
+        yearTo:
+          type: integer
+          description: Inclusive upper bound on game year
+        sortBy:
+          type: string
+          description: |
+            Backward-compatible single-field sort option. Equivalent to passing
+            one entry in `orderBy`. Same allowed fields as `GET /api/game-position/fen/games`.
+        sortDirection:
+          type: string
+          enum: [asc, desc]
+          description: Sort direction used with `sortBy`.
+        orderBy:
+          type: array
+          description: |
+            Multi-key sort. Fields are applied in order. `sortBy` (if also provided) is appended.
+            Falls back to `date DESC, id DESC` if no valid fields are given.
+          items:
+            type: object
+            required: [field, direction]
+            properties:
+              field: { type: string }
+              direction: { type: string, enum: [asc, desc] }
+        pageNumber:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Page number (0-indexed)
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+          description: Number of results per page
+        notationPlies:
+          type: integer
+          minimum: 0
+          maximum: 20
+          default: 0
+          description: |
+            Number of plies of continuation to include per row, in UCI notation,
+            starting from the queried position (exclusive of the move that reached it).
+            `0` (default) disables the field. Values above 20 are clamped to 20.
+
+    PositionGamesQueryRequest:
+      type: object
+      required:
+        - fen
+      properties:
+        fen:
+          type: string
+          description: |
+            FEN string representing the chess position.
+            The halfmove clock and fullmove number (last two FEN fields) are ignored for matching.
+        moves:
+          type: array
+          description: |
+            Explored mainline moves (UCI), from the start position to the current position.
+            Required for deep position queries beyond the indexed opening window.
+          items:
+            type: string
+            pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          example: ["e2e4", "e7e5", "g1f3", "b8c6"]
+        uci:
+          type: string
+          pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          description: Filter by next move in UCI notation (e.g. "e2e4", "e7e8q")
+        playerId:
+          type: string
+          format: uuid
+          description: Filter by player UUID (player to move at this position)
+        timeControl:
+          type: string
+          enum: [CLASSICAL, RAPID, BLITZ]
+          description: |
+            Filter games by their classified time control category.
+            Classification is based on the PGN TimeControl header when available,
+            with fallback to event-name heuristics for common TWIC events.
+        minRating:
+          type: integer
+          minimum: 1
+          description: |
+            Minimum rating filter (player to move at this position).
+            Aggregates use 100-point rating buckets, so precision is ±99.
+        maxRating:
+          type: integer
+          minimum: 1
+          description: |
+            Maximum rating filter (player to move at this position).
+            Aggregates use 100-point rating buckets, so precision is ±99.
+        color:
+          type: string
+          enum: [white, black]
+          description: Filter by the player's color at this position
+        result:
+          type: string
+          enum: [W, B, D]
+          description: Filter by game result (W, B, D)
+        isOnline:
+          type: boolean
+          description: Filter by online vs OTB games
+        orderBy:
+          type: array
+          description: Sorting criteria
+          items:
+            type: object
+            required: [field, direction]
+            properties:
+              field: { type: string }
+              direction: { type: string, enum: [asc, desc] }
+        sortBy:
+          type: string
+          description: |
+            Backward-compatible single-field sort option. Equivalent to passing
+            one entry in `orderBy`.
+        sortDirection:
+          type: string
+          enum: [asc, desc]
+          description: Sort direction used with `sortBy`.
+        pageNumber:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Page number (0-indexed)
+        pageSize:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+          description: Number of results per page
+        notationPlies:
+          type: integer
+          minimum: 0
+          maximum: 20
+          default: 0
+          description: |
+            Number of plies of continuation to include per row, in UCI notation,
+            starting from the queried position (exclusive of the move that reached it).
+            `0` (default) disables the field. Values above 20 are clamped to 20.
+    SearchColumn:
+      type: object
+      required: [name, type, nullable, searchable, filterable, sortable, operators]
+      properties:
+        name: { type: string }
+        type:
+          type: string
+          enum: [string, integer, number, boolean, datetime, uuid, json]
+        nullable: { type: boolean }
+        searchable: { type: boolean }
+        filterable: { type: boolean }
+        sortable: { type: boolean }
+        operators:
+          type: array
+          items: { type: string }
+        enumValues:
+          type: array
+          items: { type: string }
+
+    SearchResource:
+      type: object
+      required: [name, label, primaryKey, defaultSearchColumns, columns]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        primaryKey: { type: string }
+        defaultSearchColumns:
+          type: array
+          items: { type: string }
+        columns:
+          type: array
+          items: { $ref: "#/components/schemas/SearchColumn" }
+
+    SearchMetadataResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [resources]
+          properties:
+            resources:
+              type: array
+              items: { $ref: "#/components/schemas/SearchResource" }
+
+    SearchResultBase:
+      type: object
+      required: [resource, id, score, label, snippet, preview]
+      properties:
+        resource: { type: string }
+        id:
+          type: string
+          format: uuid
+        score:
+          type: number
+        label:
+          type: string
+        snippet:
+          type: string
+        preview:
+          type: object
+
+    GameSearchPreview:
+      type: object
+      required: [id, date, result, timeControl]
+      properties:
+        id: { type: string, format: uuid }
+        date: { type: string, format: date-time }
+        result: { type: string, enum: [W, B, D] }
+        timeControl: { type: string, enum: [CLASSICAL, RAPID, BLITZ] }
+        whitePlayerId: { type: string, format: uuid, nullable: true }
+        blackPlayerId: { type: string, format: uuid, nullable: true }
+        eco: { type: string, nullable: true }
+        opening: { type: string, nullable: true }
+        variation: { type: string, nullable: true }
+        event: { type: string, nullable: true }
+        site: { type: string, nullable: true }
+        isOnline: { type: boolean, description: "Whether the game was played online" }
+        white: { type: string, nullable: true }
+        black: { type: string, nullable: true }
+        whiteTitle: { type: string, nullable: true }
+        blackTitle: { type: string, nullable: true }
+        whiteElo: { type: integer, nullable: true }
+        blackElo: { type: integer, nullable: true }
+        whiteFed: { type: string, nullable: true, description: "White player's country/federation" }
+        blackFed: { type: string, nullable: true, description: "Black player's country/federation" }
+        continuation:
+          type: array
+          nullable: true
+          description: |
+            Continuation in UCI notation starting from the queried position (exclusive of
+            the move that reached it). Truncated to at most `notationPlies` entries.
+            Omitted when `notationPlies` is `0` (default). Returns `[]` when the game has
+            no remaining moves from this position.
+          items:
+            type: string
+            pattern: "^[a-h][1-8][a-h][1-8][qrbn]?$"
+          example: ["d2c3", "f8c5", "d1e2", "d8e7", "e1g1"]
+
+    PlayerGamePreview:
+      allOf:
+        - $ref: "#/components/schemas/GameSearchPreview"
+        - type: object
+          required: [color, outcome]
+          properties:
+            color:
+              type: string
+              enum: [white, black]
+              description: The player's color in this game
+            outcome:
+              type: string
+              enum: [win, loss, draw]
+              description: Outcome from the player's perspective
+
+    PlayerGamesResponse:
+      type: object
+      required: [status, data, metadata]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/PlayerGamePreview" }
+        metadata:
+          type: object
+          required: [pageNumber, pageSize, hasMore]
+          properties:
+            pageNumber: { type: integer }
+            pageSize: { type: integer }
+            hasMore: { type: boolean }
+
+    PlayerEventItem:
+      allOf:
+        - $ref: "#/components/schemas/EventSearchItem"
+        - type: object
+          required: [wins, draws, losses, score]
+          properties:
+            wins:
+              type: integer
+              description: Wins from the player's perspective in this event
+            draws:
+              type: integer
+              description: Draws by the player in this event
+            losses:
+              type: integer
+              description: Losses from the player's perspective in this event
+            score:
+              type: number
+              description: Player score in this event, counting wins as 1 and draws as 0.5
+
+    PlayerEventsResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [events, metadata]
+          properties:
+            events:
+              type: array
+              items:
+                $ref: "#/components/schemas/PlayerEventItem"
+            metadata:
+              type: object
+              required: [pageNumber, pageSize, hasMore]
+              properties:
+                pageNumber:
+                  type: integer
+                  description: 0-indexed page number
+                pageSize:
+                  type: integer
+                hasMore:
+                  type: boolean
+                totalCount:
+                  type: integer
+                  description: Total number of matching player events when available
+
+    PlayerStatsOpening:
+      type: object
+      required: [eco, games, wins, draws, losses, winRate]
+      properties:
+        eco: { type: string }
+        openingName: { type: string, nullable: true }
+        games: { type: integer }
+        wins: { type: integer }
+        draws: { type: integer }
+        losses: { type: integer }
+        winRate:
+          type: number
+          description: Win rate percentage in range [0, 100]
+
+    PlayerStatsColorSplit:
+      type: object
+      required: [games, wins, draws, losses]
+      properties:
+        games: { type: integer }
+        wins: { type: integer }
+        draws: { type: integer }
+        losses: { type: integer }
+
+    PlayerStatsResponse:
+      type: object
+      required: [status, data, metadata]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [totals, color, avgOpponentRating, openings]
+          properties:
+            totals:
+              $ref: "#/components/schemas/PlayerStatsColorSplit"
+            color:
+              type: object
+              required: [white, black]
+              properties:
+                white:
+                  $ref: "#/components/schemas/PlayerStatsColorSplit"
+                black:
+                  $ref: "#/components/schemas/PlayerStatsColorSplit"
+            avgOpponentRating:
+              type: integer
+            openings:
+              type: object
+              required: [all, white, black]
+              properties:
+                all:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/PlayerStatsOpening"
+                white:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/PlayerStatsOpening"
+                black:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/PlayerStatsOpening"
+        metadata:
+          type: object
+          required: [exact]
+          properties:
+            exact:
+              type: boolean
+              enum: [true]
+
+    PositionGamesResponse:
+      type: object
+      required: [status, data, metadata]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/GameSearchPreview" }
+        metadata:
+          type: object
+          required: [pageNumber, pageSize, hasMore]
+          properties:
+            pageNumber: { type: integer }
+            pageSize: { type: integer }
+            hasMore: { type: boolean }
+            totalCount:
+              type: integer
+              description: Total matching games when it can be returned without an expensive broad count.
+            totalCountIsEstimate:
+              type: boolean
+              description: False when totalCount is exact; omitted when no cheap count is available.
+
+    SearchResult:
+      oneOf:
+        - allOf:
+            - $ref: "#/components/schemas/SearchResultBase"
+            - type: object
+              properties:
+                resource: { type: string, enum: [player] }
+                preview: { $ref: "#/components/schemas/Player" }
+        - allOf:
+            - $ref: "#/components/schemas/SearchResultBase"
+            - type: object
+              properties:
+                resource: { type: string, enum: [game] }
+                preview: { $ref: "#/components/schemas/GameSearchPreview" }
+
+    GlobalSearchResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [results, metadata]
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/SearchResult" }
+            metadata:
+              type: object
+              required: [pageNumber, pageSize, totalCount, totalCountIsEstimate, hasMore]
+              properties:
+                pageNumber: { type: integer }
+                pageSize: { type: integer }
+                totalCount: { type: integer }
+                totalCountIsEstimate:
+                  type: boolean
+                  description: When true, totalCount is an estimate (used to avoid expensive COUNT(*) on broad queries).
+                hasMore: { type: boolean }
+
+    EventSearchItem:
+      type: object
+      required:
+        [id, event, gameCount, startDate, endDate, dominantTimeControl, avgElo, maxElo, ratingSummary]
+      properties:
+        id:
+          type: string
+          description: Deterministic ID derived from event name (stable hash)
+        event:
+          type: string
+        site:
+          type: string
+          nullable: true
+        gameCount:
+          type: integer
+        startDate:
+          type: string
+          format: date-time
+          nullable: true
+        endDate:
+          type: string
+          format: date-time
+          nullable: true
+        dominantTimeControl:
+          type: string
+          nullable: true
+          enum: [CLASSICAL, RAPID, BLITZ]
+        avgElo:
+          type: integer
+          nullable: true
+        maxElo:
+          type: integer
+          nullable: true
+        ratingSummary:
+          type: object
+          required: [avgElo, maxElo]
+          properties:
+            avgElo:
+              type: integer
+              nullable: true
+            maxElo:
+              type: integer
+              nullable: true
+
+    EventSearchResponse:
+      type: object
+      required: [status, data]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: object
+          required: [events, metadata]
+          properties:
+            events:
+              type: array
+              items:
+                $ref: "#/components/schemas/EventSearchItem"
+            metadata:
+              type: object
+              required: [pageNumber, pageSize, hasMore]
+              properties:
+                pageNumber:
+                  type: integer
+                pageSize:
+                  type: integer
+                hasMore:
+                  type: boolean
+
+    SearchQueryRequest:
+      type: object
+      required: [resource]
+      properties:
+        resource:
+          type: string
+          description: Resource name (e.g. 'player', 'game')
+        q:
+          type: string
+          description: Optional free-text search string
+        where:
+          type: object
+          description: Filter conditions (recursive boolean logic)
+        orderBy:
+          type: array
+          items:
+            type: object
+            required: [field, direction]
+            properties:
+              field: { type: string }
+              direction: { type: string, enum: [asc, desc] }
+        countMode:
+          type: string
+          enum: [auto, estimate, exact]
+          default: auto
+          description: |
+            Count strategy for `metadata.totalCount`.
+            - `auto`: exact for selective queries, estimated for broad ones.
+            - `estimate`: always use fast estimate.
+            - `exact`: always run exact COUNT(*).
+        pageNumber:
+          type: integer
+          default: 1
+        pageSize:
+          type: integer
+          default: 20
+
+    SearchQueryResponse:
+      type: object
+      required: [status, data, metadata]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        data:
+          type: array
+          items: { type: object }
+        metadata:
+          type: object
+          required: [pageNumber, pageSize, totalCount, totalCountIsEstimate, hasMore]
+          properties:
+            pageNumber: { type: integer }
+            pageSize: { type: integer }
+            totalCount: { type: integer }
+            totalCountIsEstimate:
+              type: boolean
+              description: When true, totalCount is an estimate (used to avoid expensive COUNT(*) on broad queries).
+            hasMore: { type: boolean }
+
+    MoveAggregate:
+      type: object
+      required:
+        - uci
+        - white
+        - black
+        - draws
+        - total
+      properties:
+        uci:
+          type: string
+          description: Move in UCI notation (e.g., "e2e4")
+        white:
+          type: integer
+          description: Number of games won by white after this move
+        black:
+          type: integer
+          description: Number of games won by black after this move
+        draws:
+          type: integer
+          description: Number of games drawn after this move
+        total:
+          type: integer
+          description: Total number of games with this move
+        gameId:
+          type: string
+          format: uuid
+          description: Game ID (only present when total = 1)
+        lastPlayed:
+          type: string
+          format: date-time
+          nullable: true
+          description: Most recent game date for this move
+
+    Player:
+      type: object
+      required:
+        - id
+        - fideId
+        - name
+        - gender
+        - fed
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Internal player UUID
+        fideId:
+          type: string
+          description: FIDE player ID
+        name:
+          type: string
+          description: Player name
+        gender:
+          type: string
+          enum:
+            - MALE
+            - FEMALE
+          description: Player gender
+        fed:
+          type: string
+          description: Country name as shown on FIDE profile (e.g., "Norway", "United States of America")
+        title:
+          type: string
+          nullable: true
+          description: Chess title (e.g., "GM", "IM", "FM")
+        ratingClassical:
+          type: integer
+          description: Classical rating
+        ratingRapid:
+          type: integer
+          description: Rapid rating
+        ratingBlitz:
+          type: integer
+          description: Blitz rating
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last updated timestamp
+        createdAt:
+          type: string
+          format: date-time
+          description: Created timestamp
+
+    Game:
+      type: object
+      required:
+        - id
+        - date
+        - result
+        - timeControl
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Game UUID
+        data:
+          type: object
+          description: Full game data including moves and metadata
+        eco:
+          type: string
+          nullable: true
+          description: ECO code extracted from PGN headers
+        opening:
+          type: string
+          nullable: true
+          description: Opening name extracted from PGN headers
+        variation:
+          type: string
+          nullable: true
+          description: Variation extracted from PGN headers
+        event:
+          type: string
+          nullable: true
+          description: Event extracted from PGN headers
+        site:
+          type: string
+          nullable: true
+          description: Site extracted from PGN headers
+        isOnline:
+          type: boolean
+          description: Whether the game was played online
+        whiteName:
+          type: string
+          nullable: true
+          description: White player name extracted from PGN headers
+        blackName:
+          type: string
+          nullable: true
+          description: Black player name extracted from PGN headers
+        whiteFideId:
+          type: string
+          nullable: true
+          description: White player FIDE ID extracted from PGN headers
+        blackFideId:
+          type: string
+          nullable: true
+          description: Black player FIDE ID extracted from PGN headers
+        whiteElo:
+          type: integer
+          nullable: true
+          description: White Elo extracted from PGN headers (if present)
+        blackElo:
+          type: integer
+          nullable: true
+          description: Black Elo extracted from PGN headers (if present)
+        whiteFed:
+          type: string
+          nullable: true
+          description: White player's federation/country (e.g., "Norway", "Turkiye")
+        blackFed:
+          type: string
+          nullable: true
+          description: Black player's federation/country (e.g., "Russia", "United States of America")
+        whitePlayerId:
+          type: string
+          format: uuid
+          nullable: true
+          description: White player UUID
+        blackPlayerId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Black player UUID
+        date:
+          type: string
+          format: date-time
+          description: Date the game was played
+        timeControl:
+          type: string
+          enum:
+            - CLASSICAL
+            - RAPID
+            - BLITZ
+          description: Time control category
+        result:
+          type: string
+          enum:
+            - W
+            - B
+            - D
+          description: Game result (W=White wins, B=Black wins, D=Draw)
+        gamebaseStatus:
+          type: string
+          enum: [TODO, QUEUED, PROCESSING, COMPLETED, FAILED]
+          description: Ingestion/processing status
+        gamebaseError:
+          type: string
+          nullable: true
+          description: Error message when status is FAILED
+        updatedAt:
+          type: string
+          format: date-time
+          description: Last updated timestamp
+        createdAt:
+          type: string
+          format: date-time
+          description: Created timestamp
+
+    GameWithPgn:
+      allOf:
+        - $ref: "#/components/schemas/Game"
+        - type: object
+          required: [pgn]
+          properties:
+            pgn:
+              type: string
+              nullable: true
+              description: Raw PGN text, if available
+
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [error]
+        error:
+          type: object
+          properties:
+            message:
+              type: string
+              description: Error message
+      example:
+        status: error
+        error:
+          message: "Missing API Key"
+
+    PositionEval:
+      type: object
+      required: [fen, source, depth, knodes, pvs]
+      properties:
+        fen:
+          type: string
+          description: Normalized FEN position (4 fields)
+        source:
+          type: string
+          description: Data source name (e.g., "lichess_db_eval")
+        depth:
+          type: integer
+          description: Search depth of the evaluation
+        knodes:
+          type: integer
+          description: Number of nodes searched (in thousands)
+        pvs:
+          type: array
+          items:
+            type: object
+            required: [moves, whitePerspective]
+            properties:
+              cp:
+                type: integer
+                nullable: true
+                description: Centipawn evaluation (relative to white)
+              mate:
+                type: integer
+                nullable: true
+                description: Moves to mate (positive for white, negative for black)
+              moves:
+                type: array
+                items:
+                  type: string
+                description: Recommended mainline moves in UCI notation
+              whitePerspective:
+                type: boolean
+                description: Indicates the evaluation is from white's perspective

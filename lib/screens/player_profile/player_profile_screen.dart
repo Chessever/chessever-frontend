@@ -1,0 +1,1984 @@
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'dart:async';
+import 'dart:io' as io;
+import 'dart:math' as math;
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chessever2/chat/botvinnik_chat_button.dart';
+import 'package:chessever2/chat/chat_api.dart';
+import 'package:chessever2/e2e/e2e_ids.dart';
+import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/providers/player_backfill_provider.dart';
+import 'package:chessever2/screens/gamebase/models/models.dart';
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
+import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
+import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
+import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/widgets/space_shortcut_drafts.dart';
+import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
+import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
+import 'package:chessever2/screens/player_profile/tabs/player_about_tab.dart';
+import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_share_image_card.dart';
+import 'package:chessever2/screens/player_profile/widgets/save_to_library_sheet.dart';
+import 'package:chessever2/screens/player_profile/tabs/player_events_tab.dart';
+import 'package:chessever2/screens/player_profile/tabs/player_games_tab.dart';
+import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
+import 'package:chessever2/screens/my_space/widgets/pixel_flame.dart';
+import 'package:chessever2/config/feature_flags.dart';
+import 'package:chessever2/screens/streaks/models/streak_models.dart';
+import 'package:chessever2/screens/streaks/providers/streak_providers.dart';
+import 'package:chessever2/screens/streaks/streak_player_screen.dart';
+import 'package:chessever2/screens/streaks/widgets/wall_common.dart'
+    show wallStreakDraft;
+import 'package:chessever2/services/fide_photo_service.dart';
+import 'package:chessever2/repository/gamebase/memorial_player.dart';
+import 'package:chessever2/repository/gamebase/memorial_tree_scope.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/share_card.dart';
+import 'package:chessever2/utils/number_format_utils.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/utils/favorite_constants.dart';
+import 'package:chessever2/utils/favorite_limit_guard.dart';
+import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
+import 'package:chessever2/widgets/card_context_menu.dart';
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever2/widgets/federation_flag.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
+import 'package:chessever2/widgets/player_name_share_target.dart';
+import 'package:chessever2/widgets/screenshot_share_nudge.dart';
+import 'package:chessever2/widgets/scroll_to_top_bus.dart';
+import 'package:chessever2/widgets/segmented_switcher.dart';
+import 'package:chessever2/widgets/svg_widget.dart';
+import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
+import 'package:chessever2/screens/gamebase/providers/gamebase_explorer_state.dart';
+import 'package:chessever2/screens/gamebase/providers/gamebase_providers.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:motor/motor.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+/// Enum for player profile screen tabs
+enum PlayerProfileTab { about, games, events }
+
+/// Tab names for display
+const playerProfileTabNames = {
+  PlayerProfileTab.about: 'About',
+  PlayerProfileTab.games: 'Games',
+  PlayerProfileTab.events: 'Events',
+};
+
+@visibleForTesting
+List<PlayerProfileTab> playerProfileTabsFor({required bool isMemorial}) =>
+    PlayerProfileTab.values;
+
+/// Provider for selected tab
+final selectedPlayerProfileTabProvider =
+    StateProvider.autoDispose<PlayerProfileTab>(
+      (ref) => PlayerProfileTab.about,
+    );
+
+/// Player profile screen showing detailed player information
+/// with three tabs: About, Games, and Events.
+class PlayerProfileScreen extends ConsumerStatefulWidget {
+  const PlayerProfileScreen({
+    super.key,
+    this.fideId,
+    required this.playerName,
+    this.title,
+    this.federation,
+    this.rating,
+    this.gamebasePlayerId,
+    this.memorialSourceIdentity,
+    this.memorialRouteId,
+    this.initialTab,
+  });
+
+  /// FIDE ID - can be null for players without official FIDE registration
+  final int? fideId;
+  final String playerName;
+  final String? title;
+  final String? federation;
+  final int? rating;
+  final String? gamebasePlayerId;
+  final String? memorialSourceIdentity;
+  final String? memorialRouteId;
+
+  /// Tab to open on (a My Space "Games" shortcut). Wins over the tab another
+  /// mounted profile left in [selectedPlayerProfileTabProvider]. When null the
+  /// screen keeps that shared tab, as before.
+  final PlayerProfileTab? initialTab;
+
+  /// Create from SearchPlayer model
+  factory PlayerProfileScreen.fromSearchPlayer(SearchPlayer player) {
+    return PlayerProfileScreen(
+      fideId: player.fideId,
+      playerName: player.name,
+      title: player.title,
+      federation: player.fed,
+      rating: player.rating,
+      gamebasePlayerId: player.gamebasePlayerId,
+      memorialSourceIdentity: player.memorialSourceIdentity,
+      memorialRouteId: player.memorialRouteId,
+    );
+  }
+
+  @override
+  ConsumerState<PlayerProfileScreen> createState() =>
+      _PlayerProfileScreenState();
+}
+
+class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
+    with SingleTickerProviderStateMixin {
+  late PageController _pageController;
+  late AnimationController _favoriteAnimationController;
+  late Animation<double> _favoriteScaleAnimation;
+  final ScrollToTopBus _scrollToTopBus = ScrollToTopBus();
+
+  /// Games/events are now sourced exclusively from TWIC. The old
+  /// ChessEver/TWIC source selector was removed after the two databases were
+  /// merged backend-side, so TWIC is the single source of truth.
+  static const _source = PlayerProfileDataSource.twic;
+  String? _currentGamebasePlayerId;
+  int? _gamesTabCueCount;
+
+  /// The requested [PlayerProfileScreen.initialTab] until the shared tab
+  /// provider catches up. Providers cannot be written while the route builds,
+  /// so the first frame paints this tab and the provider follows post-frame.
+  PlayerProfileTab? _pendingInitialTab;
+
+  PlayerProfileTab get _currentTab =>
+      _pendingInitialTab ?? ref.read(selectedPlayerProfileTabProvider);
+
+  bool get _isMemorial =>
+      widget.memorialSourceIdentity?.trim().isNotEmpty == true;
+
+  /// The FIDE id the live-streak line reads, or null for memorial and id-less
+  /// profiles, which are never on a wall, and while streaks are hidden.
+  int? get _streakFideId {
+    if (!FeatureFlags.streaks) return null;
+    final id = widget.fideId;
+    return id != null && id > 0 && !_isMemorial ? id : null;
+  }
+
+  /// Which slot the live-streak line takes, decided once in [initState] so a
+  /// wall that lands after first paint never pushes the tab bar down.
+  /// True: the wall was already in memory with this player on it, so the line
+  /// sits under the name from the very first frame. False: the wall was still
+  /// loading (or the player was not on it), so a line that turns up later
+  /// opens beneath the tab switcher, among the header extras. Null: no FIDE
+  /// identity, no line.
+  bool? _streakLineAboveTabs;
+
+  List<PlayerProfileTab> get _availableTabs =>
+      playerProfileTabsFor(isMemorial: _isMemorial);
+
+  int _tabIndex(PlayerProfileTab tab) {
+    final index = _availableTabs.indexOf(tab);
+    return index < 0 ? 0 : index;
+  }
+
+  bool _showHeaderExtras = true;
+  double _scrollAccumulator = 0.0;
+  static const _scrollCollapseThreshold = 40.0;
+
+  bool _handleScrollNotification(ScrollUpdateNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+
+    final delta = notification.scrollDelta ?? 0.0;
+    final offset = notification.metrics.pixels;
+
+    if (offset <= 0) {
+      if (!_showHeaderExtras) setState(() => _showHeaderExtras = true);
+      _scrollAccumulator = 0.0;
+      return false;
+    }
+
+    if ((delta > 0 && _scrollAccumulator < 0) ||
+        (delta < 0 && _scrollAccumulator > 0)) {
+      _scrollAccumulator = 0.0;
+    }
+    _scrollAccumulator += delta;
+
+    if (_scrollAccumulator > _scrollCollapseThreshold && _showHeaderExtras) {
+      setState(() => _showHeaderExtras = false);
+    } else if (_scrollAccumulator < -_scrollCollapseThreshold &&
+        !_showHeaderExtras) {
+      setState(() => _showHeaderExtras = true);
+    }
+    return false;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _currentGamebasePlayerId = _normalizePlayerId(widget.gamebasePlayerId);
+    // Before anything paints: the line may only sit above the tabs when it
+    // can be there on the first frame. Reading also warms the wall.
+    final streakFideId = _streakFideId;
+    if (streakFideId != null) {
+      _streakLineAboveTabs =
+          ref.read(playerLiveStreaksProvider(streakFideId)).isNotEmpty;
+    }
+    final storedTab = ref.read(selectedPlayerProfileTabProvider);
+    final requestedTab = widget.initialTab ?? storedTab;
+    final initialTab =
+        _availableTabs.contains(requestedTab)
+            ? requestedTab
+            : PlayerProfileTab.about;
+    if (initialTab != storedTab) {
+      _pendingInitialTab = initialTab;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final pending = _pendingInitialTab;
+        if (!mounted || pending == null) return;
+        ref.read(selectedPlayerProfileTabProvider.notifier).state = pending;
+      });
+    }
+    _pageController = PageController(
+      initialPage: _availableTabs.indexOf(initialTab),
+    );
+
+    _favoriteAnimationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    );
+    _favoriteScaleAnimation = Tween<double>(begin: 1.0, end: 1.3).animate(
+      CurvedAnimation(
+        parent: _favoriteAnimationController,
+        curve: Curves.easeInOut,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _favoriteAnimationController.dispose();
+    _scrollToTopBus.dispose();
+    super.dispose();
+  }
+
+  String? _normalizePlayerId(String? raw) {
+    final id = raw?.trim();
+    return (id == null || id.isEmpty) ? null : id;
+  }
+
+  void _handleTabSelection(int index) {
+    HapticFeedbackService.buttonPress();
+    final nextTab = _availableTabs[index];
+    final currentTab = _currentTab;
+    if (nextTab == currentTab) {
+      _scrollToTopBus.request();
+      return;
+    }
+    _pendingInitialTab = null;
+    ref.read(selectedPlayerProfileTabProvider.notifier).state = nextTab;
+    if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
+      setState(() => _gamesTabCueCount = null);
+    }
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeInOut,
+    );
+  }
+
+  void _handlePageChanged(int index) {
+    final nextTab = _availableTabs[index];
+    final currentTab = _currentTab;
+    _pendingInitialTab = null;
+    if (_availableTabs.indexOf(currentTab) != index ||
+        ref.read(selectedPlayerProfileTabProvider) != nextTab) {
+      ref.read(selectedPlayerProfileTabProvider.notifier).state = nextTab;
+    }
+    if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
+      setState(() => _gamesTabCueCount = null);
+    }
+  }
+
+  /// Update filters in a combinable way.
+  ///
+  /// Filter logic:
+  /// - Single filter is free for all users
+  /// - Chaining 2+ filters requires premium subscription
+  /// - If a filter property is provided (even if 'all'), it updates that property
+  /// - Other filter properties are preserved
+  Future<void> _openGames({
+    GameTimeControlFilter? timeControl,
+    GameColorFilter? color,
+    GameEcoFilter? eco,
+    GameOnlineFilter? online,
+    PlayerResultFilter? playerResultFilter,
+    String? searchQuery,
+    int? gamesTabCueCount,
+  }) async {
+    final allowed = await requireFullAuthGuard(context);
+    if (!allowed) return;
+
+    HapticFeedbackService.buttonPress();
+    final playerKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: _source,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+    final currentState = ref.read(playerProfileGamesKeyProvider(playerKey));
+    final notifier = ref.read(
+      playerProfileGamesKeyProvider(playerKey).notifier,
+    );
+
+    // Compute what the resulting filter state would be after this merge
+    final newFilter = currentState.filter.copyWith(
+      timeControl: timeControl,
+      color: color,
+      eco: eco,
+      online: online,
+    );
+    final newPlayerResult =
+        playerResultFilter ?? currentState.playerResultFilter;
+    final newSearchQuery = searchQuery ?? currentState.searchQuery;
+    final newActiveCount =
+        newFilter.activeFilterCount +
+        (newPlayerResult != PlayerResultFilter.all ? 1 : 0) +
+        (newSearchQuery.isNotEmpty ? 1 : 0);
+
+    // Paywall: allow 1 filter free, require premium for chaining (2+)
+    if (newActiveCount > 1) {
+      final isPremium = ref.read(featureAccessStateProvider).isSubscribed;
+      if (!isPremium) {
+        if (!mounted) return;
+        final subscribed = await requirePremiumGuard(context, ref);
+        if (!subscribed || !mounted) return;
+      }
+    }
+
+    if (gamesTabCueCount != null || eco == GameEcoFilter.all) {
+      if (!mounted) return;
+      setState(() {
+        _gamesTabCueCount =
+            gamesTabCueCount != null && gamesTabCueCount > 0
+                ? gamesTabCueCount
+                : null;
+      });
+    }
+
+    // Apply the filter
+    notifier.mergeFilter(
+      timeControl: timeControl,
+      color: color,
+      eco: eco,
+      online: online,
+      playerResultFilter: playerResultFilter,
+      searchQuery: searchQuery,
+    );
+  }
+
+  /// Resolve the gamebase player UUID from constructor or TWIC summary.
+  String? _resolveGamebasePlayerId() {
+    if (_isMemorial) return null;
+    if (_currentGamebasePlayerId != null) return _currentGamebasePlayerId;
+    final twicLookupKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: PlayerProfileDataSource.twic,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+    return ref
+        .read(twicProfileSummaryProvider(twicLookupKey))
+        .valueOrNull
+        ?.gamebasePlayerId;
+  }
+
+  PlayerGender _mapSexToGender(String? sex) {
+    final normalized = sex?.trim().toLowerCase();
+    if (normalized == null || normalized.isEmpty) return PlayerGender.male;
+    if (normalized == 'f' || normalized.startsWith('female')) {
+      return PlayerGender.female;
+    }
+    return PlayerGender.male;
+  }
+
+  GamebasePlayer _buildExplorerFallbackPlayer(String id) {
+    final cached =
+        memorialSourceIdentityFromTreeScope(id) == null
+            ? ref.read(playerByIdProvider(id)).valueOrNull
+            : null;
+    if (cached != null) return cached;
+
+    final activePlayerKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: _source,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+    final activeProfile =
+        ref.read(playerProfileDataKeyProvider(activePlayerKey)).valueOrNull;
+    final fallbackChessPlayer =
+        _isMemorial
+            ? null
+            : ref.read(chessPlayerByFideIdProvider(widget.fideId)).valueOrNull;
+
+    final name =
+        (activeProfile?.name.trim().isNotEmpty ?? false)
+            ? activeProfile!.name.trim()
+            : ((fallbackChessPlayer?.name.trim().isNotEmpty ?? false)
+                ? fallbackChessPlayer!.name.trim()
+                : widget.playerName);
+
+    final fed =
+        (activeProfile?.federation?.trim().isNotEmpty ?? false)
+            ? activeProfile!.federation!.trim()
+            : ((widget.federation?.trim().isNotEmpty ?? false)
+                ? widget.federation!.trim()
+                : (fallbackChessPlayer?.country?.trim() ?? ''));
+
+    final fideId =
+        (activeProfile?.fideId ?? 0) > 0
+            ? activeProfile!.fideId.toString()
+            : (widget.fideId?.toString() ?? '');
+
+    final title =
+        (activeProfile?.title?.trim().isNotEmpty ?? false)
+            ? activeProfile!.title?.trim()
+            : ((widget.title?.trim().isNotEmpty ?? false)
+                ? widget.title?.trim()
+                : fallbackChessPlayer?.title?.trim());
+
+    return GamebasePlayer(
+      id: id,
+      fideId: fideId,
+      name: name,
+      gender: _mapSexToGender(activeProfile?.sex),
+      fed: fed,
+      title: title,
+      ratingClassical: activeProfile?.classicalRating ?? widget.rating,
+      ratingRapid: activeProfile?.rapidRating,
+      ratingBlitz: activeProfile?.blitzRating,
+    );
+  }
+
+  Future<void> _openExplorer() async {
+    final hasPremium = await requirePremiumGuard(context, ref);
+    if (!hasPremium || !mounted) return;
+
+    HapticFeedbackService.buttonPress();
+    final memorialIdentity = widget.memorialSourceIdentity?.trim();
+    final uuid = _resolveGamebasePlayerId();
+    final explorerScope =
+        uuid ??
+        (memorialIdentity != null && memorialIdentity.isNotEmpty
+            ? memorialTreeScopeKey(memorialIdentity)
+            : null);
+    if (explorerScope == null) return;
+
+    final initialPlayer = _buildExplorerFallbackPlayer(explorerScope);
+    if (!mounted) return;
+
+    // Map player profile filters → explorer filters (time control + rating only).
+    final playerKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: _source,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+    final gameFilter =
+        ref.read(playerProfileGamesKeyProvider(playerKey)).filter;
+    final GamebaseFilters? explorerFilters =
+        gameFilter.hasExplorerMappableFilters
+            ? gameFilter.toGamebaseFilters()
+            : null;
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder:
+            (_) => GamebaseExplorerScreen.scoped(
+              initialPlayer: initialPlayer,
+              initialFilters: explorerFilters,
+            ),
+      ),
+    );
+
+    // Warm/update cache in background without blocking navigation.
+    if (uuid != null) {
+      unawaited(ref.read(playerByIdProvider(uuid).future));
+    }
+  }
+
+  Future<void> _toggleFavorite() async {
+    final allowed = await requireFullAuthGuard(context);
+    if (!allowed) return;
+
+    // Check if adding (not removing) and enforce limit
+    final fideIdStr = widget.fideId?.toString();
+    final currentlyFavorited = ref
+        .read(favoritePlayersProviderNew)
+        .maybeWhen(
+          data:
+              (players) => players.any(
+                (player) => favoritePlayerMatchesIdentity(
+                  player,
+                  fideId: fideIdStr,
+                  playerName: widget.playerName,
+                  memorialSourceIdentity: widget.memorialSourceIdentity,
+                ),
+              ),
+          orElse: () => false,
+        );
+    if (!currentlyFavorited) {
+      if (!mounted) return;
+      final canAdd = await canAddMoreFavorites(context, ref);
+      if (!canAdd) return;
+    }
+
+    HapticFeedbackService.buttonPress();
+
+    try {
+      final isNowFavorite = await ref
+          .read(favoritePlayersProviderNew.notifier)
+          .toggleFavorite(
+            fideId: widget.fideId?.toString(),
+            playerName: widget.playerName,
+            countryCode: widget.federation,
+            rating: widget.rating,
+            title: widget.title,
+            gamebasePlayerId: widget.gamebasePlayerId,
+            memorialSourceIdentity: widget.memorialSourceIdentity,
+            memorialRouteId: widget.memorialRouteId,
+          );
+      if (isNowFavorite) {
+        _favoriteAnimationController.forward().then(
+          (_) => _favoriteAnimationController.reverse(),
+        );
+      }
+    } on FavoriteLimitExceededException {
+      if (mounted) {
+        await showPremiumPaywallSheet(context: context, allowRewarded: false);
+      }
+    } catch (e) {
+      debugPrint('Error toggling favorite: $e');
+      if (mounted) {
+        showAppSnack(
+          context,
+          'Failed to update favorite. Please try again.',
+          tone: AppSnackTone.danger,
+        );
+      }
+    }
+  }
+
+  Future<void> _shareProfile({
+    required String effectiveName,
+    required String? effectiveTitle,
+    required String? effectiveFederation,
+  }) async {
+    HapticFeedbackService.buttonPress();
+
+    final playerKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: _source,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+
+    try {
+      final activeProfile = await ref.read(
+        playerProfileDataKeyProvider(playerKey).future,
+      );
+      final memorialIdentity = widget.memorialSourceIdentity?.trim();
+      final memorialOverview =
+          memorialIdentity?.isNotEmpty == true
+              ? await ref.read(
+                memorialPlayerOverviewProvider(memorialIdentity!).future,
+              )
+              : null;
+      final shareName =
+          activeProfile?.name.trim().isNotEmpty == true
+              ? activeProfile!.name
+              : effectiveName;
+      final displayShareName = formatPlayerDisplayName(shareName);
+      final shareTitle = activeProfile?.title ?? effectiveTitle;
+      final shareFederation =
+          activeProfile?.federation ?? effectiveFederation ?? '';
+      final shareFideId =
+          (activeProfile?.fideId ?? 0) > 0
+              ? activeProfile!.fideId
+              : widget.fideId;
+
+      PlayerAnalytics? analytics;
+      try {
+        analytics = await ref.read(
+          twicPlayerStatsProvider(
+            TwicPlayerStatsRequest(
+              playerKey: playerKey,
+              scope: TwicStatsScope.allGames,
+            ),
+          ).future,
+        );
+      } catch (_) {}
+      if (analytics == null) {
+        final allGames = await ref.read(
+          playerGamesDataKeyProvider(playerKey).future,
+        );
+        analytics = PlayerAnalytics.fromGames(allGames, shareFideId, shareName);
+      }
+
+      final nameParts = shareName.split(',');
+      final initials =
+          nameParts.length > 1
+              ? '${nameParts[0].trim().isNotEmpty ? nameParts[0].trim()[0] : ''}'
+                  '${nameParts[1].trim().isNotEmpty ? nameParts[1].trim()[0] : ''}'
+              : shareName.trim().isNotEmpty
+              ? shareName.trim().substring(
+                0,
+                math.min(2, shareName.trim().length),
+              )
+              : '';
+      final standardRating = activeProfile?.classicalRating ?? widget.rating;
+      final memorialPhotoUrl = memorialPlayerPhotoUrl(
+        playerName: shareName,
+        sourceIdentity: memorialIdentity,
+      );
+      final photoFuture =
+          memorialIdentity?.isNotEmpty == true
+              ? Future<String?>.value(memorialPhotoUrl)
+              : FidePhotoService.getPhotoUrlOrNull(shareFideId?.toString());
+      final birthYear = memorialOverview?.player.birthDate?.split('-').first;
+      final deathYear = memorialOverview?.player.deathDate?.split('-').first;
+      final lifespan =
+          birthYear?.isNotEmpty == true && deathYear?.isNotEmpty == true
+              ? '$birthYear - $deathYear'
+              : null;
+      if (!mounted) return;
+      final logicalWidth = math.min(MediaQuery.of(context).size.width, 430.0);
+
+      // Warm the player photo into the image cache before the snapshot so the
+      // avatar paints on the first captured frame instead of falling back to
+      // initials. A missing/failed photo must never block the share.
+      try {
+        final photoUrl = await photoFuture;
+        if (photoUrl != null && photoUrl.isNotEmpty && mounted) {
+          await precacheImage(CachedNetworkImageProvider(photoUrl), context);
+        }
+      } catch (_) {}
+      if (!mounted) return;
+
+      final imageBytes = await captureCardPng(
+        context,
+        width: logicalWidth,
+        pixelRatio: 3.0,
+        child: PlayerProfileShareImageCard(
+          width: logicalWidth,
+          playerName: displayShareName,
+          title: shareTitle,
+          countryCode: shareFederation,
+          fideId: shareFideId,
+          photoFuture: photoFuture,
+          initials: initials,
+          standardRating: standardRating,
+          rapidRating: activeProfile?.rapidRating,
+          blitzRating: activeProfile?.blitzRating,
+          analytics: analytics,
+          // The immutable identity is authoritative. Rich local biography
+          // data is optional and must not make a Memorial share card silently
+          // fall back to the live-player labels when that asset is missing.
+          isMemorial: memorialIdentity?.isNotEmpty == true,
+          lifespan: lifespan,
+        ),
+      );
+      if (imageBytes == null) {
+        throw StateError('Share card render produced no image');
+      }
+      if (!mounted) return;
+
+      final tempDir = await getTemporaryDirectory();
+      final file = io.File('${tempDir.path}/chessever_player_profile.png');
+      await file.writeAsBytes(imageBytes);
+      if (!mounted) return;
+
+      final shareUrl = buildPlayerProfileShareUrl(
+        shareFideId,
+        playerName: displayShareName,
+        memorialRouteId:
+            widget.memorialRouteId ?? memorialOverview?.player.routeId,
+      );
+      await showShareImagePreview(
+        context,
+        imageBytes: imageBytes,
+        onShareImage: () async {
+          await shareFilesWithText(
+            [XFile(file.path, mimeType: 'image/png')],
+            text: shareUrl,
+            subject: displayShareName,
+            sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+          );
+        },
+        onShareLink:
+            shareUrl == null
+                ? null
+                : () async {
+                  await Share.share(
+                    shareUrl,
+                    subject: displayShareName,
+                    sharePositionOrigin: const Rect.fromLTWH(0, 0, 1, 1),
+                  );
+                },
+      );
+    } catch (error) {
+      debugPrint('Failed to share player profile: $error');
+      if (!mounted) return;
+      showAppSnack(
+        context,
+        'Failed to share player profile',
+        tone: AppSnackTone.danger,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final watchedTab = ref.watch(selectedPlayerProfileTabProvider);
+    if (_pendingInitialTab == watchedTab) _pendingInitialTab = null;
+    final selectedTab = _pendingInitialTab ?? watchedTab;
+    final hasPlayerExplorer =
+        _resolveGamebasePlayerId() != null ||
+        widget.memorialSourceIdentity?.trim().isNotEmpty == true;
+
+    final activePlayerKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: _source,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+    final activeProfileAsync = ref.watch(
+      playerProfileDataKeyProvider(activePlayerKey),
+    );
+    final activeProfile = activeProfileAsync.valueOrNull;
+    final fallbackChessPlayer =
+        _isMemorial
+            ? null
+            : ref.watch(chessPlayerByFideIdProvider(widget.fideId)).valueOrNull;
+    final effectiveName =
+        (activeProfile?.name.trim().isNotEmpty ?? false)
+            ? activeProfile!.name
+            : ((fallbackChessPlayer?.name.trim().isNotEmpty ?? false)
+                ? fallbackChessPlayer!.name
+                : widget.playerName);
+    final effectiveTitle =
+        (activeProfile?.title?.trim().isNotEmpty ?? false)
+            ? activeProfile!.title
+            : ((widget.title?.trim().isNotEmpty ?? false)
+                ? widget.title
+                : ((fallbackChessPlayer?.title?.trim().isNotEmpty ?? false)
+                    ? fallbackChessPlayer!.title
+                    : widget.title));
+    final effectiveFederation =
+        (activeProfile?.federation?.trim().isNotEmpty ?? false)
+            ? activeProfile!.federation
+            : ((widget.federation?.trim().isNotEmpty ?? false)
+                ? widget.federation
+                : ((fallbackChessPlayer?.country?.trim().isNotEmpty ?? false)
+                    ? fallbackChessPlayer!.country
+                    : widget.federation));
+    final twicLookupKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: PlayerProfileDataSource.twic,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+    // TWIC summary feeds the games-tab total count and the study-opening row.
+    final twicSummaryAsync = ref.watch(
+      twicProfileSummaryProvider(twicLookupKey),
+    );
+
+    // Watch favorites to show correct state
+    final favoritesAsync = ref.watch(favoritePlayersProviderNew);
+    final isFavorite = favoritesAsync.maybeWhen(
+      data: (players) {
+        final fideId = widget.fideId?.toString();
+        return players.any(
+          (player) => favoritePlayerMatchesIdentity(
+            player,
+            fideId: fideId,
+            playerName: widget.playerName,
+            memorialSourceIdentity: widget.memorialSourceIdentity,
+          ),
+        );
+      },
+      orElse: () => false,
+    );
+
+    final playerKey = PlayerProfileKey(
+      fideId: widget.fideId,
+      playerName: widget.playerName,
+      source: _source,
+      gamebasePlayerId: _currentGamebasePlayerId,
+      memorialSourceIdentity: widget.memorialSourceIdentity,
+    );
+    final gamesState = ref.watch(playerProfileGamesKeyProvider(playerKey));
+    final hasActiveFilter = gamesState.hasActiveFilters;
+
+    var isTwicStatsLoading = false;
+    if (selectedTab == PlayerProfileTab.about) {
+      final allGamesStats = ref.watch(
+        twicPlayerStatsProvider(
+          TwicPlayerStatsRequest(
+            playerKey: playerKey,
+            scope: TwicStatsScope.allGames,
+          ),
+        ),
+      );
+      final openingStats = ref.watch(
+        twicPlayerStatsProvider(
+          TwicPlayerStatsRequest(
+            playerKey: playerKey,
+            scope: TwicStatsScope.filteredIgnoringEco,
+          ),
+        ),
+      );
+      final filteredStats = ref.watch(
+        twicPlayerStatsProvider(
+          TwicPlayerStatsRequest(
+            playerKey: playerKey,
+            scope: TwicStatsScope.filtered,
+          ),
+        ),
+      );
+      isTwicStatsLoading =
+          allGamesStats.isLoading ||
+          openingStats.isLoading ||
+          filteredStats.isLoading;
+    }
+    final isTwicLoading = gamesState.isLoading || isTwicStatsLoading;
+    final streakFideId = _streakFideId;
+
+    final scaffold = Scaffold(
+      key: e2eKey(E2eIds.playerProfileRoot),
+      backgroundColor: context.colors.background,
+      floatingActionButton: BotvinnikChatButton(
+        heroTag: 'botvinnik-player',
+        screenContext: ChatScreenContext(
+          screen: 'player',
+          playerId:
+              widget.fideId?.toString() ??
+              _resolveGamebasePlayerId() ??
+              widget.memorialRouteId,
+          playerName: effectiveName,
+        ),
+        iconOnly: true,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth:
+                ResponsiveHelper.isTablet
+                    ? ResponsiveHelper.contentMaxWidth
+                    : double.infinity,
+          ),
+          child: Column(
+            children: [
+              SizedBox(height: MediaQuery.of(context).viewPadding.top + 4.h),
+
+              // App bar
+              _buildAppBar(
+                context,
+                isFavorite,
+                effectiveFederation: effectiveFederation,
+                effectiveName: effectiveName,
+                effectiveTitle: effectiveTitle,
+                hasPlayerExplorer: hasPlayerExplorer,
+              ),
+
+              // Live streaks, one line under the name, only when the line was
+              // there on the first frame (see [_streakLineAboveTabs]).
+              if (streakFideId != null && _streakLineAboveTabs == true)
+                _ProfileStreakRow(
+                  fideId: streakFideId,
+                  playerName: effectiveName,
+                ),
+
+              SizedBox(height: 8.h),
+
+              // Tab switcher
+              _buildTabSwitcher(selectedTab),
+
+              // Filter/loading indicator bar — adjacent to tab
+              _buildIndicatorBar(
+                hasActiveFilter: hasActiveFilter,
+                isTwicLoading: isTwicLoading,
+              ),
+
+              SingleMotionBuilder(
+                motion: const CupertinoMotion.snappy(),
+                value: _showHeaderExtras ? 1.0 : 0.0,
+                builder: (context, progress, child) {
+                  final clamped = progress.clamp(0.0, 1.0);
+                  if (clamped == 0) return const SizedBox.shrink();
+                  return ClipRect(
+                    child: Align(
+                      heightFactor: clamped,
+                      alignment: Alignment.topCenter,
+                      child: Opacity(opacity: clamped, child: child),
+                    ),
+                  );
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // A live streak that arrives after first paint opens here,
+                    // under the tabs, so the tab bar never moves.
+                    if (streakFideId != null && _streakLineAboveTabs == false)
+                      _ProfileStreakRow(
+                        fideId: streakFideId,
+                        playerName: effectiveName,
+                        growIn: true,
+                      ),
+                    if (hasPlayerExplorer &&
+                        selectedTab == PlayerProfileTab.about)
+                      _buildStudyOpeningRow(),
+                    if (selectedTab == PlayerProfileTab.games)
+                      _buildGamesActionButtons(
+                        showStudyOpening: hasPlayerExplorer,
+                        playerKey: activePlayerKey,
+                        hasActiveFilter: hasActiveFilter,
+                        knownTotalCount:
+                            twicSummaryAsync.valueOrNull?.totalGames,
+                      ),
+                  ],
+                ),
+              ),
+
+              // Tab content
+              Expanded(
+                child: NotificationListener<ScrollUpdateNotification>(
+                  onNotification: _handleScrollNotification,
+                  child: _buildTabContent(
+                    effectiveTitle: effectiveTitle,
+                    effectiveFederation: effectiveFederation,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // Screenshot → open the branded profile share preview (same flow as
+    // tapping the player name in the app bar).
+    return ScreenshotShareNudge(
+      onShare:
+          () => _shareProfile(
+            effectiveName: effectiveName,
+            effectiveTitle: effectiveTitle,
+            effectiveFederation: effectiveFederation,
+          ),
+      child: scaffold,
+    );
+  }
+
+  Widget _buildAppBar(
+    BuildContext context,
+    bool isFavorite, {
+    required String? effectiveFederation,
+    required String effectiveName,
+    required String? effectiveTitle,
+    required bool hasPlayerExplorer,
+  }) {
+    final horizontalPadding = ResponsiveHelper.adaptive(
+      phone: 16.w,
+      tablet: 24.w,
+    );
+    final identity = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (FederationFlag.hasVisibleFlag(effectiveFederation)) ...[
+          FederationFlag(
+            federation: effectiveFederation!.trim(),
+            height: 16.h,
+            width: 22.w,
+            borderRadius: BorderRadius.circular(2.br),
+          ),
+          SizedBox(width: 8.w),
+        ],
+        Flexible(
+          child: RichText(
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            text: TextSpan(
+              children: [
+                if (effectiveTitle != null &&
+                    effectiveTitle.trim().isNotEmpty)
+                  TextSpan(
+                    text: '${effectiveTitle.trim()} ',
+                    style: AppTypography.textMdBold.copyWith(
+                      color: context.colors.titleAccent,
+                    ),
+                  ),
+                TextSpan(
+                  text: formatPlayerDisplayName(effectiveName),
+                  style: AppTypography.textMdBold.copyWith(
+                    color: context.colors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      child: Row(
+        children: [
+          // Back button
+          IconButton(
+            iconSize: 24.ic,
+            padding: EdgeInsets.zero,
+            onPressed: () => Navigator.of(context).pop(),
+            icon: Icon(
+              Icons.arrow_back_ios_new_outlined,
+              size: 24.ic,
+              color: context.colors.textPrimary,
+            ),
+          ),
+
+          // Flag, title, and natural display name. Tapping the identity opens
+          // the same share preview as screenshot detection. Unknown
+          // federations render no placeholder.
+          Expanded(
+            child: Center(
+              child: PlayerNameShareTarget(
+                playerName: effectiveName,
+                onShare:
+                    () => _shareProfile(
+                      effectiveName: effectiveName,
+                      effectiveTitle: effectiveTitle,
+                      effectiveFederation: effectiveFederation,
+                    ),
+                coachmarkMessage:
+                    'Tap the player’s name to share this profile.',
+                // Long-press on the name opens the shared focus menu with
+                // everything about this player: pin the profile, its Games
+                // tab, its tree or its streak into My Space, share, follow.
+                // There is no visible three-dot here: the bar has no free
+                // slot for one, and the detector adds no box, so the bar
+                // lays out exactly as it always has.
+                child: Builder(
+                  builder:
+                      (nameContext) => GestureDetector(
+                        onLongPressStart:
+                            (details) => CardContextMenu.open(
+                              nameContext,
+                              // A screen reader's long-press reports no
+                              // position.
+                              origin:
+                                  details.globalPosition == Offset.zero
+                                      ? null
+                                      : details.globalPosition,
+                              actions:
+                                  (menuContext) => _profileMenuActions(
+                                    menuContext,
+                                    isFavorite: isFavorite,
+                                    effectiveName: effectiveName,
+                                    effectiveTitle: effectiveTitle,
+                                    effectiveFederation: effectiveFederation,
+                                    hasPlayerExplorer: hasPlayerExplorer,
+                                  ),
+                            ),
+                        child: identity,
+                      ),
+                ),
+              ),
+            ),
+          ),
+
+          // Favorite button
+          GestureDetector(
+            onTap: _toggleFavorite,
+            child: Container(
+              width: 38.w,
+              height: 44.h,
+              padding: EdgeInsets.all(6.sp),
+              child: ScaleTransition(
+                scale: _favoriteScaleAnimation,
+                child: SvgWidget(
+                  isFavorite
+                      ? SvgAsset.favouriteRedIcon
+                      : SvgAsset.favouriteIcon2,
+                  semanticsLabel: 'Favorite',
+                  height: 20.h,
+                  width: 20.w,
+                  preserveOriginalColors: isFavorite,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// This player's My Space identity (FIDE id, else gamebase id, else name).
+  /// Built from constructor data only, so the key never shifts once async
+  /// lookups land and "Add" here reads "Remove" on every other surface.
+  String get _spaceTargetId => spacePlayerTargetId(
+    playerName: widget.playerName,
+    fideId: widget.fideId,
+    gamebasePlayerId: _normalizePlayerId(widget.gamebasePlayerId),
+  );
+
+  /// The menu a long-press on the app bar name opens. The My Space rows are
+  /// the ones the old pin button offered (profile, Games tab, opening tree,
+  /// streak card), worded for a menu that now also shares and follows.
+  List<LibraryMenuAction> _profileMenuActions(
+    BuildContext menuContext, {
+    required bool isFavorite,
+    required String effectiveName,
+    required String? effectiveTitle,
+    required String? effectiveFederation,
+    required bool hasPlayerExplorer,
+  }) {
+    final shareAndFollow = <LibraryMenuAction>[
+      LibraryMenuAction(
+        icon: Icons.ios_share_rounded,
+        label: 'Share profile',
+        onSelected:
+            () => _shareProfile(
+              effectiveName: effectiveName,
+              effectiveTitle: effectiveTitle,
+              effectiveFederation: effectiveFederation,
+            ),
+      ),
+      LibraryMenuAction(
+        icon:
+            isFavorite
+                ? Icons.favorite_rounded
+                : Icons.favorite_border_rounded,
+        label: isFavorite ? 'Remove from favorites' : 'Add to favorites',
+        onSelected: _toggleFavorite,
+      ),
+    ];
+    final targetId = _spaceTargetId;
+    if (targetId.isEmpty) return shareAndFollow;
+
+    SpaceShortcut playerDraft({bool games = false}) {
+      final build = games ? spacePlayerGamesDraft : spacePlayerDraft;
+      return build(
+        playerName: widget.playerName,
+        fideId: widget.fideId,
+        title: effectiveTitle,
+        federation: effectiveFederation,
+        rating: widget.rating,
+        gamebasePlayerId: _normalizePlayerId(widget.gamebasePlayerId),
+        memorialSourceIdentity: widget.memorialSourceIdentity,
+        memorialRouteId: widget.memorialRouteId,
+      );
+    }
+
+    LibraryMenuAction row(SpaceShortcut draft, String noun, IconData icon) {
+      final base = spaceMenuAction(
+        context: menuContext,
+        ref: ref,
+        draft: draft,
+      );
+      final inSpace = ref.read(spaceShortcutExistsProvider(draft.key));
+      return LibraryMenuAction(
+        icon: icon,
+        label: inSpace ? 'Remove $noun from My Space' : 'Add $noun to My Space',
+        onSelected: base.onSelected,
+        enabled: base.enabled,
+        visible: base.visible,
+      );
+    }
+
+    // The whole tree, in the explorer scope the "Study openings" row opens.
+    // Per-ECO trees pinned elsewhere key as `player:eco:color`, so the bare
+    // player key never collides with them.
+    final explorerScope =
+        _resolveGamebasePlayerId() ??
+        (_isMemorial
+            ? memorialTreeScopeKey(widget.memorialSourceIdentity!.trim())
+            : null);
+    final profileDraft = playerDraft();
+    final treeDraft =
+        hasPlayerExplorer && explorerScope != null
+            ? SpaceShortcut.draft(
+              kind: SpaceShortcutKind.playerOpenings,
+              targetId: targetId,
+              title: profileDraft.title,
+              subtitle: 'Opening tree',
+              params: {
+                ...profileDraft.params,
+                'gamebasePlayerId': explorerScope,
+                'color': 'all',
+              },
+            )
+            : null;
+
+    // The live streak card, opening on the player's hottest class.
+    final streakFideId =
+        _isMemorial || !FeatureFlags.streaks ? null : widget.fideId;
+    SpaceShortcut? streakDraft;
+    if (streakFideId != null && streakFideId > 0) {
+      final hottest =
+          ref.read(playerLiveStreaksProvider(streakFideId)).firstOrNull;
+      final fed = effectiveFederation?.trim();
+      final title = effectiveTitle?.trim();
+      streakDraft = SpaceShortcut.draft(
+        kind: SpaceShortcutKind.streak,
+        targetId: streakFideId.toString(),
+        title: widget.playerName.trim(),
+        subtitle:
+            hottest == null ? 'Streak' : '${hottest.timeClass.label} streak',
+        params: {
+          'fideId': streakFideId,
+          'playerName': widget.playerName.trim(),
+          if (hottest != null) 'timeClass': hottest.timeClass.wire,
+          if (title != null && title.isNotEmpty) 'title': title,
+          if (fed != null && fed.isNotEmpty) 'fed': fed,
+        },
+      );
+    }
+
+    return [
+      row(profileDraft, 'profile', Icons.person_outline_rounded),
+      row(playerDraft(games: true), 'Games tab', Icons.grid_view_rounded),
+      if (treeDraft != null)
+        row(treeDraft, 'opening tree', Icons.account_tree_outlined),
+      if (streakDraft != null)
+        row(streakDraft, 'streak card', Icons.local_fire_department_outlined),
+      ...shareAndFollow,
+    ];
+  }
+
+  Widget _buildTabSwitcher(PlayerProfileTab selectedTab) {
+    final horizontalPadding = ResponsiveHelper.adaptive(
+      phone: 20.sp,
+      tablet: 32.sp,
+    );
+
+    final tabOptions = _availableTabs
+        .map((tab) {
+          if (tab == PlayerProfileTab.games &&
+              selectedTab != PlayerProfileTab.games &&
+              _gamesTabCueCount != null &&
+              _gamesTabCueCount! > 0) {
+            return 'Games ${formatCompactCount(_gamesTabCueCount!)}';
+          }
+          return playerProfileTabNames[tab]!;
+        })
+        .toList(growable: false);
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      child: SegmentedSwitcher(
+        dotScope: 'player.tab',
+        backgroundColor: context.colors.popup,
+        selectedBackgroundColor: context.colors.popup,
+        options: tabOptions,
+        initialSelection: _tabIndex(selectedTab),
+        currentSelection: _tabIndex(selectedTab),
+        onSelectionChanged: _handleTabSelection,
+        notifyOnReselect: true,
+      ),
+    );
+  }
+
+  Widget _buildIndicatorBar({
+    required bool hasActiveFilter,
+    required bool isTwicLoading,
+  }) {
+    // The TWIC LinearProgressIndicator has an internal repeating animation
+    // that updates its Semantics node every frame. Combined with the extra
+    // semantic boundaries on tablet (Center + ConstrainedBox), this dirtied
+    // parent semantics mid-assembly and blocked everything below from
+    // rendering. Exclude from semantics + isolate paint.
+    return ExcludeSemantics(
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: 2.h,
+          child: Stack(
+            children: [
+              // Filter active indicator bar
+              Positioned.fill(
+                child: SingleMotionBuilder(
+                  motion: const CupertinoMotion.snappy(),
+                  value: hasActiveFilter ? 1.0 : 0.0,
+                  builder: (context, barProgress, _) {
+                    if (barProgress < 0.01) return const SizedBox.shrink();
+                    return Container(
+                      height: 2.h * barProgress,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            kPrimaryColor.withValues(alpha: 0.0),
+                            kPrimaryColor.withValues(alpha: 0.8 * barProgress),
+                            kPrimaryColor.withValues(alpha: 0.8 * barProgress),
+                            kPrimaryColor.withValues(alpha: 0.0),
+                          ],
+                          stops: const [0.0, 0.2, 0.8, 1.0],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              // TWIC loading indicator
+              Positioned.fill(
+                child: SingleMotionBuilder(
+                  motion: const CupertinoMotion.snappy(),
+                  value: isTwicLoading ? 1.0 : 0.0,
+                  builder: (context, loadingProgress, _) {
+                    if (loadingProgress < 0.01) return const SizedBox.shrink();
+                    return Opacity(
+                      opacity: loadingProgress.clamp(0.0, 1.0),
+                      child: LinearProgressIndicator(
+                        backgroundColor: kPrimaryColor.withValues(alpha: 0.12),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          context.isLightTheme
+                              ? context.colors.accentText
+                              : kPrimaryColor.withValues(alpha: 0.92),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabContent({
+    String? effectiveTitle,
+    String? effectiveFederation,
+  }) {
+    return ScrollToTopScope(
+      bus: _scrollToTopBus,
+      child: PageView.builder(
+        controller: _pageController,
+        itemCount: _availableTabs.length,
+        onPageChanged: _handlePageChanged,
+        itemBuilder: (context, index) {
+          switch (_availableTabs[index]) {
+            case PlayerProfileTab.about:
+              return PlayerAboutTab(
+                fideId: widget.fideId,
+                playerName: widget.playerName,
+                title: effectiveTitle,
+                federation: effectiveFederation,
+                fallbackRating: widget.rating,
+                dataSource: _source,
+                gamebasePlayerId: _currentGamebasePlayerId,
+                memorialSourceIdentity: widget.memorialSourceIdentity,
+                onOpenGames: _openGames,
+              );
+            case PlayerProfileTab.games:
+              return PlayerGamesTab(
+                fideId: widget.fideId,
+                playerName: widget.playerName,
+                dataSource: _source,
+                gamebasePlayerId: _currentGamebasePlayerId,
+                memorialSourceIdentity: widget.memorialSourceIdentity,
+              );
+            case PlayerProfileTab.events:
+              return PlayerEventsTab(
+                fideId: widget.fideId,
+                playerName: widget.playerName,
+                dataSource: _source,
+                gamebasePlayerId: _currentGamebasePlayerId,
+                memorialSourceIdentity: widget.memorialSourceIdentity,
+              );
+          }
+        },
+      ),
+    );
+  }
+
+  /// Compact inline row for study opening on the About tab.
+  Widget _buildStudyOpeningRow() {
+    final horizontalPadding = ResponsiveHelper.adaptive(
+      phone: 20.sp,
+      tablet: 32.sp,
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        14.h,
+        horizontalPadding,
+        0,
+      ),
+      child: _StudyOpeningPill(onTap: _openExplorer),
+    );
+  }
+
+  /// Full action buttons row for the Games tab (study opening + save to library).
+  /// Animates the study opening card in/out with a spring when switching
+  /// between TWIC (both cards) and ChessEver (save-to-library only).
+  Widget _buildGamesActionButtons({
+    required PlayerProfileKey playerKey,
+    required bool hasActiveFilter,
+    required bool showStudyOpening,
+    int? knownTotalCount,
+  }) {
+    final horizontalPadding = ResponsiveHelper.adaptive(
+      phone: 20.sp,
+      tablet: 32.sp,
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        4.h,
+        horizontalPadding,
+        2.h,
+      ),
+      child: SingleMotionBuilder(
+        motion: const CupertinoMotion.bouncy(),
+        value: showStudyOpening ? 1.0 : 0.0,
+        builder: (context, t, _) {
+          // t: 1 = both cards visible (TWIC), 0 = only save-to-library.
+          // Clamp aggressively — bouncy spring overshoots, and any NaN/inf
+          // leaking into Opacity/Transform downstream produces an invalid
+          // matrix in the layer tree (manifests on tablet under TWIC).
+          final tt = t.isFinite ? t.clamp(0.0, 1.0) : 0.0;
+          final buildTreeFlex = (tt * 1000).round();
+
+          return Row(
+            children: [
+              if (buildTreeFlex > 0) ...[
+                Flexible(
+                  flex: buildTreeFlex,
+                  child: ClipRect(
+                    child: Opacity(
+                      opacity: tt,
+                      child: Transform.scale(
+                        scale: 0.92 + 0.08 * tt,
+                        alignment: Alignment.centerLeft,
+                        child: _ActionCard(
+                          icon: Icons.account_tree_outlined,
+                          title: 'Build Tree',
+                          subtitle:
+                              hasActiveFilter
+                                  ? 'Filtered games'
+                                  : 'Repertoire view',
+                          isHighlighted: hasActiveFilter,
+                          onTap: _openExplorer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: 12.w * tt),
+              ],
+              // Save to Library — always present, fills remaining width.
+              Flexible(
+                flex: 1000,
+                child: _ActionCard(
+                  icon: Icons.library_add_outlined,
+                  title: 'Save to Library',
+                  subtitle:
+                      hasActiveFilter ? 'Filtered games' : 'Games collection',
+                  isHighlighted: hasActiveFilter,
+                  onTap: () {
+                    showSaveToLibrarySheet(
+                      context: context,
+                      ref: ref,
+                      playerKey: playerKey,
+                      knownTotalCount: knownTotalCount,
+                      onSelectSpecific: () {
+                        _handleTabSelection(
+                          _availableTabs.indexOf(PlayerProfileTab.games),
+                        );
+                        ref
+                            .read(
+                              playerGamesSelectionModeProvider(
+                                playerKey,
+                              ).notifier,
+                            )
+                            .state = true;
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The player's live streaks as one tappable line in the header:
+/// "7 classical wins in a row · also 3 in rapid". Opens the streak card on the
+/// hottest class. Renders nothing when the player is on no wall.
+class _ProfileStreakRow extends ConsumerStatefulWidget {
+  const _ProfileStreakRow({
+    required this.fideId,
+    required this.playerName,
+    this.growIn = false,
+  });
+
+  final int fideId;
+  final String playerName;
+
+  /// Springs the row open when the streaks land after first paint (the slot
+  /// under the tab switcher), so the tab content eases down instead of
+  /// snapping. The slot above the tabs only ever holds a line that was there
+  /// on the first frame, so it never animates.
+  final bool growIn;
+
+  @override
+  ConsumerState<_ProfileStreakRow> createState() => _ProfileStreakRowState();
+}
+
+class _ProfileStreakRowState extends ConsumerState<_ProfileStreakRow> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value) setState(() => _pressed = value);
+  }
+
+  void _open(StreakTimeClass timeClass) {
+    HapticFeedbackService.light();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => StreakPlayerScreen(
+              fideId: widget.fideId,
+              initialClass: timeClass,
+              fallbackName: formatPlayerDisplayName(widget.playerName),
+            ),
+      ),
+    );
+  }
+
+  /// Long-press: the line lifts into the shared focus menu, where the streak
+  /// card can be opened or pinned on the class the line leads with.
+  void _showMenu(StreakRow top) {
+    _setPressed(false);
+    showLibraryContextMenu(
+      context: context,
+      previewBuilder: (_) {
+        final live = ref.read(playerLiveStreaksProvider(widget.fideId));
+        return live.isEmpty
+            ? const SizedBox.shrink()
+            : _buildLine(context, live);
+      },
+      onPreviewTap: () => _open(top.timeClass),
+      actions: [
+        LibraryMenuAction(
+          icon: Icons.local_fire_department_outlined,
+          label: 'Open streak card',
+          onSelected: () {
+            if (mounted) _open(top.timeClass);
+          },
+        ),
+        labeledSpaceMenuAction(
+          context: context,
+          ref: ref,
+          draft: wallStreakDraft(top),
+          addLabel: 'Add streak card to My Space',
+          removeLabel: 'Remove streak card from My Space',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final live = ref.watch(playerLiveStreaksProvider(widget.fideId));
+    final line = live.isEmpty ? null : _buildLine(context, live);
+    if (!widget.growIn) return line ?? const SizedBox.shrink();
+
+    return SingleMotionBuilder(
+      motion: const CupertinoMotion.snappy(),
+      value: line == null ? 0.0 : 1.0,
+      builder: (context, t, child) {
+        if (child == null || t <= 0) return const SizedBox.shrink();
+        // Springs only approach 1; snap the rest so no pixel row is shaved.
+        final factor = t >= 0.999 ? 1.0 : t.clamp(0.0, 1.0);
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: factor,
+            child: child,
+          ),
+        );
+      },
+      child: line,
+    );
+  }
+
+  Widget _buildLine(BuildContext context, List<StreakRow> live) {
+    final top = live.first;
+    final lead =
+        '${top.currentStreak} ${top.timeClass.label.toLowerCase()} '
+        'wins in a row';
+    final others = live.skip(1).toList(growable: false);
+    final also =
+        others.isEmpty
+            ? ''
+            : ' · also ${others.map((r) => '${r.currentStreak} in ${r.timeClass.label.toLowerCase()}').join(', ')}';
+    final horizontalPadding = ResponsiveHelper.adaptive(
+      phone: 20.sp,
+      tablet: 32.sp,
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        widget.growIn ? 4.h : 2.h,
+        horizontalPadding,
+        0,
+      ),
+      child: Semantics(
+        button: true,
+        label: '$lead$also. Open streak card',
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => _setPressed(true),
+          onTapUp: (_) => _setPressed(false),
+          onTapCancel: () => _setPressed(false),
+          onTap: () => _open(top.timeClass),
+          onLongPress: () => _showMenu(top),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: 40.h),
+            child: SingleMotionBuilder(
+              motion: const CupertinoMotion.snappy(),
+              value: _pressed ? 1.0 : 0.0,
+              builder:
+                  (context, press, child) => Opacity(
+                    opacity: (1 - 0.4 * press).clamp(0.0, 1.0),
+                    child: child,
+                  ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  PixelFlame(streak: top.currentStreak, size: 20.ic),
+                  SizedBox(width: 8.w),
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: lead,
+                            style: AppTypography.textSmMedium.copyWith(
+                              color: context.colors.textPrimary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          if (also.isNotEmpty)
+                            TextSpan(
+                              text: also,
+                              style: AppTypography.textSmRegular.copyWith(
+                                color: context.colors.textPrimaryMuted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  SizedBox(width: 2.w),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18.ic,
+                    color: context.textInk(0.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact pill-style button for study opening on the About tab.
+class _StudyOpeningPill extends StatefulWidget {
+  const _StudyOpeningPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_StudyOpeningPill> createState() => _StudyOpeningPillState();
+}
+
+class _StudyOpeningPillState extends State<_StudyOpeningPill> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) {
+        setState(() => _pressed = false);
+        HapticFeedbackService.light();
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _pressed = false),
+      child: SingleMotionBuilder(
+        motion: const CupertinoMotion.snappy(),
+        value: _pressed ? 1.0 : 0.0,
+        builder: (context, pressProgress, _) {
+          return Transform.scale(
+            scale: 1.0 - 0.02 * pressProgress,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+              decoration: BoxDecoration(
+                color: kPrimaryColor.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10.br),
+                border: Border.all(
+                  color: kPrimaryColor.withValues(alpha: 0.24),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.account_tree_outlined,
+                    size: 16.ic,
+                    color: context.colors.accentText,
+                  ),
+                  SizedBox(width: 8.w),
+                  Text(
+                    'Build Tree',
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: context.colors.textPrimary.withValues(alpha: 0.92),
+                    ),
+                  ),
+                  const Spacer(),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18.ic,
+                    color: context.textInk(0.5),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ActionCard extends StatefulWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool isHighlighted;
+
+  const _ActionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.isHighlighted = false,
+  });
+
+  @override
+  State<_ActionCard> createState() => _ActionCardState();
+}
+
+class _ActionCardState extends State<_ActionCard> {
+  static const _filterRed = Color(0xFFEF4444);
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) {
+        setState(() => _pressed = false);
+        HapticFeedbackService.light();
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _pressed = false),
+      child: SingleMotionBuilder(
+        motion: const CupertinoMotion.snappy(),
+        value: _pressed ? 1.0 : 0.0,
+        builder: (context, pressProgress, _) {
+          return Transform.scale(
+            scale: 1.0 - 0.03 * pressProgress,
+            child: SingleMotionBuilder(
+              motion: const CupertinoMotion.snappy(),
+              value: widget.isHighlighted ? 1.0 : 0.0,
+              builder: (context, h, _) {
+                // Idle: solid dark card. Highlighted: red-tinted.
+                final bg =
+                    Color.lerp(
+                      context.colors.surface,
+                      _filterRed.withValues(alpha: 0.10),
+                      h,
+                    )!;
+                final iconBg =
+                    Color.lerp(
+                      context.colors.textPrimary.withValues(alpha: 0.08),
+                      _filterRed.withValues(alpha: 0.18),
+                      h,
+                    )!;
+                final iconColor =
+                    Color.lerp(
+                      context.colors.textPrimary.withValues(alpha: 0.85),
+                      context.isLightTheme ? context.colors.danger : _filterRed,
+                      h,
+                    )!;
+                return Container(
+                  height: 62.h,
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 10.w,
+                    vertical: 8.h,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(12.br),
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      return OverflowBox(
+                        minWidth: 0,
+                        maxWidth: double.infinity,
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: constraints.maxWidth.clamp(
+                            160.w,
+                            double.infinity,
+                          ),
+                          child: Row(
+                            children: [
+                              // Icon badge
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Container(
+                                    width: 34.w,
+                                    height: 34.h,
+                                    decoration: BoxDecoration(
+                                      color: iconBg,
+                                      borderRadius: BorderRadius.circular(9.br),
+                                    ),
+                                    child: Icon(
+                                      widget.icon,
+                                      size: 18.ic,
+                                      color: iconColor,
+                                    ),
+                                  ),
+                                  // Red dot badge when highlighted
+                                  if (widget.isHighlighted)
+                                    Positioned(
+                                      right: -3,
+                                      top: -3,
+                                      child: Container(
+                                        width: 9.w,
+                                        height: 9.w,
+                                        decoration: const BoxDecoration(
+                                          color: _filterRed,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              SizedBox(width: 8.w),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      widget.title,
+                                      style: AppTypography.textSmBold.copyWith(
+                                        color: context.colors.textPrimary,
+                                        height: 1.15,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    SizedBox(height: 2.h),
+                                    Text(
+                                      widget.subtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTypography.textXsRegular
+                                          .copyWith(
+                                            height: 1.15,
+                                            color:
+                                                widget.isHighlighted
+                                                    ? (context.isLightTheme
+                                                        ? context.colors.danger
+                                                        : _filterRed.withValues(
+                                                          alpha: 0.9,
+                                                        ))
+                                                    : context.textInk(0.5),
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Model for recent opponent data (keeping for backward compatibility)
+class RecentOpponent {
+  const RecentOpponent({
+    required this.name,
+    required this.title,
+    required this.countryCode,
+    required this.rating,
+    required this.result,
+    required this.playedAsWhite,
+    this.fideId,
+  });
+
+  final String name;
+  final String? title;
+  final String countryCode;
+  final int rating;
+  final double result; // 1.0 = win, 0.5 = draw, 0.0 = loss
+  final bool playedAsWhite;
+  final String? fideId;
+}

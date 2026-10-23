@@ -1,0 +1,901 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:chessever2/repository/engine_settings/models/engine_settings_model.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
+import 'package:flutter/foundation.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Enum to identify which engine component is making the analysis request
+enum EngineComponent {
+  evaluationGauge,
+  principalVariation,
+  moveImpact,
+  cascadeEval,
+}
+
+/// Track the progress of an engine search
+class EngineSearchProgress {
+  // Stockfish depth overlay should never appear lower than D:08, even when the
+  // engine is just starting a fresh search on a new position.
+  static const int minReportDepth = 8;
+
+  EngineSearchProgress({
+    required this.depth,
+    required this.kiloNodes,
+    this.fenFragment = '',
+    DateTime? timestamp,
+  }) : timestamp = timestamp ?? DateTime.now();
+
+  final int depth;
+  final int kiloNodes;
+  final String fenFragment;
+  final DateTime timestamp;
+
+  EngineSearchProgress copyWith({
+    int? depth,
+    int? kiloNodes,
+    String? fenFragment,
+    DateTime? timestamp,
+  }) {
+    return EngineSearchProgress(
+      depth: depth ?? this.depth,
+      kiloNodes: kiloNodes ?? this.kiloNodes,
+      fenFragment: fenFragment ?? this.fenFragment,
+      timestamp: timestamp ?? this.timestamp,
+    );
+  }
+}
+
+String _componentLabel(EngineComponent component) {
+  switch (component) {
+    case EngineComponent.evaluationGauge:
+      return 'EvaluationGauge';
+    case EngineComponent.principalVariation:
+      return 'PrincipalVariation';
+    case EngineComponent.moveImpact:
+      return 'MoveImpact';
+    case EngineComponent.cascadeEval:
+      return 'CascadeEval';
+  }
+}
+
+/// Provider to track engine depth for each component
+class EngineDepthTrackerNotifier
+    extends StateNotifier<Map<EngineComponent, EngineSearchProgress>> {
+  EngineDepthTrackerNotifier() : super(const {});
+
+  void update({
+    required EngineComponent component,
+    required EngineSearchProgress progress,
+    String? context,
+    bool allowDecrease = true,
+  }) {
+    final existing = state[component];
+    if (!allowDecrease &&
+        existing != null &&
+        progress.depth <= existing.depth) {
+      state = {
+        ...state,
+        component: existing.copyWith(timestamp: progress.timestamp),
+      };
+      return;
+    }
+    // final label = _componentLabel(component);
+    // final fragment = progress.fenFragment;
+    // final fragmentLength = fragment.length < 20 ? fragment.length : 20;
+    // final fragmentPreview = fragment.substring(0, fragmentLength);
+    // final fragmentSuffix = fragment.length > fragmentLength ? '...' : '';
+    // final fenInfo =
+    //     fragment.isEmpty ? '' : ' ($fragmentPreview$fragmentSuffix)';
+    // final ctx = (context == null || context.isEmpty) ? '' : ' [$context]';
+    state = {...state, component: progress};
+  }
+
+  void clear(EngineComponent component, {String? reason}) {
+    if (!state.containsKey(component)) return;
+    final label = _componentLabel(component);
+    final ctx = (reason == null || reason.isEmpty) ? '' : ' ($reason)';
+    debugPrint('🧠 DepthTracker: cleared $label$ctx');
+    state = Map.from(state)..remove(component);
+  }
+
+  void clearAll({String? reason}) {
+    if (state.isEmpty) return;
+    final ctx = (reason == null || reason.isEmpty) ? '' : ' ($reason)';
+    debugPrint('🧠 DepthTracker: cleared all$ctx');
+    state = const {};
+  }
+}
+
+final engineDepthTrackerProvider = StateNotifierProvider<
+  EngineDepthTrackerNotifier,
+  Map<EngineComponent, EngineSearchProgress>
+>((ref) => EngineDepthTrackerNotifier());
+
+/// Represents the most relevant engine depth snapshot at a moment in time.
+class EngineDepthSnapshot {
+  final EngineComponent component;
+  final EngineSearchProgress progress;
+
+  const EngineDepthSnapshot({required this.component, required this.progress});
+}
+
+/// Priority order for selecting the most relevant engine component.
+const List<EngineComponent> _engineDepthPriority = <EngineComponent>[
+  EngineComponent.evaluationGauge,
+  EngineComponent.principalVariation,
+  EngineComponent.cascadeEval,
+  EngineComponent.moveImpact,
+];
+
+/// Central provider exposing the latest engine depth snapshot regardless of source.
+final engineDepthStatusProvider = Provider<EngineDepthSnapshot?>((ref) {
+  final depthMap = ref.watch(engineDepthTrackerProvider);
+  if (depthMap.isEmpty) {
+    return null;
+  }
+
+  for (final component in _engineDepthPriority) {
+    final progress = depthMap[component];
+    if (progress != null) {
+      return EngineDepthSnapshot(component: component, progress: progress);
+    }
+  }
+
+  // Fallback: return the most recent entry by timestamp when priority components are absent
+  EngineComponent? latestComponent;
+  EngineSearchProgress? latestProgress;
+  for (final entry in depthMap.entries) {
+    if (latestProgress == null ||
+        entry.value.timestamp.isAfter(latestProgress.timestamp)) {
+      latestComponent = entry.key;
+      latestProgress = entry.value;
+    }
+  }
+
+  if (latestComponent == null || latestProgress == null) {
+    return null;
+  }
+
+  return EngineDepthSnapshot(
+    component: latestComponent,
+    progress: latestProgress,
+  );
+});
+
+/// How engine principal-variation lines are laid out everywhere in the app
+/// (board screen + Library opening explorer). Index order MUST match the
+/// `engine_lines_view_index` column: 0 = cards, 1 = list.
+enum EngineLinesView {
+  /// ChessEver style — horizontally swipeable PV cards.
+  cards,
+
+  /// Traditional style — vertical, one line per row (default).
+  list,
+}
+
+/// Map a persisted integer index to [EngineLinesView], defaulting to list.
+EngineLinesView engineLinesViewFromIndex(int? index) {
+  if (index == null || index < 0 || index >= EngineLinesView.values.length) {
+    return EngineLinesView.list;
+  }
+  return EngineLinesView.values[index];
+}
+
+/// Engine settings configuration class
+class EngineSettings {
+  const EngineSettings({
+    this.showEngineGauge = true,
+    this.showEngineGaugeOnBoard = true,
+    this.showEngineGaugeInGrid = true,
+    this.showDepthOverlay = true,
+    this.showPvArrows = true,
+    this.showEngineAnalysis = true,
+    this.searchTimeIndex = 0,
+    this.engineLinesView = EngineLinesView.list,
+    int principalVariationIndex = 4, // Default to 5 lines (index 4)
+    int maxArrowsOnBoard = 2, // Default to 3 arrows (index 2)
+  }) : principalVariationIndex =
+           principalVariationIndex < 0
+               ? 0
+               : (principalVariationIndex >
+                       4 // Max index is 4 (we have 5 labels: 0-4)
+                   ? 4
+                   : principalVariationIndex),
+       maxArrowsOnBoard =
+           maxArrowsOnBoard < 0
+               ? 0
+               : (maxArrowsOnBoard > 4 ? 4 : maxArrowsOnBoard);
+
+  final bool showEngineGauge;
+  final bool showEngineGaugeOnBoard;
+  final bool showEngineGaugeInGrid;
+
+  bool get shouldShowEngineGaugeOnBoard =>
+      showEngineGauge && showEngineGaugeOnBoard;
+
+  bool get shouldShowEngineGaugeInGrid =>
+      showEngineGauge && showEngineGaugeInGrid;
+
+  final bool showDepthOverlay;
+  final bool showPvArrows;
+  final bool
+  showEngineAnalysis; // Controls visibility of PV cards & arrows (computer icon)
+  final int searchTimeIndex;
+  final int principalVariationIndex;
+  final int
+  maxArrowsOnBoard; // Index for max arrows on board (0-4 = 1-5 arrows)
+  final EngineLinesView
+  engineLinesView; // Layout for engine PV lines (cards vs list)
+
+  // Principal variation options: 1, 2, 3, 4, 5 (max 5)
+  static const List<int?> _principalVariationOptions = <int?>[1, 2, 3, 4, 5];
+
+  static const List<String> principalVariationLabels = <String>[
+    '1',
+    '2',
+    '3',
+    '4',
+    '5',
+  ];
+
+  static const List<int?> _searchTimeSecondsOptions = <int?>[
+    5,
+    10,
+    20,
+    30,
+    60,
+    null, // null represents "unlimited" (infinite search)
+  ];
+
+  static const List<String> searchTimeLabels = <String>[
+    '5s',
+    '10s',
+    '20s',
+    '30s',
+    '60s',
+    '∞',
+  ];
+
+  // Max arrows on board options: 1, 2, 3, 4, 5
+  static const List<int> _maxArrowsOptions = <int>[1, 2, 3, 4, 5];
+
+  static const List<String> maxArrowsLabels = <String>['1', '2', '3', '4', '5'];
+
+  /// Get the multiPV count for Lichess API requests
+  /// Lichess only supports up to 5 variations, max is 5
+  int multiPvForLichess() {
+    final safeIndex = principalVariationIndex.clamp(
+      0,
+      _principalVariationOptions.length - 1,
+    );
+    final value = _principalVariationOptions[safeIndex];
+    // Cap at 5 for Lichess (their API maximum)
+    return (value ?? 5).clamp(1, 5);
+  }
+
+  /// Get the multiPV count for Stockfish evaluation
+  /// Returns requested count (1-5)
+  int multiPvForStockfish() {
+    final safeIndex = principalVariationIndex.clamp(
+      0,
+      _principalVariationOptions.length - 1,
+    );
+    final value = _principalVariationOptions[safeIndex];
+    // Max is 5 since we removed the "All" option
+    return (value ?? 5).clamp(1, 5);
+  }
+
+  /// Check if user selected "All" variations (always false now, kept for compatibility)
+  bool isShowingAllPvs() {
+    return false; // "All" option removed, max is 5
+  }
+
+  /// Get display label for current PV setting
+  String principalVariationLabel() {
+    final safeIndex = principalVariationIndex.clamp(
+      0,
+      principalVariationLabels.length - 1,
+    );
+    return principalVariationLabels[safeIndex];
+  }
+
+  /// Get the max number of arrows to show on the board
+  int getMaxArrowsOnBoard() {
+    final safeIndex = maxArrowsOnBoard.clamp(0, _maxArrowsOptions.length - 1);
+    return _maxArrowsOptions[safeIndex];
+  }
+
+  /// Get display label for current max arrows setting
+  String maxArrowsLabel() {
+    final safeIndex = maxArrowsOnBoard.clamp(0, maxArrowsLabels.length - 1);
+    return maxArrowsLabels[safeIndex];
+  }
+
+  static const Map<EngineComponent, double> _componentTimeMultipliers = {
+    EngineComponent.evaluationGauge: 1.0,
+    EngineComponent.principalVariation: 1.0,
+    EngineComponent.cascadeEval: 0.6,
+    EngineComponent.moveImpact: 0.4,
+  };
+
+  static const Map<EngineComponent, int?> _componentUnlimitedCaps = {
+    EngineComponent.evaluationGauge: null, // Allow true infinite search
+    EngineComponent.principalVariation: null, // Allow true infinite search
+    EngineComponent.cascadeEval: 45, // Cap at 45s for cascade
+    EngineComponent.moveImpact: 30, // Cap at 30s for move impact
+  };
+
+  /// Maximum depth limits for each component
+  static const Map<EngineComponent, int> _componentMaxDepth = {
+    EngineComponent.evaluationGauge: 99, // Eval bar can go deep
+    EngineComponent.principalVariation:
+        50, // PV analysis capped at 50 (100 half-moves) - shows ~10-20 full moves
+    EngineComponent.cascadeEval: 99, // Fallback eval can go deep
+    EngineComponent.moveImpact: 20, // Move impact doesn't need deep analysis
+  };
+
+  int maxDepthFor(EngineComponent component) {
+    return _componentMaxDepth[component] ?? 99;
+  }
+
+  EngineSettings copyWith({
+    bool? showEngineGauge,
+    bool? showEngineGaugeOnBoard,
+    bool? showEngineGaugeInGrid,
+    bool? showDepthOverlay,
+    bool? showPvArrows,
+    bool? showEngineAnalysis,
+    int? searchTimeIndex,
+    EngineLinesView? engineLinesView,
+    int? principalVariationIndex,
+    int? maxArrowsOnBoard,
+  }) {
+    return EngineSettings(
+      showEngineGauge: showEngineGauge ?? this.showEngineGauge,
+      showEngineGaugeOnBoard:
+          showEngineGaugeOnBoard ?? this.showEngineGaugeOnBoard,
+      showEngineGaugeInGrid:
+          showEngineGaugeInGrid ?? this.showEngineGaugeInGrid,
+      showDepthOverlay: showDepthOverlay ?? this.showDepthOverlay,
+      showPvArrows: showPvArrows ?? this.showPvArrows,
+      showEngineAnalysis: showEngineAnalysis ?? this.showEngineAnalysis,
+      searchTimeIndex: searchTimeIndex ?? this.searchTimeIndex,
+      engineLinesView: engineLinesView ?? this.engineLinesView,
+      principalVariationIndex: (principalVariationIndex ??
+              this.principalVariationIndex)
+          .clamp(0, principalVariationLabels.length - 1),
+      maxArrowsOnBoard: (maxArrowsOnBoard ?? this.maxArrowsOnBoard).clamp(
+        0,
+        maxArrowsLabels.length - 1,
+      ),
+    );
+  }
+
+  int? baseSearchTimeSeconds() {
+    final safeIndex = searchTimeIndex.clamp(
+      0,
+      _searchTimeSecondsOptions.length - 1,
+    );
+    return _searchTimeSecondsOptions[safeIndex];
+  }
+
+  Duration? searchDurationFor(EngineComponent component) {
+    final baseSeconds = baseSearchTimeSeconds();
+    final multiplier = _componentTimeMultipliers[component] ?? 1.0;
+
+    if (baseSeconds == null) {
+      // Infinite search selected
+      final cappedSeconds = _componentUnlimitedCaps[component];
+      if (cappedSeconds == null) {
+        return null; // True infinite search
+      }
+      final cappedDuration = Duration(seconds: cappedSeconds);
+      return cappedDuration;
+    }
+
+    // Apply multiplier and clamp to reasonable range
+    final scaledMs = (baseSeconds * 1000 * multiplier).round().clamp(
+      2000,
+      180000,
+    );
+    return Duration(milliseconds: scaledMs);
+  }
+
+  String searchTimeLabel() {
+    final safeIndex = searchTimeIndex.clamp(0, searchTimeLabels.length - 1);
+    return searchTimeLabels[safeIndex];
+  }
+
+  /// Single source of truth for the main board analysis Stockfish job.
+  ///
+  /// Board eval, progressive MultiPV, and depth display must all use this
+  /// profile so user engine-settings (search time, line count, depth caps)
+  /// are applied exactly — never re-derived with ad-hoc caps on the call site.
+  BoardEngineSearchProfile resolveBoardSearchProfile() {
+    final multiPv = multiPvForStockfish();
+
+    final gaugeDuration = searchDurationFor(EngineComponent.evaluationGauge);
+    final pvDuration = searchDurationFor(EngineComponent.principalVariation);
+    // Null duration on either component means the user chose ∞ (unlimited).
+    final Duration? searchDuration;
+    if (gaugeDuration == null || pvDuration == null) {
+      searchDuration = null;
+    } else {
+      searchDuration =
+          gaugeDuration >= pvDuration ? gaugeDuration : pvDuration;
+    }
+
+    final gaugeMax = maxDepthFor(EngineComponent.evaluationGauge);
+    final pvMax = maxDepthFor(EngineComponent.principalVariation);
+    // Board needs both eval bar and PV lines from one search: use the tighter
+    // of the two component caps (PV is 50, gauge is 99 → 50).
+    var maxDepth = gaugeMax <= pvMax ? gaugeMax : pvMax;
+    if (maxDepth < 1) maxDepth = 1;
+    if (maxDepth > 99) maxDepth = 99;
+
+    return BoardEngineSearchProfile(
+      multiPv: multiPv,
+      searchDuration: searchDuration,
+      maxDepth: maxDepth,
+    );
+  }
+}
+
+EngineSettings applyCachedEngineGaugeSurfaceSettings(
+  EngineSettings settings,
+  Map<String, dynamic> cache,
+) {
+  return settings.copyWith(
+    showEngineGaugeOnBoard:
+        cache['showEngineGaugeOnBoard'] as bool? ??
+        settings.showEngineGaugeOnBoard,
+    showEngineGaugeInGrid:
+        cache['showEngineGaugeInGrid'] as bool? ??
+        settings.showEngineGaugeInGrid,
+  );
+}
+
+/// Picks the thinking time this device uses when the cloud row and the local
+/// cache disagree.
+///
+/// The cloud value cannot be trusted for this field: the
+/// `force_engine_thinking_time_5s` trigger rewrites `search_time_index` to 0
+/// on every write, so the row always reads "5s" no matter what was chosen.
+/// [cached] is null on a fresh install or a cache written before the field
+/// existed.
+int resolveSearchTimeIndex({required int cloud, required int? cached}) {
+  if (cached == null) return cloud;
+  return cached.clamp(0, EngineSettings.searchTimeLabels.length - 1);
+}
+
+/// Overlays every device-local choice (evaluation bar surfaces and thinking
+/// time) on settings loaded from the cloud.
+EngineSettings applyDeviceLocalEngineSettings(
+  EngineSettings settings,
+  Map<String, dynamic> cache,
+) {
+  final cachedSearchTime = cache['searchTimeIndex'];
+  return applyCachedEngineGaugeSurfaceSettings(settings, cache).copyWith(
+    searchTimeIndex: resolveSearchTimeIndex(
+      cloud: settings.searchTimeIndex,
+      cached: cachedSearchTime is int ? cachedSearchTime : null,
+    ),
+  );
+}
+
+/// Resolved Stockfish parameters for on-board analysis (eval bar + engine lines).
+///
+/// Built only from [EngineSettings] so tests and the board provider share one
+/// mapping: search-time index → movetime, PV index → MultiPV, component maps →
+/// max depth. `searchDuration == null` means no wall-clock limit (∞); Stockfish
+/// then searches to [maxDepth] only.
+class BoardEngineSearchProfile {
+  const BoardEngineSearchProfile({
+    required this.multiPv,
+    required this.searchDuration,
+    required this.maxDepth,
+  });
+
+  /// Principal variations requested (1–5), from [EngineSettings.multiPvForStockfish].
+  final int multiPv;
+
+  /// Wall-clock search budget, or null when the user selected unlimited (∞).
+  final Duration? searchDuration;
+
+  /// Hard depth ceiling for this board job (from component max-depth maps).
+  final int maxDepth;
+
+  /// True when the user selected unlimited search time.
+  bool get isUnlimitedSearch => searchDuration == null;
+}
+
+/// Provider for managing engine settings with Supabase + SharedPreferences sync
+final engineSettingsProviderNew =
+    AsyncNotifierProvider<EngineSettingsNotifierNew, EngineSettings>(
+      EngineSettingsNotifierNew.new,
+    );
+
+class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
+  static const String _cacheKey = 'cached_engine_settings';
+
+  SupabaseClient get _supabase => Supabase.instance.client;
+
+  @override
+  Future<EngineSettings> build() async {
+    return await _loadSettings();
+  }
+
+  Future<EngineSettings> _loadSettings() async {
+    try {
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) {
+        debugPrint(
+          '[EngineSettings] No user logged in, returning local settings',
+        );
+        // No account to ask, so the device cache is the only record of what
+        // was chosen.
+        return await _getCachedSettings();
+      }
+
+      // Fetch from Supabase (source of truth)
+      final response =
+          await _supabase
+              .from('user_engine_settings')
+              .select()
+              .eq('user_id', userId)
+              .maybeSingle();
+
+      // Read the cache after the round trip, so a choice made while the request
+      // was in flight is not overlaid with its older value.
+      final cachedSettings = await _getCachedSettingsMap();
+
+      if (response == null) {
+        debugPrint(
+          '[EngineSettings] No settings found in Supabase, creating defaults',
+        );
+        final settings = applyDeviceLocalEngineSettings(
+          const EngineSettings(),
+          cachedSettings,
+        );
+        // Save defaults to Supabase (upsert handles race conditions). Surface
+        // choices stay device-local and are written only to the local cache.
+        try {
+          await _saveToSupabase(settings, userId);
+        } catch (e) {
+          // Ignore duplicate errors - another process may have created it
+          debugPrint(
+            '[EngineSettings] Info: ${e.toString().contains('duplicate') ? 'Settings already exist' : 'Error creating defaults: $e'}',
+          );
+        }
+        await _cacheSettings(settings);
+        return settings;
+      }
+
+      final model = EngineSettingsModel.fromSupabase(response);
+      // engine_lines_view_index is not part of the dart_mappable model; read it
+      // directly to avoid regenerating the mapper for a single field.
+      final settings = applyDeviceLocalEngineSettings(
+        EngineSettings(
+          showEngineGauge: model.showEngineGauge,
+          showDepthOverlay: model.showDepthOverlay,
+          showPvArrows: model.showPvArrows,
+          showEngineAnalysis: model.showEngineAnalysis,
+          searchTimeIndex: model.searchTimeIndex,
+          engineLinesView: engineLinesViewFromIndex(
+            response['engine_lines_view_index'] as int?,
+          ),
+          principalVariationIndex: model.principalVariationIndex,
+          maxArrowsOnBoard: model.maxArrowsOnBoard,
+        ),
+        cachedSettings,
+      );
+
+      // Cache locally
+      await _cacheSettings(settings);
+
+      debugPrint('[EngineSettings] Fetched settings from Supabase');
+      return settings;
+    } catch (e, st) {
+      debugPrint('[EngineSettings] Error fetching from Supabase: $e');
+      debugPrint('[EngineSettings] Stack: $st');
+
+      // Fallback to local cache
+      return await _getCachedSettings();
+    }
+  }
+
+  /// Toggle evaluation bar visibility across all surfaces without changing the
+  /// saved per-surface choices.
+  Future<void> toggleEngineGauge(bool value) async {
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(showEngineGauge: value);
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+  }
+
+  /// Toggle evaluation bar visibility on opened boards.
+  Future<void> toggleEngineGaugeOnBoard(bool value) async {
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(showEngineGaugeOnBoard: value);
+    state = AsyncValue.data(newSettings);
+    // Surface preferences are intentionally device-local. Sending the full
+    // settings object to Supabase here would update unrelated synced fields
+    // with a potentially stale snapshot.
+    await _cacheSettings(newSettings);
+  }
+
+  /// Toggle evaluation bar visibility in game grids.
+  Future<void> toggleEngineGaugeInGrid(bool value) async {
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(showEngineGaugeInGrid: value);
+    state = AsyncValue.data(newSettings);
+    // Keep this local for the same reason as the board-surface preference.
+    await _cacheSettings(newSettings);
+  }
+
+  /// Toggle depth overlay visibility
+  Future<void> toggleDepthOverlay(bool value) async {
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(showDepthOverlay: value);
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+  }
+
+  /// Toggle PV arrows visibility
+  Future<void> togglePvArrows(bool value) async {
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(showPvArrows: value);
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+  }
+
+  /// Toggle engine analysis visibility (PV cards & arrows from computer icon)
+  /// When turned off, also stops the Stockfish engine to save resources
+  Future<void> toggleEngineAnalysis(bool value) async {
+    // Optimistic local update so UI reacts instantly
+    final optimistic = (state.valueOrNull ?? const EngineSettings()).copyWith(
+      showEngineAnalysis: value,
+    );
+    debugPrint('🎯 EngineSettings: Engine analysis visibility set to $value');
+    state = AsyncValue.data(optimistic);
+
+    // When turning off, stop the Stockfish engine to save resources
+    if (!value) {
+      debugPrint(
+        '🛑 EngineSettings: Stopping Stockfish engine (analysis disabled)',
+      );
+      await StockfishSingleton().cancelAllEvaluations();
+      // Clear depth tracker since engine is stopped
+      ref
+          .read(engineDepthTrackerProvider.notifier)
+          .clearAll(reason: 'engine analysis disabled');
+    }
+
+    // Fire-and-forget persistence to avoid blocking UI or navigation
+    unawaited(() async {
+      try {
+        // Reload latest settings to avoid clobbering other fields, then persist
+        final latest = await _loadSettings();
+        final merged = latest.copyWith(showEngineAnalysis: value);
+        state = AsyncValue.data(merged);
+        await _persist(merged);
+      } catch (e, st) {
+        debugPrint(
+          '[EngineSettings] Error persisting engine analysis toggle: $e',
+        );
+        debugPrint('[EngineSettings] Stack: $st');
+      }
+    }());
+  }
+
+  /// Set search time index
+  Future<void> setSearchTimeIndex(int index) async {
+    final clamped = index.clamp(0, EngineSettings.searchTimeLabels.length - 1);
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(searchTimeIndex: clamped);
+    debugPrint(
+      '🔧 EngineSettings: Search time changed to ${newSettings.searchTimeLabel()}',
+    );
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+
+    // Clear depth tracker when settings change to force fresh evaluation
+    ref
+        .read(engineDepthTrackerProvider.notifier)
+        .clearAll(reason: 'settings changed');
+  }
+
+  /// Set principal variation index
+  Future<void> setPrincipalVariationIndex(int index) async {
+    final clamped = index.clamp(
+      0,
+      EngineSettings.principalVariationLabels.length - 1,
+    );
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(principalVariationIndex: clamped);
+    final label = newSettings.principalVariationLabel();
+    debugPrint('🔧 EngineSettings: PV setting changed to $label');
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+
+    // Clear depth tracker when settings change to force fresh evaluation
+    ref
+        .read(engineDepthTrackerProvider.notifier)
+        .clearAll(reason: 'PV setting changed');
+  }
+
+  /// Set engine lines view layout (cards vs list). Applies everywhere.
+  Future<void> setEngineLinesView(EngineLinesView view) async {
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    if (currentState.engineLinesView == view) return;
+    final newSettings = currentState.copyWith(engineLinesView: view);
+    debugPrint('🔧 EngineSettings: Engine lines view changed to ${view.name}');
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+  }
+
+  /// Set max arrows on board index
+  Future<void> setMaxArrowsOnBoard(int index) async {
+    final clamped = index.clamp(0, EngineSettings.maxArrowsLabels.length - 1);
+    final currentState = state.valueOrNull ?? const EngineSettings();
+    final newSettings = currentState.copyWith(maxArrowsOnBoard: clamped);
+    final label = newSettings.maxArrowsLabel();
+    debugPrint('🔧 EngineSettings: Max arrows on board changed to $label');
+    state = AsyncValue.data(newSettings);
+    await _persist(newSettings);
+  }
+
+  /// Refresh settings from Supabase
+  Future<void> refresh() async {
+    state = const AsyncValue.loading();
+    state = await AsyncValue.guard(() => _loadSettings());
+  }
+
+  /// Sync settings from Supabase to local cache
+  Future<void> syncFromSupabase() async {
+    debugPrint('[EngineSettings] Starting sync...');
+    try {
+      await refresh();
+      debugPrint('[EngineSettings] Sync complete');
+    } catch (e, st) {
+      debugPrint('[EngineSettings] Error syncing: $e');
+      debugPrint('[EngineSettings] Stack: $st');
+    }
+  }
+
+  // Private methods
+
+  Future<void> _persist(EngineSettings settings) async {
+    try {
+      // Cache locally FIRST so the UI stays responsive even if Supabase fails
+      await _cacheSettings(settings);
+
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) {
+        debugPrint(
+          '[EngineSettings] No user logged in, skipping Supabase persist',
+        );
+        return;
+      }
+
+      // Save to Supabase in background — don't block UI on network failure
+      unawaited(_saveToSupabase(settings, userId));
+    } catch (e, st) {
+      debugPrint('[EngineSettings] Error persisting settings: $e');
+      debugPrint('[EngineSettings] Stack: $st');
+    }
+  }
+
+  Future<void> _saveToSupabase(EngineSettings settings, String userId) async {
+    try {
+      // Use upsert with onConflict to handle existing records
+      await _supabase.from('user_engine_settings').upsert(
+        {
+          'user_id': userId,
+          'show_engine_gauge': settings.showEngineGauge,
+          'show_depth_overlay': settings.showDepthOverlay,
+          'show_pv_arrows': settings.showPvArrows,
+          'show_engine_analysis': settings.showEngineAnalysis,
+          'search_time_index': settings.searchTimeIndex,
+          'engine_lines_view_index': settings.engineLinesView.index,
+          'principal_variation_index': settings.principalVariationIndex,
+          'max_arrows_on_board': settings.maxArrowsOnBoard,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        onConflict: 'user_id', // Specify conflict column
+      );
+      debugPrint('[EngineSettings] ✅ Saved to Supabase');
+    } catch (e) {
+      debugPrint('[EngineSettings] ❌ Error saving to Supabase: $e');
+      rethrow;
+    }
+  }
+
+  Future<void> _cacheSettings(EngineSettings settings) async {
+    try {
+      final db = AppDatabase.instance;
+      final json = jsonEncode({
+        'showEngineGauge': settings.showEngineGauge,
+        'showEngineGaugeOnBoard': settings.showEngineGaugeOnBoard,
+        'showEngineGaugeInGrid': settings.showEngineGaugeInGrid,
+        'showDepthOverlay': settings.showDepthOverlay,
+        'showPvArrows': settings.showPvArrows,
+        'showEngineAnalysis': settings.showEngineAnalysis,
+        'searchTimeIndex': settings.searchTimeIndex,
+        'engineLinesView': settings.engineLinesView.index,
+        'principalVariationIndex': settings.principalVariationIndex,
+        'maxArrowsOnBoard': settings.maxArrowsOnBoard,
+      });
+      await db.setString(_cacheKey, json);
+      debugPrint('[EngineSettings] Cached settings locally');
+    } catch (e) {
+      debugPrint('[EngineSettings] Error caching settings: $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> _getCachedSettingsMap() async {
+    try {
+      final db = AppDatabase.instance;
+      final json = await db.getString(_cacheKey);
+      if (json == null) return const {};
+      return jsonDecode(json) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint('[EngineSettings] Error reading cached settings map: $e');
+      return const {};
+    }
+  }
+
+  Future<EngineSettings> _getCachedSettings() async {
+    try {
+      final map = await _getCachedSettingsMap();
+      if (map.isEmpty) {
+        debugPrint('[EngineSettings] No cached settings, using defaults');
+        return const EngineSettings();
+      }
+
+      // Check if cache has all required fields - if not, it's stale
+      // and we should return defaults (which triggers fresh Supabase fetch)
+      if (!map.containsKey('maxArrowsOnBoard')) {
+        debugPrint(
+          '[EngineSettings] Cache is stale (missing fields), clearing and using defaults',
+        );
+        await AppDatabase.instance.remove(_cacheKey);
+        return const EngineSettings();
+      }
+
+      final settings = EngineSettings(
+        showEngineGauge: map['showEngineGauge'] as bool? ?? true,
+        showEngineGaugeOnBoard: map['showEngineGaugeOnBoard'] as bool? ?? true,
+        showEngineGaugeInGrid: map['showEngineGaugeInGrid'] as bool? ?? true,
+        showDepthOverlay: map['showDepthOverlay'] as bool? ?? true,
+        showPvArrows: map['showPvArrows'] as bool? ?? true,
+        showEngineAnalysis: map['showEngineAnalysis'] as bool? ?? true,
+        searchTimeIndex: map['searchTimeIndex'] as int? ?? 0,
+        engineLinesView: engineLinesViewFromIndex(
+          map['engineLinesView'] as int?,
+        ),
+        principalVariationIndex: map['principalVariationIndex'] as int? ?? 4,
+        maxArrowsOnBoard: map['maxArrowsOnBoard'] as int? ?? 2,
+      );
+      debugPrint('[EngineSettings] Loaded settings from cache');
+      return settings;
+    } catch (e) {
+      debugPrint('[EngineSettings] Error getting cached settings: $e');
+      return const EngineSettings();
+    }
+  }
+
+  /// Clear cache (useful on sign out)
+  Future<void> clearCache() async {
+    try {
+      final db = AppDatabase.instance;
+      await db.remove(_cacheKey);
+      debugPrint('[EngineSettings] Cleared cache');
+    } catch (e) {
+      debugPrint('[EngineSettings] Error clearing cache: $e');
+    }
+  }
+}
