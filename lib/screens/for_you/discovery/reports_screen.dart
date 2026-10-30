@@ -1,8 +1,11 @@
+import 'package:chessever2/screens/for_you/discovery/reports_share.dart';
 import 'package:chessever2/widgets/paywall/game_report_access.dart';
 import 'dart:async';
 
+import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
+import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
@@ -16,7 +19,6 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/utils/svg_asset.dart';
-import 'package:chessever2/widgets/game_date_header.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -136,6 +138,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ),
         SizedBox(height: 8.h),
         ReportTypeChips(
+          onLongPress: (context, type) => showReportsShareMenu(context, type),
           selected: ref.watch(reportsGameTypeProvider),
           onSelected: (type) {
             if (type == ref.read(reportsGameTypeProvider)) return;
@@ -145,7 +148,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ),
       ],
     ),
-    pageBuilder: (context, _) => _ReportsGames(query: _query),
+    // Every card here is a saved report, so its eval bar shows what the
+    // report recorded for the final position rather than waiting on caches
+    // that rarely hold it.
+    pageBuilder: (context, _) => ProviderScope(
+      overrides: [gameCardRecordedEvalProvider.overrideWithValue(true)],
+      child: _ReportsGames(query: _query),
+    ),
   );
 }
 
@@ -167,7 +176,18 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     _opening = true;
     try {
       if (!await ensureGameReportAccess(context) || !mounted) return;
-      openDiscoveryGame(context, ref, games, index);
+      openDiscoveryGame(
+        context,
+        ref,
+        games,
+        index,
+        initialMoveIndexByGameId:
+            ref.read(reportsGameTypeProvider) == ReportGameType.missedChance
+            ? missedChanceBoardMoves(
+                ref.read(reportsPaginationProvider).storyPlies,
+              )
+            : null,
+      );
     } finally {
       _opening = false;
     }
@@ -240,7 +260,9 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
         _ReportDay(:final day, :final firstGameId) => Padding(
           key: ValueKey('reports_day_$firstGameId'),
           padding: EdgeInsets.only(bottom: 12.h),
-          child: GameDateHeader(
+          child: ReportsDateShareHeader(
+            type: ref.read(reportsGameTypeProvider),
+            date: day?.toIso8601String().split('T').first,
             dateLabel: _dateLabel(day),
             isExpanded: !_collapsedDates.contains(day),
             onToggle: () => _toggleDay(day),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
@@ -33,6 +34,7 @@ final reportsFirstPageProvider = FutureProvider.autoDispose<AnalyzedGamesPage>((
 class ReportsPaginationState {
   const ReportsPaginationState({
     this.items = const [],
+    this.storyPlies = const {},
     this.isLoading = false,
     this.isRefreshing = false,
     this.hasMore = true,
@@ -40,6 +42,10 @@ class ReportsPaginationState {
   });
 
   final List<GamesTourModel> items;
+
+  /// Where the filtered story starts in each loaded game (see
+  /// [AnalyzedGamesPage.storyPlies]).
+  final Map<String, int> storyPlies;
   final bool isLoading;
   final bool isRefreshing;
   final bool hasMore;
@@ -50,23 +56,29 @@ final reportsGameTypeProvider = StateProvider.autoDispose<ReportGameType?>(
   (ref) => null,
 );
 
+/// UTC calendar day from a shared date heading; null browses every day.
+final reportsDateProvider = StateProvider.autoDispose<DateTime?>((ref) => null);
+
 final reportsPaginationProvider =
     StateNotifierProvider.autoDispose<
       ReportsPaginationNotifier,
       ReportsPaginationState
     >((ref) {
       final gameType = ref.watch(reportsGameTypeProvider);
+      final day = ref.watch(reportsDateProvider);
+      final useFirstPageCache = gameType == null && day == null;
       return ReportsPaginationNotifier(
         ref.watch(discoveryRepositoryProvider),
         gameType: gameType,
-        firstPage: gameType == null
+        day: day,
+        firstPage: useFirstPageCache
             ? ref.read(reportsFirstPageProvider.future)
             : null,
-        reloadFirstPage: gameType == null
+        reloadFirstPage: useFirstPageCache
             ? () => ref.refresh(reportsFirstPageProvider.future)
             : null,
       );
-    });
+    }, dependencies: [reportsGameTypeProvider, reportsDateProvider]);
 
 /// Like Miniatures, show newest days first and highest average ratings within
 /// each day. Sort all loaded cards together so page boundaries do not split a
@@ -93,7 +105,14 @@ final reportsGamesProvider = Provider.autoDispose<List<GamesTourModel>>((ref) {
     return left.gameId.compareTo(right.gameId);
   });
   return List.unmodifiable(games);
-});
+}, dependencies: [reportsPaginationProvider]);
+
+/// Missed Chance opens each game where the winning move was still there: the
+/// position before the miss, as a board move index (-1 is the start).
+Map<String, int> missedChanceBoardMoves(Map<String, int> storyPlies) => {
+  for (final MapEntry(:key, :value) in storyPlies.entries)
+    key: math.max(-1, value - 2),
+};
 
 int? _reportUtcDay(DateTime? date) {
   if (date == null) return null;
@@ -109,12 +128,14 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
     Future<AnalyzedGamesPage>? firstPage,
     this.reloadFirstPage,
     this.gameType,
+    this.day,
   }) : super(const ReportsPaginationState()) {
     unawaited(_fetch(reset: true, firstPage: firstPage));
   }
 
   final DiscoveryRepository _repository;
   final ReportGameType? gameType;
+  final DateTime? day;
   final Future<AnalyzedGamesPage> Function()? reloadFirstPage;
   AnalyzedGamesCursor? _cursor;
   final Set<String> _seenIds = {};
@@ -145,6 +166,7 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
     _retryRefresh = reset;
     state = ReportsPaginationState(
       items: state.items,
+      storyPlies: state.storyPlies,
       isLoading: true,
       isRefreshing: reset && state.items.isNotEmpty,
       hasMore: state.hasMore,
@@ -157,6 +179,12 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
                   : _repository.fetchAnalyzedGamesPage(
                       after: after,
                       gameType: gameType,
+                      since: day == null
+                          ? null
+                          : DateTime.utc(day!.year, day!.month, day!.day),
+                      until: day == null
+                          ? null
+                          : DateTime.utc(day!.year, day!.month, day!.day + 1),
                     )));
       if (!mounted || request != _request) return;
       if (page.nextCursor != null && page.nextCursor == after) {
@@ -171,12 +199,17 @@ class ReportsPaginationNotifier extends StateNotifier<ReportsPaginationState> {
       _cursor = page.nextCursor;
       state = ReportsPaginationState(
         items: List.unmodifiable(items),
+        storyPlies: Map.unmodifiable({
+          if (!reset) ...state.storyPlies,
+          ...page.storyPlies,
+        }),
         hasMore: page.nextCursor != null,
       );
     } catch (error) {
       if (!mounted || request != _request) return;
       state = ReportsPaginationState(
         items: state.items,
+        storyPlies: state.storyPlies,
         hasMore: state.hasMore,
         error: error is ReportGameTypesUnavailable
             ? 'Report filters are not available yet. Choose All to browse reports.'

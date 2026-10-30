@@ -1,6 +1,8 @@
 import 'package:chessever2/screens/feed/feed_screen.dart';
+import 'package:chessever2/screens/feed/news/feed_news.dart';
 import 'package:chessever2/screens/feed/widgets/feed_tile_board.dart';
 import 'package:chessever2/screens/for_you/discovery/likes_screen.dart';
+import 'package:chessever2/screens/for_you/discovery/news_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
@@ -13,9 +15,9 @@ import 'package:chessever2/widgets/hub_tile_captions.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Discovery is a two-row set of destinations. Each destination owns its
+/// Discovery is a three-row set of destinations. Each destination owns its
 /// loading, empty and retry states, and stays available if its preview fails.
-enum DiscoverySection { tiles, likes, miniatures, reports }
+enum DiscoverySection { tiles, likes, news, reports, miniatures }
 
 class DiscoveryView extends ConsumerStatefulWidget {
   const DiscoveryView({super.key, this.scrollController});
@@ -46,6 +48,7 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
         ref.invalidate(discoveryReviewCurveProvider);
         ref.invalidate(feedTilePreviewProvider);
         ref.invalidate(reportsFirstPageProvider);
+        if (ref.exists(feedNewsProvider)) ref.invalidate(feedNewsProvider);
         ref.read(reportsFirstPageProvider);
       },
       child: ListView(
@@ -87,14 +90,12 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                     ),
                     HubTileRow(
                       left: HubTile(
-                        key: const ValueKey('discovery_miniatures_tile'),
-                        dotId: 'discovery.tile.miniatures',
-                        title: 'Miniatures',
-                        caption: '25 moves or fewer',
-                        artwork: const HubSceneBackdrop(
-                          scene: HubScene.miniatures,
-                        ),
-                        onTap: () => TodaysMiniaturesSection.open(context),
+                        key: const ValueKey('discovery_news_tile'),
+                        dotId: 'discovery.tile.news',
+                        title: 'News',
+                        caption: 'Latest headlines',
+                        artwork: const HubSceneBackdrop(scene: HubScene.news),
+                        onTap: () => NewsScreen.open(context),
                       ),
                       right: HubTile(
                         key: const ValueKey('discovery_reports_tile'),
@@ -106,6 +107,19 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                         ),
                         onTap: () => ReportsScreen.open(context),
                       ),
+                    ),
+                    HubTileRow(
+                      left: HubTile(
+                        key: const ValueKey('discovery_miniatures_tile'),
+                        dotId: 'discovery.tile.miniatures',
+                        title: 'Miniatures',
+                        caption: '25 moves or fewer',
+                        artwork: const HubSceneBackdrop(
+                          scene: HubScene.miniatures,
+                        ),
+                        onTap: () => TodaysMiniaturesSection.open(context),
+                      ),
+                      right: const SizedBox.shrink(),
                     ),
                   ],
                 ),

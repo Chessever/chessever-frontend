@@ -203,10 +203,13 @@ class _TwicContentsScreenState extends ConsumerState<TwicContentsScreen>
     final trimmed = query.trim();
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounceDuration, () {
-      if (mounted) {
-        ref.read(twicSelectedEventProvider.notifier).state = null;
-        ref.read(librarySearchQueryProvider.notifier).state = trimmed;
-      }
+      if (!mounted) return;
+      // A space or a retyped letter is the same search: keep the picked
+      // event and the list. A new search drops the event, whose chip may no
+      // longer be among the new search's events.
+      if (ref.read(librarySearchQueryProvider) == trimmed) return;
+      ref.read(twicSelectedEventProvider.notifier).state = null;
+      ref.read(librarySearchQueryProvider.notifier).state = trimmed;
     });
   }
 
@@ -915,26 +918,32 @@ class _TwicContentsScreenState extends ConsumerState<TwicContentsScreen>
     final infoParts = <Widget>[];
 
     if (item.site != null && item.site!.trim().isNotEmpty) {
+      // Flexible so a long site (often a full URL) gives way to the date
+      // and Elo parts instead of overflowing the row.
       infoParts.add(
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.location_on_rounded,
-              size: 11.ic,
-              color: context.textInk(0.45),
-            ),
-            SizedBox(width: 2.w),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: 120.w),
-              child: Text(
-                item.site!.trim(),
-                style: infoStyle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+        Flexible(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.location_on_rounded,
+                size: 11.ic,
+                color: context.textInk(0.45),
               ),
-            ),
-          ],
+              SizedBox(width: 2.w),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: 120.w),
+                  child: Text(
+                    item.site!.trim(),
+                    style: infoStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -1375,6 +1384,7 @@ class _TwicEventCardState extends State<_TwicEventCard> {
                           style: AppTypography.textXsRegular.copyWith(
                             color: countColor,
                             fontSize: 10.sp,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ],

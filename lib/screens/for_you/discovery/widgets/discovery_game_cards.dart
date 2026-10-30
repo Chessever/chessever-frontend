@@ -33,13 +33,15 @@ PlayerProfileDataSource discoveryProfileSource(GamesTourModel game) =>
 
 /// Opens [games] on the board at [index]. The list is kept exactly as shown
 /// (a ranking, a rail), so previous/next walks the same collection instead of
-/// expanding into one game's event.
+/// expanding into one game's event. [initialMoveIndexByGameId] opens listed
+/// games on a chosen move instead of the start.
 void openDiscoveryGame(
   BuildContext context,
   WidgetRef ref,
   List<GamesTourModel> games,
   int index, {
   bool teachDiscoveryLikes = false,
+  Map<String, int>? initialMoveIndexByGameId,
 }) {
   if (index < 0 || index >= games.length) return;
   ref
@@ -53,6 +55,7 @@ void openDiscoveryGame(
         listPolicy: BoardNavigationListPolicy.preserve,
         teachDiscoveryLikes: teachDiscoveryLikes,
         playerProfileDataSource: discoveryProfileSource(games[index]),
+        initialMoveIndexByGameId: initialMoveIndexByGameId,
       );
 }
 
@@ -391,9 +394,13 @@ class DiscoveryGameList extends ConsumerWidget {
     this.menuActionsFor,
     this.wrapCard,
     this.viewMode,
+    this.sliver = false,
   });
 
   final List<GamesTourModel> games;
+
+  /// Lazily builds only visible rows in a parent CustomScrollView.
+  final bool sliver;
 
   /// A host can keep its own view choice, as a book that opens on list rows.
   /// Otherwise use the viewer's persisted tournament/Discovery setting.
@@ -495,6 +502,40 @@ class DiscoveryGameList extends ConsumerWidget {
       menuActionsFor: menuActionsFor,
       wrapCard: wrapCard,
     );
+
+    if (sliver) {
+      final grid = viewMode == GamesListViewMode.chessBoardGrid;
+      final rowCount = grid ? (shown + 1) ~/ 2 : shown;
+      return SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: padded ? discoveryGutter : 0),
+        sliver: SliverList(
+          delegate: SliverChildBuilderDelegate((context, row) {
+            final index = start + (grid ? row * 2 : row);
+            final card = grid
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: kit.gridCard(index)),
+                      SizedBox(width: _cardGap),
+                      Expanded(
+                        child: index + 1 < end
+                            ? kit.gridCard(index + 1)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  )
+                : kit.listCard(
+                    index,
+                    board: viewMode == GamesListViewMode.chessBoard,
+                  );
+            return Padding(
+              padding: EdgeInsets.only(top: row == 0 ? 0 : _cardGap),
+              child: card,
+            );
+          }, childCount: rowCount),
+        ),
+      );
+    }
 
     final out = <Widget>[];
     if (viewMode == GamesListViewMode.chessBoardGrid) {
