@@ -151,6 +151,7 @@ class EventVideoStream {
     required this.source,
     this.countryCode,
     this.authorName,
+    this.analysis = false,
     this.authorId,
     this.followed = false,
     this.publishedAt,
@@ -174,7 +175,9 @@ class EventVideoStream {
     label: label,
     id: id,
   );
-  bool get isAnalysis => authorName != null;
+  /// Analysis sources can be attached without identifying an author.
+  final bool analysis;
+  bool get isAnalysis => analysis || authorName != null;
   final bool preferred;
   final Set<VideoClientPlatform>? platforms;
   bool supportsPlatform(VideoClientPlatform platform) =>
@@ -197,11 +200,13 @@ class EventVideoStream {
   late final VideoLanguage? inferredLanguage = _resolveLanguage();
 
   VideoLanguage? _resolveLanguage() {
-    if (isAnalysis) return null;
     final code = language?.trim().toLowerCase().split(RegExp('[-_]')).first;
     for (final item in videoLanguages) {
       if (item.code == code) return item;
     }
+    // An analysis video always shows a language, as a flag like the event
+    // streams: its own, else English. Its title is the author's, not a hint.
+    if (isAnalysis) return videoLanguages.firstWhere((l) => l.code == 'en');
     final text = '$title $description $label';
     for (final item in videoLanguages) {
       for (final pattern in _languagePatterns[item.code]!) {
@@ -230,6 +235,7 @@ class EventVideoStream {
     source: source,
     countryCode: countryCode,
     authorName: authorName,
+    analysis: analysis,
     authorId: authorId,
     followed: followed,
     publishedAt: publishedAt,
@@ -309,6 +315,7 @@ class EventVideoStream {
           id: id,
           label: label.trim(),
           source: source,
+          analysis: raw['kind'] == 'analysis',
           authorId: raw['kind']=='analysis' && raw['authorId'] is String ? raw['authorId'] as String : null,
           followed: raw['followed'] == true,
           publishedAt: raw['kind']=='analysis' && raw['publishedAt'] is String ? raw['publishedAt'] as String : null,
