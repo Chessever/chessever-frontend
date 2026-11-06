@@ -42,11 +42,13 @@ import 'package:chessever2/utils/audio_player_service.dart';
 import 'package:chessever2/utils/chessground_image_cache.dart';
 import 'package:chessever2/utils/foreground_task_scheduler.dart';
 import 'package:chessever2/utils/lifecycle_event_handler.dart';
+import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/auth_state_listener.dart';
 import 'package:chessever2/widgets/board_color_dialog.dart';
 import 'package:chessever2/widgets/custom_upgrade_alert.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
+import 'package:chessever2/widgets/window_orientation_scope.dart';
 import 'package:chessever2/widgets/guest_session_gate_listener.dart';
 import 'package:chessground/chessground.dart';
 import 'package:flutter/foundation.dart';
@@ -755,12 +757,18 @@ Future<void> _bootstrapE2eSession(WidgetRef ref) async {
 void _initializePostStartupServices(WidgetRef ref) {
   final supabaseUrl = _getEnv('SUPABASE_URL');
   if (!AppEnvironment.isTest && !E2eConfig.isEnabled) {
-    unawaited(WatchCompanionService.instance.initialize(
-      client: Supabase.instance.client,
-      publicKey: _getEnv('SUPABASE_ANON_KEY'), url: supabaseUrl,
-      openGame: (id) => DeepLinkService.instance.handleNotificationData(
-        {'type': 'game_started', 'game_id': id}, navigatorKey, ref),
-    ));
+    unawaited(
+      WatchCompanionService.instance.initialize(
+        client: Supabase.instance.client,
+        publicKey: _getEnv('SUPABASE_ANON_KEY'),
+        url: supabaseUrl,
+        openGame: (id) => DeepLinkService.instance.handleNotificationData(
+          {'type': 'game_started', 'game_id': id},
+          navigatorKey,
+          ref,
+        ),
+      ),
+    );
   }
   final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
 
@@ -1188,11 +1196,15 @@ class MyApp extends HookConsumerWidget {
       }
     });
 
-    /// Initializing Responsive Unit
-    ResponsiveHelper.init(context);
-
-    // Set orientation based on device type - tablets get landscape, phones stay portrait
-    // Also ensure status bar is visible and UI is edge-to-edge
+    /// Initializing Responsive Unit. [AdaptiveWindowScope] below refines it
+    /// to the content area and keeps it current as the window resizes.
+    final windowSize = MediaQuery.sizeOf(context);
+    final safeInsets = MediaQuery.viewPaddingOf(context);
+    ResponsiveHelper.initFromSize(
+      Size(windowSize.width - safeInsets.horizontal, windowSize.height),
+    );
+    // Rotation is managed separately from layout by WindowOrientationScope.
+    // Keep status-bar appearance and edge-to-edge mode tied to the theme.
     useEffect(() {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       final platformDark =
@@ -1207,19 +1219,6 @@ class MyApp extends HookConsumerWidget {
         AppTheme.overlayFor(resolvedDark ? Brightness.dark : Brightness.light),
       );
 
-      if (ResponsiveHelper.isTablet) {
-        SystemChrome.setPreferredOrientations([
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      } else {
-        SystemChrome.setPreferredOrientations([
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ]);
-      }
       return null;
     }, [themeMode]);
 
@@ -1359,20 +1358,26 @@ class MyApp extends HookConsumerWidget {
             updateRouteObserver,
           ],
           initialRoute: '/',
-          builder: (context, child) => DismissKeyboard(
-            child: AnnotatedRegion<SystemUiOverlayStyle>(
-              value: AppTheme.overlayFor(Theme.of(context).brightness),
-              child: CustomUpgradeAlert(
-                upgrader: upgrader,
-                navigatorKey: navigatorKey,
-                routeObserver: updateRouteObserver,
-                child: RewardedAccessHost(
-                  navigatorKey: navigatorKey,
-                  upgrade: (context) => showPremiumPaywallSheet(
-                    context: context,
-                    allowRewarded: false,
+          // AdaptiveWindowScope sits above every route, dialog and sheet so
+          // all of them follow the window as it folds, opens or resizes.
+          builder: (context, child) => WindowOrientationScope(
+            child: AdaptiveWindowScope(
+              child: DismissKeyboard(
+                child: AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: AppTheme.overlayFor(Theme.of(context).brightness),
+                  child: CustomUpgradeAlert(
+                    upgrader: upgrader,
+                    navigatorKey: navigatorKey,
+                    routeObserver: updateRouteObserver,
+                    child: RewardedAccessHost(
+                      navigatorKey: navigatorKey,
+                      upgrade: (context) => showPremiumPaywallSheet(
+                        context: context,
+                        allowRewarded: false,
+                      ),
+                      child: child ?? const SizedBox.shrink(),
+                    ),
                   ),
-                  child: child ?? const SizedBox.shrink(),
                 ),
               ),
             ),

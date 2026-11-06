@@ -1,9 +1,14 @@
+import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'dart:async';
+import 'package:chessever2/screens/group_event/smart_event/saved_smart_event_editor.dart';
+import 'package:chessever2/screens/group_event/smart_event/smart_event_shortcut.dart';
+import 'package:chessever2/screens/group_event/smart_event/starred_smart_events_screen.dart';
+import 'package:chessever2/utils/smart_event_mutation.dart';
+import 'package:chessever2/widgets/app_snack.dart';
+export 'smart_event_shortcut.dart';
 
 import 'package:chessever2/main.dart' show routeObserver;
-import 'package:chessever2/providers/favorite_events_provider.dart';
-import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
@@ -15,7 +20,6 @@ import 'package:chessever2/screens/group_event/widget/appbar_icons_widget.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
-import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -36,7 +40,6 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/time_utils.dart';
-import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart';
 import 'package:chessever2/widgets/event_card/smart_event_star.dart';
@@ -60,47 +63,6 @@ const smartEventTabLabels = <String>['About', 'Games', 'Events'];
 
 /// Index of Games in [smartEventTabLabels].
 const smartEventGamesTab = 1;
-
-/// My Space shortcut for a smart event.
-///
-/// targetId is the criteria key, the same identity the saved favorite lives
-/// under (`smart_event:v2:{criteriaKey}`), so pinning the same filters from
-/// the card and from the app bar dedupes. `params['request']` is
-/// [SmartEventRequest.toFavoriteMetadata] minus the resolved-event snapshot:
-/// a smart event IS its criteria and re-resolves its members on open. Rebuild
-/// it with [smartEventRequestFromSpaceShortcut].
-SpaceShortcut smartEventSpaceDraft(SmartEventRequest request) {
-  final metadata = Map<String, dynamic>.of(request.toFavoriteMetadata())
-    ..remove('events')
-    ..remove('notificationsEnabled');
-  return SpaceShortcut.draft(
-    kind: SpaceShortcutKind.smartEvent,
-    targetId: request.criteriaKey,
-    title: request.displayName,
-    subtitle: request.caption,
-    params: {'request': metadata},
-  );
-}
-
-/// Inverse of [smartEventSpaceDraft]: the request a smartEvent shortcut was
-/// pinned from, parsed through the same path saved smart favorites use.
-/// Returns null when the shortcut carries no request map.
-SmartEventRequest? smartEventRequestFromSpaceShortcut(SpaceShortcut shortcut) {
-  final raw = shortcut.params['request'];
-  if (raw is! Map) return null;
-  final stamp = shortcut.createdAt ?? DateTime.now();
-  return SmartEventRequest.fromFavoriteEvent(
-    FavoriteEvent(
-      id: shortcut.id,
-      userId: '',
-      eventId: 'smart_event:v2:${shortcut.targetId}',
-      eventName: shortcut.title,
-      metadata: Map<String, dynamic>.from(raw),
-      createdAt: stamp,
-      updatedAt: stamp,
-    ),
-  );
-}
 
 /// Full event view for generated level games — an aggregate of every matching
 /// game across broadcasts, not just currently-running events. Renders the
@@ -157,6 +119,9 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen> {
   /// apply — so dirty-tracking measures against what is actually persisted,
   /// not against the (stale) opening request.
   late SmartEventRequest _baselineRequest = widget.request;
+  SavedSmartEventEditor? _editor;
+  bool _saving = false;
+  bool _confirmingLeave = false;
 
   final ScrollToTopBus _scrollToTopBus = ScrollToTopBus();
 
@@ -237,49 +202,53 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen> {
   /// Elo floor, and even an identity-stable change must refresh the stored
   /// criteria metadata). The Today and Current filters are the reader's own
   /// and stay as they are: no smart event is drawn from them any more.
-  Future<void> _applyConfigChanges() async {
+  Future<bool> _applyConfigChanges() async {
+    if (_saving) return false;
     final updated = _effectiveRequest;
-
-    // Criteria-based lookup so legacy (v1, event-set-keyed) rows are found
-    // and rewritten to the criteria-keyed v2 identity.
-    final savedFavorite = ref.read(
-      smartEventSavedFavoriteProvider(_baselineRequest.criteriaKey),
+    final editor = _editor ??= SavedSmartEventEditor(
+      ProviderScope.containerOf(context, listen: false),
     );
-
-    // Re-point dirty-tracking at what is now persisted, so a later exit
-    // doesn't re-prompt for already-applied changes.
-    if (mounted) setState(() => _baselineRequest = updated);
-
-    if (savedFavorite == null) return;
-
-    final notifier = ref.read(favoriteEventsProvider.notifier);
-    await notifier.removeFavorite(savedFavorite.eventId);
-    await notifier.addFavorite(
-      eventId: updated.favoriteEventId,
-      eventName: updated.displayName,
-      maxAvgElo: updated.minElo > 0 ? updated.minElo : null,
-      extraMetadata: updated.toFavoriteMetadata(),
-    );
+    setState(() => _saving = true);
+    try {
+      await editor.apply(_baselineRequest, updated);
+      if (mounted) setState(() => _baselineRequest = updated);
+      return true;
+    } catch (error) {
+      if (mounted) {
+        showAppSnack(context, error.toString(), tone: AppSnackTone.danger);
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   /// Back navigation with a dirty config: confirm that the new configuration
   /// gets applied + saved, or let the user discard it and leave as-is.
   /// Dismissing the dialog (tap outside) stays on the screen.
   Future<void> _confirmLeaveWithChanges() async {
-    final navigator = Navigator.of(context);
-    final confirmed = await showSmoothConfirmDialog(
-      context: context,
-      title: 'Apply changes?',
-      message:
-          'You changed the filters this smart event was built from. '
-          'Leaving will apply and save the new configuration.',
-      confirmText: 'Apply & leave',
-      cancelText: 'Discard',
-    );
-    if (!mounted || confirmed == null) return;
-    if (confirmed) await _applyConfigChanges();
-    if (!mounted) return;
-    navigator.pop();
+    if (_saving || _confirmingLeave) return;
+    _confirmingLeave = true;
+    try {
+      final navigator = Navigator.of(context);
+      final confirmed = await showSmoothConfirmDialog(
+        context: context,
+        title: 'Apply changes?',
+        message: _editor?.recoveryRequired == true
+            ? 'The previous save is incomplete. Retry to recover and save it. Stay here to manage Starred Smart Events.'
+            : 'You changed the filters this smart event was built from. '
+                  'Leaving will apply and save the new configuration.',
+        confirmText: 'Apply & leave',
+        cancelText: _editor?.recoveryRequired == true ? 'Stay' : 'Discard',
+      );
+      if (!mounted || confirmed == null) return;
+      if (!confirmed && _editor?.recoveryRequired == true) return;
+      if (confirmed && !await _applyConfigChanges()) return;
+      if (!mounted) return;
+      navigator.pop();
+    } finally {
+      _confirmingLeave = false;
+    }
   }
 
   /// The pinned row: search field + filter button (+ view-mode toggle).
@@ -310,31 +279,29 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen> {
         });
       },
       onFilterTap: _openFilterDialog,
-      trailing:
-          _index != 0
-              ? GestureDetector(
-                onTap:
-                    () => ref.read(gamesListViewModeSwitcher).toggleViewMode(),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: context.colors.background,
-                    borderRadius: BorderRadius.circular(12.br),
-                    border: Border.all(color: context.colors.surfaceRecessed),
-                  ),
-                  child: Center(
-                    child: SvgPicture.asset(
-                      SvgAsset.chase_grid,
-                      width: 20.sp,
-                      height: 20.sp,
-                      colorFilter: ColorFilter.mode(
-                        context.colors.textSecondary,
-                        BlendMode.srcIn,
-                      ),
+      trailing: _index != 0
+          ? GestureDetector(
+              onTap: () => ref.read(gamesListViewModeSwitcher).toggleViewMode(),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: context.colors.background,
+                  borderRadius: BorderRadius.circular(12.br),
+                  border: Border.all(color: context.colors.surfaceRecessed),
+                ),
+                child: Center(
+                  child: SvgPicture.asset(
+                    SvgAsset.chase_grid,
+                    width: 20.sp,
+                    height: 20.sp,
+                    colorFilter: ColorFilter.mode(
+                      context.colors.textSecondary,
+                      BlendMode.srcIn,
                     ),
                   ),
                 ),
-              )
-              : null,
+              ),
+            )
+          : null,
     );
   }
 
@@ -367,8 +334,9 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final horizontalPadding =
-        ResponsiveHelper.isTablet ? 24.sp.toDouble() : 16.sp.toDouble();
+    final horizontalPadding = ResponsiveHelper.isTablet
+        ? 24.sp.toDouble()
+        : 16.sp.toDouble();
 
     return _SmartEventRequestScope(
       request: widget.request,
@@ -382,7 +350,7 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen> {
         child: PopScope(
           // A dirty config intercepts the pop (back button, system back,
           // swipe-back) so the changes can be confirmed-applied or discarded.
-          canPop: !_isConfigDirty,
+          canPop: !_isConfigDirty && !_saving,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) _confirmLeaveWithChanges();
           },
@@ -390,63 +358,66 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen> {
             backgroundColor: context.colors.background,
             body: SafeArea(
               bottom: false,
-              child: Column(
-                children: [
-                  _AppBar(
-                    request: _effectiveRequest,
-                    savedRequest: _baselineRequest,
-                    isDirty: _isConfigDirty,
-                    onApplyChanges: _applyConfigChanges,
-                  ),
-                  SizedBox(height: 8.h),
-                  // Search + filter pinned ABOVE the tab switcher — identical
-                  // placement to the regular event view, with the smart
-                  // event's extra filter button kept on the row.
-                  _PinnedSearchFilterBar(
-                    pageController: _page,
-                    fallbackPage: _index.toDouble(),
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        left: horizontalPadding,
-                        right: horizontalPadding,
-                        top: 4.h,
-                        bottom: 8.h,
-                      ),
-                      child: _buildSearchFilterBar(context),
+              child: AbsorbPointer(
+                absorbing: _saving,
+                child: Column(
+                  children: [
+                    _AppBar(
+                      request: _effectiveRequest,
+                      savedRequest: _baselineRequest,
+                      isDirty: _isConfigDirty,
+                      onApplyChanges: _applyConfigChanges,
                     ),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: horizontalPadding,
-                    ),
-                    child: SegmentedSwitcher(
-                      dotScope: 'smart_event.tab',
-                      options: _tabs,
-                      initialSelection: _index,
-                      currentSelection: _index,
-                      onSelectionChanged: _select,
-                      notifyOnReselect: true,
-                    ),
-                  ),
-                  SizedBox(height: 8.h),
-                  Expanded(
-                    child: ScrollToTopScope(
-                      bus: _scrollToTopBus,
-                      child: PageView(
-                        controller: _page,
-                        onPageChanged: (i) {
-                          if (_index != i) _searchFocusNode.unfocus();
-                          setState(() => _index = i);
-                        },
-                        children: const [
-                          _AboutTab(),
-                          _GamesTab(),
-                          _EventsTab(),
-                        ],
+                    SizedBox(height: 8.h),
+                    // Search + filter pinned ABOVE the tab switcher — identical
+                    // placement to the regular event view, with the smart
+                    // event's extra filter button kept on the row.
+                    _PinnedSearchFilterBar(
+                      pageController: _page,
+                      fallbackPage: _index.toDouble(),
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          left: horizontalPadding,
+                          right: horizontalPadding,
+                          top: 4.h,
+                          bottom: 8.h,
+                        ),
+                        child: _buildSearchFilterBar(context),
                       ),
                     ),
-                  ),
-                ],
+                    Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: horizontalPadding,
+                      ),
+                      child: SegmentedSwitcher(
+                        dotScope: 'smart_event.tab',
+                        options: _tabs,
+                        initialSelection: _index,
+                        currentSelection: _index,
+                        onSelectionChanged: _select,
+                        notifyOnReselect: true,
+                      ),
+                    ),
+                    SizedBox(height: 8.h),
+                    Expanded(
+                      child: ScrollToTopScope(
+                        bus: _scrollToTopBus,
+                        child: PageView(
+                          controller: _page,
+                          onPageChanged: (i) {
+                            if (_index != i) _searchFocusNode.unfocus();
+                            setState(() => _index = i);
+                          },
+                          children: const [
+                            _AboutTab(),
+                            _GamesTab(),
+                            _EventsTab(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -485,8 +456,8 @@ class _SmartTierFilterScope extends InheritedWidget {
   final String searchQuery;
 
   static _SmartTierFilterScope of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<_SmartTierFilterScope>();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<_SmartTierFilterScope>();
     assert(scope != null, '_SmartTierFilterScope was not found');
     return scope!;
   }
@@ -519,10 +490,9 @@ class _PinnedSearchFilterBar extends StatelessWidget {
     return AnimatedBuilder(
       animation: pageController,
       builder: (context, child) {
-        final page =
-            pageController.hasClients
-                ? (pageController.page ?? fallbackPage)
-                : fallbackPage;
+        final page = pageController.hasClients
+            ? (pageController.page ?? fallbackPage)
+            : fallbackPage;
         final t = page.clamp(0.0, 1.0);
         if (t <= 0.0) {
           return const SizedBox.shrink();
@@ -619,18 +589,7 @@ class _AppBar extends ConsumerWidget {
   /// under THIS identity until the overrides are applied.
   final SmartEventRequest savedRequest;
   final bool isDirty;
-  final Future<void> Function() onApplyChanges;
-
-  Future<bool> _confirmRemoveFavorite(BuildContext context) async {
-    final confirmed = await showSmoothConfirmDialog(
-      context: context,
-      title: 'Remove ${request.displayName}?',
-      message: 'This will remove ${request.displayName} from your For You.',
-      confirmText: 'Remove',
-      isDangerous: true,
-    );
-    return confirmed == true;
-  }
+  final Future<bool> Function() onApplyChanges;
 
   Future<bool> _confirmApplyChanges(BuildContext context) async {
     final confirmed = await showSmoothConfirmDialog(
@@ -646,13 +605,14 @@ class _AppBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Criteria-based match (works for legacy v1 and v2 rows alike): saved if
-    // any smart favorite carries the saved OR the overridden criteria.
-    final savedFavorite =
-        ref.watch(smartEventSavedFavoriteProvider(savedRequest.criteriaKey)) ??
-        ref.watch(smartEventSavedFavoriteProvider(request.criteriaKey));
-    // Pins what is on screen: the request with any tier / filter overrides.
-    final spaceDraft = smartEventSpaceDraft(request);
+    // While exploring, the star always belongs to the saved identity. Saving
+    // migrates that intentional state; a star on unrelated target criteria
+    // must never be mistaken for this event's source subscription.
+    final savedFavorite = ref.watch(
+      smartEventSavedFavoriteProvider(savedRequest.criteriaKey),
+    );
+    final busy = ref.watch(smartEventMutationBusyProvider);
+    final spaceDraft = smartEventSpaceDraft(savedRequest);
     final inSpace = ref.watch(spaceShortcutExistsProvider(spaceDraft.key));
 
     return Padding(
@@ -675,7 +635,9 @@ class _AppBar extends ConsumerWidget {
           // Mirrors the toggle + menu on the right so the title stays
           // centred on the screen, not just between the buttons.
           SizedBox(width: 24.ic + 16.w),
-          Expanded(child: Center(child: _AppBarTitle(request: request))),
+          Expanded(
+            child: Center(child: _AppBarTitle(request: request)),
+          ),
           AppBarIcons(
             image: SvgAsset.chase_grid,
             onTap: () {
@@ -693,44 +655,51 @@ class _AppBar extends ConsumerWidget {
                   showLibraryContextMenu(
                     context: menuContext,
                     actions: [
+                      if (!isDirty)
+                        LibraryMenuAction(
+                          icon: inSpace
+                              ? Icons.dashboard_customize
+                              : Icons.dashboard_customize_outlined,
+                          label: inSpace
+                              ? 'Remove from My Space'
+                              : 'Add to My Space',
+                          enabled: !busy,
+                          onSelected: () => toggleSpaceShortcut(
+                            context: context,
+                            ref: ref,
+                            draft: spaceDraft,
+                          ),
+                        ),
+                      if (isDirty)
+                        LibraryMenuAction(
+                          icon: Icons.check_circle_outline_rounded,
+                          label: 'Apply changes to ${request.displayName}',
+                          enabled: !busy,
+                          onSelected: () async {
+                            if (await _confirmApplyChanges(context) &&
+                                context.mounted) {
+                              await onApplyChanges();
+                            }
+                          },
+                        ),
                       LibraryMenuAction(
-                        icon: inSpace
-                            ? Icons.dashboard_customize
-                            : Icons.dashboard_customize_outlined,
-                        label: inSpace
-                            ? 'Remove from My Space'
-                            : 'Add to My Space',
-                        onSelected: () => toggleSpaceShortcut(
+                        icon: savedFavorite == null
+                            ? Icons.star_outline_rounded
+                            : Icons.star_rounded,
+                        label: savedFavorite == null
+                            ? 'Star saved event'
+                            : 'Unstar saved event / stop notifications',
+                        enabled: !busy,
+                        onSelected: () => toggleSmartEventFavorite(
                           context: context,
-                          ref: ref,
-                          draft: spaceDraft,
+                          request: savedRequest,
                         ),
                       ),
-                      // Starred here as on its card; a starred one manages
-                      // its notifications and itself below.
-                      if (savedFavorite == null)
-                        LibraryMenuAction(
-                          icon: Icons.star_outline_rounded,
-                          label: 'Star',
-                          onSelected: () => toggleSmartEventFavorite(
-                            context: context,
-                            request: request,
-                          ),
-                        ),
-                      if (savedFavorite != null)
-                        LibraryMenuAction(
-                          icon: isDirty
-                              ? Icons.check_circle_outline_rounded
-                              : Icons.remove_circle_outline_rounded,
-                          label: isDirty
-                              ? 'Apply changes to ${request.displayName}'
-                              : 'Remove ${request.displayName}',
-                          onSelected: () => _manageSavedFavorite(
-                            context,
-                            ref,
-                            savedFavorite,
-                          ),
-                        ),
+                      LibraryMenuAction(
+                        icon: Icons.notifications_outlined,
+                        label: 'Starred Smart Events',
+                        onSelected: () => openStarredSmartEvents(context),
+                      ),
                     ],
                   ),
                 );
@@ -740,35 +709,6 @@ class _AppBar extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  /// Applies the edited filters to the saved smart event, or removes it.
-  Future<void> _manageSavedFavorite(
-    BuildContext context,
-    WidgetRef ref,
-    FavoriteEvent savedFavorite,
-  ) async {
-    final allowed = await requireFullAuthGuard(context);
-    if (!allowed || !context.mounted) return;
-
-    // Saved + overridden: the action applies + saves the new
-    // config onto the saved smart event (after confirmation).
-    if (isDirty) {
-      final confirmed = await _confirmApplyChanges(context);
-      if (!confirmed || !context.mounted) return;
-      await onApplyChanges();
-      return;
-    }
-
-    final confirmed = await _confirmRemoveFavorite(context);
-    if (!confirmed || !context.mounted) return;
-
-    // Remove by the matched row's actual id — a legacy v1 row's
-    // id differs from the criteria-keyed id we'd compute today.
-    await ref
-        .read(favoriteEventsProvider.notifier)
-        .removeFavorite(savedFavorite.eventId);
-    if (context.mounted) Navigator.of(context).pop();
   }
 }
 
@@ -795,9 +735,8 @@ class _AppBarTitle extends StatelessWidget {
         duration: const Duration(milliseconds: 220),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
-        transitionBuilder:
-            (child, animation) =>
-                FadeTransition(opacity: animation, child: child),
+        transitionBuilder: (child, animation) =>
+            FadeTransition(opacity: animation, child: child),
         child: Text(
           request.displayName,
           key: const ValueKey('smart_title_static'),
@@ -815,9 +754,8 @@ class _AppBarTitle extends StatelessWidget {
       duration: const Duration(milliseconds: 220),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
-      transitionBuilder:
-          (child, animation) =>
-              FadeTransition(opacity: animation, child: child),
+      transitionBuilder: (child, animation) =>
+          FadeTransition(opacity: animation, child: child),
       child: _TitleSelector(
         key: const ValueKey('smart_title_dropdown'),
         selectedTier: scope.tier,
@@ -888,21 +826,26 @@ class _TitleSelectorState extends State<_TitleSelector>
       final renderBox = context.findRenderObject() as RenderBox?;
       if (renderBox == null) return;
       final triggerSize = renderBox.size;
-      final triggerOffset = renderBox.localToGlobal(Offset.zero);
+      final overlayBox = overlayState.context.findRenderObject() as RenderBox;
+      final triggerOffset = overlayBox.globalToLocal(
+        renderBox.localToGlobal(Offset.zero),
+      );
       final screenSize = MediaQuery.of(context).size;
 
       _overlay = OverlayEntry(
-        builder:
-            (_) => _TierOverlay(
-              triggerSize: triggerSize,
-              triggerOffset: triggerOffset,
-              screenWidth: screenSize.width,
-              animation: _animation,
-              options: _tierOptions,
-              currentTier: widget.selectedTier,
-              onDismiss: _close,
-              onSelect: _onSelect,
-            ),
+        builder: (_) => WindowMetricsDismissal(
+          onChanged: _close,
+          child: _TierOverlay(
+            triggerSize: triggerSize,
+            triggerOffset: triggerOffset,
+            screenWidth: screenSize.width,
+            animation: _animation,
+            options: _tierOptions,
+            currentTier: widget.selectedTier,
+            onDismiss: _close,
+            onSelect: _onSelect,
+          ),
+        ),
       );
       overlayState.insert(_overlay!);
     });
@@ -947,14 +890,13 @@ class _TitleSelectorState extends State<_TitleSelector>
         animation: _shimmerController,
         builder: (context, child) {
           return CustomPaint(
-            painter:
-                _isOpen
-                    ? null
-                    : FluidShimmerPainter(
-                      progress: _shimmerController.value,
-                      shimmerColor: kPrimaryColor.withValues(alpha: 0.4),
-                      borderRadius: 14.br,
-                    ),
+            painter: _isOpen
+                ? null
+                : FluidShimmerPainter(
+                    progress: _shimmerController.value,
+                    shimmerColor: kPrimaryColor.withValues(alpha: 0.4),
+                    borderRadius: 14.br,
+                  ),
             child: child,
           );
         },
@@ -964,15 +906,13 @@ class _TitleSelectorState extends State<_TitleSelector>
           padding: EdgeInsets.symmetric(horizontal: 14.sp, vertical: 8.sp),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14.br),
-            color:
-                _isOpen
-                    ? kPrimaryColor.withValues(alpha: 0.15)
-                    : context.colors.textPrimary.withValues(alpha: 0.06),
+            color: _isOpen
+                ? kPrimaryColor.withValues(alpha: 0.15)
+                : context.colors.textPrimary.withValues(alpha: 0.06),
             border: Border.all(
-              color:
-                  _isOpen
-                      ? context.colors.accentText.withValues(alpha: 0.4)
-                      : context.colors.textPrimary.withValues(alpha: 0.12),
+              color: _isOpen
+                  ? context.colors.accentText.withValues(alpha: 0.4)
+                  : context.colors.textPrimary.withValues(alpha: 0.12),
               width: 1,
             ),
           ),
@@ -985,7 +925,9 @@ class _TitleSelectorState extends State<_TitleSelector>
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.textSmMedium.copyWith(
-                    color: _isOpen ? context.colors.accentText : context.colors.textPrimary,
+                    color: _isOpen
+                        ? context.colors.accentText
+                        : context.colors.textPrimary,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.3,
                   ),
@@ -999,10 +941,9 @@ class _TitleSelectorState extends State<_TitleSelector>
                 child: Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 18.ic,
-                  color:
-                      _isOpen
-                          ? context.colors.accentText
-                          : context.colors.textPrimary.withValues(alpha: 0.7),
+                  color: _isOpen
+                      ? context.colors.accentText
+                      : context.colors.textPrimary.withValues(alpha: 0.7),
                 ),
               ),
             ],
@@ -1070,6 +1011,14 @@ class _TierOverlay extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 child: Container(
                   width: panelWidth,
+                  constraints: BoxConstraints(
+                    maxHeight:
+                        (MediaQuery.sizeOf(context).height -
+                                MediaQuery.paddingOf(context).bottom -
+                                topOffset -
+                                12)
+                            .clamp(0.0, double.infinity),
+                  ),
                   decoration: BoxDecoration(
                     color: context.colors.surface,
                     borderRadius: BorderRadius.circular(16.br),
@@ -1078,10 +1027,9 @@ class _TierOverlay extends StatelessWidget {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color:
-                            context.isLightTheme
-                                ? context.colors.shadow
-                                : Colors.black.withValues(alpha: 0.18),
+                        color: context.isLightTheme
+                            ? context.colors.shadow
+                            : Colors.black.withValues(alpha: 0.18),
                         blurRadius: 24,
                         spreadRadius: -6,
                         offset: const Offset(0, 8),
@@ -1171,10 +1119,9 @@ class _TierOptionRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 16.sp, vertical: 12.sp),
-          color:
-              isSelected
-                  ? kPrimaryColor.withValues(alpha: 0.10)
-                  : Colors.transparent,
+          color: isSelected
+              ? kPrimaryColor.withValues(alpha: 0.10)
+              : Colors.transparent,
           child: Row(
             children: [
               Expanded(
@@ -1183,14 +1130,19 @@ class _TierOptionRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.textSmMedium.copyWith(
-                    color:
-                        isSelected ? context.colors.accentText : context.colors.textPrimary,
+                    color: isSelected
+                        ? context.colors.accentText
+                        : context.colors.textPrimary,
                     fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
               ),
               if (isSelected)
-                Icon(Icons.check_rounded, size: 18.ic, color: context.colors.accentText),
+                Icon(
+                  Icons.check_rounded,
+                  size: 18.ic,
+                  color: context.colors.accentText,
+                ),
             ],
           ),
         ),
@@ -1205,8 +1157,8 @@ class _SmartEventRequestScope extends InheritedWidget {
   final SmartEventRequest request;
 
   static SmartEventRequest of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<_SmartEventRequestScope>();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<_SmartEventRequestScope>();
     assert(scope != null, 'SmartEventRequestScope was not found');
     return scope!.request;
   }
@@ -1564,10 +1516,18 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       );
 
       final isGrid = viewMode == GamesListViewMode.chessBoardGrid;
-      // Tablet landscape: 4 columns; tablet portrait / phone: 2 — mirrors
-      // the Favorites / Countrymen games tabs.
-      final gridColumns =
-          ResponsiveHelper.isTablet && ResponsiveHelper.isLandscape ? 4 : 2;
+      // Size boards from their width budget, including near-square unfolded
+      // windows where landscape alone does not justify four columns.
+      final gridColumns = ResponsiveHelper.columnsForWidth(
+        MediaQuery.sizeOf(
+              context,
+            ).width.clamp(0, ResponsiveHelper.contentMaxWidth) -
+            2 * ResponsiveHelper.adaptive(phone: 16.sp, tablet: 24.sp),
+        minItemWidth: 220,
+        spacing: 16.sp,
+        minColumns: 2,
+        maxColumns: 4,
+      );
       final rows = _buildDayRows(games, gridColumns: isGrid ? gridColumns : 1);
       return NotificationListener<ScrollNotification>(
         onNotification: _handleScrollNotification,
@@ -1588,11 +1548,9 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
             ),
-            itemCount:
-                games.isEmpty
-                    ? 1
-                    : rows.length +
-                        (event.hasMore || event.isLoadingMore ? 1 : 0),
+            itemCount: games.isEmpty
+                ? 1
+                : rows.length + (event.hasMore || event.isLoadingMore ? 1 : 0),
             itemBuilder: (context, i) {
               if (games.isEmpty) {
                 final hasNarrowingControls =
@@ -1607,18 +1565,16 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                   duration: const Duration(milliseconds: 250),
                   switchInCurve: Curves.easeOut,
                   switchOutCurve: Curves.easeIn,
-                  child:
-                      async.isLoading
-                          ? const _GameCardShimmerColumn(
-                            key: ValueKey('smart_games_filter_shimmer'),
-                          )
-                          : _EmptyState(
-                            key: const ValueKey('smart_games_filter_empty'),
-                            message:
-                                hasNarrowingControls
-                                    ? 'No games match your filters'
-                                    : 'No games right now',
-                          ),
+                  child: async.isLoading
+                      ? const _GameCardShimmerColumn(
+                          key: ValueKey('smart_games_filter_shimmer'),
+                        )
+                      : _EmptyState(
+                          key: const ValueKey('smart_games_filter_empty'),
+                          message: hasNarrowingControls
+                              ? 'No games match your filters'
+                              : 'No games right now',
+                        ),
                 );
               }
               if (i >= rows.length) {
@@ -1660,16 +1616,15 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                       for (int j = 0; j < gridColumns; j++) ...[
                         if (j > 0) SizedBox(width: 12.sp),
                         Expanded(
-                          child:
-                              j < rowGames.length
-                                  ? _buildGridGame(
-                                    rowGames[j],
-                                    games,
-                                    gamesData,
-                                    liveBatchKeyByGameId[rowGames[j].gameId],
-                                    allowStockfishFallback,
-                                  )
-                                  : const SizedBox.shrink(),
+                          child: j < rowGames.length
+                              ? _buildGridGame(
+                                  rowGames[j],
+                                  games,
+                                  gamesData,
+                                  liveBatchKeyByGameId[rowGames[j].gameId],
+                                  allowStockfishFallback,
+                                )
+                              : const SizedBox.shrink(),
                         ),
                       ],
                     ],
@@ -1721,10 +1676,8 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     } else if (async.hasError) {
       content = GenericErrorWidget(
         key: const ValueKey('smart_games_error'),
-        onRetry:
-            () => ref.invalidate(
-              smartAggregateEventRepositoryProvider(smartQuery),
-            ),
+        onRetry: () =>
+            ref.invalidate(smartAggregateEventRepositoryProvider(smartQuery)),
       );
     } else {
       content = const _GamesShimmerList(key: ValueKey('smart_games_loading'));
@@ -1837,10 +1790,9 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       // Carried for the player-name tap, which opens the score card straight
       // from the card without going through [navigateToChessBoard].
       viewSource: ChessboardView.smartEvent,
-      onPinToggle:
-          (g) async => await ref
-              .read(gamesTourScreenProvider.notifier)
-              .togglePinGame(g.gameId, sourceTourId: g.tourId),
+      onPinToggle: (g) async => await ref
+          .read(gamesTourScreenProvider.notifier)
+          .togglePinGame(g.gameId, sourceTourId: g.tourId),
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -1869,8 +1821,8 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       final dateKey = DateFormat('yyyy-MM-dd').format(_gameDay(game));
       gamesByDate.putIfAbsent(dateKey, () => []).add(game);
     }
-    final sortedKeys =
-        gamesByDate.keys.toList()..sort((a, b) => b.compareTo(a));
+    final sortedKeys = gamesByDate.keys.toList()
+      ..sort((a, b) => b.compareTo(a));
 
     final rows = <_GameListRow>[];
     for (final dateKey in sortedKeys) {
@@ -1883,10 +1835,9 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       if (_collapsedDates.contains(dateKey)) continue;
       if (gridColumns > 1) {
         for (var i = 0; i < dateGames.length; i += gridColumns) {
-          final end =
-              i + gridColumns < dateGames.length
-                  ? i + gridColumns
-                  : dateGames.length;
+          final end = i + gridColumns < dateGames.length
+              ? i + gridColumns
+              : dateGames.length;
           rows.add(
             _GameListRow.grid(
               dateGames.sublist(i, end),
@@ -2037,10 +1988,9 @@ List<_EventGameListRow> _buildEventGameRows(
     );
     if (gridColumns > 1) {
       for (var i = 0; i < group.games.length; i += gridColumns) {
-        final end =
-            i + gridColumns < group.games.length
-                ? i + gridColumns
-                : group.games.length;
+        final end = i + gridColumns < group.games.length
+            ? i + gridColumns
+            : group.games.length;
         rows.add(
           _EventGameListRow.grid(
             group.games.sublist(i, end),
@@ -2091,10 +2041,9 @@ class _DateHeader extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color:
-                  context.isLightTheme
-                      ? context.colors.shadow
-                      : Colors.black.withValues(alpha: 0.1),
+              color: context.isLightTheme
+                  ? context.colors.shadow
+                  : Colors.black.withValues(alpha: 0.1),
               blurRadius: 4,
               offset: const Offset(0, 2),
             ),
@@ -2155,8 +2104,8 @@ Future<void> _openIncludedEvent(
   GroupEventCardModel event,
 ) {
   final category = switch (event.tourEventCategory) {
-    TourEventCategory.live || TourEventCategory.ongoing =>
-      GroupEventCategory.current,
+    TourEventCategory.live ||
+    TourEventCategory.ongoing => GroupEventCategory.current,
     TourEventCategory.upcoming => GroupEventCategory.upcoming,
     TourEventCategory.completed => GroupEventCategory.past,
   };
@@ -2248,9 +2197,8 @@ class _AboutTabState extends ConsumerState<_AboutTab>
     if (event == null) {
       if (async.hasError) {
         return GenericErrorWidget(
-          onRetry:
-              () =>
-                  ref.invalidate(smartAggregateEventRepositoryProvider(query)),
+          onRetry: () =>
+              ref.invalidate(smartAggregateEventRepositoryProvider(query)),
         );
       }
       return const Center(child: CircularProgressIndicator());
@@ -2260,10 +2208,9 @@ class _AboutTabState extends ConsumerState<_AboutTab>
         scope.searchQuery.isNotEmpty ||
         scope.filter.hasActiveFilters ||
         scope.tier != 'All';
-    final emptyMessage =
-        hasNarrowingControls
-            ? 'No tournaments match your filters'
-            : 'No games right now';
+    final emptyMessage = hasNarrowingControls
+        ? 'No tournaments match your filters'
+        : 'No games right now';
     final opening = request.openingExplanation;
     final dateSpan = TimeUtils.formatDateRange(event.dateStart, event.dateEnd);
 
@@ -2292,10 +2239,9 @@ class _AboutTabState extends ConsumerState<_AboutTab>
                       key: const ValueKey('smart-opening-scope-code'),
                       style: AppTypography.textSmBold.copyWith(
                         // kDarkBlue is 2.6:1 on paper.
-                        color:
-                            context.isLightTheme
-                                ? context.colors.accentText
-                                : kDarkBlue,
+                        color: context.isLightTheme
+                            ? context.colors.accentText
+                            : kDarkBlue,
                       ),
                     ),
                     SizedBox(width: 10.w),
@@ -2540,10 +2486,9 @@ class _EventsTabState extends ConsumerState<_EventsTab>
       allowStockfishFallback: true,
       streamEnabled: streamEnabled,
       viewSource: ChessboardView.smartEvent,
-      onPinToggle:
-          (updated) async => await ref
-              .read(gamesTourScreenProvider.notifier)
-              .togglePinGame(updated.gameId, sourceTourId: updated.tourId),
+      onPinToggle: (updated) async => await ref
+          .read(gamesTourScreenProvider.notifier)
+          .togglePinGame(updated.gameId, sourceTourId: updated.tourId),
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -2580,25 +2525,22 @@ class _EventsTabState extends ConsumerState<_EventsTab>
 
     Widget content;
     if (event == null) {
-      content =
-          async.hasError
-              ? GenericErrorWidget(
-                key: const ValueKey('smart_events_error'),
-                onRetry:
-                    () => ref.invalidate(
-                      smartAggregateEventRepositoryProvider(query),
-                    ),
-              )
-              : const _GamesShimmerList(key: ValueKey('smart_events_loading'));
+      content = async.hasError
+          ? GenericErrorWidget(
+              key: const ValueKey('smart_events_error'),
+              onRetry: () =>
+                  ref.invalidate(smartAggregateEventRepositoryProvider(query)),
+            )
+          : const _GamesShimmerList(key: ValueKey('smart_events_loading'));
     } else if (event.games.isEmpty) {
       content = _EmptyState(
         key: const ValueKey('smart_events_empty'),
         message:
             scope.searchQuery.isNotEmpty ||
-                    scope.filter.hasActiveFilters ||
-                    scope.tier != 'All'
-                ? 'No events match your filters'
-                : 'No events right now',
+                scope.filter.hasActiveFilters ||
+                scope.tier != 'All'
+            ? 'No events match your filters'
+            : 'No events right now',
       );
     } else {
       final games = event.games;
@@ -2612,8 +2554,16 @@ class _EventsTabState extends ConsumerState<_EventsTab>
       );
       final viewMode = ref.watch(gamesListViewModeProvider);
       final isGrid = viewMode == GamesListViewMode.chessBoardGrid;
-      final gridColumns =
-          ResponsiveHelper.isTablet && ResponsiveHelper.isLandscape ? 4 : 2;
+      final gridColumns = ResponsiveHelper.columnsForWidth(
+        MediaQuery.sizeOf(
+              context,
+            ).width.clamp(0, ResponsiveHelper.contentMaxWidth) -
+            2 * ResponsiveHelper.adaptive(phone: 16.sp, tablet: 24.sp),
+        minItemWidth: 220,
+        spacing: 16.sp,
+        minColumns: 2,
+        maxColumns: 4,
+      );
       final rows = _buildEventGameRows(
         event,
         gridColumns: isGrid ? gridColumns : 1,
@@ -2701,18 +2651,17 @@ class _EventsTabState extends ConsumerState<_EventsTab>
                           ) ...[
                             if (column > 0) SizedBox(width: 12.sp),
                             Expanded(
-                              child:
-                                  column < rowGames.length
-                                      ? _buildGridGame(
-                                        game: rowGames[column],
-                                        games: games,
-                                        gamesData: gamesData,
-                                        liveBatchKey:
-                                            liveBatchKeyByGameId[rowGames[column]
-                                                .gameId],
-                                        streamEnabled: streamEnabled,
-                                      )
-                                      : const SizedBox.shrink(),
+                              child: column < rowGames.length
+                                  ? _buildGridGame(
+                                      game: rowGames[column],
+                                      games: games,
+                                      gamesData: gamesData,
+                                      liveBatchKey:
+                                          liveBatchKeyByGameId[rowGames[column]
+                                              .gameId],
+                                      streamEnabled: streamEnabled,
+                                    )
+                                  : const SizedBox.shrink(),
                             ),
                           ],
                         ],
