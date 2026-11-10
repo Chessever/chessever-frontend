@@ -44,6 +44,124 @@ void main() {
     });
 
     test(
+      'utm_source is a normalized fallback behind explicit partner keys',
+      () {
+        expect(
+          appsFlyerAffiliateCode({'utm_source': '  RookReview  '}),
+          'rookreview',
+        );
+        expect(
+          appsFlyerAffiliateCode({
+            'af_sub1': 'original',
+            'deep_link_sub1': 'legacy',
+            'utm_source': 'other',
+          }),
+          'original',
+        );
+        expect(
+          appsFlyerAffiliateCode({
+            'deep_link_sub1': 'legacy',
+            'utm_source': 'other',
+          }),
+          'legacy',
+        );
+        expect(
+          appsFlyerAffiliateCode({'af_sub1': ' ', 'utm_source': 'partner'}),
+          'partner',
+        );
+        for (final value in ['', 'null', '<invalid>', 'a' * 49]) {
+          expect(appsFlyerAffiliateCode({'utm_source': value}), isNull);
+        }
+      },
+    );
+
+    test('utm_source cannot turn an organic install into an affiliate', () {
+      final organic = {'utm_source': 'partner', 'af_status': 'Organic'};
+      expect(appsFlyerAffiliateCode(organic), 'partner');
+      expect(appsFlyerIsNonOrganic(organic), isFalse);
+      expect(appsFlyerIsNonOrganic({'utm_source': 'partner'}), isFalse);
+    });
+
+    test(
+      'deferred utm_source is canonicalized with the original click time',
+      () {
+        final observed = DateTime.utc(2026, 11, 9, 12);
+        final click = observed.subtract(const Duration(days: 1));
+        final payload = deferredAppsFlyerAffiliatePayload({
+          'is_deferred': true,
+          'utm_source': 'RookReview',
+          'deep_link_sub2': click.toIso8601String(),
+        }, observed)!;
+        expect(payload['deep_link_sub1'], 'rookreview');
+        expect(appsFlyerAffiliateCode(payload), 'rookreview');
+        expect(appsFlyerIsNonOrganic(payload), isTrue);
+        expect(payload['install_time'], observed.toIso8601String());
+        expect(payload['attribution_at'], click.toIso8601String());
+        expect(
+          appsFlyerSignupAttributionTime(
+            payload: payload,
+            accountCreatedAt: click
+                .subtract(const Duration(days: 1))
+                .toIso8601String(),
+            now: observed,
+          ),
+          isNull,
+        );
+        expect(
+          appsFlyerSignupAttributionTime(
+            payload: payload,
+            accountCreatedAt: click
+                .add(const Duration(hours: 1))
+                .toIso8601String(),
+            now: observed,
+          ),
+          click,
+        );
+      },
+    );
+
+    test(
+      'deferred callbacks keep explicit partner priority over utm_source',
+      () {
+        final payload = deferredAppsFlyerAffiliatePayload({
+          'is_deferred': true,
+          'af_sub1': 'original',
+          'deep_link_sub1': 'legacy',
+          'utm_source': 'other',
+        }, DateTime.utc(2026, 11, 9))!;
+        expect(payload['deep_link_sub1'], 'original');
+      },
+    );
+
+    test('utm_source on a direct app-open cannot establish a new install', () {
+      for (final deferred in [false, null]) {
+        expect(
+          deferredAppsFlyerAffiliatePayload({
+            'is_deferred': deferred,
+            'utm_source': 'other',
+          }, DateTime.utc(2026, 11, 9)),
+          isNull,
+        );
+      }
+    });
+
+    test('the first utm_source partner survives later canonical referrals', () {
+      final first = {
+        'af_status': 'Non-organic',
+        'utm_source': 'original',
+        'install_time': '2026-11-09T00:00:00Z',
+      };
+      expect(
+        mergeAppsFlyerInstallAttribution(first, {
+          'af_status': 'Non-organic',
+          'af_sub1': 'other',
+          'install_time': '2026-11-10T00:00:00Z',
+        }),
+        first,
+      );
+    });
+
+    test(
       'accepts privacy restricted deferred UDL with only deep_link_sub1',
       () {
         final observed = DateTime.utc(2026, 10, 22);
@@ -104,6 +222,118 @@ void main() {
         );
       },
     );
+
+    group('new signup eligibility matches the website', () {
+      final click = DateTime.utc(2026, 11, 9, 12);
+      final now = click.add(const Duration(hours: 1));
+      DateTime? eligible({
+        DateTime? signup,
+        Map? payload,
+        DateTime? checkedAt,
+      }) => appsFlyerSignupAttributionTime(
+        payload: payload ?? {'install_time': click.toIso8601String()},
+        accountCreatedAt: (signup ?? click.add(const Duration(minutes: 10)))
+            .toIso8601String(),
+        now: checkedAt ?? now,
+      );
+
+      test('a new account after the referral qualifies', () {
+        expect(eligible(), click);
+      });
+
+      test('login to an account predating the referral cannot qualify', () {
+        expect(
+          eligible(signup: click.subtract(const Duration(days: 1))),
+          isNull,
+        );
+      });
+
+      test('a deferred install retains the original website click time', () {
+        expect(
+          eligible(
+            payload: {
+              'attribution_at': click.toIso8601String(),
+              'install_time': now.toIso8601String(),
+            },
+          ),
+          click,
+        );
+        expect(
+          eligible(
+            signup: click.subtract(const Duration(days: 1)),
+            payload: {
+              'attribution_at': click.toIso8601String(),
+              'install_time': now.toIso8601String(),
+            },
+          ),
+          isNull,
+        );
+      });
+
+      test('the original referral window cannot restart on a later login', () {
+        expect(eligible(checkedAt: click.add(const Duration(days: 14))), click);
+        expect(
+          eligible(
+            checkedAt: click.add(const Duration(days: 14, milliseconds: 1)),
+          ),
+          isNull,
+        );
+      });
+
+      test('only allows the website five-minute signup clock tolerance', () {
+        expect(
+          eligible(signup: click.subtract(const Duration(minutes: 5))),
+          click,
+        );
+        expect(
+          eligible(
+            signup: click.subtract(const Duration(minutes: 5, milliseconds: 1)),
+          ),
+          isNull,
+        );
+      });
+
+      test('missing or malformed dates fail closed', () {
+        expect(eligible(payload: {}), isNull);
+        expect(eligible(payload: {'install_time': 'not-a-date'}), isNull);
+        expect(
+          appsFlyerSignupAttributionTime(
+            payload: {'install_time': click.toIso8601String()},
+            accountCreatedAt: 'not-a-date',
+            now: now,
+          ),
+          isNull,
+        );
+      });
+
+      test(
+        'future account and referral dates beyond tolerance are rejected',
+        () {
+          expect(eligible(signup: now.add(const Duration(minutes: 6))), isNull);
+          expect(
+            eligible(
+              payload: {
+                'install_time': now
+                    .add(const Duration(minutes: 6))
+                    .toIso8601String(),
+              },
+            ),
+            isNull,
+          );
+          expect(
+            eligible(
+              signup: now.add(const Duration(minutes: 5)),
+              payload: {
+                'install_time': now
+                    .add(const Duration(minutes: 5))
+                    .toIso8601String(),
+              },
+            ),
+            now.add(const Duration(minutes: 5)),
+          );
+        },
+      );
+    });
 
     test('parses AppsFlyer install timestamps as UTC', () {
       expect(

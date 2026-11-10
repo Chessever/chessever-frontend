@@ -62,9 +62,12 @@ abstract class AFParams {
   static const returnTo = 'chessever_return_to';
 }
 
+/// Accept utm_source when the SDK supplies it. Privacy-restricted new-user UDL
+/// callbacks only carry deep_link_* fields, so shared links should also map the
+/// partner into deep_link_sub1 for the deferred-install path.
 @visibleForTesting
 String? appsFlyerAffiliateCode(Map payload) {
-  for (final key in const ['af_sub1', 'deep_link_sub1']) {
+  for (final key in const ['af_sub1', 'deep_link_sub1', 'utm_source']) {
     final value = payload[key]?.toString().trim().toLowerCase();
     if (value != null &&
         RegExp(r'^[a-z0-9_-]{1,48}$').hasMatch(value) &&
@@ -87,9 +90,7 @@ Map<String, dynamic>? deferredAppsFlyerAffiliatePayload(
       clickEvent['is_deferred'] != 'true') {
     return null;
   }
-  final code = appsFlyerAffiliateCode({
-    'deep_link_sub1': clickEvent['deep_link_sub1'],
-  });
+  final code = appsFlyerAffiliateCode(clickEvent);
   if (code == null) return null;
   return {
     'af_status': 'Non-organic',
@@ -153,6 +154,33 @@ DateTime? parseAppsFlyerInstallTime(Object? value) {
     parsed.millisecond,
     parsed.microsecond,
   );
+}
+
+/// Match website signup attribution: an existing account cannot become a new
+/// referral after following a partner link. Preserve the original website click
+/// time when a deferred app install arrives later.
+@visibleForTesting
+DateTime? appsFlyerSignupAttributionTime({
+  required Map payload,
+  required String accountCreatedAt,
+  required DateTime now,
+}) {
+  final attributionAt =
+      parseAppsFlyerInstallTime(payload['attribution_at']) ??
+      parseAppsFlyerInstallTime(payload['install_time']);
+  final signupAt = DateTime.tryParse(accountCreatedAt)?.toUtc();
+  if (attributionAt == null || signupAt == null) return null;
+
+  const clockSkew = Duration(minutes: 5);
+  const window = Duration(days: 14);
+  final latest = now.toUtc().add(clockSkew);
+  if (attributionAt.isAfter(latest) ||
+      now.toUtc().difference(attributionAt) > window ||
+      signupAt.isBefore(attributionAt.subtract(clockSkew)) ||
+      signupAt.isAfter(latest)) {
+    return null;
+  }
+  return attributionAt;
 }
 
 String? _nonEmptyString(Object? value) {
@@ -677,7 +705,7 @@ class AppsflyerService {
       final Map<String, dynamic> cachedData = jsonDecode(cachedDataString);
 
       // af_sub1 is the recommended slot for the affiliate code in OneLink.
-      // Fall back to deep_link_sub1 for older OneLink templates.
+      // Fall back to deep_link_sub1, then utm_source, for alternate links.
       final String? affiliateCode = appsFlyerAffiliateCode(cachedData);
       final String? campaignName = _nonEmptyString(cachedData['campaign']);
       final String? network = _nonEmptyString(cachedData['media_source']);
@@ -689,10 +717,16 @@ class AppsflyerService {
         return;
       }
 
-      final installAt =
-          parseAppsFlyerInstallTime(cachedData['attribution_at']) ??
-          parseAppsFlyerInstallTime(cachedData['install_time']) ??
-          DateTime.now().toUtc();
+      final installAt = appsFlyerSignupAttributionTime(
+        payload: cachedData,
+        accountCreatedAt: account.createdAt,
+        now: DateTime.now().toUtc(),
+      );
+      if (installAt == null) {
+        // A later login is not a new signup. Keep the original install cache
+        // available for a genuinely new account; never modify an existing row.
+        return;
+      }
 
       final platform = Platform.isIOS
           ? 'ios'
