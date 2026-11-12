@@ -1,6 +1,7 @@
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
+import 'package:chessever2/screens/my_space/actions/space_shortcut_removal.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -44,24 +45,71 @@ Future<void> togglePrepWatch(BuildContext context, PrepProfile profile) async {
   if (reachable && messenger != null && messenger.mounted) {
     showAppSnackOn(
       messenger,
-      "We'll tell you when ${profile.name} plays new games.",
+      prepCanWatch(profile)
+          ? "We'll tell you when ${profile.name} plays new games."
+          : "Starred. Add ${profile.name}'s Lichess or Chess.com and we'll "
+                'tell you when they play new games.',
     );
   }
 }
 
-/// The star in a Prep profile's top bar. Empty, in the same slot, while the
-/// profile has no online account to watch.
+/// A My Space card's star going dark: the profile's pushes stop and its
+/// card leaves My Space. Nothing else changes: the profile stays in Prep,
+/// and favorites (the heart) are never touched. One Undo restores both.
+Future<void> unstarPrepFromSpace(
+  BuildContext context,
+  PrepProfile profile, {
+  required SpaceShortcutRemoval Function() removeFromSpace,
+}) async {
+  final allowed = await requireFullAuthGuard(context);
+  if (!allowed || !context.mounted) return;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final notifier = container.read(prepProfilesProvider.notifier);
+
+  HapticFeedbackService.light();
+  notifier.setWatching(profile.id, false);
+  final removal = removeFromSpace();
+  AnalyticsService.instance.trackEventDetached(
+    'Prep Profile Star Toggled',
+    properties: {
+      'starred': false,
+      'kind': profile.kind.name,
+      'via': 'my_space',
+    },
+  );
+  if (messenger != null && messenger.mounted) {
+    showAppSnackOn(
+      messenger,
+      'Unstarred and removed from My Space',
+      actionLabel: 'Undo',
+      onAction: () {
+        notifier.setWatching(profile.id, true);
+        removal.undo();
+      },
+    );
+  }
+  await removal.written;
+}
+
+/// A Prep profile's star, in its top bar and at the end of its rows. Empty,
+/// in the same slot, while the profile has nothing to watch or follow.
 class PrepWatchStar extends ConsumerWidget {
-  const PrepWatchStar({super.key, required this.profileId});
+  const PrepWatchStar({super.key, required this.profileId, this.onUnstar});
 
   final String profileId;
+
+  /// Replaces the plain unstar (a My Space card also leaves My Space, see
+  /// [unstarPrepFromSpace]). Starring is the same everywhere.
+  final void Function(PrepProfile profile)? onUnstar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(prepProfileProvider(profileId));
     const slot = SizedBox.square(dimension: kPrepWatchStarSlot);
-    if (profile == null || !prepCanWatch(profile)) return slot;
+    if (profile == null || !prepCanStar(profile)) return slot;
     final starred = profile.watching;
+    final unstar = onUnstar;
     return Semantics(
       button: true,
       label: starred ? 'Unstar ${profile.name}' : 'Star ${profile.name}',
@@ -69,7 +117,9 @@ class PrepWatchStar extends ConsumerWidget {
         dimension: kPrepWatchStarSlot,
         child: InkResponse(
           radius: kPrepWatchStarSlot / 2,
-          onTap: () => togglePrepWatch(context, profile),
+          onTap: () => starred && unstar != null
+              ? unstar(profile)
+              : togglePrepWatch(context, profile),
           child: Center(
             child: ExcludeSemantics(
               child: SvgWidget(

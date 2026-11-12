@@ -17,6 +17,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// own profile too, so starring it works like any other player.
 bool prepCanWatch(PrepProfile profile) => prepWatchAccounts(profile).isNotEmpty;
 
+/// Whether [profile] shows a star: every profile with a name does. The
+/// star only ever asks for this profile's new-game pushes ([prepCanWatch]
+/// says whether the server has an account to check yet); it never follows
+/// or favorites the player, which is the heart's job.
+bool prepCanStar(PrepProfile profile) => profile.name.trim().isNotEmpty;
+
 /// The accounts the server checks for [profile], counted over the clocks
 /// each one downloads. One with a fixed end date gets no new games.
 List<Map<String, Object?>> prepWatchAccounts(PrepProfile profile) => [
@@ -56,19 +62,36 @@ class PrepWatchRemote {
   Future<bool> watch(PrepProfile profile) async {
     final client = _client;
     if (client == null) return false;
+    final params = <String, Object?>{
+      'p_profile_id': profile.id,
+      'p_profile_name': profile.name,
+      'p_profile_title': profile.title,
+      'p_accounts': prepWatchAccounts(profile),
+      // The reader's day moves with them; every write carries it.
+      'p_utc_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
+      // Lets the push speak to the reader about their own games.
+      'p_profile_kind': profile.kind.name,
+    };
     try {
-      await client.rpc(
-        'set_prep_profile_watch',
-        params: {
-          'p_profile_id': profile.id,
-          'p_profile_name': profile.name,
-          'p_profile_title': profile.title,
-          'p_accounts': prepWatchAccounts(profile),
-          // The reader's day moves with them; every write carries it.
-          'p_utc_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
-        },
-      );
+      await client.rpc('set_prep_profile_watch', params: params);
       return true;
+    } on PostgrestException catch (error) {
+      // A server without p_profile_kind (PGRST202: no such signature)
+      // still takes the star; only the push's wording waits for it.
+      if (error.code == 'PGRST202') {
+        try {
+          await client.rpc(
+            'set_prep_profile_watch',
+            params: {...params}..remove('p_profile_kind'),
+          );
+          return true;
+        } catch (retry) {
+          debugPrint('[MyPrep] star not saved: $retry');
+          return false;
+        }
+      }
+      debugPrint('[MyPrep] star not saved: $error');
+      return false;
     } catch (error) {
       debugPrint('[MyPrep] star not saved: $error');
       return false;

@@ -127,6 +127,47 @@ void main() {
     expect(prepWatchSignature(mine.copyWith(watching: true)), isNotNull);
   });
 
+  // The star only asks for the profile's pushes; it never follows or
+  // favorites the player (the heart does that).
+  test('every profile can be starred, the reader\'s own included', () {
+    // Paulo Santanna in the report: a database record and nothing online.
+    const otb = PrepProfile(
+      id: 'opponent-otb',
+      kind: PrepKind.opponent,
+      name: 'Paulo Santanna',
+      createdAtMs: 1,
+      accounts: [
+        PrepAccount(
+          source: PrepSource.chessever,
+          username: 'Santanna, Paulo',
+          fideId: '2100000',
+        ),
+      ],
+    );
+    expect(prepCanWatch(otb), isFalse);
+    expect(prepCanStar(otb), isTrue);
+    // Nothing for the server to check yet, so nothing is written.
+    expect(prepWatchSignature(otb.copyWith(watching: true)), isNull);
+
+    const mineOtb = PrepProfile(
+      id: 'mine-otb',
+      kind: PrepKind.mine,
+      name: 'Me',
+      createdAtMs: 1,
+      accounts: [_database],
+    );
+    expect(prepCanStar(mineOtb), isTrue);
+    const pgnOnly = PrepProfile(
+      id: 'pgn',
+      kind: PrepKind.opponent,
+      name: 'Club Rival',
+      createdAtMs: 1,
+      accounts: [],
+    );
+    expect(prepCanStar(pgnOnly), isTrue);
+    expect(prepCanStar(_profile), isTrue);
+  });
+
   test('a star survives a save', () {
     final saved = PrepProfile.fromJson(
       jsonDecode(jsonEncode(_profile.copyWith(watching: true).toJson())),

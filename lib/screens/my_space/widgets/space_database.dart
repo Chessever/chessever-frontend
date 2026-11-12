@@ -31,10 +31,12 @@ import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/actions/space_player_actions.dart';
 import 'package:chessever2/screens/my_space/library/space_library_bridge.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
+import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
+import 'package:chessever2/screens/my_space/actions/space_shortcut_removal.dart';
 import 'package:chessever2/screens/my_space/my_prep_screen.dart';
 import 'package:chessever2/screens/my_space/navigation/space_shortcut_navigator.dart';
 import 'package:chessever2/screens/my_space/providers/space_game_card_provider.dart';
@@ -1715,9 +1717,8 @@ class _SavedSmartEvent extends ConsumerWidget {
       live: watchSmartEventLive(ref, request),
       spaceDraft: smartEventSpaceDraft(request),
       disclosure: disclosure,
-      // The smart event's own star (its favorites row), notifications
-      // question included. The shortcut stays either way.
-      starRequest: disclosure ? request : null,
+      // No star here: it is the smart event's favorite, and nothing in My
+      // Space adds or removes a favorite. The source screens own it.
       onTap: () => openSpaceShortcut(context, ref, shortcut),
     );
   }
@@ -2414,8 +2415,21 @@ class SpaceSavedRow extends ConsumerWidget {
     final prep = shortcut.kind == SpaceShortcutKind.prepProfile
         ? ref.watch(prepProfileProvider(shortcut.targetId))
         : null;
-    // A Prep player it can watch: the row ends in the player's own star.
-    final starrable = disclosure && prep != null && prepCanWatch(prep);
+    // Every Prep card ends in its profile's star: it turns the profile's
+    // new-game pushes on, and unstarring here also takes the card out of My
+    // Space (the profile stays in Prep, favorites are never touched). A
+    // profile not on this device (profiles stay on the phone that made
+    // them) has no star to show and keeps the chevron.
+    final starrable =
+        disclosure &&
+        shortcut.kind == SpaceShortcutKind.prepProfile &&
+        prep != null &&
+        prepCanStar(prep);
+    void unstar(PrepProfile profile) => unstarPrepFromSpace(
+      context,
+      profile,
+      removeFromSpace: spaceShortcutRemover(ref, shortcut),
+    );
     if (shortcut.kind == SpaceShortcutKind.collection) {
       final collections = ref.watch(collectionsProvider).asData?.value;
       Collection? collection;
@@ -2433,7 +2447,13 @@ class SpaceSavedRow extends ConsumerWidget {
         'title': shortcut.title,
         'kind': shortcut.params['collectionKind'],
       });
-      return CollectionCard(collection: collection, stacked: stacked);
+      // In My Space the card ends in a chevron, not the collection's star:
+      // nothing in My Space adds or removes a favorite.
+      return CollectionCard(
+        collection: collection,
+        stacked: stacked,
+        showStar: false,
+      );
     }
     final colors = context.colors;
     final isLight = context.isLightTheme;
@@ -2526,11 +2546,8 @@ class SpaceSavedRow extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(width: 4.w),
-            // The Prep player's own star, the one on its profile: starring
-            // is how its "playing now" push is turned on. The shortcut
-            // stays either way.
             if (starrable)
-              PrepWatchStar(profileId: prep.id)
+              PrepWatchStar(profileId: shortcut.targetId, onUnstar: unstar)
             else if (disclosure) ...[
               Icon(
                 Icons.chevron_right_rounded,
@@ -2555,7 +2572,8 @@ class SpaceSavedRow extends ConsumerWidget {
           ? {
               CustomSemanticsAction(
                 label: prep.watching ? 'Unstar' : 'Star',
-              ): () => togglePrepWatch(context, prep),
+              ): () =>
+                  prep.watching ? unstar(prep) : togglePrepWatch(context, prep),
             }
           : null,
       child: TappableScale(

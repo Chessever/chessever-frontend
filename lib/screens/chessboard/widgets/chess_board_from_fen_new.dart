@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
@@ -37,13 +38,23 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const String _kStartFen =
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+/// Parsed positions by FEN string. A card re-parses its FEN on every build
+/// and lists rebuild their cards often; the parse result never changes for a
+/// given string (`Setup` is immutable), so it is kept. `null` records a FEN
+/// that does not parse.
+final Map<String, Setup?> _parsedFens = <String, Setup?>{};
+
 Setup? _tryParseFen(String fen) {
   if (fen.trim().isEmpty) return null;
+  if (_parsedFens.containsKey(fen)) return _parsedFens[fen];
+  Setup? setup;
   try {
-    return Setup.parseFen(fen);
+    setup = Setup.parseFen(fen);
   } catch (_) {
-    return null;
+    setup = null;
   }
+  if (_parsedFens.length >= 1024) _parsedFens.clear();
+  return _parsedFens[fen] = setup;
 }
 
 String _resolveFen(String? fen) {
@@ -823,10 +834,24 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
     }
 
     // On phone, use the original fixed calculation for 2-column grid
+    // but never wider than the cell it is given: grids with their own gutters
+    // (Prep Games on a folded iPhone Duo, landscape safe insets) are narrower
+    // than half the window.
     if (ResponsiveHelper.isPhone) {
-      final screenWidth = gameGridCardPhoneWidth(context);
-      final boardSize = screenWidth - sideBarWidth;
-      return card(context, boardSize: boardSize, width: screenWidth);
+      return LayoutBuilder(
+        builder: (cardContext, constraints) {
+          final phoneWidth = gameGridCardPhoneWidth(cardContext);
+          final width =
+              constraints.hasBoundedWidth
+                  ? math.min(phoneWidth, constraints.maxWidth)
+                  : phoneWidth;
+          return card(
+            cardContext,
+            boardSize: width - sideBarWidth,
+            width: width,
+          );
+        },
+      );
     }
 
     // On tablet, use LayoutBuilder to adapt to parent constraints

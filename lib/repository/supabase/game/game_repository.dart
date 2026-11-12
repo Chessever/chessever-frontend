@@ -893,7 +893,7 @@ class GameRepository extends BaseRepository {
     int offset = 0,
   }) async {
     return handleApiCall(() async {
-      final jsonList = <String>[];
+      final jsonList = <Map<String, dynamic>>[];
       var pageOffset = offset;
       var remaining = limit;
 
@@ -914,7 +914,7 @@ class GameRepository extends BaseRepository {
             .range(pageOffset, pageOffset + pageSize - 1);
 
         final responseList = response as List;
-        jsonList.addAll(responseList.map((item) => json.encode(item)));
+        jsonList.addAll(responseList.cast<Map<String, dynamic>>());
 
         if (!shouldFetchAnotherTourGamesPage(
           responseList.length,
@@ -1099,6 +1099,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_fide_ids', [fideIdInt])
+          .eq('is_mirror', false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false);
 
@@ -1112,7 +1113,7 @@ class GameRepository extends BaseRepository {
       final response = await query;
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1135,12 +1136,13 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_fide_ids', [fideIdInt])
+          .eq('is_mirror', false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1170,6 +1172,7 @@ class GameRepository extends BaseRepository {
           .or(
             'player_white.eq."$normalizedName",player_black.eq."$normalizedName"',
           )
+          .eq('is_mirror', false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false);
 
@@ -1208,12 +1211,13 @@ class GameRepository extends BaseRepository {
           .or(
             'player_white.eq."$normalizedName",player_black.eq."$normalizedName"',
           )
+          .eq('is_mirror', false)
           .order('date_start', ascending: false)
           .order('time_start', ascending: false)
           .range(offset, offset + limit - 1);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1242,10 +1246,11 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_feds', [normalizedCode])
+          .eq('is_mirror', false)
           .order('id', ascending: true);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1275,12 +1280,13 @@ class GameRepository extends BaseRepository {
       final response = await supabase
           .from('games')
           .select(_gameListSelectColumns)
+          .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1312,12 +1318,13 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .overlaps('player_fide_ids', fideIdInts)
+          .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1347,12 +1354,13 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_feds', [normalizedCode])
+          .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1391,6 +1399,7 @@ class GameRepository extends BaseRepository {
       dynamic query = supabase
           .from('games')
           .select(_feedCandidateSelectColumns)
+          .eq('is_mirror', false)
           .like('pgn', r'%[\%eval %')
           .or(r'pgn.like.%$24%,pgn.ilike.%chessever_annotation%')
           .gte('player_max_rating', minRating)
@@ -1501,7 +1510,10 @@ class GameRepository extends BaseRepository {
 
       // Fetch more games than needed since we filter by ELO in Dart
       // (JSONB nested field filtering is complex in Supabase)
-      dynamic query = supabase.from('games').select(_gameListSelectColumns);
+      dynamic query = supabase
+          .from('games')
+          .select(_gameListSelectColumns)
+          .eq('is_mirror', false);
 
       if (onlyLive) {
         query = query.eq('status', '*');
@@ -1521,7 +1533,7 @@ class GameRepository extends BaseRepository {
       final response = await query;
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       var games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1554,12 +1566,13 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .eq('status', '*')
+          .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1597,6 +1610,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .contains('player_feds', [normalizedCode])
+          .eq('is_mirror', false)
           .gte('player_max_rating', minElo)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
@@ -1606,7 +1620,7 @@ class GameRepository extends BaseRepository {
       debugPrint('===== GameRepository: Raw response count: $rawCount =====');
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1653,12 +1667,13 @@ class GameRepository extends BaseRepository {
           .select(_gameListSelectColumns)
           .eq('status', '*')
           .overlaps('player_fide_ids', fideIdInts)
+          .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1688,13 +1703,14 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .eq('status', '*')
+          .eq('is_mirror', false)
           .inFilter('tour_id', eventIds)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1731,7 +1747,7 @@ class GameRepository extends BaseRepository {
           .limit(limit * 3); // Fetch extra for filtering
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       var games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1789,7 +1805,8 @@ class GameRepository extends BaseRepository {
       var query = supabase
           .from('games')
           .select(_gameListSelectColumns)
-          .contains('search', normalizedTerms);
+          .contains('search', normalizedTerms)
+          .eq('is_mirror', false);
 
       if (status != null && status.isNotEmpty) {
         query = query.eq('status', status);
@@ -1803,7 +1820,7 @@ class GameRepository extends BaseRepository {
           .range(offset, offset + limit - 1);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -1831,7 +1848,10 @@ class GameRepository extends BaseRepository {
       );
 
       // Build the query with ILIKE on the name column
-      var dbQuery = supabase.from('games').select(_gameListSelectColumns);
+      var dbQuery = supabase
+          .from('games')
+          .select(_gameListSelectColumns)
+          .eq('is_mirror', false);
 
       // If we have a text query, use ILIKE on the name column
       if (trimmedQuery.isNotEmpty) {
@@ -1854,7 +1874,7 @@ class GameRepository extends BaseRepository {
       final rawCount = (response as List).length;
       debugPrint('[GameRepository] searchGamesFlexible: got $rawCount results');
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
+      final jsonList = response.cast<Map<String, dynamic>>().toList();
       final games = await compute(_decodeGamesInIsolate, jsonList);
       return games;
     });
@@ -1885,10 +1905,11 @@ class GameRepository extends BaseRepository {
           ? _gameListPreviewSelectColumnsInnerTc
           : _gameListPreviewSelectColumns;
 
-      var dbQuery = supabase.from('games').select(selectCols).contains(
-        'player_feds',
-        [normalizedCode],
-      );
+      var dbQuery = supabase
+          .from('games')
+          .select(selectCols)
+          .contains('player_feds', [normalizedCode])
+          .eq('is_mirror', false);
 
       // Add text search if query provided (searches player names, ECO code, and opening name)
       if (query != null && query.trim().isNotEmpty) {
@@ -1912,7 +1933,7 @@ class GameRepository extends BaseRepository {
         '[GameRepository] searchCountrymenGames: raw results = ${(response as List).length}',
       );
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
+      final jsonList = response.cast<Map<String, dynamic>>().toList();
       final games = await compute(_decodeGamesInIsolate, jsonList);
 
       return _hydratePgnForSecondaryPeriodGames(games);
@@ -1949,7 +1970,8 @@ class GameRepository extends BaseRepository {
       var dbQuery = supabase
           .from('games')
           .select(selectCols)
-          .overlaps('player_fide_ids', fideIdInts);
+          .overlaps('player_fide_ids', fideIdInts)
+          .eq('is_mirror', false);
 
       // Add text search if query provided (searches player names, ECO code, and opening name)
       if (query != null && query.trim().isNotEmpty) {
@@ -1974,7 +1996,7 @@ class GameRepository extends BaseRepository {
       );
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
       final games = await compute(_decodeGamesInIsolate, jsonList);
 
@@ -2004,6 +2026,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .inFilter('tour_id', tourIds)
+          .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .range(offset, offset + limit - 1);
@@ -2017,7 +2040,7 @@ class GameRepository extends BaseRepository {
         return <Games>[];
       }
 
-      final jsonList = responseList.map((item) => json.encode(item)).toList();
+      final jsonList = responseList.cast<Map<String, dynamic>>().toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
 
@@ -2159,10 +2182,12 @@ class GameRepository extends BaseRepository {
     GameFilter? extraFilter,
   }) {
     final now = DateTime.now().toUtc();
-    var scoped = query.or(
-      'starts_at.is.null,starts_at.lte.${now.toIso8601String()}',
-      referencedTable: 'rounds',
-    );
+    var scoped = query
+        .eq('is_mirror', false)
+        .or(
+          'starts_at.is.null,starts_at.lte.${now.toIso8601String()}',
+          referencedTable: 'rounds',
+        );
 
     if (liveOnly) {
       final liveCutoffIso = now
@@ -2428,7 +2453,7 @@ class GameRepository extends BaseRepository {
         extraFilter: extraFilter,
       );
 
-      final jsonList = response.map((item) => json.encode(item)).toList();
+      final jsonList = response.cast<Map<String, dynamic>>().toList();
       var games = await compute(_decodeGamesInIsolate, jsonList);
 
       if (eventTimeControls != null &&
@@ -2517,7 +2542,7 @@ class GameRepository extends BaseRepository {
       final nowIso = DateTime.now().toUtc().toIso8601String();
       final trimmedQuery = query?.trim();
 
-      final jsonList = <String>[];
+      final jsonList = <Map<String, dynamic>>[];
       var pageOffset = offset;
       var remaining = limit;
 
@@ -2530,6 +2555,7 @@ class GameRepository extends BaseRepository {
             .from('games')
             .select(selectCols)
             .inFilter('tour_id', tourIds)
+            .eq('is_mirror', false)
             .or(
               'starts_at.is.null,starts_at.lte.$nowIso',
               referencedTable: 'rounds',
@@ -2560,7 +2586,7 @@ class GameRepository extends BaseRepository {
             .range(pageOffset, pageOffset + pageSize - 1);
 
         final responseList = response as List;
-        jsonList.addAll(responseList.map((item) => json.encode(item)));
+        jsonList.addAll(responseList.cast<Map<String, dynamic>>());
 
         if (!shouldFetchAnotherTourGamesPage(
           responseList.length,
@@ -2591,6 +2617,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('tour_id,last_move_time,date_start')
           .inFilter('tour_id', tourIds)
+          .eq('is_mirror', false)
           .inFilter('status', ['*', 'ongoing'])
           .not('last_move_time', 'is', null)
           .order('last_move_time', ascending: false, nullsFirst: false)
@@ -2608,6 +2635,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('tour_id,last_move_time,date_start')
           .inFilter('tour_id', tourIds)
+          .eq('is_mirror', false)
           .not('last_move_time', 'is', null)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(1);
@@ -2622,8 +2650,11 @@ class GameRepository extends BaseRepository {
       final nowIso = DateTime.now().toUtc().toIso8601String();
       final startedRounds = await supabase
           .from('rounds')
-          .select('tour_id,starts_at')
+          .select(
+            'tour_id,starts_at,tours!rounds_tour_id_fkey!inner(is_mirror)',
+          )
           .inFilter('tour_id', tourIds)
+          .eq('tours.is_mirror', false)
           .not('starts_at', 'is', null)
           .lte('starts_at', nowIso)
           .order('starts_at', ascending: false)
@@ -2638,8 +2669,11 @@ class GameRepository extends BaseRepository {
 
       final upcomingRounds = await supabase
           .from('rounds')
-          .select('tour_id,starts_at')
+          .select(
+            'tour_id,starts_at,tours!rounds_tour_id_fkey!inner(is_mirror)',
+          )
           .inFilter('tour_id', tourIds)
+          .eq('tours.is_mirror', false)
           .not('starts_at', 'is', null)
           .gte('starts_at', nowIso)
           .order('starts_at', ascending: true)
@@ -2803,6 +2837,7 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('round_id, last_move_time, date_start')
           .inFilter('tour_id', tourIds)
+          .eq('is_mirror', false)
           .inFilter('status', ['*', 'ongoing'])
           .not('last_move_time', 'is', null)
           .order('last_move_time', ascending: false, nullsFirst: false)
@@ -2828,6 +2863,7 @@ class GameRepository extends BaseRepository {
             .from('games')
             .select('round_id')
             .inFilter('tour_id', tourIds)
+            .eq('is_mirror', false)
             .not('last_move_time', 'is', null)
             .order('last_move_time', ascending: false)
             .limit(1);
@@ -2847,8 +2883,11 @@ class GameRepository extends BaseRepository {
         try {
           roundResponse = await supabase
               .from('rounds')
-              .select('id, starts_at')
+              .select(
+                'id, starts_at, tours!rounds_tour_id_fkey!inner(is_mirror)',
+              )
               .inFilter('tour_id', tourIds)
+              .eq('tours.is_mirror', false)
               .not('starts_at', 'is', null)
               .gte('starts_at', nowIso)
               .order('starts_at', ascending: true)
@@ -2883,7 +2922,7 @@ class GameRepository extends BaseRepository {
       final games = <Games>[];
       if (gamesResponse.isNotEmpty) {
         final jsonList = gamesResponse
-            .map((item) => json.encode(item))
+            .cast<Map<String, dynamic>>()
             .toList();
         games.addAll(await compute(_decodeGamesInIsolate, jsonList));
       }
@@ -2903,12 +2942,13 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(_gameListSelectColumns)
           .eq('status', '*')
+          .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)
           .limit(limit);
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -2968,6 +3008,13 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// Drops pairings that have not started from the Favorites and Countrymen
+  /// day lists. Broadcasts publish a later round's boards hours early, and on
+  /// a two-round day those rows carry today's `game_day`, so without this the
+  /// lists show starting-position boards for games still to come. A finished
+  /// game keeps its result even when it never recorded a move time.
+  static const _startedGameFilter = 'status.neq.*,last_move_time.not.is.null';
+
   /// Get ALL games by FIDE IDs for a specific date.
   /// No pagination - returns all games for the date.
   /// Server-side filters from [filter] are applied so the result already
@@ -3011,7 +3058,9 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(selectCols)
           .overlaps('player_fide_ids', fideIdInts)
-          .or(dayFilter);
+          .eq('is_mirror', false)
+          .or(dayFilter)
+          .or(_startedGameFilter);
 
       dbQuery = applyFavoritesFilterToSupabaseQuery(
         query: dbQuery,
@@ -3027,7 +3076,7 @@ class GameRepository extends BaseRepository {
       );
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -3151,7 +3200,9 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select(selectCols)
           .contains('player_feds', [normalizedCode])
+          .eq('is_mirror', false)
           .or(dayFilter)
+          .or(_startedGameFilter)
           .gte('player_max_rating', effectiveMinElo);
 
       dbQuery = applyCountryFilterToSupabaseQuery(
@@ -3168,7 +3219,7 @@ class GameRepository extends BaseRepository {
       );
 
       final jsonList = (response as List)
-          .map((item) => json.encode(item))
+          .cast<Map<String, dynamic>>()
           .toList();
 
       final games = await compute(_decodeGamesInIsolate, jsonList);
@@ -3297,11 +3348,12 @@ class GameRepository extends BaseRepository {
   }
 }
 
-List<Games> _decodeGamesInIsolate(List<String> gameJsonList) {
-  final games = gameJsonList.map((e) {
-    final decoded = json.decode(e) as Map<String, dynamic>;
-    return Games.fromJson(decoded);
-  }).toList();
+// Takes the rows as PostgREST decoded them. Callers used to json.encode every
+// row (PGN included) on the UI isolate so this could json.decode it again here;
+// the maps are sent as they are instead, and strings are shared between
+// isolates, not copied.
+List<Games> _decodeGamesInIsolate(List<Map<String, dynamic>> rows) {
+  final games = rows.map(Games.fromJson).toList();
   return _deduplicateGames(games);
 }
 

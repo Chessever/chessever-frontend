@@ -286,8 +286,10 @@ void main() {
       ) async {
         await pumpRow(
           tester,
-          _profile(PrepKind.opponent, source)
-              .copyWith(name: 'Long named opponent preparation profile'),
+          _profile(
+            PrepKind.opponent,
+            source,
+          ).copyWith(name: 'Long named opponent preparation profile'),
           width: width,
         );
         expect(star, findsOneWidget);
@@ -297,12 +299,14 @@ void main() {
     }
   }
 
-  testWidgets('a player with no online account keeps its chevron', (
+  // The report: an over-the-board player ended in an arrow. Every Prep
+  // card is starrable now.
+  testWidgets('a player with no online account ends in its star too', (
     tester,
   ) async {
     await pumpRow(tester, _profile(PrepKind.opponent, PrepSource.manual));
-    expect(star, findsNothing);
-    expect(chevron, findsOneWidget);
+    expect(star, findsOneWidget);
+    expect(chevron, findsNothing);
   });
 
   testWidgets('your own online account is starred too', (tester) async {
@@ -327,10 +331,7 @@ void main() {
     final handle = tester.ensureSemantics();
     await pumpRow(tester, _profile(PrepKind.opponent, PrepSource.lichess));
     final node = tester.getSemantics(find.byType(SpaceSavedRow));
-    expect(
-      node.getSemanticsData().customSemanticsActionIds,
-      isNotEmpty,
-    );
+    expect(node.getSemanticsData().customSemanticsActionIds, isNotEmpty);
     handle.dispose();
   });
 }

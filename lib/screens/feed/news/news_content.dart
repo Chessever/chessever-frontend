@@ -88,6 +88,8 @@ FeedNews? normalizeNewsRow(Map<String, dynamic> row) {
   final slug = newsSlug(title);
   return FeedNews(
     id: id,
+    groupArticleCount: newsGroupArticleCount(row['group_article_count']),
+    groupBroadcastId: row['group_broadcast_id'] as String?,
     title: title,
     summary: summary,
     content: content,

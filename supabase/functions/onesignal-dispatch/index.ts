@@ -1,5 +1,10 @@
 import { handoffNotification } from "./notification_handoff.ts";
 import { HISTORICAL_EVENT_TYPES } from "./historical_guard.ts";
+import {
+  isMirrorSection,
+  speaksForEventStars,
+  suppressCombinedMirror,
+} from "./combined_section.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
@@ -86,6 +91,7 @@ type TourRow = {
   name: string | null;
   slug: string | null;
   group_broadcast_id: string | null;
+  is_mirror: boolean | null;
 };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -280,6 +286,24 @@ async function processClaimedItems(items: OutboxItem[]) {
   return results;
 }
 
+/** Reserve the all-user round message before follower targeting or grouped dedupe.
+ * Database acceptance is durable, including the wait for fresh standings.
+ * Failures retry the outbox item; never send a competing follower alert.
+ * Owned by chessever-admin-portal (integrations/onesignal-dispatch); kept
+ * here so a deploy from this repo never drops it.
+ */
+async function reserveTournamentNotification(outboxId: string): Promise<boolean> {
+  const reserved = await runQuery<boolean>(
+    "Tournament broadcast reservation",
+    () =>
+      supabase.rpc("chessever_admin_tournaments", {
+        operation: "observe",
+        input: { outboxId },
+      }),
+  );
+  return reserved === true;
+}
+
 async function processItem(item: OutboxItem) {
   // Keep targeting and outbox semantics intact; switch only the transport.
   // Once handed off, an outbox "sent" row means durably accepted by our service.
@@ -348,6 +372,10 @@ async function processItem(item: OutboxItem) {
           reason: "round_not_live_yet",
         };
       }
+      if (await reserveTournamentNotification(item.id)) {
+        await markSent(item.id);
+        return { id: item.id, status: "sent", reason: "tournament_broadcast_reserved" };
+      }
       if (await hasSentGroupedRoundStart(item, context)) {
         await markSkipped(item.id, "duplicate_grouped_round_start");
         return {
@@ -357,12 +385,32 @@ async function processItem(item: OutboxItem) {
         };
       }
     }
-    if (item.event_type === "round_finished" && isCombinedTour(context.tour)) {
+    if (item.event_type === "round_finished" && await reserveTournamentNotification(item.id)) {
+      await markSent(item.id);
+      return { id: item.id, status: "sent", reason: "tournament_broadcast_reserved" };
+    }
+    if (item.event_type === "round_finished" && isMirrorSection(context.tour)) {
       await markSkipped(item.id, "combined_round_results_suppressed");
       return {
         id: item.id,
         status: "skipped",
         reason: "combined_round_results_suppressed",
+      };
+    }
+    // Combined repeats the real sections' boards under new game ids; letting
+    // it speak doubles every start, result and heads-up for the same users.
+    if (
+      suppressCombinedMirror(
+        item.event_type,
+        context.tour,
+        context.sectionTourIds.length,
+      )
+    ) {
+      await markSkipped(item.id, "combined_section_mirror");
+      return {
+        id: item.id,
+        status: "skipped",
+        reason: "combined_section_mirror",
       };
     }
 
@@ -603,13 +651,20 @@ async function processItem(item: OutboxItem) {
       const huTimeControl = await resolveGameTimeControl(
         buildTimeControlLookup(item, context),
       );
-      const { playerRecipients, eventRecipients } =
+      const { playerRecipients, eventRecipients: headsUpEventRecipients } =
         await filterHeadsUpRecipients(
           context.eventUserIds,
           context.playerUserIds,
           leadMinutes,
           huTimeControl,
         );
+      let eventRecipients = headsUpEventRecipients;
+      if (
+        eventRecipients.length > 0 &&
+        !(await speaksForEventStarsAtStart(roundId, context))
+      ) {
+        eventRecipients = [];
+      }
 
       if (playerRecipients.length === 0 && eventRecipients.length === 0) {
         await markSkipped(item.id, "no_recipients");
@@ -1362,7 +1417,7 @@ async function buildContext(item: OutboxItem) {
   let tour: TourRow | null = null;
   let eventName: string | null = null;
   let groupBroadcastId = item.group_broadcast_id ?? null;
-  let groupSectionCount = 0;
+  let sectionTourIds: string[] = [];
 
   // Every lookup here fails loud. They used to discard `error` and carry on
   // with a null row, so one dropped HTTP/2 stream on the games read turned a
@@ -1394,7 +1449,7 @@ async function buildContext(item: OutboxItem) {
     tour = await runQuery<TourRow>("Tour lookup", () =>
       supabase
         .from("tours")
-        .select("id,name,slug,group_broadcast_id")
+        .select("id,name,slug,group_broadcast_id,is_mirror")
         .eq("id", tourId)
         .maybeSingle());
     groupBroadcastId = groupBroadcastId ?? tour?.group_broadcast_id ?? null;
@@ -1414,23 +1469,24 @@ async function buildContext(item: OutboxItem) {
     eventName = groupBroadcast?.name ?? null;
 
     const groupedTours = await runQuery<
-      Pick<TourRow, "id" | "name" | "slug">[]
+      Pick<TourRow, "id" | "name" | "slug" | "is_mirror">[]
     >(
       "Group sections lookup",
       () =>
         supabase
           .from("tours")
-          .select("id,name,slug")
+          .select("id,name,slug,is_mirror")
           .eq("group_broadcast_id", broadcastId),
     );
-    groupSectionCount = (groupedTours ?? [])
-      .filter((row) => !isCombinedTour(row as TourRow)).length;
+    sectionTourIds = (groupedTours ?? [])
+      .filter((row) => !isMirrorSection(row))
+      .map((row) => row.id);
   }
 
   const displayEventName = buildRoundEventDisplayName(
     eventName,
     tour?.name ?? null,
-    groupSectionCount,
+    sectionTourIds.length,
   );
 
   const playerNames = new Set<string>();
@@ -1520,6 +1576,7 @@ async function buildContext(item: OutboxItem) {
     eventName,
     displayEventName,
     groupBroadcastId,
+    sectionTourIds,
     tourId,
     eventUserIds,
     playerUserIds,
@@ -1529,9 +1586,23 @@ async function buildContext(item: OutboxItem) {
   };
 }
 
-function isCombinedTour(tour: TourRow | null): boolean {
-  const label = `${tour?.name ?? ""} ${tour?.slug ?? ""}`.toLowerCase();
-  return /(^|[^a-z0-9])combined([^a-z0-9]|$)/.test(label);
+/** One heads-up per event and start time for event stars, not one per section. */
+async function speaksForEventStarsAtStart(
+  roundId: string,
+  context: { round: RoundRow | null; sectionTourIds: string[] },
+): Promise<boolean> {
+  const startsAt = context.round?.starts_at;
+  if (!roundId || !startsAt || context.sectionTourIds.length < 2) return true;
+  const rows = await runQuery<{ id: string }[]>(
+    "Simultaneous section rounds lookup",
+    () =>
+      supabase
+        .from("rounds")
+        .select("id")
+        .in("tour_id", context.sectionTourIds)
+        .eq("starts_at", startsAt),
+  );
+  return speaksForEventStars(roundId, (rows ?? []).map((row) => row.id));
 }
 
 function groupedRoundStartCollapseKey(
