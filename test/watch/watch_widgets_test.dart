@@ -248,12 +248,11 @@ void main() {
         await show(tester, event);
         await tester.tap(event);
         await tester.pumpAndSettle();
-        // One tap from Current lands directly on a complete board.
+        // The event opens as one list: its round, then its boards in full.
+        expect(find.text('Round 1'), findsOneWidget);
+        await screenshot(tester, 'event-${screen.width.toInt()}');
+        await show(tester, find.byType(WatchBoardTile));
         expect(find.byType(WatchBoardTile), findsOneWidget);
-        final tile = tester.getRect(find.byType(WatchBoardTile));
-        expect(tile.top, greaterThanOrEqualTo(40));
-        expect(tile.bottom, lessThanOrEqualTo(screen.height + 8));
-        await screenshot(tester, 'event-boards-${screen.width.toInt()}');
         await show(tester, find.text('Standings'));
         await tester.tap(find.text('Standings'));
         await tester.pumpAndSettle();
@@ -267,7 +266,19 @@ void main() {
         await show(tester, find.text('Back'));
         await tester.tap(find.text('Back'));
         await tester.pumpAndSettle();
-        final game = find.byType(WatchBoardTile).first;
+        // A board fits whole on the screen (a Crown step then lands it
+        // under the clock band, see watch_event_boards_test).
+        await show(tester, find.byType(WatchBoardTile));
+        await Scrollable.ensureVisible(
+          tester.element(find.byType(WatchBoardTile)),
+          alignment: 0.5,
+        );
+        await tester.pumpAndSettle();
+        final tile = tester.getRect(find.byType(WatchBoardTile));
+        expect(tile.top, greaterThanOrEqualTo(0));
+        expect(tile.bottom, lessThanOrEqualTo(screen.height + 8));
+        await screenshot(tester, 'event-boards-${screen.width.toInt()}');
+        final game = find.byType(WatchBoardTile);
         await show(tester, game);
         await tester.tap(game);
         await tester.pumpAndSettle();
