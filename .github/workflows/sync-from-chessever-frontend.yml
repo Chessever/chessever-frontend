@@ -38,7 +38,10 @@ jobs:
 
       - name: Refuse to overwrite work made here
         run: |
-          last="$(git log --format='%H %(trailers:key=Mirrors,valueonly,separator=)' | awk 'NF > 1 { print $1; exit }')"
+          # The last sync is always recent; reading the whole history here
+          # made git die of SIGPIPE (exit 141) under pipefail once awk had
+          # exited, which failed every sync after enough commits.
+          last="$(git log -n 200 --format='%H %(trailers:key=Mirrors,valueonly,separator=)' | awk 'NF > 1 { print $1; exit }' || true)"
           if [ -z "$last" ]; then
             echo '::error::No earlier mirror commit found on main.'
             exit 1
