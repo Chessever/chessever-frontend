@@ -1271,7 +1271,12 @@ class WatchPlayerLine extends StatelessWidget {
     this.fontSize = 12,
     this.flagWidth = 21,
     this.showFlag = true,
+    this.valueOpacity = 1,
   });
+
+  /// How much of the clock or result shows, 0 to 1: the game page's focus
+  /// view keeps only the names and fades these in when it opens up.
+  final double valueOpacity;
 
   /// False on rows too narrow for flag, name and clock together: the name
   /// wins, since the flag repeats on the full board.
@@ -1335,35 +1340,37 @@ class WatchPlayerLine extends StatelessWidget {
             ),
           ),
         ),
-        if (value.isNotEmpty) ...[
+        if (value.isNotEmpty && valueOpacity > 0) ...[
           const SizedBox(width: 5),
-          if (!outcome.decided)
-            WatchLiveClock(
-              game: game,
-              white: white,
-              builder: (seconds) => Text(
-                seconds == null ? '' : watchClock(seconds),
-                style: WatchStyle.figures.copyWith(
-                  fontSize: fontSize,
-                  color: tone,
-                  fontWeight: lit ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-            )
-          else
-            Text(
-              value,
-              // A finished game's result outranks the name: bold, larger,
-              // and in its colour (teal 1, red 0, grey ½). Line height 1
-              // keeps the strip on its measured height.
-              style: WatchStyle.figures.copyWith(
-                fontFamily: 'CupertinoSystemDisplay',
-                fontSize: fontSize * 1.3,
-                height: 1,
-                color: outcome.color,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+          Opacity(
+            opacity: valueOpacity.clamp(0.0, 1.0),
+            child: !outcome.decided
+                ? WatchLiveClock(
+                    game: game,
+                    white: white,
+                    builder: (seconds) => Text(
+                      seconds == null ? '' : watchClock(seconds),
+                      style: WatchStyle.figures.copyWith(
+                        fontSize: fontSize,
+                        color: tone,
+                        fontWeight: lit ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  )
+                : Text(
+                    value,
+                    // A finished game's result outranks the name: bold,
+                    // larger, and in its colour (teal 1, red 0, grey ½).
+                    // Line height 1 keeps the strip on its measured height.
+                    style: WatchStyle.figures.copyWith(
+                      fontFamily: 'CupertinoSystemDisplay',
+                      fontSize: fontSize * 1.3,
+                      height: 1,
+                      color: outcome.color,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+          ),
         ],
       ],
     );

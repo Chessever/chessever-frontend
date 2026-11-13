@@ -185,6 +185,7 @@ void main() {
         home: WatchGamePage(
           controller: WatchController(repository: repo),
           game: repo.current,
+          startFocused: false,
         ),
       ),
     );

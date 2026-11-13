@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_watchos/flutter_watchos.dart';
+import 'package:motor/motor.dart';
 import '../../repository/supabase/game/games.dart';
 import '../core/watch_eval.dart';
 import '../core/watch_models.dart';
@@ -36,9 +38,14 @@ class WatchGamePage extends StatefulWidget {
     this.tour,
     this.games = const [],
     this.tours = const [],
+    this.startFocused = true,
   });
   final WatchController controller;
   final Games game;
+
+  /// Opens on the board alone until the first touch or Crown turn. False
+  /// opens straight on the full page.
+  final bool startFocused;
 
   /// The section of [game], for its players' scorecards.
   final WatchTour? tour;
@@ -118,6 +125,16 @@ class _WatchGamePageState extends State<WatchGamePage>
   bool _arrowsLit = true;
   Timer? _arrowsTimer;
 
+  /// The page opens on the game alone: the board as large as the screen
+  /// allows, its engine bar and the players' names. The first touch, Crown
+  /// turn or scroll springs it back to the full page.
+  late bool _focused = widget.startFocused;
+
+  /// The springs that join the two views.
+  static const _focusMotion = CupertinoMotion.smooth(
+    duration: Duration(milliseconds: 420),
+  );
+
   WatchTour? get _tour {
     if (_game.id == widget.game.id && widget.tour != null) return widget.tour;
     return widget.tours.where((t) => t.id == _game.tourId).firstOrNull ??
@@ -133,7 +150,23 @@ class _WatchGamePageState extends State<WatchGamePage>
     WidgetsBinding.instance.addObserver(this);
     WatchAlwaysOn.state.addListener(_sync);
     unawaited(WatchSounds.shared.warmUp());
+    _scroll.addListener(_onPageScroll);
     unawaited(_open());
+  }
+
+  /// Leaves the board-only view for the full page. The touch or turn that
+  /// does it only opens the page; it moves nothing else.
+  void _unfocus() {
+    if (!_focused || !mounted) return;
+    setState(() => _focused = false);
+    WatchHaptics.click();
+    _lightArrows();
+  }
+
+  void _onPageScroll() {
+    if (_focused && _scroll.hasClients && _scroll.position.pixels != 0) {
+      _unfocus();
+    }
   }
 
   @override
@@ -167,6 +200,10 @@ class _WatchGamePageState extends State<WatchGamePage>
       _wheel.reset();
       _crown = WatchCrown.instance.rotations.listen((event) {
         if (!_reading) return;
+        if (_focused) {
+          _unfocus();
+          return;
+        }
         _wheel.reset();
         _select(
           _dial.turn(event.delta, index: _move, last: _positions.length - 1),
@@ -406,6 +443,10 @@ class _WatchGamePageState extends State<WatchGamePage>
   }
 
   void _onWheel(PointerSignalEvent event) {
+    if (_focused) {
+      _unfocus();
+      return;
+    }
     if (!_reading || _positions.length < 2) return;
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (_) {
@@ -554,11 +595,22 @@ class _WatchGamePageState extends State<WatchGamePage>
       math.max(insets.left, insets.right) + 6,
     );
     final widest = width - minGutter * 2 - barSpace;
-    final boardHeight = math.min(widest, math.max(88.0, room));
-    final boardWidth = boardHeight;
-    final gutter = math.max(0.0, (width - barSpace - boardWidth) / 2);
-    final boardLeft = gutter + barSpace;
-    final arrowWidth = math.max(44.0, gutter + 22);
+    final toolsBoard = math.min(widest, math.max(88.0, room));
+    final toolsGutter = math.max(0.0, (width - barSpace - toolsBoard) / 2);
+    final arrowWidth = math.max(44.0, toolsGutter + 22);
+    // The focus view: no arrows, so the gutters close to the display's
+    // edge, and Black's name rises into the clock band beside the time, so
+    // the board takes that height too. Clocks and results wait for the full
+    // page, where they have room.
+    final sideEdge = math.max(insets.left, insets.right);
+    final rise = math.max(0.0, math.min(line + lineGap, band - 4));
+    final focusWidest = width - math.max(sideEdge + 4, 8.0) * 2 - barSpace;
+    final focusBoard = math.max(
+      toolsBoard,
+      math.min(focusWidest, math.max(88.0, room + rise)),
+    );
+    // Room the system time takes at the band's right.
+    final timeReserve = width * 0.36;
     final (fen, lastMove) = _shown;
     final last = _positions.length - 1;
     final players = _game.players ?? const <Player>[];
@@ -568,246 +620,301 @@ class _WatchGamePageState extends State<WatchGamePage>
         : (players.isNotEmpty ? 0 : null);
     final many = _games.length > 1;
     final sideInset = math.max(insets.left, insets.right) + 12;
-    final playerInset = media.textScaler.scale(12) >= 18
-        ? math.max(insets.left, insets.right) + 12
-        : math.max(gutter, math.max(insets.left, insets.right) + 12);
-    return CupertinoPageScaffold(
-      backgroundColor: WatchStyle.background,
-      child: Stack(
-        children: [
-          // The Crown steps through the moves once they arrive; until then
-          // (or when a game has no recorded moves) it scrolls the page.
-          WatchCrownScroll(
-            enabled: _crown == null,
-            child: CustomScrollView(
-              controller: _scroll,
-              physics: const WatchScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
-              ),
-              slivers: [
-                SliverPadding(
-                  padding: EdgeInsets.only(
-                    top: band + 2,
-                    bottom: media.padding.bottom + 16,
-                  ),
-                  sliver: SliverList.list(
-                    children: [
-                      Listener(
-                        onPointerSignal: _onWheel,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onHorizontalDragEnd: !many
-                              ? null
-                              : (details) {
-                                  final v = details.primaryVelocity ?? 0;
-                                  if (v.abs() < 120) return;
-                                  _swipe(v < 0 ? 1 : -1);
-                                },
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: media.size.height - band - 2,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                // Names start at the engine bar, clocks end at
-                                // the board's right edge: one axis for the game.
-                                if (top != null)
-                                  Padding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      playerInset,
-                                      2,
-                                      playerInset,
-                                      lineGap,
-                                    ),
-                                    child: WatchPlayerLine(
-                                      game: _game,
-                                      index: top,
-                                      flagWidth: 16,
-                                      showFlag:
-                                          width >= 184 &&
-                                          media.textScaler.scale(12) < 18,
-                                    ),
+    return SingleMotionBuilder(
+      motion: _focusMotion,
+      value: _focused ? 1.0 : 0.0,
+      active: !media.disableAnimations,
+      builder: (context, t, _) {
+        // A spring settles a hair short of its target; snap the last
+        // thousandth so the settled page has exact sizes and no faint layer.
+        final focus = t <= 0.001
+            ? 0.0
+            : t >= 0.999
+            ? 1.0
+            : t;
+        final boardHeight = lerpDouble(toolsBoard, focusBoard, focus)!;
+        final boardWidth = boardHeight;
+        final gutter = math.max(0.0, (width - barSpace - boardWidth) / 2);
+        final boardLeft = gutter + barSpace;
+        final topPad = band + 2 - rise * focus;
+        final playerInset = media.textScaler.scale(12) >= 18
+            ? sideEdge + 12
+            : math.max(gutter, sideEdge + 12);
+        final topLineRight = lerpDouble(
+          playerInset,
+          math.max(playerInset, timeReserve),
+          focus,
+        )!;
+        return CupertinoPageScaffold(
+          backgroundColor: WatchStyle.background,
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: _focused ? (_) => _unfocus() : null,
+            child: Stack(
+              children: [
+                // The Crown steps through the moves once they arrive; until then
+                // (or when a game has no recorded moves) it scrolls the page.
+                WatchCrownScroll(
+                  enabled: _crown == null,
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    physics: _focused
+                        ? const NeverScrollableScrollPhysics()
+                        : const WatchScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.only(
+                          top: topPad,
+                          bottom: media.padding.bottom + 16,
+                        ),
+                        sliver: SliverList.list(
+                          children: [
+                            Listener(
+                              onPointerSignal: _onWheel,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragEnd: !many
+                                    ? null
+                                    : (details) {
+                                        final v = details.primaryVelocity ?? 0;
+                                        if (v.abs() < 120) return;
+                                        _swipe(v < 0 ? 1 : -1);
+                                      },
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: media.size.height - topPad,
                                   ),
-                                SizedBox(
-                                  height: boardHeight,
-                                  child: Stack(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
                                     children: [
-                                      Positioned(
-                                        left: gutter,
-                                        top: 0,
-                                        bottom: 0,
-                                        child: _EvalBar(
-                                          eval: _eval,
-                                          flipped: _flipped,
-                                          height: boardHeight,
-                                        ),
-                                      ),
-                                      Positioned(
-                                        left: boardLeft,
-                                        top: 0,
-                                        width: boardWidth,
-                                        height: boardHeight,
-                                        child: Semantics(
-                                          label: 'Board ${_game.boardNr ?? ''}',
-                                          value: _caption,
-                                          increasedValue: _move < last
-                                              ? _positions[_move + 1].label
-                                              : null,
-                                          decreasedValue: _move > 0
-                                              ? (_move == 1
-                                                    ? 'Start'
-                                                    : _positions[_move - 1]
-                                                          .label)
-                                              : null,
-                                          onIncrease: _move < last
-                                              ? () => _select(_move + 1)
-                                              : null,
-                                          onDecrease: _move > 0
-                                              ? () => _select(_move - 1)
-                                              : null,
-                                          hint: many
-                                              ? 'Board ${_index + 1} of '
-                                                    '${_games.length}. Swipe '
-                                                    'sideways for the next board'
-                                              : null,
-                                          child: Hero(
-                                            tag: watchBoardHeroTag(_game.id),
-                                            child: WatchBoard(
-                                              fen: fen,
-                                              lastMove: lastMove,
-                                              flipped: _flipped,
-                                              fill: true,
-                                            ),
+                                      // Names start at the engine bar, clocks end at
+                                      // the board's right edge: one axis for the game.
+                                      if (top != null)
+                                        Padding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            playerInset,
+                                            2,
+                                            topLineRight,
+                                            lineGap,
+                                          ),
+                                          child: WatchPlayerLine(
+                                            game: _game,
+                                            index: top,
+                                            valueOpacity: 1 - focus,
+                                            flagWidth: 16,
+                                            showFlag:
+                                                width >= 184 &&
+                                                media.textScaler.scale(12) < 18,
                                           ),
                                         ),
-                                      ),
-                                      // The arrows rest in the gutters beside the
-                                      // board, covering no square; each target
-                                      // reaches over the board's edge to 44pt.
-                                      Positioned(
-                                        left: 0,
-                                        top: 0,
-                                        bottom: 0,
-                                        width: arrowWidth,
-                                        child: _BoardArrow(
-                                          label: 'Previous move',
-                                          icon: CupertinoIcons.chevron_left,
-                                          glyphCenter: gutter / 2,
-                                          lit: _arrowsLit,
-                                          onTap: _move > 0
-                                              ? () => _select(_move - 1)
-                                              : null,
-                                          onLongPress: _move > 0
-                                              ? () => _select(0)
-                                              : null,
-                                          onTouch: _lightArrows,
+                                      SizedBox(
+                                        height: boardHeight,
+                                        child: Stack(
+                                          children: [
+                                            Positioned(
+                                              left: gutter,
+                                              top: 0,
+                                              bottom: 0,
+                                              child: _EvalBar(
+                                                eval: _eval,
+                                                flipped: _flipped,
+                                                height: boardHeight,
+                                              ),
+                                            ),
+                                            Positioned(
+                                              left: boardLeft,
+                                              top: 0,
+                                              width: boardWidth,
+                                              height: boardHeight,
+                                              child: Semantics(
+                                                label:
+                                                    'Board ${_game.boardNr ?? ''}',
+                                                value: _caption,
+                                                increasedValue: _move < last
+                                                    ? _positions[_move + 1]
+                                                          .label
+                                                    : null,
+                                                decreasedValue: _move > 0
+                                                    ? (_move == 1
+                                                          ? 'Start'
+                                                          : _positions[_move -
+                                                                    1]
+                                                                .label)
+                                                    : null,
+                                                onIncrease: _move < last
+                                                    ? () => _select(_move + 1)
+                                                    : null,
+                                                onDecrease: _move > 0
+                                                    ? () => _select(_move - 1)
+                                                    : null,
+                                                hint: many
+                                                    ? 'Board ${_index + 1} of '
+                                                          '${_games.length}. Swipe '
+                                                          'sideways for the next board'
+                                                    : null,
+                                                child: Hero(
+                                                  tag: watchBoardHeroTag(
+                                                    _game.id,
+                                                  ),
+                                                  child: WatchBoard(
+                                                    fen: fen,
+                                                    lastMove: lastMove,
+                                                    flipped: _flipped,
+                                                    fill: true,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            // The arrows rest in the gutters beside the
+                                            // board, covering no square; each target
+                                            // reaches over the board's edge to 44pt.
+                                            Positioned(
+                                              left: 0,
+                                              top: 0,
+                                              bottom: 0,
+                                              width: arrowWidth,
+                                              child: _arrowFade(
+                                                focus,
+                                                _BoardArrow(
+                                                  label: 'Previous move',
+                                                  icon: CupertinoIcons
+                                                      .chevron_left,
+                                                  glyphCenter: toolsGutter / 2,
+                                                  lit: _arrowsLit,
+                                                  onTap: _move > 0
+                                                      ? () => _select(_move - 1)
+                                                      : null,
+                                                  onLongPress: _move > 0
+                                                      ? () => _select(0)
+                                                      : null,
+                                                  onTouch: _lightArrows,
+                                                ),
+                                              ),
+                                            ),
+                                            Positioned(
+                                              right: 0,
+                                              top: 0,
+                                              bottom: 0,
+                                              width: arrowWidth,
+                                              child: _arrowFade(
+                                                focus,
+                                                _BoardArrow(
+                                                  label: 'Next move',
+                                                  icon: CupertinoIcons
+                                                      .chevron_right,
+                                                  glyphCenter: toolsGutter / 2,
+                                                  lit: _arrowsLit,
+                                                  onTap: _move < last
+                                                      ? () => _select(_move + 1)
+                                                      : null,
+                                                  onLongPress: _move < last
+                                                      ? () => _select(last)
+                                                      : null,
+                                                  onTouch: _lightArrows,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      Positioned(
-                                        right: 0,
-                                        top: 0,
-                                        bottom: 0,
-                                        width: arrowWidth,
-                                        child: _BoardArrow(
-                                          label: 'Next move',
-                                          icon: CupertinoIcons.chevron_right,
-                                          glyphCenter: gutter / 2,
-                                          lit: _arrowsLit,
-                                          onTap: _move < last
-                                              ? () => _select(_move + 1)
-                                              : null,
-                                          onLongPress: _move < last
-                                              ? () => _select(last)
-                                              : null,
-                                          onTouch: _lightArrows,
+                                      if (bottom != null)
+                                        Padding(
+                                          padding: EdgeInsets.fromLTRB(
+                                            playerInset,
+                                            lineGap,
+                                            playerInset,
+                                            0,
+                                          ),
+                                          child: WatchPlayerLine(
+                                            game: _game,
+                                            index: bottom,
+                                            valueOpacity: 1 - focus,
+                                            flagWidth: 16,
+                                            showFlag:
+                                                width >= 184 &&
+                                                media.textScaler.scale(12) < 18,
+                                          ),
                                         ),
-                                      ),
+                                      SizedBox(height: bottomInset),
                                     ],
                                   ),
                                 ),
-                                if (bottom != null)
-                                  Padding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      playerInset,
-                                      lineGap,
-                                      playerInset,
-                                      0,
-                                    ),
-                                    child: WatchPlayerLine(
-                                      game: _game,
-                                      index: bottom,
-                                      flagWidth: 16,
-                                      showFlag:
-                                          width >= 184 &&
-                                          media.textScaler.scale(12) < 18,
-                                    ),
+                              ),
+                            ),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                sideInset,
+                                2,
+                                sideInset,
+                                6,
+                              ),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  _caption,
+                                  key: const ValueKey('watch-game-caption'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: WatchStyle.figures.copyWith(
+                                    color: WatchStyle.ink,
+                                    fontWeight: FontWeight.w600,
                                   ),
-                                SizedBox(height: bottomInset),
-                              ],
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          sideInset,
-                          2,
-                          sideInset,
-                          6,
-                        ),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            _caption,
-                            key: const ValueKey('watch-game-caption'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: WatchStyle.figures.copyWith(
-                              color: WatchStyle.ink,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: sideInset),
-                        child: Column(
-                          children: [
-                            if (_error != null) WatchNote.status(_error!),
-                            if (top != null) _playerRow(players[top], top == 0),
-                            if (bottom != null)
-                              _playerRow(players[bottom], bottom == 0),
-                            WatchRow(
-                              label: _flipped
-                                  ? 'White at bottom'
-                                  : 'Black at bottom',
-                              showChevron: false,
-                              icon: CupertinoIcons.arrow_up_arrow_down,
-                              onTap: () => setState(() => _flipped = !_flipped),
-                            ),
-                            WatchRow(
-                              label: _sending ? 'Sending…' : 'Open on iPhone',
-                              showChevron: false,
-                              icon: CupertinoIcons.device_phone_portrait,
-                              onTap: _sending ? null : _sendToPhone,
-                            ),
-                            if (_handoff != null) WatchNote.status(_handoff!),
-                            WatchRow(
-                              label: 'Refresh',
-                              showChevron: false,
-                              icon: CupertinoIcons.refresh,
-                              onTap: _busy ? null : _refresh,
-                              trailing: _busy
-                                  ? const CupertinoActivityIndicator(radius: 7)
-                                  : null,
-                            ),
-                            WatchRow(
-                              label: WatchGamePage.backLabel,
-                              showChevron: false,
-                              icon: CupertinoIcons.chevron_back,
-                              onTap: _close,
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: sideInset,
+                              ),
+                              child: Column(
+                                children: [
+                                  if (_error != null) WatchNote.status(_error!),
+                                  if (top != null)
+                                    _playerRow(players[top], top == 0),
+                                  if (bottom != null)
+                                    _playerRow(players[bottom], bottom == 0),
+                                  WatchRow(
+                                    label: _flipped
+                                        ? 'White at bottom'
+                                        : 'Black at bottom',
+                                    showChevron: false,
+                                    icon: CupertinoIcons.arrow_up_arrow_down,
+                                    onTap: () =>
+                                        setState(() => _flipped = !_flipped),
+                                  ),
+                                  WatchRow(
+                                    label: _sending
+                                        ? 'Sending…'
+                                        : 'Open on iPhone',
+                                    showChevron: false,
+                                    icon: CupertinoIcons.device_phone_portrait,
+                                    onTap: _sending ? null : _sendToPhone,
+                                  ),
+                                  if (_handoff != null)
+                                    WatchNote.status(_handoff!),
+                                  WatchRow(
+                                    label: 'Refresh',
+                                    showChevron: false,
+                                    icon: CupertinoIcons.refresh,
+                                    onTap: _busy ? null : _refresh,
+                                    trailing: _busy
+                                        ? const CupertinoActivityIndicator(
+                                            radius: 7,
+                                          )
+                                        : null,
+                                  ),
+                                  WatchRow(
+                                    label: WatchGamePage.backLabel,
+                                    showChevron: false,
+                                    icon: CupertinoIcons.chevron_back,
+                                    onTap: _close,
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -815,24 +922,34 @@ class _WatchGamePageState extends State<WatchGamePage>
                     ],
                   ),
                 ),
+                // The clock band: a veil keeps the names and board from running
+                // into the time as the page scrolls.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: band,
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: 1 - focus,
+                      child: _Band(scroll: _scroll, child: const SizedBox()),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          // The clock band: a veil keeps the names and board from running
-          // into the time as the page scrolls.
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: band,
-            child: IgnorePointer(
-              child: _Band(scroll: _scroll, child: const SizedBox()),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
+
+  /// The move arrows fade with the focus view and take no touch while it
+  /// shows: that first touch only opens the page.
+  Widget _arrowFade(double focus, Widget arrow) => IgnorePointer(
+    ignoring: _focused,
+    child: Opacity(opacity: 1 - focus, child: arrow),
+  );
 
   @override
   void dispose() {
@@ -841,6 +958,7 @@ class _WatchGamePageState extends State<WatchGamePage>
     _evalDebounce?.cancel();
     _arrowsTimer?.cancel();
     unawaited(_crown?.cancel());
+    _scroll.removeListener(_onPageScroll);
     _scroll.dispose();
     WatchAlwaysOn.state.removeListener(_sync);
     WidgetsBinding.instance.removeObserver(this);

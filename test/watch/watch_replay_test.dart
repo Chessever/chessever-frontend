@@ -151,10 +151,15 @@ void main() {
     'last_move': 'b8c6',
   });
 
-  Widget page(_GameRepository repository, {bool many = false}) => WatchGamePage(
+  Widget page(
+    _GameRepository repository, {
+    bool many = false,
+    bool focused = false,
+  }) => WatchGamePage(
     controller: WatchController(repository: repository),
     game: game('g1'),
     games: many ? [game('g1'), game('g2')] : const [],
+    startFocused: focused,
   );
 
   Future<void> show(WidgetTester tester, Finder target) async {
@@ -164,6 +169,65 @@ void main() {
     await tester.scrollUntilVisible(target, 50, scrollable: scroll);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'a game opens on a larger board alone; a touch or the Crown opens the page',
+    (tester) async {
+      tester.view.physicalSize = const Size(198, 242);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(CupertinoApp(home: page(repo(), focused: true)));
+      await tester.pumpAndSettle();
+      final focusBoard = tester.getRect(find.byType(WatchBoard));
+      final fen = tester.widget<WatchBoard>(find.byType(WatchBoard)).fen;
+      double arrowOpacity() => tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byIcon(CupertinoIcons.chevron_right),
+                  matching: find.byType(Opacity),
+                )
+                .last,
+          )
+          .opacity;
+      expect(arrowOpacity(), 0);
+
+      // The first Crown turn only opens the page: the move stays.
+      await turn(tester, 0.3);
+      await tester.pumpAndSettle();
+      expect(tester.widget<WatchBoard>(find.byType(WatchBoard)).fen, fen);
+      final toolsBoard = tester.getRect(find.byType(WatchBoard));
+      expect(toolsBoard.width, lessThan(focusBoard.width));
+      expect(arrowOpacity(), 1);
+      // Now the Crown reviews moves.
+      await turn(tester, -0.3);
+      expect(
+        tester.widget<WatchBoard>(find.byType(WatchBoard)).fen,
+        isNot(fen),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a touch on the focus board opens the page', (tester) async {
+    tester.view.physicalSize = const Size(198, 242);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(CupertinoApp(home: page(repo(), focused: true)));
+    await tester.pumpAndSettle();
+    final focusBoard = tester.getRect(find.byType(WatchBoard));
+    await tester.tapAt(focusBoard.center);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byType(WatchBoard)).width,
+      lessThan(focusBoard.width),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('Crown and overlay arrows review moves; swiping changes games', (
     tester,
