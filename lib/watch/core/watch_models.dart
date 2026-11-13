@@ -232,11 +232,6 @@ bool? watchWhiteToMove(String? fen) {
   return parts[1] == 'w';
 }
 
-/// Live polling keeps its normal tick, but when watchOS is in Low Power Mode
-/// or under thermal pressure only every fourth tick fetches (15 s → 60 s).
-bool watchShouldPoll(int tick, {required bool constrained}) =>
-    !constrained || tick % 4 == 0;
-
 bool watchIsLive(String? status) =>
     status == '*' || status == 'live' || status == 'ongoing';
 

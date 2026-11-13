@@ -1,4 +1,3 @@
-import 'package:chessever2/watch/core/watch_models.dart';
 import 'package:chessever2/watch/ui/watch_board.dart';
 import 'package:chessever2/watch/ui/watch_visuals.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,16 +68,5 @@ void main() {
       expect(watchNextRound(DateTime(2026, 11, 12, 10), now), isNull);
       expect(watchNextRound(null, now), isNull);
     });
-  });
-
-  test('power constraint slows live polling to every fourth tick', () {
-    final normal = [
-      for (var t = 1; t <= 8; t++) watchShouldPoll(t, constrained: false),
-    ];
-    final low = [
-      for (var t = 1; t <= 8; t++) watchShouldPoll(t, constrained: true),
-    ];
-    expect(normal.every((p) => p), isTrue);
-    expect(low, [false, false, false, true, false, false, false, true]);
   });
 }

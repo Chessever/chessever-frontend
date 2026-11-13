@@ -4,6 +4,24 @@
 > edit only this file. (`third_party/chessground/CLAUDE.md` belongs to the
 > vendored package and is separate.)
 
+## Watch repository: work here on `main`
+
+This checkout, `/Users/berkay/projects/chessever_frontend_watch`, develops the
+separate `Chessever/chessever_frontend_Watch` repository. Its development branch
+is **`main`**, tracking **`watch/main`**. Keep watch work here, commit on `main`,
+and push to `watch main` only when asked. Preserve unfinished local watch work.
+Do not switch this checkout to `stable` or move watch fixes to the phone checkout.
+
+The mobile `stable`/`origin stable` rules below, including the warning about the
+abandoned mobile `origin/main`, apply only to `Chessever/chessever-frontend`.
+They do **not** apply to this watch repository's active `main` branch. Mobile
+release instructions remain specific to the phone repository. Other validation,
+versioning, production-data, and credential rules still apply to watch work.
+
+Every watch data surface uses Realtime. Never add network polling, including as
+a fallback or in Low Power Mode. Initial loads, user refreshes, and event-driven
+reconciliation on subscribe/reconnect are allowed. Clock tickers are local only.
+
 ## Fast checks — run these first
 
 | What | Fast (use while iterating) | Reference / gate |
@@ -45,10 +63,10 @@ the user explicitly requests historical test-environment work.
 - Production is the default target, not permission to make unrelated changes.
   Perform only the operations authorized by the user's task; ask when the actual
   target or a destructive operation is ambiguous.
-- Never use the abandoned `main` branch for development, merging, or releases.
+- Never use the phone repository's abandoned `origin/main` for development, merging, or releases.
   Keep credentials and local environment files out of commits and published assets.
 
-## Branches: work directly on `stable`
+## Phone repository branches: work directly on `stable`
 
 **`stable` is the main branch: development, integration, and release all happen
 on it.** The local checkout stays on `stable`. Edit, commit, and push there
@@ -277,8 +295,11 @@ delay was not the cause.
 
 ## Commits and delivery
 
-- Commit completed changes on `stable` after validation, including the required
+- Commit completed watch changes here on `main` after validation, including the
+  required version bump when shipped code changes. Push to `watch main` only
+  when the user asks to push, merge, or ship.
+- In the phone repository, commit completed changes on `stable` after validation, including the required
   version bump when shipped code changes.
-- Push `stable` when the user asks to push, merge, or ship. Open a PR only when
+- In the phone repository, push `stable` when the user asks to push, merge, or ship. Open a PR only when
   the user deliberately asks for one; it must target `stable`.
 - Exclude credentials and local environment configuration, and preserve unrelated working-tree changes.

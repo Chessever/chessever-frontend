@@ -23,14 +23,46 @@ The 26 October audit and evidence are in [watch-release-audit-2026-10-26.md](wat
   event/player/reminder alert preferences.
 - An acknowledged game handoff to iPhone, native Crown scrolling, selection
   haptics, Cupertino route transitions, VoiceOver semantics, and Dynamic Type.
-- A static privacy face for Always On. Polling and tickers pause while inactive
+- A static privacy face for Always On. Subscriptions and tickers pause while inactive
   or dimmed; raising the wrist preserves the existing navigation stack.
 
-The watch's clocks are **reported relay values**, not interpolated countdowns.
-The game screen states when it fetched them. A visible live game refreshes every
-15 seconds; the root event list refreshes every 45 seconds. Other data screens
-have working Refresh actions. Failures retain already-loaded data with an error.
-Missing configuration or empty data never produces sample games.
+Every watch data surface uses Supabase Realtime, with one shared socket and
+route-scoped channels. There is **no network polling**, including fallback or
+Low Power Mode polling. Initial reads, explicit refreshes, and snapshot repair
+on subscribe/reconnect are event-driven.
+
+- Current watches the source tables behind its view: event metadata, sections,
+  rounds and the live-event settings. Loaded pagination stays loaded.
+- Event pages watch pairing, round and result changes for their sections. A
+  shared visible-board subscription pushes atomic positions and clocks. Results
+  update round/team totals, and late pairings/rounds join the list.
+- The focused board follows the newest relay FEN immediately, even if PGN
+  history lags. Reviewing older moves stays in place as live moves arrive.
+- Standings, the section chooser and player scorecards subscribe to their tour,
+  game and round changes. Published ranks, scores and performance stay authoritative.
+- The eval bar follows the displayed FEN and listens for stored eval updates.
+  ChessEver's Gamebase answer keeps precedence, with a stored eval and Lichess
+  cloud as fallbacks. An unavailable engine score stays unknown.
+- Only the running clock counts down, using the relay's last-move timestamp.
+  Its local 1 Hz ticker rebuilds the clock text, not the board. Missing timestamps
+  retain reported times; stopped/finished clocks do not count down.
+
+Covered routes, inactive apps and Always On release their subscriptions and
+clock tickers. Rejoining fetches one snapshot to repair missed changes. Late
+requests cannot roll a pushed position back. Failures retain already-loaded data.
+The production publication migration is `watch_realtime_public_metadata`.
+
+The complete watch suite passes 89 tests with the matching watch Flutter SDK.
+Use `../flutter-watchos/flutter/bin/flutter test --no-pub test/watch` and
+`../flutter-watchos/flutter/bin/flutter analyze --no-pub lib/watch test/watch`.
+Using the phone SDK with the watch package config mixes framework/engine versions;
+keep `--no-pub` so validation preserves the watch resolution.
+
+Live-device verification stays with the user: leave a live game open through a
+move, open its event list and standings, then lower/raise the wrist and reconnect
+networking. Positions, running clocks, results, scores and available evaluations
+should update without Refresh. Confirm Crown review remains on the selected
+historical position until returning to the latest move.
 
 ## Phone account and alerts
 
@@ -204,7 +236,7 @@ type, tonal full-row targets, and Cupertino navigation serve the platform.
 | Hidden entrance content; fixed backgrounds pretending to move; gratuitous floating motion; dead-looking controls | Content is visible immediately. Motion is Crown scrolling and native route/press feedback; Always On deliberately masks private content without destroying state. |
 | Cut edges and overlaps; text at edges; off-center glyphs; cramped display numbers; off-center strike lines | Clock/corner gutters; board-only rounded clipping; full-height squares while images load; centered genuine pieces; spaced score separators; no strike/cut effects. |
 | Ragged comparison columns; content scattered to far edges; unbalanced footer columns; default giant/footer wordmarks | Single-column watch hierarchy with consistent gutters. No comparison grid, footer, oversized wordmark, or edge-flung clusters. |
-| Active-nav dots; sun/moon theme pills; fake countdowns | Native navigation, watchOS dark appearance, explicit live/result text, and reported relay clocks. No decorative nav mark or urgency timer. |
+| Active-nav dots; sun/moon theme pills; fake countdowns | Native navigation, watchOS dark appearance, explicit live/result text, and locally ticking relay clocks. No decorative nav mark or urgency timer. |
 | Split heroes; default hero stacks; right-hand panels; dangling accented headlines; small-label/large-H2 section heads; serif statement blocks | No landing-page sections. Current opens with actual events; a game opens with its actual board; a scorecard opens with real scores. |
 | Inset enquiry islands; pill email forms; image-caption card presets; numbered steps on rails; SaaS meta-skeletons; repeated/recolored house layouts; stacking preset sections | None present. Each watch route follows its data/navigation purpose. |
 | Hard image/color seams; lifeless post-hero flat bands; clipping the next section at the fold | No hero/photo bands. The game board wholly owns its first usable viewport; subsequent details scroll normally. |
@@ -217,3 +249,26 @@ account clearing, updated scorecard statistics on Refresh, canonical favorite
 aliases, server-side scorecard filtering and chronological round order, actual
 SF family selection, full board-square geometry while images decode, and the
 first-viewport board composition. Live visual verification remains with the user.
+
+
+## Realtime fix validation, 13 November 2026
+
+The watch suite passes 89 tests, including 18 live-data regressions. Canonical
+watch analysis is clean. A read-only Dart probe against the production project
+joined the actual game channel and received its initial snapshot; a second
+channel joined all four newly published public tables. The migration's deployed
+version is `20261113183812`. No game, standing, evaluation or account data was
+written by verification. The full repository run finished with 7,722 passed,
+11 skipped and 47 failures, all outside `test/watch`; those failures were not
+changed as part of this watch fix.
+
+The full design-law checklist above was rechecked point by point for the changed
+surfaces. There are no new visual primitives, fonts, gradients, borders, shadows,
+icons, badges, marketing copy, layouts or entrance animations. Existing genuine
+chess assets, system typography and native controls remain the chosen watch
+language. Data remains visible during reconnects; a fresh FEN cannot be hidden
+by stale PGN or a delayed animation. The narrow 198-point player-line gutter was
+corrected, and every tested watch size and doubled-text layout passes. Clock
+updates preserve tabular figures and do not re-layout the board. Existing pointer
+navigation/replay checks pass. Live device appearance and transport behavior
+remain the user's verification step, as required by this repository.

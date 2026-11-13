@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <UserNotifications/UserNotifications.h>
+#import <AVFoundation/AVFoundation.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -61,4 +62,34 @@ EXPORT int32_t chessever_watch_power_state(void) {
   NSProcessInfo *info = NSProcessInfo.processInfo;
   int32_t state = info.isLowPowerModeEnabled ? 1 : 0;
   return state | ((int32_t)info.thermalState << 1);
+}
+
+// Board sounds: the phone's own sound files, handed over once as bytes and
+// kept ready to play. Ambient: they mix with other audio, stay silent in
+// Silent Mode and never play in the background.
+static NSMutableDictionary<NSNumber *, AVAudioPlayer *> *soundPlayers;
+
+EXPORT void chessever_watch_sound_load(int32_t sound, const uint8_t *bytes, int32_t length) {
+  if (bytes == NULL || length <= 0) return;
+  // Copied now: the caller frees its buffer as soon as this returns.
+  NSData *data = [NSData dataWithBytes:bytes length:(NSUInteger)length];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (!soundPlayers) {
+      soundPlayers = [NSMutableDictionary dictionary];
+      [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryAmbient error:nil];
+    }
+    AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithData:data error:nil];
+    if (!player) return;
+    [player prepareToPlay];
+    soundPlayers[@(sound)] = player;
+  });
+}
+
+EXPORT void chessever_watch_sound_play(int32_t sound) {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    AVAudioPlayer *player = soundPlayers[@(sound)];
+    if (!player) return;
+    player.currentTime = 0;
+    [player play];
+  });
 }

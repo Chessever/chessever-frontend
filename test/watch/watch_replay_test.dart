@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:chessever2/watch/core/watch_eval.dart';
 import 'package:chessever2/watch/core/watch_replay.dart';
+import 'package:chessever2/watch/core/watch_sound.dart';
 import 'package:chessever2/watch/core/watch_repository.dart';
 import 'package:chessever2/watch/ui/watch_board.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -33,6 +34,13 @@ class _CrownBindings extends WatchOSNativeBindings {
     return delta;
   }
 }
+
+/// The board's position in the list lives in its accessibility hint, not
+/// on screen.
+Finder boardHint(String prefix) => find.byWidgetPredicate(
+  (w) => w is Semantics && (w.properties.hint?.startsWith('$prefix.') ?? false),
+  skipOffstage: false,
+);
 
 void main() {
   const pgn = '1. e4 e5 2. Nf3 Nc6 *';
@@ -212,18 +220,12 @@ void main() {
     expect(leftGutter, greaterThanOrEqualTo(WatchGamePage.minGutter));
     expect(leftGutter, moreOrLessEquals(rightGutter, epsilon: 0.01));
 
-    expect(
-      find.text('Board 1 of 2 · swipe the board sideways', skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(boardHint('Board 1 of 2'), findsOneWidget);
     // A swipe on the board moves to the next board of the list; the Crown
     // then reviews that game.
     await tester.fling(find.byType(WatchBoard), const Offset(-80, 0), 600);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Board 2 of 2 · swipe the board sideways', skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(boardHint('Board 2 of 2'), findsOneWidget);
     expect(repository.fetched, ['g1', 'g2']);
     expect(bindings.mode, 1);
     await turn(tester, -0.25);
@@ -233,10 +235,7 @@ void main() {
     );
     await tester.fling(find.byType(WatchBoard), const Offset(80, 0), 600);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Board 1 of 2 · swipe the board sideways', skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(boardHint('Board 1 of 2'), findsOneWidget);
     await show(tester, find.text(WatchGamePage.backLabel));
     await tester.tap(find.text(WatchGamePage.backLabel));
     await tester.pumpAndSettle();
@@ -322,6 +321,37 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('stepping plays the phone board sounds', (tester) async {
+    final played = <WatchSound>[];
+    WatchSounds.debugPlayer = played.add;
+    WatchSounds.shared.debugReset();
+    addTearDown(() {
+      WatchSounds.debugPlayer = null;
+      WatchSounds.shared.debugReset();
+    });
+    tester.view.physicalSize = const Size(184, 224);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(CupertinoApp(home: page(repo())));
+    await tester.pumpAndSettle();
+    // Opening the game is quiet; the Crown back a move plays a move sound.
+    expect(played, isEmpty);
+    await turn(tester, -0.25);
+    expect(played, [WatchSound.move]);
+    // Turns faster than the spacing tick once.
+    await turn(tester, -0.25);
+    expect(played, [WatchSound.move]);
+    await tester.runAsync(
+      () => Future<void>.delayed(
+        WatchSounds.spacing + const Duration(milliseconds: 20),
+      ),
+    );
+    await tester.tap(find.bySemanticsLabel('Next move'));
+    await tester.pumpAndSettle();
+    expect(played, [WatchSound.move, WatchSound.move]);
+  });
 
   testWidgets('wheel detents review moves without scrolling the board away', (
     tester,
@@ -547,6 +577,13 @@ void main() {
 }
 
 class _GameRepository extends WatchRepository {
+  @override
+  Stream<WatchChange> watchChanges(List<WatchTable> tables) =>
+      const Stream.empty();
+
+  @override
+  Stream<Games> watchGames(Iterable<String> gameIds) => const Stream.empty();
+
   _GameRepository(
     this.pgn, {
     this.withholdMoves = false,

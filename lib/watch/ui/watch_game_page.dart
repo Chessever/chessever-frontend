@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:chessever_watch_bridge/chessever_watch_bridge.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_watchos/flutter_watchos.dart';
@@ -8,10 +7,13 @@ import '../../repository/supabase/game/games.dart';
 import '../core/watch_eval.dart';
 import '../core/watch_models.dart';
 import '../core/watch_replay.dart';
+import '../core/watch_repository.dart';
+import '../core/watch_sound.dart';
 import '../watch_controller.dart';
 import 'watch_board.dart';
 import 'watch_event_boards_page.dart' show WatchPlayerLine;
 import 'watch_event_pages.dart';
+import 'watch_live_clock.dart';
 import 'watch_visuals.dart';
 import 'watch_widgets.dart';
 
@@ -58,9 +60,10 @@ class WatchGamePage extends StatefulWidget {
   /// Space between a player line and the board.
   static const lineGap = 3.0;
 
-  /// The narrowest gutter beside the board and its bar: room for an arrow
-  /// glyph, and clear of the display's rounded corners.
-  static const minGutter = 24.0;
+  /// The narrowest gutter beside the board and its bar: just room for the
+  /// arrow's chevron stroke, so the board takes the width. The arrows sit
+  /// beside the board's middle, where the display's edge is straight.
+  static const minGutter = 15.0;
 
   @override
   State<WatchGamePage> createState() => _WatchGamePageState();
@@ -76,13 +79,14 @@ class _WatchGamePageState extends State<WatchGamePage>
     _games.indexWhere((g) => g.id == widget.game.id),
   );
   late Games _game = _games[_index];
-  DateTime? _fetchedAt;
   bool _busy = false;
   bool _flipped = false;
   String? _error;
   String? _handoff;
   bool _sending = false;
-  Timer? _timer;
+  StreamSubscription<Games>? _live;
+  String? _liveId;
+  int _rowRevision = 0;
 
   // Move review.
   final _dial = WatchReplayDial();
@@ -105,6 +109,9 @@ class _WatchGamePageState extends State<WatchGamePage>
   WatchEval? _eval;
   String? _evalFor;
   Timer? _evalDebounce;
+  StreamSubscription<WatchChange>? _evalUpdates;
+  String? _evalStreamFen;
+  int _evalRevision = 0;
 
   // The arrows on the board: lit when the page opens or a hand touches
   // them, faded otherwise.
@@ -125,6 +132,7 @@ class _WatchGamePageState extends State<WatchGamePage>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     WatchAlwaysOn.state.addListener(_sync);
+    unawaited(WatchSounds.shared.warmUp());
     unawaited(_open());
   }
 
@@ -151,7 +159,7 @@ class _WatchGamePageState extends State<WatchGamePage>
       !_covered &&
       !WatchAlwaysOn.isActive;
 
-  /// The Crown and live polling follow the page's state together.
+  /// The Crown and live subscription follow the page's state together.
   void _sync() {
     final crown = _reading && _positions.length > 1;
     if (crown && _crown == null) {
@@ -171,20 +179,31 @@ class _WatchGamePageState extends State<WatchGamePage>
       _dial.reset();
       _wheel.reset();
     }
-    _timer?.cancel();
-    _timer = null;
-    if (_reading && watchGameIsLive(_game)) {
-      _timer = Timer.periodic(const Duration(seconds: 15), (timer) {
-        if (!_reading) return;
-        if (!watchShouldPoll(
-          timer.tick,
-          constrained: ChesseverWatchBridge.powerConstrained,
-        )) {
-          return;
-        }
-        unawaited(_refresh());
-      });
+    final live = _reading;
+    final liveId = live ? _game.id : null;
+    if (_liveId != liveId) {
+      unawaited(_live?.cancel());
+      _live = null;
+      _liveId = liveId;
+      if (liveId != null) {
+        _live = widget.controller.repository
+            .watchGames([liveId])
+            .listen(
+              (game) {
+                if (_reading && _liveId == liveId && game.id == _game.id) {
+                  _applyGame(game);
+                }
+              },
+              onError: (Object error) {
+                // The SDK reconnects and reconciles missed changes after joining.
+                if (mounted && _liveId == liveId) {
+                  setState(() => _error = 'Reconnecting live updates.');
+                }
+              },
+            );
+      }
     }
+    _watchEvaluation(_shown.$1);
   }
 
   /// Shows the game at [_index]: its stored row at once, then its moves and
@@ -198,9 +217,9 @@ class _WatchGamePageState extends State<WatchGamePage>
     _move = 0;
     _following = true;
     _pgnFor = null;
+    _rowRevision++;
     _error = null;
     _handoff = null;
-    _fetchedAt = null;
     _eval = null;
     _evalFor = null;
     _lightArrows();
@@ -212,58 +231,86 @@ class _WatchGamePageState extends State<WatchGamePage>
 
   Future<void> _loadMoves() async {
     final id = _game.id;
+    final revision = _rowRevision;
     try {
       final pgn = await widget.controller.repository.gamePgn(id);
-      if (!mounted || id != _game.id) return;
-      final positions = watchReplayPositions(pgn);
-      setState(() {
-        _pgnFor = _game.lastMove;
-        _positions = positions;
-        if (positions.isEmpty) {
-          _move = 0;
-        } else if (_following || _move >= positions.length) {
-          _move = positions.length - 1;
-        }
-      });
-      _sync();
-      _askEval();
+      if (!mounted || id != _game.id || revision != _rowRevision) return;
+      _receiveMoves(pgn);
     } catch (_) {
-      // The live position still shows; the moves come with the next poll.
+      // The live position still shows; the next game push or reconnect retries the moves.
     }
+  }
+
+  void _receiveMoves(String? pgn) {
+    final positions = watchReplayPositions(pgn);
+    // A move that just landed on the game being followed sounds as it
+    // would on the phone; the first load of the moves stays quiet.
+    final landed =
+        _following &&
+        _positions.length > 1 &&
+        positions.length > _positions.length;
+    setState(() {
+      _pgnFor =
+          positions.isNotEmpty &&
+              _game.fen != null &&
+              WatchEvalSource.key(positions.last.fen) ==
+                  WatchEvalSource.key(_game.fen!)
+          ? _game.fen
+          : null;
+      _positions = positions;
+      if (positions.isEmpty) {
+        _move = 0;
+      } else if (_following || _move >= positions.length) {
+        _move = positions.length - 1;
+      }
+    });
+    if (landed && _reading) {
+      WatchSounds.shared.play(watchSoundForSan(positions.last.san));
+    }
+    _sync();
+    _askEval();
+  }
+
+  void _applyGame(Games game) {
+    if (watchGameIsLive(_game) &&
+        !watchGameIsLive(game) &&
+        watchResult(game.status) != 'Scheduled') {
+      WatchHaptics.play(WatchHapticType.notification);
+      if (game.status?.trim() == '1/2-1/2' && _reading) {
+        WatchSounds.shared.play(WatchSound.draw);
+      }
+    }
+    _rowRevision++;
+    setState(() {
+      _game = game;
+      _games[_index] = game;
+      _error = null;
+    });
+    // Realtime carries the PGN atomically with the position and clocks.
+    if (game.pgn != null) {
+      _receiveMoves(game.pgn);
+    } else if (game.fen != _pgnFor || _positions.isEmpty) {
+      unawaited(_loadMoves());
+    }
+    _sync();
+    _askEval();
   }
 
   Future<void> _refresh() async {
     if (_busy) return;
     final id = _game.id;
+    final revision = _rowRevision;
     setState(() => _busy = true);
     try {
       final game = await widget.controller.repository.game(id);
-      if (!mounted || id != _game.id) return;
-      // A game you are watching just ended: tap the wrist once, the way a
-      // finished timer does, so the result is felt without looking.
-      if (game != null &&
-          watchGameIsLive(_game) &&
-          !watchGameIsLive(game) &&
-          watchResult(game.status) != 'Scheduled') {
-        WatchHaptics.play(WatchHapticType.notification);
-      }
-      final moved = game != null && game.lastMove != _pgnFor;
-      setState(() {
-        if (game != null) {
-          _game = game;
-          _games[_index] = game;
-          _fetchedAt = DateTime.now();
-        }
-        _error = game == null ? 'Game no longer available.' : null;
-      });
-      _sync();
-      if (moved) {
-        unawaited(_loadMoves());
+      if (!mounted || id != _game.id || revision != _rowRevision) return;
+      if (game != null) {
+        _applyGame(game);
       } else {
-        _askEval();
+        setState(() => _error = 'Game no longer available.');
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && id == _game.id && revision == _rowRevision) {
         setState(() => _error = 'Offline · showing the last position.');
       }
     } finally {
@@ -273,21 +320,52 @@ class _WatchGamePageState extends State<WatchGamePage>
 
   /// Asks the engine cloud about the shown position, a moment after the
   /// Crown settles, so a fast turn through the game asks once.
-  void _askEval() {
+  void _watchEvaluation(String? fen) {
+    final next = _reading ? fen : null;
+    if (_evalStreamFen == next) return;
+    _evalStreamFen = next;
+    unawaited(_evalUpdates?.cancel());
+    _evalUpdates = null;
+    if (next == null) return;
+    _evalUpdates = widget.controller.repository
+        .watchEvaluation(next)
+        .listen(
+          (change) {
+            if (!mounted || _evalStreamFen != next) return;
+            _askEval(
+              refresh: true,
+              fallback: change.table == 'evals'
+                  ? WatchEvalSource.parse(change.row, WatchEvalSource.key(next))
+                  : null,
+            );
+          },
+          onError: (Object error) {
+            // Leave the last score readable; a rejoin reconciles stored evals.
+          },
+        );
+  }
+
+  void _askEval({bool refresh = false, WatchEval? fallback}) {
     final fen = _shown.$1;
-    if (_evalFor == fen) return;
+    _watchEvaluation(fen);
+    if (_evalFor == fen && !refresh) return;
+    final revision = ++_evalRevision;
     _evalDebounce?.cancel();
     final cached = fen == null ? null : WatchEvalSource.shared.cached(fen);
     setState(() {
       // A new position must never borrow the previous position's score while
       // its cloud request is waiting for the Crown to settle.
-      _eval = cached;
+      _eval = refresh ? (_eval ?? fallback) : cached;
       _evalFor = fen;
     });
-    if (fen == null || cached != null) return;
+    if (fen == null || (!refresh && cached != null)) return;
     _evalDebounce = Timer(const Duration(milliseconds: 250), () async {
-      final eval = await WatchEvalSource.shared.eval(fen);
-      if (!mounted || _shown.$1 != fen) return;
+      final eval = await WatchEvalSource.shared.eval(
+        fen,
+        refresh: refresh,
+        fallback: fallback,
+      );
+      if (!mounted || _shown.$1 != fen || revision != _evalRevision) return;
       setState(() {
         _eval = eval;
         _evalFor = fen;
@@ -304,6 +382,9 @@ class _WatchGamePageState extends State<WatchGamePage>
   }
 
   void _select(int next, {bool resetDial = true}) {
+    debugPrint(
+      '[watch-arrows] select next=$next move=$_move positions=${_positions.length}',
+    ); // TEMP
     if (resetDial) {
       _dial.reset();
       _wheel.reset();
@@ -311,10 +392,16 @@ class _WatchGamePageState extends State<WatchGamePage>
     final last = _positions.length - 1;
     final clamped = next.clamp(0, math.max(0, last)).toInt();
     if (clamped == _move) return;
+    // Forward plays the move's own sound, as on the phone; back, the plain
+    // move sound.
+    final sound = clamped > _move
+        ? watchSoundForSan(_positions[clamped].san)
+        : WatchSound.move;
     setState(() {
       _move = clamped;
       _following = clamped == last;
     });
+    WatchSounds.shared.play(sound);
     _askEval();
     final now = _hapticClock.elapsedMilliseconds;
     if (now - _lastHapticMs >= 70) {
@@ -387,7 +474,8 @@ class _WatchGamePageState extends State<WatchGamePage>
 
   /// The position on the board: the reviewed move, or the relay's latest
   /// when the moves have not arrived.
-  (String? fen, String? lastMove) get _shown => _positions.isEmpty
+  (String? fen, String? lastMove) get _shown =>
+      _positions.isEmpty || (_following && _game.fen != null)
       ? (_game.fen, _game.lastMove)
       : (_positions[_move].fen, _positions[_move].lastMove);
 
@@ -395,7 +483,7 @@ class _WatchGamePageState extends State<WatchGamePage>
     final result = watchResult(_game.status);
     final last = _positions.length - 1;
     final eval = _eval;
-    if (_positions.isEmpty) {
+    if (_positions.isEmpty || (_following && _pgnFor != _game.fen)) {
       final move = watchLastMoveLabel(_game.fen, _game.lastMove);
       return [result, if (move != null) move, ?eval?.label].join(' · ');
     }
@@ -410,32 +498,43 @@ class _WatchGamePageState extends State<WatchGamePage>
   }
 
   Widget _playerRow(Player player, bool white) {
-    final clock = white ? _game.lastClockWhite : _game.lastClockBlack;
-    final seconds = clock ?? (player.clock > 0 ? player.clock ~/ 100 : null);
     final tour = _tour;
     final standing = tour?.players
         .where((p) => watchPlayerMatches(player, p))
         .firstOrNull;
-    return WatchRow(
-      label: player.name,
-      semanticLabel: white ? 'White' : 'Black',
-      visual: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          WatchSideMark(white: white),
-          if (watchFederation(player.fed) case final flag?) ...[
-            const SizedBox(width: 5),
-            flag,
+    final outcome = watchOutcome(_game.status, white: white);
+    return WatchLiveClock(
+      game: _game,
+      white: white,
+      builder: (seconds) => WatchRow(
+        label: player.name,
+        semanticLabel: [
+          if (outcome.decided) outcome.spoken,
+          white ? 'White' : 'Black',
+        ].join(', '),
+        visual: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (outcome.decided) ...[
+              WatchResultMark(outcome, compact: true),
+              const SizedBox(width: 6),
+            ],
+            WatchSideMark(white: white),
+            if (watchFederation(player.fed) case final flag?) ...[
+              const SizedBox(width: 5),
+              flag,
+            ],
           ],
-        ],
+        ),
+        detail: player.rating > 0 ? '${player.rating}' : null,
+        value: seconds == null ? null : watchClock(seconds),
+        valueLit:
+            watchIsLive(_game.status) && watchWhiteToMove(_game.fen) == white,
+        onTap: tour == null || standing == null
+            ? null
+            : () =>
+                  _push(watchScorecardPage(widget.controller, tour, standing)),
       ),
-      detail: player.rating > 0 ? '${player.rating}' : null,
-      value: seconds == null ? null : watchClock(seconds),
-      valueLit:
-          watchIsLive(_game.status) && watchWhiteToMove(_game.fen) == white,
-      onTap: tour == null || standing == null
-          ? null
-          : () => _push(watchScorecardPage(widget.controller, tour, standing)),
     );
   }
 
@@ -457,7 +556,7 @@ class _WatchGamePageState extends State<WatchGamePage>
         media.size.height - band - bottomInset - line * 2 - lineGap * 2 - 4;
     final minGutter = math.max(
       WatchGamePage.minGutter,
-      math.max(insets.left, insets.right) + 12,
+      math.max(insets.left, insets.right) + 6,
     );
     final widest = width - minGutter * 2 - barSpace;
     final boardHeight = math.min(widest, math.max(88.0, room));
@@ -476,7 +575,7 @@ class _WatchGamePageState extends State<WatchGamePage>
     final sideInset = math.max(insets.left, insets.right) + 12;
     final playerInset = media.textScaler.scale(12) >= 18
         ? math.max(insets.left, insets.right) + 12
-        : gutter;
+        : math.max(gutter, math.max(insets.left, insets.right) + 12);
     return CupertinoPageScaffold(
       backgroundColor: WatchStyle.background,
       child: Stack(
@@ -573,7 +672,9 @@ class _WatchGamePageState extends State<WatchGamePage>
                                               ? () => _select(_move - 1)
                                               : null,
                                           hint: many
-                                              ? 'Swipe sideways for the next board'
+                                              ? 'Board ${_index + 1} of '
+                                                    '${_games.length}. Swipe '
+                                                    'sideways for the next board'
                                               : null,
                                           child: Hero(
                                             tag: watchBoardHeroTag(_game.id),
@@ -680,11 +781,6 @@ class _WatchGamePageState extends State<WatchGamePage>
                         child: Column(
                           children: [
                             if (_error != null) WatchNote.status(_error!),
-                            if (many)
-                              WatchNote(
-                                'Board ${_index + 1} of ${_games.length} · '
-                                'swipe the board sideways',
-                              ),
                             if (top != null) _playerRow(players[top], top == 0),
                             if (bottom != null)
                               _playerRow(players[bottom], bottom == 0),
@@ -703,14 +799,6 @@ class _WatchGamePageState extends State<WatchGamePage>
                               onTap: _sending ? null : _sendToPhone,
                             ),
                             if (_handoff != null) WatchNote.status(_handoff!),
-                            if (_fetchedAt != null)
-                              WatchNote(
-                                'Relay clocks · fetched '
-                                '${_fetchedAt!.hour.toString().padLeft(2, '0')}:'
-                                '${_fetchedAt!.minute.toString().padLeft(2, '0')}:'
-                                '${_fetchedAt!.second.toString().padLeft(2, '0')}'
-                                '${_eval == null ? '' : ' · engine depth ${_eval!.depth}'}',
-                              ),
                             WatchRow(
                               label: 'Refresh',
                               showChevron: false,
@@ -753,7 +841,8 @@ class _WatchGamePageState extends State<WatchGamePage>
 
   @override
   void dispose() {
-    _timer?.cancel();
+    unawaited(_live?.cancel());
+    unawaited(_evalUpdates?.cancel());
     _evalDebounce?.cancel();
     _arrowsTimer?.cancel();
     unawaited(_crown?.cancel());
@@ -794,7 +883,9 @@ class _BoardArrow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final leading = icon == CupertinoIcons.chevron_left;
-    final offset = math.max(0.0, glyphCenter - glyphSize / 2);
+    // The chevron's box may reach past a narrow gutter's centre; its stroke
+    // is narrower than the box, so a point of edge clearance keeps it whole.
+    final offset = math.max(1.0, glyphCenter - glyphSize / 2);
     return Semantics(
       label: label,
       button: true,
@@ -804,7 +895,12 @@ class _BoardArrow extends StatelessWidget {
       onLongPress: onLongPress,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => onTouch(),
+        onTapDown: (_) {
+          debugPrint(
+            '[watch-arrows] tapDown $label enabled=${onTap != null}',
+          ); // TEMP
+          onTouch();
+        },
         onTap: onTap,
         onLongPress: onLongPress,
         child: Stack(
