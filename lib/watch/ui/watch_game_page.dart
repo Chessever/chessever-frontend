@@ -382,9 +382,6 @@ class _WatchGamePageState extends State<WatchGamePage>
   }
 
   void _select(int next, {bool resetDial = true}) {
-    debugPrint(
-      '[watch-arrows] select next=$next move=$_move positions=${_positions.length}',
-    ); // TEMP
     if (resetDial) {
       _dial.reset();
       _wheel.reset();
@@ -895,12 +892,7 @@ class _BoardArrow extends StatelessWidget {
       onLongPress: onLongPress,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (_) {
-          debugPrint(
-            '[watch-arrows] tapDown $label enabled=${onTap != null}',
-          ); // TEMP
-          onTouch();
-        },
+        onTapDown: (_) => onTouch(),
         onTap: onTap,
         onLongPress: onLongPress,
         child: Stack(
