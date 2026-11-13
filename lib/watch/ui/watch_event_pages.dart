@@ -191,7 +191,11 @@ bool _playerIsWhite(Games game, WatchStanding player) {
   return white != null && watchPlayerMatches(white, player);
 }
 
+/// A published pairing nobody has moved in yet carries the unfinished
+/// status too; only a game with moves on it is live.
 WatchOutcome _playerResult(Games game, WatchStanding player) =>
-    watchGameIsLive(game)
+    watchGameIsFinished(game)
+    ? watchOutcome(game.status, white: _playerIsWhite(game, player))
+    : watchGameIsPlaying(game)
     ? WatchOutcome.live
-    : watchOutcome(game.status, white: _playerIsWhite(game, player));
+    : WatchOutcome.pending;
