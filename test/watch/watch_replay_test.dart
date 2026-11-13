@@ -211,23 +211,42 @@ void main() {
     },
   );
 
-  testWidgets('a touch on the focus board opens the page', (tester) async {
-    tester.view.physicalSize = const Size(198, 242);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(CupertinoApp(home: page(repo(), focused: true)));
-    await tester.pumpAndSettle();
-    final focusBoard = tester.getRect(find.byType(WatchBoard));
-    await tester.tapAt(focusBoard.center);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getRect(find.byType(WatchBoard)).width,
-      lessThan(focusBoard.width),
-    );
-    expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
-  });
+  testWidgets(
+    'a tap on the board switches views; hidden arrows still step moves',
+    (tester) async {
+      tester.view.physicalSize = const Size(198, 242);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(CupertinoApp(home: page(repo(), focused: true)));
+      await tester.pumpAndSettle();
+      WatchBoard board() => tester.widget<WatchBoard>(find.byType(WatchBoard));
+      final focusBoard = tester.getRect(find.byType(WatchBoard));
+      final last = board().fen;
+
+      // The hidden Previous arrow works where it would be, and the board
+      // stays alone; holding it goes back to the start.
+      final previous = Offset(4, focusBoard.center.dy);
+      await tester.tapAt(previous);
+      await tester.pumpAndSettle();
+      expect(board().fen, isNot(last));
+      expect(tester.getRect(find.byType(WatchBoard)), focusBoard);
+      await tester.longPressAt(previous);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(WatchBoard)), focusBoard);
+
+      // The board itself opens the page, and closes it again.
+      await tester.tapAt(focusBoard.center);
+      await tester.pumpAndSettle();
+      final toolsBoard = tester.getRect(find.byType(WatchBoard));
+      expect(toolsBoard.width, lessThan(focusBoard.width));
+      await tester.tapAt(toolsBoard.center);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(WatchBoard)), focusBoard);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('Crown and overlay arrows review moves; swiping changes games', (
     tester,
