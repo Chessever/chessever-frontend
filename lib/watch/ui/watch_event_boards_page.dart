@@ -110,10 +110,8 @@ class WatchEventFeed extends ChangeNotifier {
             _changed();
           },
           onError: (Object error) {
-            if (!_disposed) {
-              this.error = 'Reconnecting live updates.';
-              _changed();
-            }
+            // The SDK reconnects and reconciles missed changes after
+            // joining; the list keeps its last state meanwhile.
           },
         );
   }

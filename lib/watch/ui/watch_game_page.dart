@@ -195,10 +195,8 @@ class _WatchGamePageState extends State<WatchGamePage>
                 }
               },
               onError: (Object error) {
-                // The SDK reconnects and reconciles missed changes after joining.
-                if (mounted && _liveId == liveId) {
-                  setState(() => _error = 'Reconnecting live updates.');
-                }
+                // The SDK reconnects and reconciles missed changes after
+                // joining; the board keeps its last state meanwhile.
               },
             );
       }
