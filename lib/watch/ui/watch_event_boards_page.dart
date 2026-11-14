@@ -1274,8 +1274,9 @@ class WatchPlayerLine extends StatelessWidget {
     this.valueOpacity = 1,
   });
 
-  /// How much of the clock or result shows, 0 to 1: the game page's focus
-  /// view keeps only the names and fades these in when it opens up.
+  /// How much of a running clock shows, 0 to 1: the game page's focus view
+  /// keeps the names and any result, and fades the clocks in when it opens
+  /// up. A finished game's result always shows.
   final double valueOpacity;
 
   /// False on rows too narrow for flag, name and clock together: the name
@@ -1315,6 +1316,7 @@ class WatchPlayerLine extends StatelessWidget {
         won ??
         (watchIsLive(game.status) && watchWhiteToMove(game.fen) == white);
     final tone = lit ? WatchStyle.ink : WatchStyle.secondary;
+    final shown = outcome.decided ? 1.0 : valueOpacity.clamp(0.0, 1.0);
     final name = player?.name.trim();
     final title = ChessTitleUtils.normalize(player?.title);
     return Row(
@@ -1340,10 +1342,10 @@ class WatchPlayerLine extends StatelessWidget {
             ),
           ),
         ),
-        if (value.isNotEmpty && valueOpacity > 0) ...[
+        if (value.isNotEmpty && shown > 0) ...[
           const SizedBox(width: 5),
           Opacity(
-            opacity: valueOpacity.clamp(0.0, 1.0),
+            opacity: shown,
             child: !outcome.decided
                 ? WatchLiveClock(
                     game: game,

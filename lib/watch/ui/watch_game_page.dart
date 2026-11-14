@@ -612,8 +612,8 @@ class _WatchGamePageState extends State<WatchGamePage>
     final arrowWidth = math.max(44.0, toolsGutter + 22);
     // The focus view: no arrows, so the gutters close to the display's
     // edge, and Black's name rises into the clock band beside the time, so
-    // the board takes that height too. Clocks and results wait for the full
-    // page, where they have room.
+    // the board takes that height too. Results stay; running clocks wait for
+    // the full page.
     final sideEdge = math.max(insets.left, insets.right);
     final rise = math.max(0.0, math.min(line + lineGap, band - 4));
     final focusWidest = width - math.max(sideEdge + 4, 8.0) * 2 - barSpace;
