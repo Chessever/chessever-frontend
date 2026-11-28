@@ -8175,6 +8175,26 @@ final boardUsesTobyProvider = Provider<bool>((ref) {
   return preferred && ref.watch(tobyReaderHasPremiumProvider);
 });
 
+/// Settings lets anyone choose Toby or Both; the board honours that choice
+/// only with Premium or an active reward. Locked, the board keeps its engines
+/// off (bar, lines and arrows) and the engine icon offers Watch ad / Upgrade.
+/// The argument is whether the game offers Both (broadcast games only): on
+/// any other game Both runs Stockfish alone, which is free.
+final boardTobyLockedProvider = Provider.family<bool, bool>((
+  ref,
+  supportsBoth,
+) {
+  final wantsToby = ref.watch(
+    engineSettingsProviderNew.select((value) {
+      final settings = value.valueOrNull;
+      if (settings == null) return false;
+      return settings.usesToby ||
+          (supportsBoth && settings.wantsBothEngines);
+    }),
+  );
+  return wantsToby && !ref.watch(tobyReaderHasPremiumProvider);
+});
+
 final chessBoardScreenProviderNew = AutoDisposeStateNotifierProvider.family<
   ChessBoardScreenNotifierNew,
   AsyncValue<ChessBoardStateNew>,

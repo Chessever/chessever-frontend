@@ -187,6 +187,7 @@ import 'package:chessever2/main.dart' show routeObserver, pageRouteObserver;
 import 'package:chessever2/screens/chessboard/utils/legible_ink.dart';
 import 'package:chessever2/widgets/paywall/pgn_copy_access.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 
 const Color kGameEndingRedColor = Color(0xCCF53236);
 
@@ -311,6 +312,14 @@ final boardExplorerPanelVisibleProvider = StateProvider<bool>((_) => false);
 // The board button pauses engine display for this app session without
 // changing the saved lines or gauge choices (or stopping evaluation).
 final _boardEngineDisplayEnabledProvider = StateProvider<bool>((_) => true);
+
+/// Whether the board shows its engines: the engine icon's choice, unless a
+/// free reader's Toby choice is locked ([boardTobyLockedProvider]).
+final _boardEngineDisplayOnProvider = Provider.family<bool, bool>(
+  (ref, supportsBoth) =>
+      ref.watch(_boardEngineDisplayEnabledProvider) &&
+      !ref.watch(boardTobyLockedProvider(supportsBoth)),
+);
 
 // Board-local command: stored standalone Explorer preferences do not choose
 // the opening surface of a game. Only an explicit book-button tap toggles it.
@@ -8012,7 +8021,10 @@ class _BottomNavBar extends ConsumerWidget {
 
     final video = EventVideoLayoutScope.maybeOf(context);
     final hasVideo = video != null && video.isActive(game.gameId);
-    final engineDisplayEnabled = ref.watch(_boardEngineDisplayEnabledProvider);
+    final supportsBoth = game.source == GameSource.supabase;
+    final engineDisplayEnabled = ref.watch(
+      _boardEngineDisplayOnProvider(supportsBoth),
+    );
 
     // Its own layer: page repaints (the clock, engine lines) skip it.
     return RepaintBoundary(
@@ -8031,9 +8043,23 @@ class _BottomNavBar extends ConsumerWidget {
         showGamebaseButton: showGamebaseButton,
         explorerPanelVisible: explorerPanelVisible,
         onFlip: () => notifier.flipBoard(),
-        toggleEngineVisibility: () => ref
-            .read(_boardEngineDisplayEnabledProvider.notifier)
-            .update((enabled) => !enabled),
+        toggleEngineVisibility: () {
+          final display = ref.read(_boardEngineDisplayEnabledProvider.notifier);
+          if (!ref.read(boardTobyLockedProvider(supportsBoth))) {
+            display.update((enabled) => !enabled);
+            return;
+          }
+          // A free reader's Toby choice: the icon asks for an ad or Premium,
+          // then turns the engines on.
+          unawaited(
+            showPremiumPaywallSheet(
+              context: context,
+              featureId: 'toby_engine',
+              returnTo: 'broadcast/board',
+              onEntitled: () => display.state = true,
+            ),
+          );
+        },
         onEngineSettingsLongPress: () => _openPhoneEngineSettings(
           context,
           bothAvailable: game.source == GameSource.supabase,
@@ -8424,7 +8450,9 @@ class _AnalysisGameBody extends ConsumerWidget {
       gamesPinned: gamesPinned,
     );
     // Pause the display, not the engine or its saved per-surface preferences.
-    final engineDisplayEnabled = ref.watch(_boardEngineDisplayEnabledProvider);
+    final engineDisplayEnabled = ref.watch(
+      _boardEngineDisplayOnProvider(game.source == GameSource.supabase),
+    );
     final showPv =
         engineDisplayEnabled &&
         state.isAnalysisMode &&
@@ -9244,7 +9272,9 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
           ),
         );
     final showEngineGauge =
-        ref.watch(_boardEngineDisplayEnabledProvider) &&
+        ref.watch(
+          _boardEngineDisplayOnProvider(game.source == GameSource.supabase),
+        ) &&
         engineGaugeEnabled &&
         state.showEngineAnalysis &&
         !hideEventEvaluation;
@@ -9420,7 +9450,11 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
     final tobyGauge =
         _isPhoneBroadcast(widget.game) && !widget.stockfishPrimary && ref.watch(boardUsesTobyProvider);
     final showEngineGauge =
-        ref.watch(_boardEngineDisplayEnabledProvider) &&
+        ref.watch(
+          _boardEngineDisplayOnProvider(
+            widget.game.source == GameSource.supabase,
+          ),
+        ) &&
         engineGaugeEnabled &&
         widget.state.showEngineAnalysis &&
         !hideEventEvaluation;
@@ -11179,7 +11213,12 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
         shouldDrawEnginePvArrows(
           showEngineAnalysis:
               widget.chessBoardState.showEngineAnalysis &&
-              widget.chessBoardState.showPrincipalVariations,
+              widget.chessBoardState.showPrincipalVariations &&
+              !ref.watch(
+                boardTobyLockedProvider(
+                  widget.game.source == GameSource.supabase,
+                ),
+              ),
           showPvArrows: showPvArrows,
           isPvPreviewActive: widget.chessBoardState.isPvPreviewActive,
         )

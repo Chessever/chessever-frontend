@@ -225,7 +225,7 @@ void main() {
   });
 
   testWidgets(
-    'Toby keeps Stockfish until a reward is confirmed and falls back at expiry',
+    'Toby keeps Stockfish until a reward is confirmed and locks again at expiry',
     (tester) async {
       final reward = _BoardReward();
       final board = await pumpEngineBoard(
@@ -292,7 +292,9 @@ void main() {
         expect(find.text('45%'), findsOneWidget);
         reward.expire();
         await tester.pump();
-        expect(tabPanel, findsNothing);
+        // Expired, the saved Toby choice locks the engines off again.
+        expect(find.byKey(e2eKey(E2eIds.boardPvList)), findsNothing);
+        expect(panel, findsNothing);
         expect(
           find.byKey(const ValueKey('toby-position-outcomes')),
           findsNothing,
@@ -306,6 +308,62 @@ void main() {
           chosen(),
           EngineSource.toby,
           reason: 'expiry does not overwrite the preference',
+        );
+        expect(tester.takeException(), isNull);
+      } finally {
+        await board.dispose();
+      }
+    },
+  );
+
+  testWidgets(
+    'a free reader\'s Toby choice keeps engines off until the engine icon unlocks it',
+    (tester) async {
+      final reward = _BoardReward();
+      final board = await pumpEngineBoard(
+        tester,
+        const Size(393, 852),
+        premium: null,
+        extraOverrides: [
+          rewardedAdsAvailableProvider.overrideWithValue(true),
+          subscriptionProvider.overrideWith((ref) => _BoardSubscription(false)),
+          rewardedAccessProvider.overrideWith((ref) => reward),
+        ],
+      );
+      final pvList = find.byKey(e2eKey(E2eIds.boardPvList));
+      try {
+        expect(board.container.read(boardTobyLockedProvider(true)), isTrue);
+        expect(pvList, findsNothing);
+        expect(panel, findsNothing);
+
+        await tapEngine(tester);
+        await tester.pumpAndSettle();
+        expect(find.text('Watch ad'), findsOneWidget);
+        await tester.tap(find.text('Not now'));
+        await tester.pumpAndSettle();
+        expect(pvList, findsNothing);
+        expect(reward.attempts, 0);
+
+        reward.confirm = true;
+        await tapEngine(tester);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Watch ad'));
+        for (var i = 0; i < 9; i++) {
+          await tester.pump(const Duration(milliseconds: 170));
+        }
+        expect(reward.attempts, 1);
+        expect(board.container.read(boardTobyLockedProvider(true)), isFalse);
+        expect(pvList, findsWidgets);
+        expect(find.descendant(of: pvList.first, matching: panel), findsOneWidget);
+
+        reward.expire();
+        await tester.pump();
+        expect(board.container.read(boardTobyLockedProvider(true)), isTrue);
+        expect(pvList, findsNothing);
+        expect(
+          board.container.read(engineSettingsProviderNew).requireValue.engineSource,
+          EngineSource.toby,
+          reason: 'expiry keeps the saved choice',
         );
         expect(tester.takeException(), isNull);
       } finally {
@@ -797,7 +855,7 @@ void main() {
     }
   });
 
-  testWidgets('Both is Premium and returns to Stockfish on reward expiry', (
+  testWidgets('Both is Premium and turns the engines off on reward expiry', (
     tester,
   ) async {
     final reward = _BoardReward();
@@ -845,7 +903,7 @@ void main() {
       await tester.pump();
       expect(stack, findsNothing);
       expect(rightBar, findsNothing);
-      expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsOneWidget);
+      expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsNothing);
       expect(
         board.container
             .read(engineSettingsProviderNew)

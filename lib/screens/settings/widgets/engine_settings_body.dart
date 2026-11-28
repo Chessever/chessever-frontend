@@ -61,9 +61,11 @@ class EngineSettingsBody extends ConsumerWidget {
     EngineSettings settings,
   ) {
     final notifier = ref.read(engineSettingsProviderNew.notifier);
-    final entitled = ref.watch(tobyReaderHasPremiumProvider);
-    final both = settings.wantsBothEngines && entitled && bothAvailable;
-    final effectiveSource = settings.usesToby && entitled
+    // The saved choice, entitled or not: anyone may choose Toby here. A free
+    // reader's board keeps its engines off until the engine icon unlocks
+    // them (boardTobyLockedProvider).
+    final both = settings.wantsBothEngines && bothAvailable;
+    final effectiveSource = settings.usesToby
         ? EngineSource.toby
         : EngineSource.stockfish;
     final linesVisible = ref.watch(boardEngineLinesVisibleProvider);
@@ -71,7 +73,7 @@ class EngineSettingsBody extends ConsumerWidget {
 
     Future<void> selectToby({required bool both}) async {
       void select() {
-        if (!context.mounted || !ref.read(tobyReaderHasPremiumProvider)) return;
+        if (!context.mounted) return;
         trackPersist(
           both
               ? notifier.selectBothEngines()
@@ -79,7 +81,9 @@ class EngineSettingsBody extends ConsumerWidget {
         );
       }
 
-      if (ref.read(tobyReaderHasPremiumProvider)) {
+      // Settings saves the choice outright. Inside a game the choice applies
+      // at once, so a free reader is offered Watch ad / Upgrade first.
+      if (!boardOnly || ref.read(tobyReaderHasPremiumProvider)) {
         select();
       } else {
         await showPremiumPaywallSheet(
