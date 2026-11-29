@@ -57,6 +57,7 @@ void main() {
             PaywallTrigger.database => 'Keep every game\nyou play.',
           };
           expect(find.text(headline), findsOneWidget);
+          expect(find.text('Premium collections'), findsOneWidget);
           expect(find.text('SAVE 17%'), findsOneWidget);
           expect(
             find.textContaining(r'Renews at $119.99/year'),

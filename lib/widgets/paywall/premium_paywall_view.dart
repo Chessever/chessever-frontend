@@ -346,6 +346,11 @@ class PremiumPaywallView extends StatelessWidget {
         'Organize your games and preparation.',
       ),
       (
+        Icon(Icons.collections_bookmark_outlined, size: 20, color: _C.icon),
+        'Premium collections',
+        'Study curated chess books and annotated games.',
+      ),
+      (
         Icon(Icons.desktop_windows_outlined, size: 20, color: _C.icon),
         'Full web & desktop access',
         'Your Premium experience, beyond mobile.',
