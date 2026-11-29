@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/screens/chessboard/video/video_player.dart'
-    show eventVideoGestureRecognizers;
+    show eventVideoGestureRecognizers, openVideoExternally, youtubeExternalLink;
 import 'package:chessever2/screens/feed/models/feed_entry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -204,11 +204,13 @@ class _WebShortSurface implements FeedShortSurface {
     required this.origin,
     required this.onMessage,
     required this.onLost,
+    required this.onYouTubeLink,
   });
 
   final Uri origin;
   final ValueChanged<String> onMessage;
   final VoidCallback onLost;
+  final AsyncCallback onYouTubeLink;
 
   /// One platform view for the web view, moved rather than made again when
   /// the player goes from one Short's page to another's.
@@ -239,14 +241,18 @@ class _WebShortSurface implements FeedShortSurface {
     final home = origin.replace(path: '/').toString();
     await controller.setNavigationDelegate(
       NavigationDelegate(
-        // The player's own frames load; nothing replaces the page.
-        onNavigationRequest: (request) =>
-            !request.isMainFrame ||
-                request.url == home ||
-                request.url == origin.toString() ||
-                request.url == 'about:blank'
-            ? NavigationDecision.navigate
-            : NavigationDecision.prevent,
+        onNavigationRequest: (request) async {
+          if (youtubeExternalLink(request.url) != null) {
+            if (!_disposed) await onYouTubeLink();
+            return NavigationDecision.prevent;
+          }
+          return !request.isMainFrame ||
+                  request.url == home ||
+                  request.url == origin.toString() ||
+                  request.url == 'about:blank'
+              ? NavigationDecision.navigate
+              : NavigationDecision.prevent;
+        },
         onWebResourceError: (error) {
           // WKWebView reports a deliberately replaced load as -999.
           if (_disposed ||
@@ -309,21 +315,22 @@ class _WebShortSurface implements FeedShortSurface {
   }
 }
 
-FeedShortSurface _webSurface({
-  required Uri origin,
-  required ValueChanged<String> onMessage,
-  required VoidCallback onLost,
-}) => _WebShortSurface(origin: origin, onMessage: onMessage, onLost: onLost);
-
 /// One of the Feed's warm players: a web view with YouTube's player in it,
 /// holding one Short at a time ([FeedShortPlayers] decides which).
 class FeedShortPlayer {
   FeedShortPlayer._(this._owner, Uri origin) : _origin = origin {
-    _surface = _owner._surfaces(
-      origin: origin,
-      onMessage: _heard,
-      onLost: _lost,
-    );
+    _surface =
+        _owner._surfaces?.call(
+          origin: origin,
+          onMessage: _heard,
+          onLost: _lost,
+        ) ??
+        _WebShortSurface(
+          origin: origin,
+          onMessage: _heard,
+          onLost: _lost,
+          onYouTubeLink: _openYouTube,
+        );
   }
 
   final FeedShortPlayers _owner;
@@ -376,6 +383,16 @@ class FeedShortPlayer {
 
   /// The web view, once it exists.
   Widget? get view => _surface.view;
+
+  Future<void> _openYouTube() async {
+    final id = _shortId;
+    if (_disposed || !_active || id == null) return;
+    try {
+      await _owner._openExternal(Uri.https('www.youtube.com', '/shorts/$id'));
+    } catch (_) {
+      // Keep the embedded player available if the handoff fails.
+    }
+  }
 
   void _hold(String? id) {
     if (_shortId == id) return;
@@ -540,12 +557,13 @@ class FeedShortPlayer {
 class FeedShortPlayers extends ChangeNotifier {
   FeedShortPlayers({
     required this.origin,
-    FeedShortSurfaceBuilder? surfaces,
+    this._surfaces,
+    Future<bool> Function(Uri)? openExternal,
     bool? supported,
     ImageProvider Function(String id)? cover,
     ImageProvider Function(String id)? fallbackCover,
     this.capacity = 3,
-  }) : _surfaces = surfaces ?? _webSurface,
+  }) : _openExternal = openExternal ?? openVideoExternally,
        _supported =
            supported ??
            (!kIsWeb &&
@@ -557,7 +575,8 @@ class FeedShortPlayers extends ChangeNotifier {
   /// The site the players' page is served as: YouTube plays only for a page
   /// it can name. Null where none is configured; no Short plays then.
   final Uri? origin;
-  final FeedShortSurfaceBuilder _surfaces;
+  final FeedShortSurfaceBuilder? _surfaces;
+  final Future<bool> Function(Uri) _openExternal;
   final bool _supported;
 
   /// A Short's cover and the one that stands in for it.

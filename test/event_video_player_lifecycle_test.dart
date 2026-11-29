@@ -1,6 +1,7 @@
 import 'package:chessever2/screens/chessboard/video/video_player.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart';
 import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
+import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
@@ -343,6 +344,72 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets('only the visible Feed Short hands YouTube links off', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    final players = FeedShortPlayers(
+      origin: Uri.parse('https://embed.test.example.com'),
+      supported: true,
+      openExternal: (uri) async {
+        opened.add(uri);
+        return true;
+      },
+    );
+    addTearDown(players.dispose);
+    const current = 'abcdefghijk';
+    const next = 'lmnopqrstuv';
+    players.hold([current, next], current: current);
+    await _flushPlayer(tester);
+    final active = platform.controllers.first.navigation!.onNavigation!;
+    final preloaded = platform.controllers.last.navigation!.onNavigation!;
+    const watch = NavigationRequest(
+      url: 'https://www.youtube.com/watch?v=abcdefghijk',
+      isMainFrame: false,
+    );
+    const shorts = NavigationRequest(
+      url: 'https://www.youtube.com/shorts/abcdefghijk',
+      isMainFrame: true,
+    );
+    expect(await preloaded(watch), NavigationDecision.prevent);
+    expect(opened, isEmpty);
+    expect(
+      await active(
+        const NavigationRequest(
+          url: 'https://www.youtube.com/embed/abcdefghijk',
+          isMainFrame: false,
+        ),
+      ),
+      NavigationDecision.navigate,
+    );
+    expect(await active(watch), NavigationDecision.prevent);
+    expect(await active(shorts), NavigationDecision.prevent);
+    expect(
+      await active(
+        const NavigationRequest(
+          url: 'https://www.youtube.com/',
+          isMainFrame: false,
+        ),
+      ),
+      NavigationDecision.prevent,
+    );
+    final currentUrl = Uri.parse('https://www.youtube.com/shorts/$current');
+    expect(opened, [currentUrl, currentUrl, currentUrl]);
+    expect(
+      await active(
+        const NavigationRequest(
+          url: 'https://youtube.com.example.org/shorts/abcdefghijk',
+          isMainFrame: true,
+        ),
+      ),
+      NavigationDecision.prevent,
+    );
+    players.seen = false;
+    expect(await active(shorts), NavigationDecision.prevent);
+    expect(opened, [currentUrl, currentUrl, currentUrl]);
+    expect(platform.controllers.first.documents, hasLength(1));
+  });
 
   testWidgets(
     'YouTube watch links open externally without replacing the player',

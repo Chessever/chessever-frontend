@@ -11,6 +11,32 @@ import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'video_session.dart';
 import 'video_stream.dart';
 
+/// YouTube destinations opened by the provider's player controls.
+Uri? youtubeExternalLink(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      uri.scheme != 'https' ||
+      uri.userInfo.isNotEmpty ||
+      !const {
+        'youtube.com',
+        'www.youtube.com',
+        'm.youtube.com',
+        'youtu.be',
+      }.contains(uri.host)) {
+    return null;
+  }
+  return const {'', '/', '/watch'}.contains(uri.path) ||
+          uri.path.startsWith('/shorts/') ||
+          uri.path.startsWith('/@') ||
+          uri.path.startsWith('/channel/') ||
+          uri.host == 'youtu.be'
+      ? uri
+      : null;
+}
+
+Future<bool> openVideoExternally(Uri uri) =>
+    launchUrl(uri, mode: LaunchMode.externalApplication);
+
 /// The surrounding game scroll owns vertical drags by default. Horizontal
 /// drags stay in the player for seeking without switching the PageView's game.
 /// Unclaimed taps are forwarded to the WebView by the platform-view gesture
@@ -94,7 +120,7 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
     this.embedOrigin, {
     Future<bool> Function(Uri)? openExternal,
     this.onInlineTiming,
-  }) : _openExternal = openExternal ?? _launchExternal;
+  }) : _openExternal = openExternal ?? openVideoExternally;
   final Future<bool> Function(Uri) _openExternal;
   final void Function(
     double seconds,
@@ -104,8 +130,6 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
   )?
   onInlineTiming;
   bool? _inlinePlayback;
-  static Future<bool> _launchExternal(Uri uri) =>
-      launchUrl(uri, mode: LaunchMode.externalApplication);
   final Uri embedOrigin;
   final GlobalKey _viewKey = GlobalKey(debugLabel: 'event_video_native_view');
   WebViewController? _controller;
@@ -181,27 +205,11 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
     await controller.setNavigationDelegate(
       NavigationDelegate(
         onNavigationRequest: (request) async {
-          final uri = Uri.tryParse(request.url);
-          final youtubeLink =
-              uri != null &&
-              uri.scheme == 'https' &&
-              uri.userInfo.isEmpty &&
-              const {
-                'youtube.com',
-                'www.youtube.com',
-                'm.youtube.com',
-                'youtu.be',
-              }.contains(uri.host) &&
-              (uri.path == '/' ||
-                  uri.path.isEmpty ||
-                  uri.path == '/watch' ||
-                  uri.path.startsWith('/@') ||
-                  uri.path.startsWith('/channel/') ||
-                  uri.host == 'youtu.be');
+          final uri = youtubeExternalLink(request.url);
           // YouTube's logo opens a watch page, sometimes in a new frame.
           // Keep embed/API navigation inside the player, but hand these links
           // to the YouTube app (or browser) rather than swallowing the tap.
-          if (youtubeLink && _acceptsDocumentEvents) {
+          if (uri != null && _acceptsDocumentEvents) {
             try {
               if (await _openExternal(uri)) _session?.stopPlayback();
             } catch (_) {
