@@ -1241,8 +1241,8 @@ class _PositionGamesFooter extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             SizedBox(
-              width: 16.w,
-              height: 16.h,
+              width: 16.sp,
+              height: 16.sp,
               child: CircularProgressIndicator(
                 color: context.colors.textPrimaryMuted,
                 strokeWidth: 2,

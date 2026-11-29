@@ -100,8 +100,8 @@ class OnboardingPrimaryButton extends HookWidget {
           child: Center(
             child: isLoading
                 ? SizedBox(
-                    width: 24.w,
-                    height: 24.h,
+                    width: 24.sp,
+                    height: 24.sp,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       color: context.colors.textInverse,

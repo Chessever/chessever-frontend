@@ -1499,8 +1499,8 @@ class _GlobeVisual extends StatelessWidget {
       child: countryState.when(
         loading: () => Center(
           child: SizedBox(
-            width: 24.w,
-            height: 24.h,
+            width: 24.sp,
+            height: 24.sp,
             child: CircularProgressIndicator(
               strokeWidth: 2,
               color: context.textInk(0.6),
@@ -1541,8 +1541,8 @@ class _CountryCard extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             SizedBox(
-              width: 18.w,
-              height: 18.h,
+              width: 18.sp,
+              height: 18.sp,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: context.textInk(0.5),

@@ -173,8 +173,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                         child:
                             _isRetrying
                                 ? SizedBox(
-                                  width: 20.w,
-                                  height: 20.h,
+                                  width: 20.sp,
+                                  height: 20.sp,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
                                     color: context.colors.textPrimary.withValues(alpha: 0.8),

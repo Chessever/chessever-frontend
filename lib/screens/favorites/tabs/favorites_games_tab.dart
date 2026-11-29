@@ -1401,8 +1401,8 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
         child: Center(
           child: switch (entry.type) {
             _FavoritesFooterType.loading => SizedBox(
-              width: 24.w,
-              height: 24.h,
+              width: 24.sp,
+              height: 24.sp,
               child: CircularProgressIndicator(
                 color: context.colors.textPrimary,
                 strokeWidth: 2,
@@ -1458,8 +1458,8 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           SizedBox(
-            width: 48.w,
-            height: 48.h,
+            width: 48.sp,
+            height: 48.sp,
             child: CircularProgressIndicator(
               color: context.colors.textPrimary,
               strokeWidth: 2.5,

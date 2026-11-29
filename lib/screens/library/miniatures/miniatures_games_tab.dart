@@ -648,8 +648,8 @@ class _MiniaturesGamesTabState extends ConsumerState<MiniaturesGamesTab>
       // point the next page is asked for.
       final Widget? shown = switch (entry.type) {
         _MiniatureFooterType.loading => SizedBox(
-          width: 24.w,
-          height: 24.h,
+          width: 24.sp,
+          height: 24.sp,
           child: CircularProgressIndicator(
             color: context.colors.textPrimary,
             strokeWidth: 2,

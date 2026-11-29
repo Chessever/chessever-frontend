@@ -2485,8 +2485,8 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           SizedBox(
-            width: 18.w,
-            height: 18.h,
+            width: 18.sp,
+            height: 18.sp,
             child: CircularProgressIndicator(
               strokeWidth: 2,
               valueColor: AlwaysStoppedAnimation<Color>(

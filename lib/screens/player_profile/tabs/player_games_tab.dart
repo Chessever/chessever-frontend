@@ -1303,8 +1303,8 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
           mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              width: 16.w,
-              height: 16.h,
+              width: 16.sp,
+              height: 16.sp,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: context.colors.textPrimaryMuted,
@@ -1544,8 +1544,8 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           SizedBox(
-            width: 24.w,
-            height: 24.h,
+            width: 24.sp,
+            height: 24.sp,
             child: CircularProgressIndicator(
               strokeWidth: 2,
               color: context.colors.textPrimaryMuted,

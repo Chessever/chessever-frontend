@@ -14803,6 +14803,24 @@ class _PrincipalVariationListState
       hideTobyLines: !tobySelected,
     );
     if (!widget.showBothLines) return body;
+    Widget toby() => Consumer(
+      builder: (context, ref, _) =>
+          _buildStackedToby(context, ref, engineSettings),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Wide surfaces (tablets, an unfolded phone) read Both the way the
+        // desktop app and chessever.com do: Toby Predicts on the left,
+        // Stockfish on the right, halves split by a quiet rule.
+        if (constraints.maxWidth >= _bothSideBySideMinWidth) {
+          return _BothEnginesSplit(toby: toby(), stockfish: body);
+        }
+        return _stackedBoth(body, toby());
+      },
+    );
+  }
+
+  Widget _stackedBoth(Widget body, Widget toby) {
     return Column(
       key: const ValueKey('board-engine-stack'),
       mainAxisSize: MainAxisSize.min,
@@ -14815,7 +14833,7 @@ class _PrincipalVariationListState
         SizedBox(height: 4.h),
         Semantics(
           container: true, label: 'Toby lines',
-          child: Consumer(builder: (context, ref, _) => _buildStackedToby(context, ref, engineSettings)),
+          child: toby,
         ),
       ],
     );
@@ -18377,6 +18395,71 @@ class _NagChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The engine column's width from which Both splits side by side, as the
+/// desktop app's engine panel does (`dualAnalysisMinWidth`).
+const double _bothSideBySideMinWidth = 480;
+
+/// Both on a wide board: Toby Predicts left, Stockfish right, each half
+/// named once above its lines, one quiet rule between them.
+class _BothEnginesSplit extends StatelessWidget {
+  const _BothEnginesSplit({required this.toby, required this.stockfish});
+
+  final Widget toby;
+  final Widget stockfish;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget label(String text) => Padding(
+      padding: EdgeInsets.fromLTRB(12.sp, 2.h, 12.sp, 4.h),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTypography.textXsMedium.copyWith(
+          color: colors.textSecondary,
+        ),
+      ),
+    );
+    return Row(
+      key: const ValueKey('board-engine-split'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Semantics(
+            container: true,
+            label: 'Toby lines',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [label('Toby Predicts'), toby],
+            ),
+          ),
+        ),
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(color: colors.divider),
+              ),
+            ),
+            child: Semantics(
+              key: const ValueKey('board-stacked-stockfish-lines'),
+              container: true,
+              label: 'Stockfish lines',
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [label('Stockfish'), stockfish],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

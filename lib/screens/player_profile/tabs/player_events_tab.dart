@@ -409,8 +409,8 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           SizedBox(
-            width: 48.w,
-            height: 48.h,
+            width: 48.sp,
+            height: 48.sp,
             child: CircularProgressIndicator(
               color: context.colors.textPrimary,
               strokeWidth: 2.5,
@@ -885,8 +885,8 @@ class _EventsPaginationFooter extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             SizedBox(
-              width: 16.w,
-              height: 16.h,
+              width: 16.sp,
+              height: 16.sp,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
                 color: context.colors.textPrimaryMuted,

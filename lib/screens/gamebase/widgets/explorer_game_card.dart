@@ -555,8 +555,8 @@ class _ExplorerGamesStatusRow extends StatelessWidget {
         children: [
           if (isLoading) ...[
             SizedBox(
-              width: 14.w,
-              height: 14.h,
+              width: 14.sp,
+              height: 14.sp,
               child: CircularProgressIndicator(
                 color: context.colors.textPrimaryMuted,
                 strokeWidth: 2,

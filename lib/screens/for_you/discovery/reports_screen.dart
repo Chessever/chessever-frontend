@@ -474,8 +474,8 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
                     padding: EdgeInsets.symmetric(vertical: 24.h),
                     child: Center(
                       child: SizedBox(
-                        width: 24.w,
-                        height: 24.h,
+                        width: 24.sp,
+                        height: 24.sp,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
                           color: context.colors.textPrimary,

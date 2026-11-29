@@ -579,8 +579,8 @@ Widget _buildPlayerList(
             padding: EdgeInsets.symmetric(vertical: 20.sp),
             child: Center(
               child: SizedBox(
-                width: 24.w,
-                height: 24.h,
+                width: 24.sp,
+                height: 24.sp,
                 child: CircularProgressIndicator(
                   color: context.textInk(0.6),
                   strokeWidth: 2.5,

@@ -749,8 +749,8 @@ class _MiniaturePlayerScorecardScreenState
             padding: EdgeInsets.symmetric(vertical: 24.h),
             child: Center(
               child: SizedBox(
-                width: 24.w,
-                height: 24.h,
+                width: 24.sp,
+                height: 24.sp,
                 child: CircularProgressIndicator(
                   color: context.colors.textPrimary,
                   strokeWidth: 2,

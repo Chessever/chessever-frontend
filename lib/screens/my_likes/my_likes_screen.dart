@@ -911,8 +911,8 @@ class _MyLikesGamesPageState extends ConsumerState<MyLikesGamesPage>
   Widget _buildLoadingState() {
     return Center(
       child: SizedBox(
-        width: 40.w,
-        height: 40.h,
+        width: 40.sp,
+        height: 40.sp,
         child: CircularProgressIndicator(
           color: context.colors.textPrimary,
           strokeWidth: 2.5,
