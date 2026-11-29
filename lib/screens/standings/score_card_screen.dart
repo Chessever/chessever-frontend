@@ -915,13 +915,17 @@ class _ScoreCardPage extends HookConsumerWidget {
         calculatedScore += isCombined
             ? (isWhite ? whiteScore : blackScore)
             : (isWhite ? points.white : points.black);
-        standardScore += isWhite ? whiteScore : blackScore;
         pools.add(ratingPoolForGame(game));
         final opponentRating = _getPlayerRatingForSide(game, !isWhite);
-        if (opponentRating <= 0 || isArmageddonGame(game)) {
-          canCalculatePerformance = false;
+        // A forfeit is a point in the event and no game for the rating
+        // list: the performance is over the games that were played.
+        if (!isUnplayedGame(game)) {
+          standardScore += isWhite ? whiteScore : blackScore;
+          if (opponentRating <= 0 || isArmageddonGame(game)) {
+            canCalculatePerformance = false;
+          }
+          opponentRatings.add(opponentRating);
         }
-        opponentRatings.add(opponentRating);
         final pool = mixedFormats || hasArmageddon || isCombined
             ? formatForGame(game)
             : null;
@@ -1636,9 +1640,10 @@ class _ScoreCardPage extends HookConsumerWidget {
     final playerRating = _getPlayerRatingForSide(game, isWhite);
     final opponentRating = _getPlayerRatingForSide(game, !isWhite);
     final outcome = _shareOutcomeFor(game.gameStatus, isWhite);
+    final unplayed = isUnplayedGame(game);
     double? ratingChange;
     if (ratingPool != null &&
-        !game.isDoubleForfeit &&
+        !unplayed &&
         outcome != PlayerEventGameOutcome.other &&
         playerRating > 0 &&
         opponentRating > 0) {
@@ -1662,6 +1667,7 @@ class _ScoreCardPage extends HookConsumerWidget {
       rating: opponent.rating,
       ratingChange: ratingChange,
       ratingPool: ratingPool,
+      isUnplayed: unplayed,
       result: _getPlayerResult(game, isWhite),
       outcome: outcome,
       isWhite: isWhite,

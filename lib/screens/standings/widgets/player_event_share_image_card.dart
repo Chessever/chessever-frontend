@@ -25,6 +25,7 @@ class PlayerEventShareGameRow {
     required this.outcome,
     required this.isWhite,
     this.ratingPool,
+    this.isUnplayed = false,
   });
 
   final String? roundLabel;
@@ -37,6 +38,10 @@ class PlayerEventShareGameRow {
   final PlayerEventGameOutcome outcome;
   final bool isWhite;
   final String? ratingPool;
+
+  /// A forfeit or walkover: a result of the event with no rating change, as
+  /// distinct from a played game whose change is not known.
+  final bool isUnplayed;
 }
 
 /// A self-contained, brand-forward image of a player's tournament run, built to

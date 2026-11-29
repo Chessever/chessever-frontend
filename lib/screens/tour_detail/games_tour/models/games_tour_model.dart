@@ -109,6 +109,14 @@ class GamesTourModel {
   /// `90 min / 40 moves + 30 min + 30 sec / move`. Drives the FIDE 40-move
   /// bonus correction; see [secondaryTimePeriod].
   final String? timeControlText;
+
+  /// The FIDE list the game's own section declares (`tours.info.fideTC`).
+  /// Rating math reads it through `ratingPoolForGame`, never on its own.
+  final String? fideTimeControl;
+
+  /// The name of the game's section (`tours.name`), read with the two fields
+  /// above by `ratingPoolForGame`.
+  final String? sectionName;
   final int? avgElo; // New: average ELO of the tournament
   final bool isOnline;
 
@@ -152,6 +160,8 @@ class GamesTourModel {
     this.openingName,
     this.timeControl,
     this.timeControlText,
+    this.fideTimeControl,
+    this.sectionName,
     this.avgElo,
     this.isOnline = false,
     this.sourceGameId,
@@ -204,6 +214,8 @@ class GamesTourModel {
     String? openingName,
     String? timeControl,
     String? timeControlText,
+    String? fideTimeControl,
+    String? sectionName,
     int? avgElo,
     bool? isOnline,
     String? sourceGameId,
@@ -244,6 +256,8 @@ class GamesTourModel {
       openingName: openingName ?? this.openingName,
       timeControl: timeControl ?? this.timeControl,
       timeControlText: timeControlText ?? this.timeControlText,
+      fideTimeControl: fideTimeControl ?? this.fideTimeControl,
+      sectionName: sectionName ?? this.sectionName,
       avgElo: avgElo ?? this.avgElo,
       isOnline: isOnline ?? this.isOnline,
       sourceGameId: sourceGameId ?? this.sourceGameId,
@@ -421,6 +435,8 @@ class GamesTourModel {
         openingName: resolvedOpening,
         timeControl: game.timeControl,
         timeControlText: game.timeControlText,
+        fideTimeControl: game.fideTimeControl,
+        sectionName: game.sectionName,
         avgElo: game.avgElo,
         isOnline: game.lichessId?.isNotEmpty == true,
       );

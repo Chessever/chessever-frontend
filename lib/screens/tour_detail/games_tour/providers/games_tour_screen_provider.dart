@@ -264,7 +264,12 @@ class GamesTourScreenProvider
               prev.pgn != next.pgn ||
               prev.isPgnDeferred != next.isPgnDeferred ||
               prev.lastMove != next.lastMove ||
-              prev.status != next.status) {
+              prev.status != next.status ||
+              // What a game's rating list is read from. A list cached by an
+              // older build has no section label or name until this swap.
+              prev.timeControlText != next.timeControlText ||
+              prev.fideTimeControl != next.fideTimeControl ||
+              prev.sectionName != next.sectionName) {
             significantChange = true;
             break;
           }

@@ -53,6 +53,11 @@ String standingsGamesSignature(AsyncValue<List<Games>> gamesAsync) {
           game.status ?? '',
           game.boardNr ?? '',
           game.timeControl ?? '',
+          // The rating list is read from the section's clock, label and
+          // name too.
+          game.timeControlText ?? '',
+          game.fideTimeControl ?? '',
+          game.sectionName ?? '',
           playersSignature,
         ].join('|');
       })
@@ -174,6 +179,7 @@ Future<List<PlayerStandingModel>> buildStandingsFromData({
     var gamesPlayed = 0;
     var totalRatingDiff = 0.0;
     var ratedGames = 0;
+    var unplayedGames = 0;
     final ratingPools = <String>{};
 
     for (final gameRef in playerGames) {
@@ -195,6 +201,11 @@ Future<List<PlayerStandingModel>> buildStandingsFromData({
       calculatedScore += gameRef.isWhite ? points.white : points.black;
       ratingPools.add(ratingPoolForGame(gameRef.game));
       if (isArmageddonGame(gameRef.game)) continue;
+      // A forfeit scores in the event and is no game for the rating list.
+      if (isUnplayedGame(gameRef.game)) {
+        unplayedGames++;
+        continue;
+      }
 
       final playerRating =
           _getPlayerRating(
@@ -255,8 +266,8 @@ Future<List<PlayerStandingModel>> buildStandingsFromData({
     final int? finalRatingDiff =
         updatedPlayer.ratingDiff ??
         (ratedGames > 0 &&
-                ratedGames == gamesPlayed &&
-                ratedGames >= updatedPlayer.played &&
+                ratedGames + unplayedGames == gamesPlayed &&
+                ratedGames + unplayedGames >= updatedPlayer.played &&
                 ratingPools.length == 1
             ? totalRatingDiff.round()
             : null);

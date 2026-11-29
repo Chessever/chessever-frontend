@@ -30,6 +30,16 @@ class Games {
   /// `90 min / 40 moves + 30 min + 30 sec / move`. Needed to spot the FIDE
   /// 40-move bonus that broadcast relays credit late.
   final String? timeControlText;
+
+  /// The FIDE list the game's own section declares: `tours.info.fideTC`
+  /// (`fideTc` on older rows). `standard`, `rapid` or `blitz`. Read it with
+  /// `resolveTourFidePool`: Lichess pre-fills `standard`.
+  final String? fideTimeControl;
+
+  /// The name of the game's section (`tours.name`), which can tell a cloned
+  /// clock from the section's own. Kept apart from [tourName], which only
+  /// some lists load and show.
+  final String? sectionName;
   final int? avgElo; // From tours: average ELO of the tournament
   final String? tourName;
   final String? eventName;
@@ -64,6 +74,8 @@ class Games {
     this.openingName,
     this.timeControl,
     this.timeControlText,
+    this.fideTimeControl,
+    this.sectionName,
     this.avgElo,
     this.tourName,
     this.eventName,
@@ -99,6 +111,8 @@ class Games {
     String? openingName,
     String? timeControl,
     String? timeControlText,
+    String? fideTimeControl,
+    String? sectionName,
     int? avgElo,
     String? tourName,
     String? eventName,
@@ -133,6 +147,8 @@ class Games {
       openingName: openingName ?? this.openingName,
       timeControl: timeControl ?? this.timeControl,
       timeControlText: timeControlText ?? this.timeControlText,
+      fideTimeControl: fideTimeControl ?? this.fideTimeControl,
+      sectionName: sectionName ?? this.sectionName,
       avgElo: avgElo ?? this.avgElo,
       tourName: tourName ?? this.tourName,
       eventName: eventName ?? this.eventName,
@@ -143,11 +159,19 @@ class Games {
     );
   }
 
+  static String? _text(dynamic value) {
+    if (value is! String) return null;
+    final text = value.trim();
+    return text.isEmpty ? null : text;
+  }
+
   factory Games.fromJson(Map<String, dynamic> json) {
     try {
       // Extract data from nested tours.group_broadcasts join
       String? timeControl;
       String? timeControlText;
+      String? fideTimeControl;
+      String? sectionName;
       int? avgElo;
       String? tourName;
       String? eventName;
@@ -161,6 +185,10 @@ class Games {
         avgElo =
             tours['avg_elo'] != null ? (tours['avg_elo'] as num).toInt() : null;
         timeControlText = tours['tc'] as String?;
+        // Lichess writes `fideTC`; rows from before 2026 carry `fideTc`.
+        fideTimeControl =
+            _text(tours['fide_tc']) ?? _text(tours['fide_tc_legacy']);
+        sectionName = _text(tours['section_name']);
         final groupBroadcasts = tours['group_broadcasts'];
         if (groupBroadcasts is Map<String, dynamic>) {
           groupBroadcastId = groupBroadcasts['id'] as String?;
@@ -183,6 +211,8 @@ class Games {
       // Also check direct fields (for backwards compatibility)
       timeControl ??= json['time_control'] as String?;
       timeControlText ??= json['time_control_text'] as String?;
+      fideTimeControl ??= _text(json['fide_tc']);
+      sectionName ??= _text(json['section_name']);
       tourName ??= json['tour_name'] as String?;
       eventName ??= json['event_name'] as String?;
       groupBroadcastId ??= json['group_broadcast_id'] as String?;
@@ -245,6 +275,8 @@ class Games {
         openingName: json['opening_name'] as String?,
         timeControl: timeControl,
         timeControlText: timeControlText,
+        fideTimeControl: fideTimeControl,
+        sectionName: sectionName,
         avgElo: avgElo,
         tourName: tourName,
         eventName: eventName,
@@ -288,6 +320,8 @@ class Games {
       if (openingName != null) 'opening_name': openingName,
       if (timeControl != null) 'time_control': timeControl,
       if (timeControlText != null) 'time_control_text': timeControlText,
+      if (fideTimeControl != null) 'fide_tc': fideTimeControl,
+      if (sectionName != null) 'section_name': sectionName,
       if (tourName != null) 'tour_name': tourName,
       if (eventName != null) 'event_name': eventName,
       if (groupBroadcastId != null) 'group_broadcast_id': groupBroadcastId,

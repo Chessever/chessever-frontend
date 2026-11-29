@@ -561,6 +561,9 @@ const String _gameListColumnsWithoutPgn = '''
           tours!games_tour_id_fkey(
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(time_control)
           )
         ''';
@@ -631,6 +634,9 @@ const String _analyzedGameColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(name, time_control)
           )
         ''';

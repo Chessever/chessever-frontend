@@ -547,7 +547,8 @@ class TourInfo {
   factory TourInfo.fromJson(Map<String, dynamic> json) {
     return TourInfo(
       tc: _asText(json['tc']),
-      fideTc: _asText(json['fideTc']),
+      // Lichess writes `fideTC`; rows from before 2026 carry `fideTc`.
+      fideTc: _asText(json['fideTC']) ?? _asText(json['fideTc']),
       format: _asText(json['format']),
       players: _asText(json['players']),
       website: _asText(json['website']),

@@ -23,6 +23,7 @@ Map<String, dynamic> _row(int index) => {
   'tour_id': 'tour',
   'tour_slug': 'tour',
   'status': index == 0 ? '*' : '1-0',
+  'last_move': 'e7e5',
   'board_nr': index % 400,
   'players': [
     for (final name in ['White', 'Black'])
@@ -233,6 +234,32 @@ void main() {
       expect(tourIndexNeedsPgn(finished.copyWith(status: status)), isTrue);
     }
     expect(tourIndexNeedsPgn(Games.fromJson(_row(1))), isTrue);
+  });
+
+  test('a result with no move keeps its PGN: only it names a forfeit', () {
+    // [Termination "Unplayed"] is what tells a no-show from a board that
+    // was not relayed, and a no-show is not a rated game.
+    for (final lastMove in [null, '', ' ']) {
+      final noMove = Games.fromJson({..._row(2), 'last_move': lastMove});
+      expect(tourIndexNeedsPgn(noMove), isTrue, reason: '$lastMove');
+    }
+    expect(tourIndexNeedsPgn(Games.fromJson(_row(2))), isFalse);
+  });
+
+  test('a result after one move keeps its PGN too', () {
+    // It reads as a forfeit by position. The PGN confirms that, or shows a
+    // played game whose stored position stood still.
+    final onePly = Games.fromJson({
+      ..._row(2),
+      'last_move': 'e2e4',
+      'fen': 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+    });
+    expect(tourIndexNeedsPgn(onePly), isTrue);
+    final played = Games.fromJson({
+      ..._row(2),
+      'fen': 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
+    });
+    expect(tourIndexNeedsPgn(played), isFalse);
   });
 
   test('a failed snapshot cannot publish an incomplete tournament', () async {

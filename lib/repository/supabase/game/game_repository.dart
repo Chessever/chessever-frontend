@@ -132,6 +132,9 @@ const String _gameListSelectColumns = '''
           tours!games_tour_id_fkey(
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(time_control)
           )
         ''';
@@ -178,6 +181,9 @@ const String _feedCandidateSelectColumns = '''
           tours!games_tour_id_fkey(
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(time_control)
           )
         ''';
@@ -214,6 +220,9 @@ const String _gameListSelectColumnsInnerTc = '''
           tours!games_tour_id_fkey!inner(
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey!inner(time_control)
           )
         ''';
@@ -248,6 +257,9 @@ const String _gameListPreviewSelectColumns = '''
           tours!games_tour_id_fkey(
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(time_control)
           )
         ''';
@@ -281,6 +293,9 @@ const String _gameListPreviewSelectColumnsInnerTc = '''
           tours!games_tour_id_fkey!inner(
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey!inner(time_control)
           )
         ''';
@@ -349,6 +364,9 @@ const String _smartEventDaySelectColumns = '''
             name,
             avg_elo,
             tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
             group_broadcasts!tours_group_broadcast_id_fkey(
               id,
               name,
@@ -3579,6 +3597,17 @@ Iterable<List<T>> _chunks<T>(List<T> items, int size) sync* {
 @visibleForTesting
 bool tourIndexNeedsPgn(Games game) {
   if (!const {'1-0', '0-1', '1/2-1/2'}.contains(game.status?.trim())) {
+    return true;
+  }
+  // A result with no move is a forfeit or a board that was not relayed.
+  // Only its PGN tells them apart ([Termination "Unplayed"]), and a forfeit
+  // must not be rated.
+  if (game.lastMove?.trim().isEmpty ?? true) return true;
+  // A result with Black to move on move 1 reads as a forfeit after White's
+  // first move. Its PGN confirms it, or shows a game that was played while
+  // the stored position stood still.
+  final fen = game.fen?.trim().split(RegExp(r'\s+'));
+  if (fen != null && fen.length >= 6 && fen[1] == 'b' && fen[5] == '1') {
     return true;
   }
   final players = game.players;

@@ -112,6 +112,12 @@ bool _hasSameListInputs(Games a, Games b) {
       a.fen == b.fen &&
       a.isPgnDeferred == b.isPgnDeferred &&
       (identical(a.pgn, b.pgn) || a.pgn == b.pgn) &&
+      // What a game's rating list is read from. A list cached by an older
+      // build has no section label or name until the network row replaces it.
+      a.timeControl == b.timeControl &&
+      a.timeControlText == b.timeControlText &&
+      a.fideTimeControl == b.fideTimeControl &&
+      a.sectionName == b.sectionName &&
       haveSameRawGamePriorityInputs(a, b);
 }
 

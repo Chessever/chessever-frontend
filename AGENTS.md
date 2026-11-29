@@ -425,6 +425,104 @@ delay was not the cause.
   rewrite `tours.info.tc` into a form the parser declines, e.g.
   `Rounds 1-11: … | Playoff: 15+10 …`, since a `|` or `Round N-M` is rejected.
 
+## Rating changes: the section decides the list, never the event label alone
+
+The scorecard, the standings fallback and the team average all need the FIDE
+list a game belongs to (`standard`, `rapid`, `blitz`): it picks the K-factor
+and the rating. `ratingPoolForGame`
+(`lib/screens/standings/utils/fide_rating_change.dart`) decides it for a game
+and `teamRatingPool` for a team; both end in `resolveTourFidePool`
+(`lib/utils/fide_time_control_pool.dart`). Nothing else may decide it.
+
+**What broke (2026-11-29).** Croatian Team Championship 2026, IM Atilla Kuru
+(2523 classical, K 10; 2201 rapid, K 40): the card showed **+11 where FIDE,
+Lichess and chess-results have -3**. The event row said `rapid` for a
+classical event, a forfeit was rated, and both were multiplied by K 40.
+
+- **Order.** The round's name, the game's own `[TimeControl]` tag, the
+  stage's name, then the game's section: its clock (`tours.info.tc`), then
+  `tours.info.fideTC` when it says rapid or blitz, and only then
+  `group_broadcasts.time_control`.
+- **`fideTC: standard` is not a statement.** Lichess pre-fills it, so 300+
+  rapid and blitz sections carry it. It never outranks a fast clock, and
+  never the event label by itself. Read both spellings (`fideTC`, older
+  `fideTc`): `Games.fideTimeControl`.
+- **The event label is one value for every section**, written by the data
+  hub as the slowest section, from a reader that takes the `40` of
+  `90/40 + 30 min` for minutes. It stays what `Games.timeControl` means,
+  because filters, cards, likes and Toby match the server on it. Never use it
+  alone for rating math.
+- **The clock reader answers or declines.** `fidePoolFromTimeControlText`
+  returns null for several controls in one text, for a number it cannot
+  place, and for ten minutes with no increment. The tables in
+  `test/utils/fide_time_control_pool_test.dart` are production strings, plus
+  one list of shapes it must decline; a new shape goes in there first, and
+  the whole of `tours.info.tc` is cheap to run through it (the file is pure
+  Dart).
+- **A cloned section keeps the other section's clock.** When a section's
+  name spells out one list that its clock contradicts, the name is read
+  instead (`Games.sectionName`), provided the word stands in the section's
+  own part of the name, after a `|` or `:` (`... | Standard`,
+  `...: Super Rapidplay`, `World Rapid & Blitz | Blitz`), or a rapid/blitz
+  `fideTC` says the same. A rapid/blitz `fideTC` on the clock's side keeps
+  the clock. Eight of the 1,820 production sections whose name spells a
+  list: Biel 2026 Triathlon and London Chess Classic 2026 among them. A list
+  in the event's part of the name is not read against a clock ("Blitz Fuel
+  Invitational | GM-A" is classical), and the event label never decides
+  between a name and a clock: the data hub rewrites it, and London's read
+  both `standard` and `rapid` within an hour.
+- **With no clock to read, the name comes before the event label**: the
+  section's own part first, then a rapid/blitz `fideTC`, then a list
+  anywhere in the name ("... Open Rapid FIDE Rated ... 2026", "Rapidas").
+  About thirty production sections with games were on the wrong list by the
+  label alone.
+- **A PGN tag under 300 is usually minutes** (`90+30`, `10+5`); 180 and 240
+  are seconds; 60 and 120 are both and are left to the section, as are a
+  lone number under 60 (an increment that lost its base) and ten minutes
+  flat (rapid or blitz as the section has it, never classical). Read as
+  seconds, `90+30` made every classical row that carries PGN rapid.
+- **A game Black never moved in is not rated** (`isUnplayedGame`). It scores
+  in the event and stays out of the rating change and the performance. With
+  a move on the board it is read from the position: a result with Black to
+  move on move 1. With no move, only the PGN tells a no-show
+  (`[Termination "Unplayed"]`, or chess.com's `timeout` with no movetext)
+  from a board that was not relayed. The tournament list therefore loads the
+  PGN of both kinds of row (`tourIndexNeedsPgn`), which also shows a played
+  game whose stored position never left move 1. `Time forfeit` is a loss on
+  the clock, and a game both sides moved in is rated whatever its
+  termination says.
+- **A row can outlive its position.** The list patches the result into a row
+  it loaded live and keeps that row's position and PGN, so a row whose PGN is
+  still open (`[Result "*"]`) is never read as a forfeit.
+- **Only broadcast rows describe a section.** An imported PGN keeps its own
+  header in `timeControlText`, in seconds.
+- **The section fields are not part of `GamesTourModel ==`.** The board
+  keeps whichever of two equal rows it holds, and a Today preview row has no
+  section fields. Three checks over the list's rows name them instead: the
+  screen's change check (`games_tour_screen_provider.dart`), Combined's
+  `_hasSameListInputs`, and `standingsGamesSignature`. A fourth check over
+  the same rows needs them too, or a list cached by an older build keeps its
+  old answer for a visit.
+- The fixture is in `test/standings/fide_rating_change_test.dart`: nine
+  games, rows -3.71, none, -3.51, +0.04, +0.88, 0, +1.73, -3.80, +5.62,
+  total -3.
+- **Known limits.** `get_for_you_top_games` rows and the row the board
+  hydrates (`getGameWithPGN`) carry no section fields, so a card that falls
+  back to them rates with the event label, or with none. A section whose own
+  text is simply wrong and whose name says nothing (ten-minute games under
+  `45 min + 30 sec`) follows its text, and one cloned with its clock,
+  `fideTC` and PGN tag together (Bangkok Summer Open 2026 | Rapid, played at
+  10+2 under `3+2`) follows them. A walkover with no move and no
+  `Termination` is rated, and the Combined and mixed-format totals still
+  leave every no-move result out (`isScorecardRatedGame`) while the rows of a
+  single-format card rate it.
+- **Not ported.** Desktop (`lib/desktop/widgets/player_score_card_view.dart`,
+  one list for the whole card from the first game) and the chessever.com
+  round overlay (`RoundScreen.tsx`, `tour.timeControl`) still read the event
+  label, and old phone builds do too. They are right only once the data hub
+  (`chessever_data_hub_monorepo/models/group_broadcast.py`) stops misreading
+  the clock and the stored labels are corrected.
+
 ## Combined categories: three copies, one rule
 
 Combined (every category of an event in one Games list) lives in three repos:

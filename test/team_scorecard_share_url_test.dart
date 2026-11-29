@@ -75,6 +75,51 @@ void main() {
     });
   });
 
+  group('teamRatingPool', () {
+    test('a classical section under an event labelled rapid', () {
+      // Croatian Team Championship 2026: the average was taken from rapid
+      // ratings (Kuru 2201 for 2523).
+      expect(
+        teamRatingPool(
+          declared: 'standard',
+          clockText: '90/40 + 30 min + 30 sec/move',
+          eventTimeControl: 'rapid',
+        ),
+        'standard',
+      );
+    });
+
+    test('a rapid section of a classical festival', () {
+      expect(
+        teamRatingPool(
+          declared: 'rapid',
+          clockText: '15 min + 10 sec / move',
+          eventTimeControl: 'standard',
+        ),
+        'rapid',
+      );
+    });
+
+    test('a section cloned with the wrong clock goes by its name', () {
+      expect(
+        teamRatingPool(
+          declared: 'standard',
+          clockText: '10 minutes + 5 seconds increment per move',
+          eventTimeControl: 'standard',
+          sectionName: 'Team Triathlon 2026 | Standard',
+        ),
+        'standard',
+      );
+    });
+
+    test('with no section loaded, the event label as before', () {
+      expect(teamRatingPool(eventTimeControl: 'rapid'), 'rapid');
+      expect(teamRatingPool(eventTimeControl: '3+2 Blitz'), 'blitz');
+      expect(teamRatingPool(eventTimeControl: null), 'standard');
+      expect(teamRatingPool(eventTimeControl: ' '), 'standard');
+    });
+  });
+
   group('team average Elo', () {
     test('averages positive standings ratings and ignores zeros', () {
       const team = TeamStandingModel(

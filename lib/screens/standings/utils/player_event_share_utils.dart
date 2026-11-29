@@ -17,17 +17,21 @@ int? resolvePlayerEventRatingDiff({
   if (preferSource) return fallbackRatingDiff;
   final pools = <String>{};
   var finishedGames = 0;
+  var ratedGames = 0;
   var total = 0.0;
   for (final row in rows) {
     if (row.outcome == PlayerEventGameOutcome.other) continue;
     finishedGames++;
+    // A forfeit is complete as it stands: it has no change to wait for.
+    if (row.isUnplayed) continue;
     pools.add(row.ratingPool ?? 'standard');
     if (pools.length > 1) return fallbackRatingDiff;
     final change = row.ratingChange;
     if (change == null) return fallbackRatingDiff;
+    ratedGames++;
     total += change;
   }
-  if (finishedGames == 0 || finishedGames < sourcePlayed) {
+  if (ratedGames == 0 || finishedGames < sourcePlayed) {
     return fallbackRatingDiff;
   }
   // Round once after summing: rounding each row can change the event total.

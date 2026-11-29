@@ -378,4 +378,116 @@ void main() {
       }
     },
   );
+
+  test(
+    'a classical section under an event labelled rapid: K 10 and no rated forfeit',
+    () async {
+      // Croatian Team Championship 2026, IM Atilla Kuru: 2523 classical with
+      // K 10, 2201 rapid with K 40. The event row said rapid, so nine games
+      // at K 40 gave +11. FIDE, Lichess and chess-results have -3.
+      final kOfEachList = SupabaseClient(
+        'https://example.test',
+        'placeholder',
+        httpClient: MockClient(
+          (request) async => http.Response(
+            jsonEncode([
+              {'fideid': 1, 'k': 10, 'rapid_k': 40, 'blitz_k': 20},
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
+      );
+      GamesTourModel round(
+        int n,
+        int opponentRating,
+        GameStatus result, {
+        required bool white,
+        String fen = '8/8/8/4k3/8/4K3/8/8 w - - 0 60',
+        String lastMove = 'e2e4',
+      }) {
+        final player = _player(1, rating: 2523);
+        final opponent = _player(n + 1, rating: opponentRating);
+        return _game(
+          'r$n',
+          white ? 1 : n + 1,
+          white ? n + 1 : 1,
+          result: result,
+          round: 'round-$n',
+          tc: 'rapid',
+        ).copyWith(
+          whitePlayer: white ? player : opponent,
+          blackPlayer: white ? opponent : player,
+          timeControlText: '90/40 + 30 min + 30 sec/move',
+          fideTimeControl: 'standard',
+          fen: fen,
+          lastMove: lastMove,
+        );
+      }
+
+      final games = [
+        round(1, 2615, GameStatus.whiteWins, white: false),
+        // 1. d4 and Black never came: a point, not a rated game.
+        round(
+          2,
+          2550,
+          GameStatus.whiteWins,
+          white: true,
+          fen: 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1',
+          lastMove: 'd2d4',
+        ),
+        round(3, 2630, GameStatus.whiteWins, white: false),
+        round(4, 2526, GameStatus.draw, white: false),
+        round(5, 2585, GameStatus.draw, white: true),
+        round(6, 2523, GameStatus.draw, white: false),
+        round(7, 2648, GameStatus.draw, white: true),
+        round(8, 2608, GameStatus.whiteWins, white: false),
+        round(9, 2566, GameStatus.whiteWins, white: true),
+      ];
+      final rows = await buildStandingsFromData(
+        supabase: kOfEachList,
+        tournamentPlayers: [],
+        gamesTourModels: games,
+      );
+      final kuru = rows.singleWhere((p) => p.fideId == 1);
+      expect(kuru.matchScore, '4 / 9');
+      expect(kuru.scoreChange, -3);
+      await kOfEachList.dispose();
+    },
+  );
+
+  test('the standings signature follows the section clock and label', () {
+    Map<String, dynamic> row({String? tc, String? fideTc, String? name}) => {
+      'id': 'g',
+      'round_id': 'r',
+      'round_slug': 'r',
+      'tour_id': 'tour',
+      'tour_slug': 'tour',
+      'status': '1-0',
+      'tours': {
+        'tc': tc,
+        'fide_tc': fideTc,
+        'section_name': name,
+        'group_broadcasts': {'time_control': 'rapid'},
+      },
+      'players': [
+        {'name': 'Player 1', 'rating': 2400},
+        {'name': 'Player 2', 'rating': 2400},
+      ],
+    };
+    String signature(Map<String, dynamic> json) =>
+        standingsGamesSignature(AsyncValue.data([Games.fromJson(json)]));
+    // The disk cache has neither; the network row that replaces it does, and
+    // the rating list read from them can differ.
+    expect(
+      signature(row(tc: '90/40 + 30 min + 30 sec/move')),
+      isNot(signature(row())),
+    );
+    expect(signature(row(fideTc: 'blitz')), isNot(signature(row())));
+    expect(
+      signature(row(name: 'Festival | Standard')),
+      isNot(signature(row())),
+    );
+  });
 }
