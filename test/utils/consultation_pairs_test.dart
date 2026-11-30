@@ -183,6 +183,44 @@ void main() {
         ConsultationPairMember.tryParse({'name': 'X', 'fideId': 2.0})!.fideId,
         2,
       );
+    });
+
+    // The same cases as the web (`fideIdOf`) and desktop (`_positiveInt`)
+    // copies: a numeric string is digits only, and every id is a positive
+    // safe integer (at most 2^53 - 1), so all three apps agree on who has a
+    // profile.
+    test('a FIDE id is read exactly as the web and desktop copies read it', () {
+      int? fideIdOf(Object? value) => ConsultationPairMember.tryParse({
+        'name': 'A B',
+        'fideId': value,
+      })!.fideId;
+
+      for (final value in <Object?>[
+        '4e5',
+        '12.0',
+        '+5',
+        '-5',
+        '0x10',
+        '1 2',
+        '0',
+        1e20,
+        9007199254740992,
+        '9007199254740992',
+        '99999999999999999999',
+        double.nan,
+        double.infinity,
+      ]) {
+        expect(fideIdOf(value), isNull, reason: '$value');
+      }
+      expect(fideIdOf(' 401307 '), 401307);
+      expect(fideIdOf('0401307'), 401307);
+      expect(fideIdOf(401307), 401307);
+      expect(fideIdOf(12.0), 12);
+      expect(fideIdOf(9007199254740991), 9007199254740991);
+      expect(fideIdOf('9007199254740991'), 9007199254740991);
+    });
+
+    test('other member fields are normalised or dropped', () {
       expect(
         ConsultationPairMember.tryParse({'name': 'X', 'title': '  '})!.title,
         isNull,

@@ -71,9 +71,10 @@ class ConsultationPairRegistry extends ChangeNotifier {
     return null;
   }
 
-  /// Whether [sideName] is a pair side in any recorded tour. Used only to
-  /// skip by-name player lookups (a pair string names no single player);
-  /// false for every name while no tour with pairs has been read.
+  /// Whether [sideName] is a pair side in any recorded tour: a cheap
+  /// pre-check only, false for every name while no tour with pairs has been
+  /// read. It is not tour-scoped, so never gate a behaviour on it alone;
+  /// follow it with [lookup] or [lookupInTours] for the side's own tour.
   bool isPairSide(String? sideName) {
     if (_sideKeys.isEmpty || sideName == null) return false;
     return _sideKeys.contains(consultationSideKey(sideName));
@@ -115,6 +116,12 @@ final consultationPairsRevisionProvider = Provider<int>((ref) {
 /// the registry's entry for [tourId]. Null for every 1v1 side.
 ConsultationPair? resolveConsultationPair(PlayerCard card, String? tourId) =>
     card.pair ?? ConsultationPairRegistry.instance.lookup(tourId, card.name);
+
+/// The pair short label ("Sarin & Ilfeld") of [sideName] in [tourId]'s
+/// `info.consultationPairs`, or null for a side that is not a pair there.
+/// For slots that name a side by surname and know the side's tour.
+String? consultationPairShortLabel(String? tourId, String? sideName) =>
+    ConsultationPairRegistry.instance.lookup(tourId, sideName)?.shortLabel;
 
 /// [resolveConsultationPair] for a widget, rebuilt when the tour's pairs
 /// arrive after the widget first painted.

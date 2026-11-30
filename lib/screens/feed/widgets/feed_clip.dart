@@ -51,6 +51,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -1900,8 +1901,15 @@ class _FeedClipState extends ConsumerState<FeedClip>
     final colors = context.colors;
     switch (signal.kind) {
       case FeedSignalKind.favorite:
-        final name = signal.name?.trim() ?? '';
-        if (name.isEmpty) return null;
+        final raw = signal.name?.trim() ?? '';
+        if (raw.isEmpty) return null;
+        // A pair side of this game's tour (`tours.info.consultationPairs`)
+        // reads "GM Nihal Sarin & Etan Ilfeld", "Sarin & Ilfeld" compact.
+        final pair = ConsultationPairRegistry.instance.lookup(
+          _game.tourId,
+          raw,
+        );
+        final name = pair?.fullLabel ?? raw;
         final heart = FeedHeaderPiece.glyph(
           FeedGlyph(
             FeedGlyphs.heartFilled,
@@ -1927,7 +1935,7 @@ class _FeedClipState extends ConsumerState<FeedClip>
             heart,
             const FeedHeaderPiece.gap(5),
             FeedHeaderPiece.text(
-              feedSurname(name),
+              pair?.shortLabel ?? feedSurname(raw),
               tone: FeedHeaderTone.strong,
             ),
           ],
@@ -1935,9 +1943,14 @@ class _FeedClipState extends ConsumerState<FeedClip>
           semanticsLabel: 'Your favorite $name',
         );
       case FeedSignalKind.streak:
-        final name = signal.name?.trim() ?? '';
+        final raw = signal.name?.trim() ?? '';
         final count = signal.count ?? 0;
-        if (name.isEmpty || count <= 0) return null;
+        if (raw.isEmpty || count <= 0) return null;
+        final pair = ConsultationPairRegistry.instance.lookup(
+          _game.tourId,
+          raw,
+        );
+        final name = pair?.fullLabel ?? raw;
         final flame = FeedHeaderPiece.glyph(
           PixelFlame(streak: count, size: 14),
           width: 9,
@@ -1958,7 +1971,7 @@ class _FeedClipState extends ConsumerState<FeedClip>
             flame,
             const FeedHeaderPiece.gap(6),
             FeedHeaderPiece.text(
-              feedSurname(name),
+              pair?.shortLabel ?? feedSurname(raw),
               tone: FeedHeaderTone.strong,
             ),
             run,

@@ -712,15 +712,32 @@ playing one board together. The feed gives one string per side
   name does today. Profiles are per member, by that member's FIDE id: the
   name long-press menu and the scorecard's profile buttons. A member without a
   FIDE id gets no profile action.
-- **No by-name lookups for a pair side**: `backfilledStandingPlayerProvider`
-  and the name sources of `allRatingsProvider`/`unifiedRatingProvider` skip a
-  registered pair side (`ConsultationPairRegistry.isPairSide`).
+- **No by-name lookups for a pair side**, gated on the side's OWN tour: the
+  scorecard resolves the pair for its tour (`_scorecardConsultationPair`),
+  then skips `backfilledStandingPlayerProvider`
+  (`watchBackfilledStandingPlayer`) and asks `allRatingsProvider` with
+  `searchByName: false`. The providers themselves read no registry, so the
+  same string in a tour without pairs is looked up exactly as before.
+  `ConsultationPairRegistry.isPairSide` is not tour-scoped: a pre-check only,
+  never a gate on its own.
 - **Ratings:** the side's own rating shows where a side rating shows today.
   Never invent a pair rating from member ratings.
-- **Not paired yet (by design, cheap first pass):** For You / Feed cards of a
-  pair tour that was never opened (its tour row was not parsed), Feed signal
-  headers (`feedSurname`), My Space tile surnames (`spaceSurname`), streak
-  surnames. They show the raw side string, as before.
+- **Surname slots that know the game's tour** read the pair short label
+  ("Sarin & Ilfeld"): the game chip and game pin title, the Feed hub caption
+  (`hubFeedCaption`), the Feed result line (`feedResultDetail`), the Feed
+  favourite/streak signal header (full label roomy, short label compact) and
+  the streak game pin title.
+- **Known gaps (contract not met yet):** these run the side string through a
+  last-word surname helper, so a pair side shows only the partner's last
+  word, with the feed's spelling ("IIfeld"), and the pro is hidden:
+  - any surface above for a tour this app has not parsed yet (the registry
+    is filled only by `Tour.fromJson`), e.g. For You / Feed cards of a pair
+    tour that was never opened;
+  - a pair side pinned as a PLAYER (`spaceSurname` in the My Space player
+    strip and Search recents `SearchRecentTile`): a player pin carries no
+    tour id.
+  The My Space streak tile (`space_tile_content._surname`) keeps the stored
+  name whole; a pair side has no FIDE id, so it has no streak row.
 
 Copies of one rule: here `lib/utils/consultation_pairs.dart` (+ tests
 `test/utils/consultation_pairs_test.dart`,

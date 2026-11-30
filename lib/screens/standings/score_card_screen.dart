@@ -503,11 +503,24 @@ class _ScoreCardPage extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedPlayer = this.player;
+    final gamesContext = ref.watch(scoreCardGamesContextProvider);
+    final String? contextTourId =
+        gamesContext != null && gamesContext.isNotEmpty
+        ? gamesContext.first.tourId
+        : null;
+    final contextEvent = contextTourId?.trim();
+    // A pair side (`tours.info.consultationPairs`): every member is shown,
+    // and each opens by their own FIDE id. Null for every 1v1 player.
+    final pair = _scorecardConsultationPair(ref, selectedPlayer.name, [
+      contextEvent,
+    ]);
 
-    final backfilledPlayerAsync = ref.watch(
-      backfilledStandingPlayerProvider(selectedPlayer),
+    // A pair side of this tour is never backfilled or rated by its name.
+    final player = watchBackfilledStandingPlayer(
+      ref,
+      selectedPlayer,
+      pair: pair,
     );
-    final player = backfilledPlayerAsync.valueOrNull ?? selectedPlayer;
 
     // FIDE per-time-control rating + K-factor for the selected player.
     // Used to drive correct Elo change calculations: a 2410 standard player
@@ -515,13 +528,16 @@ class _ScoreCardPage extends HookConsumerWidget {
     // so we must match the K to the event's time control, not guess.
     final playerRatingsAsync = ref.watch(
       allRatingsProvider(
-        AllRatingsRequest(fideId: player.fideId, playerName: player.name),
+        AllRatingsRequest(
+          fideId: player.fideId,
+          playerName: player.name,
+          searchByName: pair == null,
+        ),
       ),
     );
     final playerRatings = playerRatingsAsync.valueOrNull;
 
     final selectedBroadcast = ref.watch(selectedBroadcastModelProvider);
-    final gamesContext = ref.watch(scoreCardGamesContextProvider);
     final explicitEventContext = ref.watch(scoreCardHasEventContextProvider);
     final profileDataSource = ref.watch(
       scoreCardPlayerProfileDataSourceProvider,
@@ -535,16 +551,6 @@ class _ScoreCardPage extends HookConsumerWidget {
     // - explicitEventContext: set by navigation source (ChessBoard player tap with filtered games)
     final bool hasEventContext =
         selectedBroadcast != null || explicitEventContext;
-    final String? contextTourId =
-        gamesContext != null && gamesContext.isNotEmpty
-        ? gamesContext.first.tourId
-        : null;
-    final contextEvent = contextTourId?.trim();
-    // A pair side (`tours.info.consultationPairs`): every member is shown,
-    // and each opens by their own FIDE id. Null for every 1v1 player.
-    final pair = _scorecardConsultationPair(ref, selectedPlayer.name, [
-      contextEvent,
-    ]);
     final playerGamebaseId = player.gamebasePlayerId?.trim();
     // Always prefer explicit game context tourId when present.
     // This avoids stale selectedBroadcast races causing false empty state.
@@ -1167,6 +1173,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                                         label: 'Classical',
                                         playerName: player.name,
                                         fideId: player.fideId,
+                                        searchByName: pair == null,
                                         timeControlType: "standard",
                                         assetPath: PngAsset.classicalIcon,
                                         eventFormat:
@@ -1181,6 +1188,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                                         label: 'Rapid',
                                         playerName: player.name,
                                         fideId: player.fideId,
+                                        searchByName: pair == null,
                                         timeControlType: "rapid",
                                         assetPath: PngAsset.rapidIcon,
                                         eventFormat: eventFormatPool == 'rapid',
@@ -1194,6 +1202,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                                         label: 'Blitz',
                                         playerName: player.name,
                                         fideId: player.fideId,
+                                        searchByName: pair == null,
                                         timeControlType: "blitz",
                                         assetPath: PngAsset.blitzIcon,
                                         eventFormat: eventFormatPool == 'blitz',
@@ -2278,11 +2287,13 @@ class _SliverScoreboardAppBarState
   /// screen.
   bool _storedFavorite() {
     final selectedPlayer = widget.player;
-    final player =
-        ref
-            .read(backfilledStandingPlayerProvider(selectedPlayer))
-            .valueOrNull ??
-        selectedPlayer;
+    // A pair side of this tour is never backfilled by its name.
+    final player = widget.consultationPair != null
+        ? selectedPlayer
+        : ref
+                  .read(backfilledStandingPlayerProvider(selectedPlayer))
+                  .valueOrNull ??
+              selectedPlayer;
     return ref
             .read(favoritePlayersProviderNew)
             .maybeWhen(
@@ -2327,9 +2338,11 @@ class _SliverScoreboardAppBarState
     }
 
     try {
-      final player = await ref.read(
-        backfilledStandingPlayerProvider(selectedPlayer).future,
-      );
+      final player = widget.consultationPair != null
+          ? selectedPlayer
+          : await ref.read(
+              backfilledStandingPlayerProvider(selectedPlayer).future,
+            );
 
       // Check if adding (not removing) and enforce limit
       final stored = ref
@@ -2396,10 +2409,11 @@ class _SliverScoreboardAppBarState
   @override
   Widget build(BuildContext context) {
     final selectedPlayer = widget.player;
-    final backfilledPlayerAsync = ref.watch(
-      backfilledStandingPlayerProvider(selectedPlayer),
+    final player = watchBackfilledStandingPlayer(
+      ref,
+      selectedPlayer,
+      pair: widget.consultationPair,
     );
-    final player = backfilledPlayerAsync.valueOrNull ?? selectedPlayer;
 
     final validCountryCode = ref
         .read(locationServiceProvider)
@@ -2611,7 +2625,12 @@ class ScorecardRatingDisplay extends ConsumerWidget {
     this.onTap,
     this.selected = false,
     this.eventFormat = false,
+    this.searchByName = true,
   });
+
+  /// False for a pair side (`tours.info.consultationPairs`): no rating source
+  /// searches by its name.
+  final bool searchByName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2621,6 +2640,7 @@ class ScorecardRatingDisplay extends ConsumerWidget {
     final ratingsRequest = AllRatingsRequest(
       fideId: fideId,
       playerName: playerName,
+      searchByName: searchByName,
     );
     final ratingsAsync = ref.watch(allRatingsProvider(ratingsRequest));
 
