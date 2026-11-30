@@ -530,3 +530,81 @@ when exactly one exists. Otherwise record it as a credit.
 - Per-collection copy and save rules.
 - The Feed worker (source not in reach). It gets `purchase_required` from gamebase
   and routes to the popup.
+
+## 8. Copy and save rules (addendum, 2026-12-01; Trello #1457 item 5)
+
+Today a collection's board has no save button (no like, no save to Library)
+and no Copy PGN (`allowGameExport: false` on phone, the same on desktop).
+Each collection may now choose who can **copy** its games (Copy PGN, share
+or export the PGN) and who can **save** them (like, save to Library).
+
+- **Storage.** gamebase `collection.metadata.copyRules`, written as
+  `{"copy": {"free": bool, "premium": bool, "buyers": bool}, "save": {...same}}`.
+  When it is missing, the defaults keep today's behaviour and let buyers keep
+  what they paid for:
+  - copy is `{free:false, premium:false, buyers:true}`;
+  - save is `{free:false, premium:false, buyers:true}`.
+- **Groups.** One viewer may be in several groups; any group that allows the
+  action allows it.
+  - A superadmin on the primary project, and the owning publisher, may always
+    do both.
+  - **buyers:** the viewer owns the collection (it is in their
+    `user_collection_ownership`).
+  - **premium:** the viewer has a Premium subscription. A rewarded session
+    counts as free here.
+  - **free:** every other signed-in reader who can read the collection.
+  - A reader who cannot read the games can never copy or save them.
+- **Wire.** The detail response always carries these fields, whether or not
+  `offers` is sent:
+  - `copyRules`: the rules with defaults filled in;
+  - `canCopy` and `canSave` for this viewer: true, false, or null when the
+    check was unavailable.
+  - Clients treat null or a missing field as false, which is today's behaviour.
+- **Console API.** `PATCH /api/superadmin/collections/:id` accepts `copyRules`,
+  which must be a whole object with both sub-objects and all six booleans.
+  Only superadmins may set it; publishers get 403 `forbidden_field`. Changes go
+  through the audit log. Superadmin summaries and details return `copyRules`.
+  Library publication never writes it.
+- **Console UI.** A "Copy and save" block in the book details, with two rows:
+  - Copy games
+  - Save to Library
+
+  Each row has three checkboxes: Free readers, Premium members, Buyers. Plain
+  labels, the console's own components, no chips. Buyers carries the hint
+  "Only for sold collections". Publishers see the rules as read-only text.
+- **Phone and desktop.** A board opened from a collection (games, stories,
+  Feed, editorial links) passes `canCopy` and `canSave`. The board
+  splits `allowGameExport` into `allowGameCopy` and `allowGameSave`. Both
+  default to `allowGameExport`, so every existing caller is unchanged. The
+  collection callers pass the server's answers. These are client affordances;
+  the server already decides who can read the PGN.
+
+## 9. Mac App Store sales (addendum, 2026-12-01)
+
+The Mac App Store edition sells through Apple IAP; Stripe is never shown there.
+It stays off until `mac_app_store` is added to `COLLECTION_SALES_CHANNELS` in
+both gamebase and the edge functions. Until then, paid books stay hidden in
+that edition, as in §2.2.
+
+- **Ladder.** `tierMacProductId(t) = "mac_" + tierProductId(t)`, from
+  `mac_col_0999` to `mac_col_39999`. `tierFromProductId` accepts an optional
+  `mac_` prefix in the edge-function copy. The gamebase copy stays as it is,
+  because gamebase always sends the `col_` id and the client maps it.
+- **Edge functions.** `status`, `intent`, `claim` and `reconcile` accept
+  channel `mac_app_store`:
+  - its product id is `mac_` plus the `col_` id;
+  - the RevenueCat entry's store must be `MAC_APP_STORE`;
+  - the ledger provider is `mac_app_store`.
+  - A new additive migration lets `collection_purchase_intents.channel` include
+    `mac_app_store`. The `revenuecat-webhook` branch also accepts `mac_` ladder
+    products.
+- **Desktop.** In the Mac App Store edition (`isMacAppStore`), the buy dialog is
+  the same frame without any Stripe or web mention.
+  - The price shown is the store's `priceString`.
+  - The purchase follows the phone's path: `status`, then `intent`, then the
+    purchase through `MacAppStoreBilling` (purchases_flutter, the MAS app key,
+    a permanent account), then the persisted pair, then `claim` with backoff,
+    then the celebration. Recovery at start uses the same guard as the phone.
+  - Map pending and already-purchased the same way the phone does.
+- **Scripts.** `create_asc_collection_iaps.py --app mas` (ASC app 6824524785,
+  `mac_` ids) and `create_revenuecat_collection_products.py --app mas`.
