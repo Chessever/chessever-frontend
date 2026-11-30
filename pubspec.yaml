@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 39.13.0+4005
+version: 39.13.1+4006
 environment:
   sdk: ^3.12.0
   flutter: '>=3.44.0'
@@ -129,7 +129,16 @@ dependencies:
   video_player: ^2.14.1
 
   chess: ^0.8.1
-  stockfish: ^1.8.1
+  # Stockfish 19: our fork of the package (ArjanAswal/Stockfish PR #60), pinned
+  # to a commit. Same Dart API as 1.8.1 (Stockfish 18). Go back to the pub.dev
+  # release once it ships Stockfish 19, and bump kBundledStockfishVersion
+  # (stockfish_version.dart) with any engine change. Stockfish 19 exits the
+  # process on a position it refuses, so every FEN goes through
+  # stockfishEngineFen (stockfish_fen_guard.dart) first.
+  stockfish:
+    git:
+      url: https://github.com/devberkay/Stockfish.git
+      ref: 4a2dc2a2384d93c251c108770a39a012a0b497e3
   ffi: ^2.1.4
   firebase_core: ^3.4.0
 

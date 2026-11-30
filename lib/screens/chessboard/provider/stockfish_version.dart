@@ -1,10 +1,10 @@
-/// The Stockfish version the bundled `stockfish` pub package embeds
-/// (`stockfish` 1.8.1 ships Stockfish 18). Used until the running engine
+/// The Stockfish version the bundled `stockfish` package embeds (our fork,
+/// `stockfish` 1.9.0, ships Stockfish 19). Used until the running engine
 /// reports its own version through UCI, and whenever it cannot (debug builds,
 /// where local Stockfish is deliberately off).
 ///
 /// Update this together with the `stockfish` dependency in `pubspec.yaml`.
-const String kBundledStockfishVersion = '18';
+const String kBundledStockfishVersion = '19';
 
 /// Reads the Stockfish version from one line of engine output.
 ///

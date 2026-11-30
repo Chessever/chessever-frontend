@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,5 +51,24 @@ void main() {
       expect(stockfishShortLabel(), 'SF $kBundledStockfishVersion');
       expect(stockfishShortLabel('  '), 'SF $kBundledStockfishVersion');
     });
+  });
+
+  test('the bundled version is the engine the stockfish package builds', () {
+    // The engine source the resolved `stockfish` package compiles for iOS and
+    // Android (Android's CMake reads the same ios/Stockfish/src tree).
+    final config =
+        jsonDecode(File('.dart_tool/package_config.json').readAsStringSync())
+            as Map<String, dynamic>;
+    final package = (config['packages'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((p) => p['name'] == 'stockfish');
+    final root = Uri.parse(package['rootUri'] as String);
+    final misc = File.fromUri(
+      root.resolve('ios/Stockfish/src/misc.cpp'),
+    ).readAsStringSync();
+    final version = RegExp(
+      r'constexpr std::string_view version = "([^"]+)";',
+    ).firstMatch(misc)!.group(1);
+    expect(version, kBundledStockfishVersion);
   });
 }

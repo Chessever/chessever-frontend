@@ -1771,11 +1771,12 @@ packages:
   stockfish:
     dependency: "direct main"
     description:
-      name: stockfish
-      sha256: b27956fa6c21f8637db62411c564d1ba1d0b0e9e27ee928f42a85367da891fa0
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.8.1"
+      path: "."
+      ref: "4a2dc2a2384d93c251c108770a39a012a0b497e3"
+      resolved-ref: "4a2dc2a2384d93c251c108770a39a012a0b497e3"
+      url: "https://github.com/devberkay/Stockfish.git"
+    source: git
+    version: "1.9.0"
   storage_client:
     dependency: transitive
     description:

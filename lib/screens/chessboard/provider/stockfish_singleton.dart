@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:stockfish/stockfish.dart';
 import 'package:dartchess/dartchess.dart' as chess;
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 
 /// Debug-only kill switch for the local Stockfish engine.
@@ -395,6 +396,21 @@ class StockfishSingleton {
     // Validate FEN string
     if (fen.isEmpty || fen.split(' ').length < 4) {
       throw ArgumentError('Invalid FEN string: $fen');
+    }
+
+    // A position the engine refuses would close the app (Stockfish 19 exits
+    // the process). Answer it as an engine that found no line: not cancelled,
+    // so nobody retries, and for the caller's own FEN.
+    if (stockfishEngineFen(fen) == null) {
+      debugPrint('🛑 STOCKFISH: Not evaluating a position it refuses: $fen');
+      return EnhancedCloudEval(
+        fen: fen,
+        knodes: 0,
+        depth: 0,
+        pvs: [Pv(moves: '', cp: 0)],
+        isCancelled: false,
+        requestedMultiPv: multiPV,
+      );
     }
 
     // DO NOT TOUCH (LLM/agent guardrail): intentional hot-restart protection.
@@ -1401,7 +1417,14 @@ class StockfishSingleton {
         // board path must re-pin the width every time it takes the engine.
         _engine!.stdin = 'setoption name MultiPV value $multiPV';
         _appliedMultiPv = multiPV;
-        _engine!.stdin = 'position fen $fen';
+        // The position as dartchess writes it back (see stockfishEngineFen),
+        // never the caller's raw string. evaluatePosition already refused
+        // the FENs this returns null for.
+        final engineFen = stockfishEngineFen(fen);
+        if (engineFen == null) {
+          throw StateError('Stockfish refuses this position: $fen');
+        }
+        _engine!.stdin = 'position fen $engineFen';
 
         final goCommand = stockfishGoCommand(
           depth: depth,
