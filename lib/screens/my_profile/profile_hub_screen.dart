@@ -12,6 +12,8 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/inbox/inbox_screen.dart';
 import 'package:chessever2/screens/inbox/inbox_unread_dot.dart';
+import 'package:chessever2/screens/learn/learn_gesture.dart';
+import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/streaks/widgets/wall_common.dart';
@@ -126,6 +128,14 @@ class ProfileHubScreen extends HookConsumerWidget {
         onTap: () => push(
           const FavoritesTabScreen(initialMode: FavoritesScreenMode.players),
         ),
+      ),
+      // What the app does that a reader can miss: swipes, holds and pages
+      // a few screens deep, each with a way straight there.
+      _HubRow(
+        key: const ValueKey('profile-learn'),
+        title: 'Learn',
+        mark: const LearnGestureMark(LearnGesture.tap),
+        onTap: () => LearnScreen.open(context),
       ),
     ];
 

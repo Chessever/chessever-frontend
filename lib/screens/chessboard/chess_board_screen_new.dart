@@ -93,6 +93,8 @@ import 'package:chessever2/screens/chessboard/widgets/save_analysis_sheet.dart';
 import 'package:chessever2/screens/chessboard/widgets/nag_display.dart';
 import 'package:chessever2/screens/chessboard/utils/chess_board_teaching_eligibility.dart';
 import 'package:chessever2/screens/chessboard/utils/board_feature_teaching_tracker.dart';
+import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
+import 'package:chessever2/widgets/glass_dialog_route.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_feature_teaching_host.dart';
 import 'package:chessever2/screens/group_event/providers/countryman_games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -1262,7 +1264,12 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// The last visible mainline position, used by collection readers.
   final void Function(String gameId, int moveIndex)? onStudyPositionChanged;
 
+  /// Set when Learn's "Show me" opened this board: the lesson it runs once
+  /// the board is ready, in place of the unprompted swipe/pinch teachings.
+  final BoardLearnRequest? learnDemo;
+
   const ChessBoardScreenNew({
+    this.learnDemo,
     this.swipeCoachingVisit,
     required this.currentIndex,
     required this.games,
@@ -1704,6 +1711,17 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
   Future<void> _checkAndShowWalkthrough(BuildContext context) async {
     if (_checkingWalkthrough || _didShowWalkthrough) return;
+    final learn = widget.learnDemo;
+    if (learn != null) {
+      // Learn's "Show me" takes the place of the unprompted lessons.
+      _didShowWalkthrough = true;
+      _walkthroughCheckPending = false;
+      if (!_learnDemoStarted) {
+        _learnDemoStarted = true;
+        unawaited(_runLearnDemo(learn));
+      }
+      return;
+    }
     final visit = widget.swipeCoachingVisit;
     if (visit?.eligible != true || visit?.active != true) {
       // Not a swipe-lesson visit: board open hands off to the once-only pinch
@@ -1825,6 +1843,110 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   //     },
   //   );
   // }
+
+  bool _learnDemoStarted = false;
+
+  bool _learnDemoReady() {
+    if (!mounted ||
+        _route?.isCurrent != true ||
+        _isRouteCovered ||
+        _isLifecycleBackgrounded ||
+        widget.games.isEmpty) {
+      return false;
+    }
+    final game = _resolveGameForIndex(_currentPageIndex);
+    return ref
+        .read(
+          chessBoardScreenProviderNew(_createParams(game, _currentPageIndex)),
+        )
+        .hasValue;
+  }
+
+  /// Learn's "Show me": waits for the visible game to load, then runs the
+  /// requested lesson once and names the gesture. The reader asked for it,
+  /// so none of the unprompted lessons' caps apply; it still buys those a
+  /// quiet week, as any shown lesson does.
+  Future<void> _runLearnDemo(BoardLearnRequest request) async {
+    for (var i = 0; i < 60 && !_learnDemoReady(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      if (!mounted) return;
+    }
+    if (!_learnDemoReady()) return;
+    // A beat on the settled board first, so the reader sees what moves.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!_learnDemoReady()) return;
+    unawaited(
+      ref.read(boardFeatureTeachingTrackerProvider).recordOtherTeaching(),
+    );
+    switch (request.demo) {
+      case BoardLearnDemo.explorer:
+        ref.read(boardLearnExplorerOrderProvider.notifier).state = (
+          gameId: _resolveGameForIndex(_currentPageIndex).gameId,
+          serial: DateTime.now().microsecondsSinceEpoch,
+        );
+      case BoardLearnDemo.swipeGames:
+        if (widget.games.map((g) => g.gameId).toSet().length > 1 &&
+            !_showTutorialOverlay) {
+          setState(() => _showTutorialOverlay = true);
+          void settle(AnimationStatus status) {
+            if (status != AnimationStatus.completed) return;
+            _swipeController.removeStatusListener(settle);
+            // The hand rests; the board goes back to the game it left.
+            if (_pageController.hasClients) {
+              _pageController.jumpToPage(_currentPageIndex);
+            }
+          }
+
+          _swipeController.addStatusListener(settle);
+          unawaited(_swipeController.forward(from: 0));
+        }
+      case BoardLearnDemo.pinch:
+        if (!_showPinchTutorial) {
+          _showPinchTutorial = true;
+          _insertPinchTutorialOverlay();
+        }
+      case BoardLearnDemo.like:
+        // Never teach a double-tap the game in front of the reader ignores.
+        if (_isLikeableGameSource(
+          _resolveGameForIndex(_currentPageIndex).source,
+        )) {
+          _showLearnLikeLesson();
+        }
+      case BoardLearnDemo.hint:
+        break;
+    }
+    final hint = request.hint;
+    if (hint != null && mounted) showAppSnack(context, hint);
+  }
+
+  /// The like lesson on demand: the same dialog the board shows unprompted.
+  void _showLearnLikeLesson() {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final tracker = ref.read(boardFeatureTeachingTrackerProvider);
+    late final GlassDialogRoute<void> route;
+    void close() {
+      if (!route.isActive) return;
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
+
+    route = GlassDialogRoute<void>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: (_) => BoardFeatureTeachingDialog(
+        feature: BoardTeachingFeature.like,
+        onDismiss: close,
+        onDontShowAgain: () {
+          unawaited(tracker.disable(BoardTeachingFeature.like));
+          close();
+        },
+      ),
+    );
+    unawaited(navigator.push(route));
+  }
 
   void _onWalkthroughFinished() {
     setState(() {
@@ -11779,6 +11901,25 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
 
   @override
   Widget build(BuildContext context) {
+    // Learn's "Show me" slides the notation over to the explorer, the way a
+    // left swipe does, on the game the reader is looking at.
+    ref.listen<BoardLearnExplorerOrder?>(boardLearnExplorerOrderProvider, (
+      previous,
+      next,
+    ) {
+      if (next == null ||
+          next.gameId != widget.gameId ||
+          !widget.isActivePage ||
+          !_pageController.hasClients ||
+          _currentPage == 1) {
+        return;
+      }
+      _pageController.animateToPage(
+        1,
+        duration: const Duration(milliseconds: 620),
+        curve: Curves.easeInOutCubic,
+      );
+    });
     if (widget.syncWithGamebaseToggle) {
       ref.listen<int>(boardExplorerToggleRequestProvider(widget.gameId), (
         previous,
