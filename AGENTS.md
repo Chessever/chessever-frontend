@@ -516,10 +516,14 @@ classical event, a forfeit was rated, and both were multiplied by K 40.
   `Termination` is rated, and the Combined and mixed-format totals still
   leave every no-move result out (`isScorecardRatedGame`) while the rows of a
   single-format card rate it.
-- **Not ported.** Desktop (`lib/desktop/widgets/player_score_card_view.dart`,
-  one list for the whole card from the first game) and the chessever.com
-  round overlay (`RoundScreen.tsx`, `tour.timeControl`) still read the event
-  label, and old phone builds do too. They are right only once the data hub
+- **Three copies, one rule.** Desktop and app.chessever.com
+  (`chessever_frontend_desktop` 22.59.0) carry `fide_time_control_pool.dart`
+  byte for byte and their own `fide_rating_change.dart`; chessever.com
+  (`chessever_web_frontend` 0.46.0) ports both to
+  `src/broadcast/lib/fide-time-control-pool.ts` and `fide-rating-change.ts`,
+  with test tables twinned case for case. Change one, change all three.
+  Builds older than these (phone before 39.11.0) still read the event label,
+  and are right only once the data hub
   (`chessever_data_hub_monorepo/models/group_broadcast.py`) stops misreading
   the clock and the stored labels are corrected.
 
