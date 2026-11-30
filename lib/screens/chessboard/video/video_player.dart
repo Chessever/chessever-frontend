@@ -45,12 +45,12 @@ const eventVideoGestureRecognizers = <Factory<OneSequenceGestureRecognizer>>{
   Factory<EventVideoSeekGestureRecognizer>(EventVideoSeekGestureRecognizer.new),
 };
 
-/// YouTube's settings menus scroll inside a cross-origin iframe. The player
-/// needs the complete touch sequence, and the wrapper can't see when a menu
-/// is open.
-const youtubeVideoGestureRecognizers = <Factory<OneSequenceGestureRecognizer>>{
-  Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
-};
+/// In the expanded view, YouTube owns vertical drags for the settings menus
+/// inside its cross-origin iframe.
+const _expandedYouTubeGestureRecognizers =
+    <Factory<OneSequenceGestureRecognizer>>{
+      Factory<EagerGestureRecognizer>(EagerGestureRecognizer.new),
+    };
 
 /// Decide the axis before the enclosing game PageView reaches its drag slop.
 /// A normal horizontal recognizer can lose that race on native WebViews.
@@ -381,14 +381,16 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
       _requestedRevision = _revision;
       _scheduleUpdate();
     }
+    final expandedYouTube =
+        _session?.expanded == true &&
+        _session?.selected?.source.platform == VideoPlatform.youtube;
     return _controller == null
         ? const Center(child: CircularProgressIndicator())
         : WebViewWidget(
             key: _viewKey,
             controller: _controller!,
-            gestureRecognizers:
-                _session?.selected?.source.platform == VideoPlatform.youtube
-                ? youtubeVideoGestureRecognizers
+            gestureRecognizers: expandedYouTube
+                ? _expandedYouTubeGestureRecognizers
                 : eventVideoGestureRecognizers,
           );
   }

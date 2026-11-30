@@ -1,6 +1,4 @@
 import 'package:chessever2/screens/chessboard/video/video_player.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -45,42 +43,6 @@ void main() {
     scroll.dispose();
     pages.dispose();
   });
-
-  testWidgets(
-    'YouTube receives vertical drags until the view switches providers',
-    (tester) async {
-      final scroll = ScrollController();
-      final pages = PageController();
-      final view = _RecordingPlatformView();
-      await tester.pumpWidget(
-        _harness(
-          view,
-          scroll,
-          pages,
-          gestureRecognizers: youtubeVideoGestureRecognizers,
-        ),
-      );
-      await tester.drag(
-        find.byType(PlatformViewSurface),
-        const Offset(0, -100),
-      );
-      await tester.pumpAndSettle();
-      expect(scroll.offset, 0);
-      expect(view.events.whereType<PointerMoveEvent>(), isNotEmpty);
-      view.events.clear();
-      await tester.pumpWidget(_harness(view, scroll, pages));
-      await tester.drag(
-        find.byType(PlatformViewSurface),
-        const Offset(0, -100),
-      );
-      await tester.pumpAndSettle();
-      expect(scroll.offset, greaterThan(60));
-      expect(view.events.whereType<PointerMoveEvent>(), isEmpty);
-      await tester.pumpWidget(const SizedBox());
-      scroll.dispose();
-      pages.dispose();
-    },
-  );
 
   testWidgets(
     'vertical drags from the video scroll the surrounding game in both directions',
@@ -154,8 +116,6 @@ Widget _harness(
   ScrollController scroll,
   PageController pages, {
   VoidCallback? onTouch,
-  Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers =
-      eventVideoGestureRecognizers,
 }) => MaterialApp(
   home: Scaffold(
     body: PageView(
@@ -172,7 +132,7 @@ Widget _harness(
                   height: 240,
                   child: PlatformViewSurface(
                     controller: view,
-                    gestureRecognizers: gestureRecognizers,
+                    gestureRecognizers: eventVideoGestureRecognizers,
                     hitTestBehavior: PlatformViewHitTestBehavior.opaque,
                   ),
                 ),
