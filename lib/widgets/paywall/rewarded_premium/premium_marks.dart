@@ -288,7 +288,11 @@ enum ChoiceGlyph {
   play(Size(14, 16)),
 
   /// A turning arrow: retry a reward's confirmation.
-  retry(Size(15.8, 16));
+  retry(Size(15.8, 16)),
+
+  /// The mark's four corner squares set out at the corners of the box, with
+  /// nothing between them: the mount a bought collection is set into. Buy.
+  mount(Size(16, 16));
 
   const ChoiceGlyph(this.size);
 
@@ -398,6 +402,22 @@ class _ChoiceGlyphPainter extends CustomPainter {
     Offset(0, 17.208),
   ], 1.6);
 
+  /// Four 6 pt squares in the corners of the 16 pt box, rounded as the
+  /// choice icon's squares are, a 4 pt channel between them.
+  static final Path _mount = () {
+    const side = 6.0;
+    const radius = Radius.circular(16 * _Mark.iconRadius);
+    final path = Path();
+    for (final dx in const [0.0, 16 - side]) {
+      for (final dy in const [0.0, 16 - side]) {
+        path.addRRect(
+          RRect.fromRectAndRadius(Rect.fromLTWH(dx, dy, side, side), radius),
+        );
+      }
+    }
+    return path;
+  }();
+
   /// The turning arrow, drawn on a 20-unit grid: a ring of radius 5.9
   /// round (10, 10.6), three quarters of a turn from the right of the top,
   /// its arrowhead at the upper left. Its ink spans [_retryInk] there,
@@ -445,6 +465,8 @@ class _ChoiceGlyphPainter extends CustomPainter {
           ..restore();
       case ChoiceGlyph.play:
         canvas.drawPath(_play, paint);
+      case ChoiceGlyph.mount:
+        canvas.drawPath(_mount, paint);
       case ChoiceGlyph.retry:
         final scale = size.height / _retryInk.height;
         canvas
@@ -502,6 +524,13 @@ Path _roundedPolygon(List<Offset> points, double radius) {
   }
   return path..close();
 }
+
+/// The mark's assemble spring, for a moment that borrows it (a bought
+/// collection's corners closing onto its cover).
+const Motion kMarkAssembleMotion = _AssembleSpring();
+
+/// The ChessEver mark's cyan, for the same.
+const Color kMarkCyan = _Mark.cyan;
 
 /// The mark's assemble, and the Upgrade icon's burst back together: the
 /// alert modal's bouncy spring, let go once it is within a hair of rest (a

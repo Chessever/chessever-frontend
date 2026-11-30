@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/feed/feed_screen.dart';
@@ -160,7 +161,10 @@ final editorialLinkOpenerProvider = Provider<EditorialLinkOpener>((ref) {
             uri.pathSegments.last,
           );
           if (!context.mounted) return;
-          if (collection.isPremium && collection.contentLocked != false) {
+          // One gate (collectionGateFor). A Premium collection asks first,
+          // as before; one sold separately opens on its page, the public
+          // storefront whose games ask for the purchase.
+          if (collectionGateFor(collection) == CollectionGate.premium) {
             if (!await container.read(editorialAccessRequestProvider)(
               context,
               collectionPaywallFeatureId(collection.kind),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
@@ -18,10 +19,10 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Books bound to events and events bound to books: the two directions of
-/// one binding the team makes on chessever.com, and the Premium boundary a
-/// book's games sit behind.
+/// one binding the team makes on chessever.com, and the boundary (Premium,
+/// or a purchase) a book's games sit behind.
 
-// ------------------------------------------------------------------ premium
+// ------------------------------------------------------------------ access
 
 /// Opens the app's paywall for a locked collection and hands the outcome
 /// back. The same signature as [requirePremiumGuard], which it is outside
@@ -56,9 +57,11 @@ final collectionSignInProvider = Provider<CollectionSignIn>(
 );
 
 /// The way into a locked [collection] for a viewer the app does not know as
-/// a subscriber: the paywall (a guest signs in first). Once they are
-/// entitled, [onEntitled] runs: the page confirms the purchase with the
-/// server (see [CollectionPremiumConfirm]), which may take a few tries.
+/// entitled, by its mode ([collectionGateFor]): the Premium paywall (a guest
+/// signs in first), or the buy popup for a collection sold separately. Once
+/// they are entitled, [onEntitled] runs. A Premium purchase is confirmed by
+/// the page with the server; a collection purchase is confirmed inside the
+/// popup ([confirmCollectionPurchase]).
 Future<void> unlockCollection(
   BuildContext context,
   WidgetRef ref,
@@ -66,16 +69,29 @@ Future<void> unlockCollection(
   required VoidCallback onEntitled,
 }) async {
   HapticFeedbackService.buttonPress();
-  await ref.read(collectionUnlockProvider)(
-    context,
-    ref,
-    featureId: collectionPaywallFeatureId(collection.kind),
-    returnTo: kCollectionPaywallReturnTo,
-    onEntitled: () {
-      if (!context.mounted) return;
+  switch (collectionGateFor(collection)) {
+    case CollectionGate.open:
       onEntitled();
-    },
-  );
+    case CollectionGate.purchase:
+      if (await ref.read(collectionPurchaseRequestProvider)(
+            context,
+            collection,
+          ) &&
+          context.mounted) {
+        onEntitled();
+      }
+    case CollectionGate.premium:
+      await ref.read(collectionUnlockProvider)(
+        context,
+        ref,
+        featureId: collectionPaywallFeatureId(collection.kind),
+        returnTo: kCollectionPaywallReturnTo,
+        onEntitled: () {
+          if (!context.mounted) return;
+          onEntitled();
+        },
+      );
+  }
 }
 
 /// Where a locked collection's way in stands for this viewer.
@@ -107,13 +123,13 @@ enum CollectionAccessCheck {
   locked,
 
   /// Still locked because the server refused the session. Once is a token
-  /// the SDK was still refreshing; [CollectionPremiumConfirm.signInRefusals]
+  /// the SDK was still refreshing; [CollectionPurchaseConfirm.signInRefusals]
   /// in a row is a session no wait will mend.
   signInRefused,
 }
 
-/// The pauses between the server re-checks while a subscriber's Premium is
-/// confirmed: about 35 s in all. Each re-check asks the server to judge
+/// The pauses between the server re-checks while a purchase (a collection
+/// bought, or a subscriber's Premium) is confirmed: about 35 s in all. Each re-check asks the server to judge
 /// anew (it skips the "not Premium" it keeps for 5 s, 30 s when its
 /// fallback answered), so the window is for the purchase itself to reach
 /// the server from the store, which can take that long.
@@ -137,16 +153,17 @@ final collectionConfirmFailedAtProvider = StateProvider<DateTime?>(
 /// How long a failed confirm stands in for a new one.
 const Duration kCollectionConfirmFailureMemory = Duration(minutes: 5);
 
-/// Confirms a subscriber's Premium with the server for one collection: asks
-/// again (the detail, and the games when the verdict opens it) with a
-/// backoff, until the server opens the collection, refuses the session
-/// [signInRefusals] times in a row, or the window runs out.
+/// Confirms a purchase with the server for one collection (CONTRACT §4 step
+/// 7): asks again (the detail, held fresh) with a backoff, until the server
+/// opens the collection, refuses the session [signInRefusals] times in a
+/// row, or the window runs out. A collection bought in the store, and a
+/// subscriber's Premium, are confirmed alike.
 ///
 /// [check] is the one read per try (one that throws is no answer and is
 /// asked again); [onPhase] reports the phase for the page to draw.
 /// [cancel] stops a run for good (the page is gone).
-class CollectionPremiumConfirm {
-  CollectionPremiumConfirm({
+class CollectionPurchaseConfirm {
+  CollectionPurchaseConfirm({
     required this.check,
     required this.onPhase,
     this.backoff = kCollectionConfirmBackoff,
@@ -185,7 +202,7 @@ class CollectionPremiumConfirm {
       } catch (e) {
         // A read that failed outright (offline, the check out of reach) is
         // not an answer: try again.
-        debugPrint('[Collections] premium confirm read failed: $e');
+        debugPrint('[Collections] purchase confirm read failed: $e');
         answer = CollectionAccessCheck.locked;
       }
       if (_cancelled || run != _run) return false;
@@ -203,9 +220,7 @@ class CollectionPremiumConfirm {
       }
     }
     onPhase(
-      refused > 0
-          ? CollectionUnlockPhase.signIn
-          : CollectionUnlockPhase.failed,
+      refused > 0 ? CollectionUnlockPhase.signIn : CollectionUnlockPhase.failed,
     );
     return false;
   }
@@ -215,6 +230,36 @@ class CollectionPremiumConfirm {
     _timer?.cancel();
     _timer = null;
   }
+}
+
+/// The Premium confirm's earlier name.
+typedef CollectionPremiumConfirm = CollectionPurchaseConfirm;
+
+/// Re-reads [slug] held fresh until the server opens it to this reader
+/// (`contentLocked == false`), through [CollectionPurchaseConfirm]: true
+/// once it does, false when the window ran out or the session was refused.
+Future<bool> confirmCollectionPurchase(
+  CollectionsRepository repository,
+  String slug, {
+  List<Duration> backoff = kCollectionConfirmBackoff,
+}) {
+  final confirm = CollectionPurchaseConfirm(
+    backoff: backoff,
+    onPhase: (_) {},
+    check: () async {
+      final release = repository.holdFreshAccess(slug);
+      try {
+        final detail = await repository.fetchCollection(slug);
+        if (detail.contentLocked == false) return CollectionAccessCheck.open;
+        return detail.lockedForSignIn
+            ? CollectionAccessCheck.signInRefused
+            : CollectionAccessCheck.locked;
+      } finally {
+        release();
+      }
+    },
+  );
+  return confirm.start();
 }
 
 /// Drops what the server said about [slug] for this viewer, so the page

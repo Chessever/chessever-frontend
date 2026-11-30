@@ -159,6 +159,7 @@ stripe-webhook             revenuecat-webhook        revenuecat-sync
 onesignal-dispatch         github-webhook            fetch-fide-photo-webp
 fetch-lichess-annotations  stripe-checkout           stripe-portal
 entitlement                prep-games-check          finish-live-saved-games
+collection-purchase        collection-stripe-webhook
 ```
 
 ### How to deploy
@@ -360,6 +361,76 @@ category on.
   not compile on this Flutter beta.
 - **Every collection is Premium** unless the server stores it free
   (`CollectionAccess.parse`); events no longer default to free.
+
+## Paid collections (Trello #1457)
+
+The binding contract is `docs/collections-marketplace/CONTRACT.md`; gamebase,
+desktop, app.chessever.com and the console implement the same names, shapes
+and codes. A collection is `premium` (default), `free`, `paid` or
+`paid_discount`; prices come only from the 40-tier ladder (`col_0999` to
+`col_39999`, `_shared/collection_price_ladder.ts`, one table test in each of
+the three copies).
+
+- **Ownership is one ledger**, `public.collection_purchases` (migration
+  `20261202120000_collection_purchases.sql`). Only the service role writes.
+  Clients and gamebase read the caller's own rows through
+  `user_collection_ownership` (active, unexpired). Column grants keep money,
+  author and `raw` out of client reach. Account deletion sets `user_id` null
+  and keeps the row (`user_ref`) for payouts.
+- **Writes go through the SQL functions**, never ad-hoc inserts:
+  `collection_record_purchase` (ON CONFLICT DO NOTHING, then re-read),
+  `collection_open_intent` (spends a credit FOR UPDATE SKIP LOCKED),
+  `collection_store_reversal` and `collection_stripe_reversal` (a refund or
+  dispute with no row leaves a tombstone that refuses the later grant). No
+  grant moves a row back to `active`; only a won dispute does.
+- **Phone** (`collection-purchase`: status, intent, claim, reconcile): the
+  store transaction must be in RevenueCat's `non_subscriptions` for the
+  intent's product, read with one pinned key; the ledger stores RevenueCat's
+  ids, never the client's string. A second purchase of an owned book, or one
+  the webhook cannot tie to exactly one open intent, becomes a `credit`,
+  spent on the next intent at that price.
+- **Desktop and app.chessever.com** (`checkout`, `confirm`, and
+  `collection-stripe-webhook` with its own `STRIPE_COLLECTION_WEBHOOK_SECRET`):
+  return URLs are built on the server, a session is granted only if
+  `collection-purchase` created it, test-mode events are refused, and a
+  double payment becomes `duplicate` plus a refund keyed `refund:<payment_intent>`.
+- **`revenuecat-webhook`** sends ladder products to
+  `collection-purchases.ts` before the subscription sync: `app_user_id` only,
+  no affiliate commission, analytics once through the `finally`.
+- **Premium price**: only `subscriptions.status = 'active'` with a current
+  period. Trials and `past_due` pay full price. Rewarded ads never open a paid
+  mode.
+- **Sandbox** purchases count only for `COLLECTION_SANDBOX_USER_IDS` and
+  expire after 7 days; others are kept as `sandbox_rejected` tombstones.
+- **Sales switch**: `COLLECTION_SALES_CHANNELS` (comma list of `app_store`,
+  `play_store`, `stripe`) on the edge functions, beside gamebase's own list.
+  Empty means nothing is sold. The Mac App Store sells nothing in v1.
+- **Store and Stripe products** come from `scripts/billing/` (dry run by
+  default; `--apply` creates only what is missing). Run them only with the
+  owner. Tests: `deno test --allow-env --allow-read` on
+  `supabase/functions/collection-*`, `_shared/` and `revenuecat-webhook/`;
+  `supabase/tests/collection_purchases.sql` in a scratch Postgres only;
+  `python3 -m unittest test_collection_billing` in `scripts/billing`.
+- **The app (39.14.0)**: every gamebase collections read carries
+  `offers=app_store|play_store` (`collection_sales_channel.dart`). A gamebase
+  before 1.17.0 validates some reads strictly and answers 400 to it; the read
+  is asked again once without it, and `offers` is dropped for the session.
+  Every way into a collection's games goes through `collectionGateFor` /
+  `requestCollectionAccess` (`collection_gate.dart`); `purchase_required`
+  opens the buy popup even on a row with no `offer`. Collection products are
+  bought with `RevenueCatService.purchaseCollectionProduct`, never
+  `_runPurchase`. The unclaimed (intent, transaction) pair stays in
+  SharedPreferences until the claim is granted; `reconcile` runs only for
+  such a pair or an unconfirmed `col_` transaction. Revenue is counted on the
+  server: Amplitude events only, no AppsFlyer revenue. Never unlock on the
+  client.
+- **Deploy order, all additive**: the migration, then gamebase 1.17.0
+  (`npm run db:collection-offers` first) with `COLLECTIONS_PAID_ENABLED` and
+  `COLLECTION_SALES_CHANNELS` unset, then the edge functions with
+  `--no-verify-jwt` (`revenuecat-webhook` from this repo only), then Stripe and
+  store products, then the clients. With nothing switched on, every app reads
+  every collection exactly as before. Before rolling gamebase back below
+  1.17.0, run `npm run db:collection-offers-rollback`.
 
 ## Starred smart event pushes (Trello #1411)
 

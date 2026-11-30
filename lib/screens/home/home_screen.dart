@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:chessever2/services/collection_purchase/collection_purchase_recovery.dart';
 import 'package:chessever2/chat/chat_api.dart';
 import 'package:chessever2/chat/chat_screen.dart';
 import 'package:chessever2/e2e/e2e_config.dart';
@@ -265,6 +266,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.watch(prepSpaceSyncProvider);
     // Prep profiles in step with the reader's other devices and desktop.
     ref.watch(prepCloudSyncProvider);
+    // A collection purchase the server has not credited yet (the app died
+    // between the store and the claim) is credited once per session.
+    ref.watch(collectionPurchaseRecoveryProvider);
     // Start account-scoped Inbox sync early: the Profile tab wears its dot.
     ref.watch(inboxHasUnreadProvider);
     // Once Search has been opened (Today's button), its landing stays read

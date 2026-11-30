@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:chessever2/repository/library/library_game_event.dart'
     show eventTitleFromPgnHeaders;
+import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
@@ -377,9 +378,10 @@ List<CollectionGame> storyGameOrder(
 /// Whether a server from before the stories' own read
 /// ([CollectionsRepository.fetchStoryGames]) lets this viewer read
 /// [detail]'s PGNs: that server keeps a Premium collection's moves from a
-/// reader without Premium.
+/// reader without Premium, and a collection sold separately from a reader
+/// who has not bought it ([collectionGateFor]).
 bool storyMovesReadable(Collection detail) =>
-    !detail.isPremium || detail.contentLocked == false;
+    collectionGateFor(detail) == CollectionGate.open;
 
 /// The games a collection's stories are read from: its latest game, then
 /// the day's picks, with the PGNs found for them by game id.

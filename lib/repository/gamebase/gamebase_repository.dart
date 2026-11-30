@@ -14,6 +14,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart';
+import 'package:chessever2/repository/gamebase/collections/collection_sales_channel.dart';
 import 'package:chessever2/repository/gamebase/miniatures/miniatures_models.dart';
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models_extra.dart';
@@ -121,6 +122,21 @@ class GamebaseRepository {
   /// until then callers keep the `event:` token, which older servers read.
   bool get filesEventsExactly => _filesEventsExactly;
   bool _filesEventsExactly = false;
+
+  /// Set once a collections read with `offers` came back 400 and the same
+  /// read without it succeeded: a gamebase from before paid collections,
+  /// whose strict queries refuse a parameter they do not know. Such a
+  /// server has no paid collection to hide, so its reads go without it.
+  bool _offersRefused = false;
+
+  /// The `offers=<channel>` every collections read carries (CONTRACT §2.2),
+  /// so the server shows this build the paid collections it may sell here.
+  /// Empty off the phone stores, and for a server that refuses it.
+  Map<String, String> get _collectionOffers {
+    if (_offersRefused) return const {};
+    final channel = currentCollectionSalesChannel();
+    return channel == null ? const {} : {'offers': channel.apiValue};
+  }
 
   /// Cold replay-backed aggregate queries (any position past the server's
   /// fast indexed window) can legitimately outlast the repository-wide
@@ -870,6 +886,7 @@ class GamebaseRepository {
     final response = await _dio.request(
       '$_baseUrl/api/collections/${Uri.encodeComponent(slug)}/${star ? 'star' : 'view'}',
       data: body,
+      queryParameters: _collectionOffers,
       options: Options(
         method: star ? 'PUT' : 'POST',
         headers: {
@@ -1279,6 +1296,7 @@ class GamebaseRepository {
   }) async {
     final response = await _dio.post(
       '$_baseUrl/api/collections/game-videos',
+      queryParameters: _collectionOffers,
       data: {
         if (gameId.isNotEmpty) 'gameId': gameId,
         if (pgn != null && pgn.isNotEmpty && pgn.length <= 250000) 'pgn': pgn,
@@ -1303,6 +1321,47 @@ class GamebaseRepository {
   }
 
   Future<Object?> _getCollectionsData(
+    String path, {
+    required String what,
+    Map<String, dynamic>? queryParameters,
+    String? bearer,
+    bool fresh = false,
+  }) async {
+    final offers = _collectionOffers;
+    if (offers.isEmpty) {
+      return _readCollectionsData(
+        path,
+        what: what,
+        queryParameters: queryParameters,
+        bearer: bearer,
+        fresh: fresh,
+      );
+    }
+    try {
+      return await _readCollectionsData(
+        path,
+        what: what,
+        queryParameters: {...?queryParameters, ...offers},
+        bearer: bearer,
+        fresh: fresh,
+      );
+    } on CollectionsRequestException catch (error) {
+      if (error.statusCode != 400) rethrow;
+      // A server from before paid collections refuses the parameter. Ask
+      // once without it; only an answer proves that was the reason.
+      final data = await _readCollectionsData(
+        path,
+        what: what,
+        queryParameters: queryParameters,
+        bearer: bearer,
+        fresh: fresh,
+      );
+      _offersRefused = true;
+      return data;
+    }
+  }
+
+  Future<Object?> _readCollectionsData(
     String path, {
     required String what,
     Map<String, dynamic>? queryParameters,

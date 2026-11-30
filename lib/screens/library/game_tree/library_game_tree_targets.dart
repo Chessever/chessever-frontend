@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
@@ -100,7 +101,9 @@ class CollectionTreeTarget extends RemoteGameTreeTarget {
   @override
   final String title;
 
-  /// Asks for Premium when the collection is locked to this reader.
+  /// Asks for the way in when the collection is locked to this reader:
+  /// Premium, or the purchase of one sold separately
+  /// ([requestCollectionAccess]).
   final Future<bool> Function(Collection collection) requestAccess;
 
   /// The game count the screen already shows, saving a listing request.
@@ -122,7 +125,7 @@ class CollectionTreeTarget extends RemoteGameTreeTarget {
     final release = repository.holdFreshAccess(slug);
     try {
       final detail = await repository.fetchCollection(slug);
-      if (detail.isPremium && detail.contentLocked != false) {
+      if (collectionGateFor(detail) != CollectionGate.open) {
         if (!await requestAccess(detail)) throw const GameTreeCanceled();
       }
       if (canceled()) return;

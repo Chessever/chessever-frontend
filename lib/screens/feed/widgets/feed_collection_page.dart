@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/open_collection_game.dart';
 import 'package:chessever2/screens/feed/models/feed_collection.dart';
@@ -9,6 +10,7 @@ import 'package:chessever2/screens/stories/story_row_prefs.dart'
     show storyClockProvider, storyDayKey;
 import 'package:chessever2/screens/stories/story_viewer.dart'
     show ensureStoryCollectionAccess, storyCollectionPageProvider;
+import 'package:chessever2/services/collection_purchase/collection_ownership.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart'
     show premiumAccessProvider;
 import 'package:chessever2/widgets/scroll_drag_handoff.dart';
@@ -220,9 +222,21 @@ class _FeedCollectionPageState extends ConsumerState<FeedCollectionPage> {
         widget.onGameVisible?.call(gameId);
       });
     }
+    // One gate (collectionGateFor): a Premium collection asks a reader
+    // without Premium to upgrade, one sold separately names its price until
+    // the reader owns it. A Feed row may carry no offer; the server's
+    // purchase_required then routes the open to the buy popup.
+    final gate = collectionGateFor(
+      collection,
+      ownedIds: ref.watch(ownedCollectionIdsProvider).valueOrNull ?? const {},
+    );
     final needsUpgrade =
-        collection.isPremium && !ref.watch(premiumAccessProvider);
-    final gameLabel = needsUpgrade
+        gate == CollectionGate.premium && !ref.watch(premiumAccessProvider);
+    final needsPurchase = gate == CollectionGate.purchase;
+    final price = collection.offer?.price?.usdText;
+    final gameLabel = needsPurchase
+        ? (price == null ? 'Buy' : 'Buy for $price')
+        : needsUpgrade
         ? 'Upgrade'
         : checkpoint != null && checkpoint.gameId == gameId
         ? 'Continue'
@@ -231,7 +245,7 @@ class _FeedCollectionPageState extends ConsumerState<FeedCollectionPage> {
     if (!_opening) {
       if (gameId != null) {
         openGame = () => _open(gameId, checkpoint);
-      } else if (needsUpgrade) {
+      } else if (needsUpgrade || needsPurchase) {
         openGame = _openCollection;
       }
     }

@@ -1,3 +1,5 @@
+import 'package:chessever2/screens/collections/collection_gate.dart';
+import 'package:chessever2/services/collection_purchase/collection_ownership.dart';
 import 'package:chessever2/screens/collections/collection_author_screen.dart';
 import 'package:chessever2/screens/collections/opening_event_card.dart'
     show OpeningEventCard, collectionOpeningName;
@@ -441,6 +443,15 @@ class CollectionCard extends ConsumerWidget {
             opening!.eco,
           ].join(' · ');
     final caption = note ?? named;
+    // A collection sold separately says what it costs, or that the reader
+    // owns it, as plain text in the counts (design §7.4).
+    final offerLabel = collectionOfferLabel(
+      c,
+      ref.watch(ownedCollectionIdsProvider).valueOrNull ?? const {},
+    );
+    final offerText = offerLabel == null
+        ? null
+        : CollectionOfferText(label: offerLabel);
 
     void push() {
       onOpened?.call();
@@ -495,8 +506,10 @@ class CollectionCard extends ConsumerWidget {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
+              ?offerText,
             ]
           : const [],
+      stats: isBook ? null : offerText,
       title: c.title,
       meta: identity,
       metaMaxLines: 2,
@@ -508,6 +521,7 @@ class CollectionCard extends ConsumerWidget {
         tally,
         if (isBook) _plural(views, 'view'),
         if (isBook && stars > 0) _plural(stars, 'star'),
+        ?offerLabel,
         ?caption,
       ].join(', '),
       onTap: open,
@@ -528,6 +542,32 @@ class CollectionCard extends ConsumerWidget {
             ),
       menuActions: (menuContext) =>
           collectionMenuActions(context, menuContext, ref, c, onOpen: push),
+    );
+  }
+}
+
+/// A collection's price or "Owned" in a card's counts: plain text, no
+/// chip. "Owned" stands in the primary ink at w600, a price in the counts'
+/// own secondary ink with tabular figures.
+class CollectionOfferText extends StatelessWidget {
+  const CollectionOfferText({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final owned = label == 'Owned';
+    return Text(
+      label,
+      key: const ValueKey('collection_card_offer'),
+      maxLines: 1,
+      style: AppTypography.textXsRegular.copyWith(
+        color: owned
+            ? context.colors.textPrimary
+            : context.colors.textSecondary,
+        fontWeight: owned ? FontWeight.w600 : FontWeight.w500,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     );
   }
 }
@@ -1051,11 +1091,9 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
         //       slug: slug,
         //       title: c.title,
         //       knownGameCount: contents.valueOrNull?.games.length,
-        //       requestAccess: (collection) => ensurePremiumGameAccess(
-        //         context,
-        //         featureId: collectionPaywallFeatureId(collection.kind),
-        //         returnTo: kCollectionPaywallReturnTo,
-        //       ),
+        //       // One gate: Premium, or the purchase of a paid collection.
+        //       requestAccess: (collection) =>
+        //           requestCollectionAccess(context, collection),
         //     ),
         //   ),
         //   SizedBox(width: 6.w),
@@ -1292,9 +1330,14 @@ class _AboutPage extends ConsumerWidget {
     final secondary = AppTypography.textSmRegular.copyWith(
       color: colors.textSecondary,
     );
+    final offer = collectionOfferHeadline(
+      c,
+      ref.watch(ownedCollectionIdsProvider).valueOrNull ?? const {},
+    );
     if (isBook) {
       return _BookAboutPage(
         collection: c,
+        offer: offer,
         facts: facts,
         error: error,
         onRetry: onRetry,
@@ -1332,6 +1375,10 @@ class _AboutPage extends ConsumerWidget {
             letterSpacing: -0.2,
           ),
         ),
+        if (offer != null) ...[
+          SizedBox(height: 4.sp),
+          _OfferHeadline(text: offer),
+        ],
         if (credit != null) ...[
           SizedBox(height: 4.sp),
           _CollectionAuthorCredit(
@@ -1504,6 +1551,7 @@ class _CollectionAuthorCredit extends StatelessWidget {
 class _BookAboutPage extends StatelessWidget {
   const _BookAboutPage({
     required this.collection,
+    this.offer,
     required this.facts,
     this.error,
     this.onRetry,
@@ -1511,6 +1559,9 @@ class _BookAboutPage extends StatelessWidget {
   });
 
   final Collection collection;
+
+  /// "Sold separately, $29.99" or "Owned"; null for every other collection.
+  final String? offer;
   final String facts;
   final Object? error;
   final VoidCallback? onRetry;
@@ -1621,6 +1672,10 @@ class _BookAboutPage extends StatelessWidget {
                         SizedBox(height: 8.sp),
                         Text(edition.join(' · '), style: secondary),
                       ],
+                      if (offer != null) ...[
+                        SizedBox(height: 8.sp),
+                        _OfferHeadline(text: offer!),
+                      ],
                     ],
                   ),
                 ),
@@ -1684,6 +1739,29 @@ class _BookAboutPage extends StatelessWidget {
           ],
         );
       },
+    );
+  }
+}
+
+/// A collection sold separately, in its About header: "Owned" in the
+/// primary ink, or what it costs. Plain type, no chip.
+class _OfferHeadline extends StatelessWidget {
+  const _OfferHeadline({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Text(
+      text,
+      key: const ValueKey('collection_about_offer'),
+      style: AppTypography.textSmMedium.copyWith(
+        color: text == 'Owned' ? colors.textPrimary : colors.textSecondary,
+        fontWeight: FontWeight.w600,
+        height: 20 / 14,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
     );
   }
 }

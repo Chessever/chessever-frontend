@@ -29,6 +29,56 @@ class PurchaseAttemptResult {
       PurchaseAttemptResult(success: false, errorMessage: message);
 }
 
+/// What became of a collection product purchase
+/// ([RevenueCatService.purchaseCollectionProduct]). A collection product is
+/// a consumable on no entitlement: success is a store transaction, never an
+/// entitlement, and ownership is the server ledger's to grant.
+sealed class CollectionStorePurchase {
+  const CollectionStorePurchase();
+}
+
+/// The store charged the reader. [transactionId] is the store's id for it
+/// (empty in the rare answer that carries none: the server reconciles it).
+final class CollectionStorePurchased extends CollectionStorePurchase {
+  const CollectionStorePurchased({
+    required this.transactionId,
+    required this.productId,
+  });
+
+  final String transactionId;
+  final String productId;
+}
+
+/// The reader backed out of the store's sheet.
+final class CollectionStoreCancelled extends CollectionStorePurchase {
+  const CollectionStoreCancelled();
+}
+
+/// The store holds the payment for approval (Ask to Buy, a slow method):
+/// "Your payment is pending. It unlocks when the store approves it."
+final class CollectionStorePending extends CollectionStorePurchase {
+  const CollectionStorePending();
+}
+
+/// The store still holds an earlier purchase of this product unfinished
+/// (Play's ITEM_ALREADY_OWNED until a consumable is consumed): sync, ask
+/// the server to reconcile, then try once more.
+final class CollectionStoreAlreadyPurchased extends CollectionStorePurchase {
+  const CollectionStoreAlreadyPurchased();
+}
+
+/// Anything else, by its store error [code].
+final class CollectionStoreFailed extends CollectionStorePurchase {
+  const CollectionStoreFailed(this.code, [this.message]);
+
+  final String code;
+  final String? message;
+}
+
+/// Collection products are on the price ladder: `col_` and the price in
+/// cents (`col_0999` ... `col_39999`).
+bool isCollectionProductId(String id) => RegExp(r'^col_\d{4,5}$').hasMatch(id);
+
 /// Outcome of an offerings fetch. The paywall must distinguish these: only
 /// [OfferingsFetchStatus.empty] means "there is genuinely nothing to sell".
 enum OfferingsFetchStatus {
@@ -565,6 +615,114 @@ class RevenueCatService {
       debugPrint('❌ Purchase error: $e');
       return PurchaseAttemptResult.error(e.toString());
     }
+  }
+
+  /// The store's own listing of one collection product (CONTRACT §4 step
+  /// 2), for its localized `priceString`. Never read from offerings:
+  /// collection products sit in no offering. Null when the SDK is not ready
+  /// or the store does not list it for this account.
+  Future<StoreProduct?> loadCollectionProduct(String productId) async {
+    if (!_sdkReady) return null;
+    try {
+      final products = await Purchases.getProducts(
+        [productId],
+        productCategory: ProductCategory.nonSubscription,
+      ).timeout(const Duration(seconds: 10));
+      for (final product in products) {
+        if (product.identifier == productId) return product;
+      }
+      return products.length == 1 ? products.single : null;
+    } catch (e) {
+      debugPrint('RevenueCatService: collection product $productId: $e');
+      return null;
+    }
+  }
+
+  /// Buys one collection product. Not through [_runPurchase], which counts
+  /// anything without the Premium entitlement as a failure; a collection
+  /// product unlocks nothing in RevenueCat. The reader must hold a
+  /// permanent account, as for every purchase.
+  Future<CollectionStorePurchase> purchaseCollectionProduct(
+    StoreProduct product,
+  ) async {
+    if (!_sdkReady) return const CollectionStoreFailed('not_configured');
+    try {
+      final result = await _forCurrentAccount(
+        () => Purchases.purchase(PurchaseParams.storeProduct(product)),
+        requirePermanentAccount: true,
+      );
+      return CollectionStorePurchased(
+        transactionId: result.storeTransaction.transactionIdentifier,
+        productId: result.storeTransaction.productIdentifier,
+      );
+    } catch (e) {
+      return collectionPurchaseOutcomeForError(e);
+    }
+  }
+
+  /// How a thrown purchase error reads for a collection product.
+  @visibleForTesting
+  static CollectionStorePurchase collectionPurchaseOutcomeForError(
+    Object error,
+  ) {
+    PurchasesErrorCode? code;
+    if (error is PurchasesErrorCode) {
+      code = error;
+    } else if (error is PlatformException) {
+      try {
+        code = PurchasesErrorHelper.getErrorCode(error);
+      } catch (_) {
+        code = null;
+      }
+      if (code == null || code == PurchasesErrorCode.unknownError) {
+        final text = '${error.code} ${error.message}'.toLowerCase();
+        if (text.contains('cancel')) return const CollectionStoreCancelled();
+      }
+    } else if (error is StateError) {
+      return CollectionStoreFailed('account', error.message);
+    }
+    return switch (code) {
+      PurchasesErrorCode.purchaseCancelledError =>
+        const CollectionStoreCancelled(),
+      PurchasesErrorCode.paymentPendingError => const CollectionStorePending(),
+      PurchasesErrorCode.productAlreadyPurchasedError =>
+        const CollectionStoreAlreadyPurchased(),
+      final PurchasesErrorCode c => CollectionStoreFailed(
+        c.name,
+        error is PlatformException ? error.message : null,
+      ),
+      null => CollectionStoreFailed(error.runtimeType.toString(), '$error'),
+    };
+  }
+
+  /// Hands the store's unfinished transactions to RevenueCat (CONTRACT §4:
+  /// a collection purchase refused as already purchased). Only on that
+  /// error, and only for the signed-in permanent account: the native sync
+  /// can move this device's receipts onto it, which [syncPurchases] avoids
+  /// for every other path.
+  Future<void> syncStoreTransactionsForCollections() async {
+    if (!_sdkReady) return;
+    try {
+      await _forCurrentAccount(
+        Purchases.syncPurchases,
+        requirePermanentAccount: true,
+      );
+    } catch (e) {
+      debugPrint('RevenueCatService: collection sync failed: $e');
+    }
+  }
+
+  /// The collection products this account has bought in the store, by
+  /// transaction id, from the SDK's cached customer info (no store call).
+  Future<Set<String>> collectionTransactionIds() async {
+    final info = await getCustomerInfo();
+    if (info == null) return const {};
+    return {
+      for (final t in info.nonSubscriptionTransactions)
+        if (isCollectionProductId(t.productIdentifier) &&
+            t.transactionIdentifier.isNotEmpty)
+          t.transactionIdentifier,
+    };
   }
 
   /// Restore purchases

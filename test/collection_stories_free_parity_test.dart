@@ -587,10 +587,13 @@ void main() {
           request.uri.path,
           '/api/collections/${Uri.encodeComponent(book.slug)}/games',
         );
-        // Exactly what gamebase's strict story query takes.
+        // Exactly what gamebase's strict story query takes, with the
+        // channel every collections read names (CONTRACT §2.2; tests run
+        // as Android).
         expect(request.uri.queryParameters, {
           'include': 'story',
           'day': '2026-11-23',
+          'offers': 'play_store',
         });
         expect(request.headers['X-API-Key'], 'first-party');
       }
