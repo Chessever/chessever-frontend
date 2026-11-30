@@ -2,6 +2,9 @@
 // checkout, confirm. Every request is POST JSON {action, ...} from a signed-in,
 // permanent account. The gateway runs with verify_jwt=false; the bearer check
 // here is the auth boundary. All dependencies are injected for tests.
+//
+// The Mac App Store edition buys through RevenueCat like the phone, on channel
+// mac_app_store with mac_col_ product ids (CONTRACT §9).
 
 import { jsonResponse, preflight } from "../_shared/cors.ts";
 import {
@@ -11,13 +14,14 @@ import {
   type CollectionEnv,
   type CommerceCollection,
   GamebaseUnavailable,
+  isRevenueCatChannel,
   isSalesChannel,
-  isStoreChannel,
   isUuid,
   type OfferLookup,
   offerPrices,
   type PriceKind,
   priceKindFor,
+  type RevenueCatChannel,
   salesOpen,
   sandboxAllowed,
 } from "../_shared/collection_commerce.ts";
@@ -35,8 +39,10 @@ import type {
   PurchaseRow,
 } from "../_shared/collection_ledger.ts";
 import {
+  channelPrice,
   isCollectionProductId,
   type LadderPrice,
+  productFitsProvider,
 } from "../_shared/collection_price_ladder.ts";
 import {
   findNonSubscription,
@@ -213,16 +219,26 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       deps.ledger.premiumEligible(user.id),
     ]);
     const kind = prices ? priceKindFor(offer.mode, eligible) : null;
-    const price = kind === "premium" ? prices!.premium : prices?.full ?? null;
-    const credit = price && !owned && isStoreChannel(channel)
+    // Each store sells the tier under its own id: mac_col_ on the Mac App
+    // Store, col_ everywhere else.
+    const inStore = (p: LadderPrice | null | undefined) =>
+      p ? channelPrice(p, channel as string) : null;
+    const price = inStore(
+      kind === "premium" ? prices!.premium : prices?.full ?? null,
+    );
+    const credit = price && !owned && isRevenueCatChannel(channel)
       ? await deps.ledger.usableCredit(
         user.id,
         price.productId,
         allowSandbox(user.id),
       )
       : null;
-    const pair = (p: LadderPrice | null | undefined) =>
-      p ? { product_id: p.productId, usd_cents: p.usdCents } : null;
+    const pair = (p: LadderPrice | null | undefined) => {
+      const sold = inStore(p);
+      return sold
+        ? { product_id: sold.productId, usd_cents: sold.usdCents }
+        : null;
+    };
     return {
       status: 200,
       body: {
@@ -246,9 +262,11 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
   async function intent({ user, body }: Ctx) {
     const collection = stringField(body, "collection");
     const channel = body.channel;
-    if (!isStoreChannel(channel)) fail(400, "invalid_channel");
+    if (!isRevenueCatChannel(channel)) fail(400, "invalid_channel");
     const offer = await requireOffer(collection);
-    const { kind, price } = await sellable(user, offer, channel as string);
+    const sold = await sellable(user, offer, channel as string);
+    const kind = sold.kind;
+    const price = channelPrice(sold.price, channel as string);
     const result = await deps.ledger.openIntent({
       user_id: user.id,
       collection_id: offer.id,
@@ -259,7 +277,7 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       product_id: price.productId,
       price_tier: price.tier,
       price_kind: kind,
-      channel: channel as "app_store" | "play_store",
+      channel: channel as RevenueCatChannel,
     }, allowSandbox(user.id));
     if (result.outcome === "owned") fail(409, "already_owned");
     if (result.outcome === "credit") {
@@ -376,7 +394,7 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
   }
 
   async function reconcile({ user, body }: Ctx) {
-    if (!isStoreChannel(body.channel)) fail(400, "invalid_channel");
+    if (!isRevenueCatChannel(body.channel)) fail(400, "invalid_channel");
     const subscriber = await deps.subscriber(user.id);
     const granted: CollectionCard[] = [];
     for (
@@ -393,7 +411,11 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
           )
         ) continue;
         const provider = rcStoreToProvider(entry.store);
-        if (provider !== "app_store" && provider !== "play_store") continue;
+        // col_ ids from the phone stores, mac_col_ ids from the Mac App Store.
+        if (
+          provider === null || provider === "stripe" ||
+          !productFitsProvider(productId, provider)
+        ) continue;
         const purchasedAt = entry.purchase_date
           ? Date.parse(entry.purchase_date)
           : NaN;
@@ -426,9 +448,12 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
         }
       }
     }
+    // Only credits this channel can spend: a Mac credit never opens a phone
+    // intent, nor a phone credit a Mac one.
     const credits = await deps.ledger.creditCount(
       user.id,
       allowSandbox(user.id),
+      body.channel as RevenueCatChannel,
     );
     return { status: 200, body: { granted, credits } };
   }

@@ -91,11 +91,27 @@ Future<List<GamesTourModel>?> resolvePlayableCollectionGames({
         contentLocked: true,
         lockReason: kCollectionLockPurchaseRequired,
       );
+      asked = true;
       if (!await requestAccess(locked) || !stillCurrent()) return null;
       authorized = await repository.fetchPlayableGames(slug);
       verdict = locked;
     }
     if (!stillCurrent()) return null;
+    if (asked) {
+      // What the reader may copy and save now: the detail read before the
+      // chooser does not know the purchase or the Premium it just made.
+      try {
+        final fresh = await repository.fetchCollection(slug);
+        verdict = verdict.withVerdict(
+          copyRules: fresh.copyRules,
+          canCopy: fresh.canCopy,
+          canSave: fresh.canSave,
+        );
+      } catch (_) {
+        // The earlier answer stands; without one the board keeps the game in.
+      }
+      if (!stillCurrent()) return null;
+    }
     // The verdict the games were opened under: a collection the server
     // proved sold separately stays marked so ([collectionSoldSeparately]).
     onResolved?.call(verdict);
@@ -257,6 +273,10 @@ Future<CollectionCheckpoint?> _openCollection(
             showGamebaseButton: false,
             disableGamebaseOverlayByDefault: true,
             allowGameExport: false,
+            // The server's answers for this reader (copy rules, Trello
+            // #1457); a server that does not say leaves both off.
+            allowGameCopy: resolved?.canCopy ?? false,
+            allowGameSave: resolved?.canSave ?? false,
             initialMoveIndexByGameId: checkpoint == null
                 ? null
                 : {checkpoint.gameId: checkpoint.moveIndex},

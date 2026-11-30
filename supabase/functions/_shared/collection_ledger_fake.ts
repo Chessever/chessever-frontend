@@ -14,6 +14,7 @@ import type {
   StripeReversalEvent,
   StripeReversalResult,
 } from "./collection_ledger.ts";
+import type { RevenueCatChannel } from "./collection_commerce.ts";
 
 export type FakeSubscription = {
   user_id: string;
@@ -475,8 +476,18 @@ export class FakeLedger implements CollectionLedger {
     );
   }
 
-  creditCount(userId: string, allowSandbox: boolean) {
-    return Promise.resolve(this.credits(userId, allowSandbox).length);
+  creditCount(
+    userId: string,
+    allowSandbox: boolean,
+    channel?: RevenueCatChannel,
+  ) {
+    return Promise.resolve(
+      this.credits(userId, allowSandbox).filter((p) =>
+        !channel ||
+        (p.product_id ?? "").startsWith("mac_") ===
+          (channel === "mac_app_store")
+      ).length,
+    );
   }
 
   purchaseByStoreIds(store: string | null, rc: string | null) {

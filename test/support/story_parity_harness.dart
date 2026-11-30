@@ -349,6 +349,8 @@ List<Override> readerOverrides({
     required games,
     required index,
     required moves,
+    allowCopy,
+    allowSave,
   }) async {
     opens.boards.add(([for (final g in games) g.gameId], index, moves));
   }),

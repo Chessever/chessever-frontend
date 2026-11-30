@@ -4,12 +4,16 @@ Same rule as supabase/functions/_shared/collection_price_ladder.ts (CONTRACT
 section 1): tier n (1-40) costs 999 + (n-1)*1000 US cents; the product id is
 "col_" plus the cents padded to 4 digits. One id on the App Store, Google
 Play, RevenueCat and as the Stripe Price lookup_key.
+
+The Mac App Store edition sells the same ladder under "mac_" plus that id
+(mac_col_0999 ... mac_col_39999, CONTRACT section 9).
 """
 import json
 import urllib.error
 import urllib.request
 
 LADDER_TIERS = 40
+MAC_PREFIX = 'mac_'
 
 # Store copy. One plain line, no price in the text (the store shows it).
 DISPLAY_NAME = 'Collection'
@@ -32,13 +36,23 @@ def tier_product_id(tier):
     return f'col_{tier_usd_cents(tier):04d}'
 
 
+def tier_mac_product_id(tier):
+    return MAC_PREFIX + tier_product_id(tier)
+
+
 def usd_text(cents):
     return f'{cents // 100}.{cents % 100:02d}'
 
 
-def ladder():
-    """[(tier, cents, product_id), ...] for all 40 tiers."""
-    return [(t, tier_usd_cents(t), tier_product_id(t)) for t in range(1, LADDER_TIERS + 1)]
+def ladder(prefix=''):
+    """[(tier, cents, product_id), ...] for all 40 tiers.
+
+    prefix is '' for the phone stores and Stripe, MAC_PREFIX for the Mac App Store.
+    """
+    if prefix not in ('', MAC_PREFIX):
+        raise ValueError(f'unknown product id prefix: {prefix!r}')
+    return [(t, tier_usd_cents(t), prefix + tier_product_id(t))
+            for t in range(1, LADDER_TIERS + 1)]
 
 
 class SetupError(RuntimeError):

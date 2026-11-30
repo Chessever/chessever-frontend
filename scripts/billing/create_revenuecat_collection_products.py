@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Create the 40 collection products in RevenueCat for the iOS and Android apps.
 
+--app mas creates them for the Mac App Store app instead, with the mac_ ids
+(mac_col_0999 ...), CONTRACT section 9. The default, --app phone, is unchanged.
+
 Each product is type CONSUMABLE, store_identifier = the ladder id (col_0999 ...),
 attached to NO entitlement and NO offering (CONTRACT section 1). A product set
 to non-consumable is acknowledged instead of consumed on Google Play, which
@@ -15,6 +18,9 @@ Credentials, environment only:
   REVENUECAT_PROJECT_ID      default proj61b01fe1
   REVENUECAT_IOS_APP_ID      the iOS app's RevenueCat id (app...), or --ios-app-id
   REVENUECAT_ANDROID_APP_ID  the Android app's RevenueCat id, or --android-app-id
+  REVENUECAT_MAS_APP_ID      the Mac App Store app's RevenueCat id, or --mas-app-id
+                             (--app mas only; it must be in the same project, so
+                             the server's pinned key sees its purchases)
 Never run against production without the owner.
 """
 import argparse
@@ -22,7 +28,7 @@ import os
 import sys
 import urllib.parse
 
-from collection_ladder import SetupError, http_json, ladder, print_plan, usd_text
+from collection_ladder import MAC_PREFIX, SetupError, http_json, ladder, print_plan, usd_text
 
 API = 'https://api.revenuecat.com/v2'
 DEFAULT_PROJECT = 'proj61b01fe1'
@@ -32,9 +38,9 @@ def display_name(cents):
     return f'Collection {usd_text(cents)}'
 
 
-def plan(apps):
+def plan(apps, prefix=''):
     return [f'{label}: product {pid} consumable "{display_name(c)}", no entitlement, no offering'
-            for label in apps for _, c, pid in ladder()]
+            for label in apps for _, c, pid in ladder(prefix)]
 
 
 class RevenueCat:
@@ -80,21 +86,31 @@ def main(argv=None):
     parser.add_argument('--apply', action='store_true', help='create what is missing')
     parser.add_argument('--ios-app-id', default=os.environ.get('REVENUECAT_IOS_APP_ID', ''))
     parser.add_argument('--android-app-id', default=os.environ.get('REVENUECAT_ANDROID_APP_ID', ''))
+    parser.add_argument('--app', choices=('phone', 'mas'), default='phone',
+                        help='phone (iOS and Android, col_ ids) or mas (Mac App Store, mac_col_ ids)')
+    parser.add_argument('--mas-app-id', default=os.environ.get('REVENUECAT_MAS_APP_ID', ''))
     args = parser.parse_args(argv)
-    apps = {'ios': args.ios_app_id.strip(), 'android': args.android_app_id.strip()}
+    if args.app == 'mas':
+        apps = {'mas': args.mas_app_id.strip()}
+        prefix = MAC_PREFIX
+    else:
+        apps = {'ios': args.ios_app_id.strip(), 'android': args.android_app_id.strip()}
+        prefix = ''
     if not args.apply:
-        print_plan('RevenueCat collection products plan:', plan(apps))
+        print_plan('RevenueCat collection products plan:', plan(apps, prefix))
         return 0
     key = os.environ.get('REVENUECAT_V2_SECRET_KEY', '').strip()
     if not key:
         raise SetupError('REVENUECAT_V2_SECRET_KEY is not set.')
     if not all(apps.values()):
-        raise SetupError('Both RevenueCat app ids are required (env or flags).')
+        raise SetupError('The Mac App Store RevenueCat app id is required (env or flag).'
+                         if args.app == 'mas'
+                         else 'Both RevenueCat app ids are required (env or flags).')
     rc = RevenueCat(key, os.environ.get('REVENUECAT_PROJECT_ID', DEFAULT_PROJECT).strip())
     problems = 0
     for label, app_id in apps.items():
         existing = rc.products(app_id)
-        for _, cents, pid in ladder():
+        for _, cents, pid in ladder(prefix):
             product = existing.get(pid)
             if product is None:
                 rc.create(app_id, pid, cents)

@@ -190,3 +190,23 @@ Deno.test("anonymous account: skipped with 200, nothing written", async () => {
   equal(touched(result.calls, "rpc/").length, 0);
   equal(touched(result.calls, "payment-analytics").length, 0);
 });
+
+Deno.test("mac collection purchase: MAC_APP_STORE mac_ ids take the same branch", async () => {
+  const result = await deliver({
+    store: "MAC_APP_STORE",
+    product_id: "mac_col_2999",
+    transaction_id: "mas-2000000001",
+  });
+  equal(result.status, 200);
+  equal(result.body.message, "Collection purchase recorded");
+  equal(touched(result.calls, "revenuecat-sync").length, 0);
+  equal(touched(result.calls, "affiliate").length, 0);
+  const record = touched(result.calls, "rpc/collection_record_purchase");
+  equal(record.length, 1);
+  const row = (record[0].body as { p_row: Record<string, unknown> }).p_row;
+  equal(
+    [row.provider, row.product_id, row.price_tier, row.store_transaction_id],
+    ["mac_app_store", "mac_col_2999", 3, "mas-2000000001"],
+  );
+  equal(touched(result.calls, "payment-analytics").length, 1);
+});

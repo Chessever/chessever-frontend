@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Create the 40 collection consumables in App Store Connect (iOS app 6752567269).
 
+--app mas does the same for the Mac App Store edition (app 6824524785) with the
+mac_ ids (mac_col_0999 ...), CONTRACT section 9. The default, --app ios, is
+unchanged.
+
 For each ladder id (col_0999 ...): a CONSUMABLE in-app purchase, its en-US
 localization, and a price schedule on the USA price point whose customer price
 equals the ladder price (other territories follow Apple's equalization).
@@ -22,10 +26,13 @@ import sys
 import time
 import urllib.parse
 
-from collection_ladder import (DESCRIPTION, DISPLAY_NAME, REVIEW_NOTE, SetupError, http_json,
-                               ladder, print_plan, usd_text)
+from collection_ladder import (DESCRIPTION, DISPLAY_NAME, MAC_PREFIX, REVIEW_NOTE, SetupError,
+                               http_json, ladder, print_plan, usd_text)
 
 IOS_APP_ID = '6752567269'
+MAS_APP_ID = '6824524785'
+# --app: (App Store Connect app id, product id prefix).
+APPS = {'ios': (IOS_APP_ID, ''), 'mas': (MAS_APP_ID, MAC_PREFIX)}
 API = 'https://api.appstoreconnect.apple.com'
 
 
@@ -33,9 +40,9 @@ def reference_name(cents):
     return f'Collection {usd_text(cents)}'
 
 
-def plan(app_id=IOS_APP_ID):
+def plan(app_id=IOS_APP_ID, prefix=''):
     return [f'app {app_id} {pid}: CONSUMABLE "{reference_name(c)}", en-US "{DISPLAY_NAME}", '
-            f'USA price {usd_text(c)}' for _, c, pid in ladder()]
+            f'USA price {usd_text(c)}' for _, c, pid in ladder(prefix)]
 
 
 class Apple:
@@ -155,16 +162,20 @@ def ensure_price(api, iap_id, cents):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--apply', action='store_true', help='create what is missing')
-    parser.add_argument('--app-id', default=IOS_APP_ID)
+    parser.add_argument('--app', choices=sorted(APPS), default='ios',
+                        help='ios (col_ ids) or mas, the Mac App Store edition (mac_col_ ids)')
+    parser.add_argument('--app-id', default=None, help='override the App Store Connect app id')
     args = parser.parse_args(argv)
+    default_app_id, prefix = APPS[args.app]
+    app_id = args.app_id or default_app_id
     if not args.apply:
-        print_plan('App Store Connect collection IAP plan:', plan(args.app_id))
+        print_plan('App Store Connect collection IAP plan:', plan(app_id, prefix))
         return 0
     api = Apple()
-    for _, cents, pid in ladder():
-        iap = find_iap(api, args.app_id, pid)
+    for _, cents, pid in ladder(prefix):
+        iap = find_iap(api, app_id, pid)
         if iap is None:
-            iap = create_iap(api, args.app_id, pid, cents)
+            iap = create_iap(api, app_id, pid, cents)
             print(f'{pid}: created')
         else:
             kind = iap['attributes'].get('inAppPurchaseType')

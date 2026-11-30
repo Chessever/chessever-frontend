@@ -152,7 +152,11 @@ Future<bool> ensureStoryCollectionAccess(
 
 /// Puts a story's game on the board, past every gate: [games] to step
 /// through, at [index], each opened at its move in [moves] (the board's own
-/// count). Tests hand in their own.
+/// count). `allowCopy` and `allowSave` are the collection's answers for this
+/// reader (Collection.canCopy, Collection.canSave), given only for a
+/// collection's games. Left null (a PGN or broadcast story), the board keeps
+/// the PGN in and has no save button, as before, and keeps its likes.
+/// Tests hand in their own.
 typedef StoryBoardOpener =
     Future<void> Function(
       BuildContext context,
@@ -160,6 +164,8 @@ typedef StoryBoardOpener =
       required List<GamesTourModel> games,
       required int index,
       required Map<String, int> moves,
+      bool? allowCopy,
+      bool? allowSave,
     });
 
 final storyBoardOpenerProvider = Provider<StoryBoardOpener>(
@@ -172,6 +178,8 @@ Future<void> _openStoryBoard(
   required List<GamesTourModel> games,
   required int index,
   required Map<String, int> moves,
+  bool? allowCopy,
+  bool? allowSave,
 }) async {
   ref.read(chessboardViewFromProviderNew.notifier).state = ChessboardView.tour;
   await Navigator.of(context).push(
@@ -183,6 +191,8 @@ Future<void> _openStoryBoard(
         showGamebaseButton: false,
         disableGamebaseOverlayByDefault: true,
         allowGameExport: false,
+        allowGameCopy: allowCopy,
+        allowGameSave: allowSave,
         initialMoveIndexByGameId: moves,
       ),
     ),
@@ -279,6 +289,10 @@ Future<void> openStoryGame(
       games: navigation.games,
       index: navigation.index,
       moves: moves,
+      // The collection's answers for this reader; none from a server that
+      // does not say.
+      allowCopy: verdict?.canCopy ?? false,
+      allowSave: verdict?.canSave ?? false,
     );
   } catch (error) {
     if (!context.mounted || !current()) return;

@@ -251,3 +251,124 @@ Deno.test("revenuecat branch: the analytics row matches the subscription path's 
     is_sandbox: false,
   });
 });
+
+// ---- Mac App Store (CONTRACT §9) -------------------------------------------
+
+function macIntent(h: ReturnType<typeof harness>, collection = "c-najdorf") {
+  return h.ledger.newIntent(
+    {
+      user_id: ALICE,
+      collection_id: collection,
+      collection_slug: collection,
+      collection_title: null,
+      author_user_id: null,
+      author_ref: null,
+      product_id: "mac_col_2999",
+      price_tier: 3,
+      price_kind: "full",
+      channel: "mac_app_store",
+    },
+    "pending",
+    null,
+    NOW.toISOString(),
+  );
+}
+
+Deno.test("revenuecat branch: mac_ ladder products are collection events", () => {
+  assertEquals(isCollectionEvent({ product_id: "mac_col_2999" }), true);
+  assertEquals(isCollectionEvent({ product_id: "mac_col_39999" }), true);
+  assertEquals(isCollectionEvent({ product_id: "mac_col_2998" }), false);
+  assertEquals(isCollectionEvent({ product_id: "mac_premium_monthly" }), false);
+});
+
+Deno.test("revenuecat branch: a MAC_APP_STORE purchase claims the Mac intent", async () => {
+  const h = harness();
+  h.intent(); // a phone intent at the same price is not a candidate
+  const mac = macIntent(h);
+  const res = await h.deliver({
+    product_id: "mac_col_2999",
+    store: "MAC_APP_STORE",
+    transaction_id: "mas-200",
+  });
+  assertEquals(res.status, 200);
+  assertEquals(res.body.outcome, "inserted");
+  const row = h.ledger.purchases[0];
+  assertEquals(
+    [
+      row.status,
+      row.provider,
+      row.product_id,
+      row.price_tier,
+      row.list_usd_cents,
+      row.collection_id,
+      row.intent_id,
+      row.store_transaction_id,
+    ],
+    [
+      "active",
+      "mac_app_store",
+      "mac_col_2999",
+      3,
+      2999,
+      "c-najdorf",
+      mac.id,
+      "mas-200",
+    ],
+  );
+  assertEquals(row.paid_usd_cents, 2999);
+  assertEquals(res.analyticsEvent?.event_name, "purchase");
+});
+
+Deno.test("revenuecat branch: a Mac purchase with no Mac intent is a Mac credit", async () => {
+  const h = harness();
+  h.intent(); // phone intent only
+  await h.deliver({
+    product_id: "mac_col_2999",
+    store: "MAC_APP_STORE",
+    transaction_id: "mas-201",
+  });
+  const row = h.ledger.purchases[0];
+  assertEquals([row.status, row.provider, row.product_id], [
+    "credit",
+    "mac_app_store",
+    "mac_col_2999",
+  ]);
+  assertEquals(h.ledger.intents[0].status, "pending");
+});
+
+Deno.test("revenuecat branch: a mac_ product from another store is skipped", async () => {
+  for (const store of ["APP_STORE", "PLAY_STORE"]) {
+    const h = harness();
+    macIntent(h);
+    const res = await h.deliver({
+      product_id: "mac_col_2999",
+      store,
+      transaction_id: `wrong-${store}`,
+    });
+    assertEquals(res.status, 200);
+    assertEquals(res.body.message, "Collection event skipped: store mismatch");
+    assertEquals(h.ledger.purchases.length, 0, store);
+    assertEquals(res.analyticsEvent, null);
+  }
+});
+
+Deno.test("revenuecat branch: a Mac refund revokes the Mac grant", async () => {
+  const h = harness();
+  macIntent(h);
+  await h.deliver({
+    product_id: "mac_col_2999",
+    store: "MAC_APP_STORE",
+    transaction_id: "mas-300",
+  });
+  const res = await h.deliver({
+    id: "evt-2",
+    type: "CANCELLATION",
+    cancel_reason: "REFUND",
+    product_id: "mac_col_2999",
+    store: "MAC_APP_STORE",
+    transaction_id: "mas-300",
+  });
+  assertEquals(res.body.outcome, "refunded");
+  assertEquals(h.ledger.purchases[0].status, "refunded");
+  assertEquals(await h.ledger.owns(ALICE, "c-najdorf"), false);
+});

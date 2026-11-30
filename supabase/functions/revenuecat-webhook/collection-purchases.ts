@@ -1,7 +1,9 @@
 // revenuecat-webhook's collection branch (CONTRACT §3.4). index.ts hands every
 // event whose product id is on the collection ladder here, before the
 // subscription sync, and returns what this answers. Collection products earn
-// no affiliate commission and never touch subscriptions.
+// no affiliate commission and never touch subscriptions. The ladder includes
+// the Mac App Store ids (mac_col_...), which count only with store
+// MAC_APP_STORE (CONTRACT §9).
 //
 // Who: event.app_user_id only (never aliases or transfer lists), and only when
 // it is an existing, permanent account. Anything else is skipped with 200.
@@ -22,6 +24,7 @@ import {
 import { supabaseCollectionLedger } from "../_shared/collection_ledger.ts";
 import {
   isCollectionProductId,
+  isMacProductId,
   tierFromProductId,
   tierUsdCents,
 } from "../_shared/collection_price_ladder.ts";
@@ -129,6 +132,10 @@ export async function handleCollectionEvent(
   const provider = rcStoreToProvider(event.store);
   if (!txn || !provider || provider === "stripe") {
     return done("Collection event skipped: no store transaction");
+  }
+  // A mac_col_ product is sold by the Mac App Store and nowhere else.
+  if (isMacProductId(productId) && provider !== "mac_app_store") {
+    return done("Collection event skipped: store mismatch");
   }
   const isSandbox = event.environment === "SANDBOX";
 

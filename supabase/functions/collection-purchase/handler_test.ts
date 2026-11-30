@@ -1119,3 +1119,390 @@ Deno.test("confirm: the webhook's checks apply (unknown session, test mode, wron
   );
   assertEquals(h.ledger.purchases.length + g.ledger.purchases.length, 0);
 });
+
+// ---- Mac App Store (CONTRACT §9) -------------------------------------------
+
+const MAS_ON = {
+  salesChannels: new Set([
+    "app_store",
+    "play_store",
+    "stripe",
+    "mac_app_store",
+  ]),
+};
+
+async function openMacIntent(
+  h: ReturnType<typeof harness>,
+  collection = "najdorf-files",
+  as = ALICE,
+) {
+  const res = await h.call({
+    action: "intent",
+    collection,
+    channel: "mac_app_store",
+  }, as);
+  assertEquals(res.status, 200, JSON.stringify(res.body));
+  return res.body.intent_id as string;
+}
+
+Deno.test("mas status: mac_ product ids, closed until mac_app_store is listed", async () => {
+  const off = harness();
+  const closed = await off.call({
+    action: "status",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assertEquals(closed.status, 200);
+  assertEquals(closed.body.sales_open, false);
+  assertEquals(closed.body.product_id, "mac_col_2999");
+
+  const h = harness({ env: MAS_ON });
+  h.activeSub(ALICE);
+  const res = await h.call({
+    action: "status",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assertEquals(res.body, {
+    mode: "paid_discount",
+    owned: false,
+    sales_open: true,
+    premium_eligible: true,
+    viewer_price: "premium",
+    product_id: "mac_col_1999",
+    usd_cents: 1999,
+    full: { product_id: "mac_col_2999", usd_cents: 2999 },
+    premium: { product_id: "mac_col_1999", usd_cents: 1999 },
+    credit: null,
+    collection: {
+      id: "c-najdorf",
+      slug: "najdorf-files",
+      title: "The Najdorf Files",
+      cover_url: "https://img.test/najdorf.webp",
+    },
+  });
+  // The phone and Stripe channels keep their col_ ids with the Mac switched on.
+  for (const channel of ["app_store", "play_store", "stripe"]) {
+    const other = await h.call({
+      action: "status",
+      collection: "najdorf-files",
+      channel,
+    });
+    assertEquals(
+      [other.body.product_id, other.body.full, other.body.premium],
+      [
+        "col_1999",
+        { product_id: "col_2999", usd_cents: 2999 },
+        { product_id: "col_1999", usd_cents: 1999 },
+      ],
+      channel,
+    );
+  }
+});
+
+Deno.test("mas status: a Mac credit is reported only on the Mac channel", async () => {
+  const h = harness({ env: MAS_ON });
+  h.ledger.purchases.push(h.ledger.purchase({
+    user_id: ALICE,
+    provider: "mac_app_store",
+    product_id: "mac_col_2999",
+    price_tier: 3,
+    list_usd_cents: 2999,
+    status: "credit",
+    store_transaction_id: "mas-77",
+  }));
+  const mac = await h.call({
+    action: "status",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assertEquals(mac.body.credit?.product_id, "mac_col_2999");
+  const phone = await h.call({
+    action: "status",
+    collection: "najdorf-files",
+    channel: "app_store",
+  });
+  assertEquals(phone.body.credit, null);
+});
+
+Deno.test("mas intent: opens a mac_app_store intent on the mac_ id", async () => {
+  const h = harness({ env: MAS_ON });
+  const res = await h.call({
+    action: "intent",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assertEquals(res.status, 200);
+  assertEquals(res.body.product_id, "mac_col_2999");
+  const intent = h.ledger.intents[0];
+  assertEquals(
+    [intent.channel, intent.product_id, intent.price_tier, intent.price_kind],
+    ["mac_app_store", "mac_col_2999", 3, "full"],
+  );
+});
+
+Deno.test("mas intent: sales_closed until listed; owned and not_for_sale as elsewhere", async () => {
+  const off = harness();
+  const closed = await off.call({
+    action: "intent",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assertEquals([closed.status, closed.body.code], [409, "sales_closed"]);
+  assertEquals(off.ledger.intents.length, 0);
+
+  const h = harness({ env: MAS_ON });
+  const free = await h.call({
+    action: "intent",
+    collection: "free-book",
+    channel: "mac_app_store",
+  });
+  assertEquals([free.status, free.body.code], [409, "not_for_sale"]);
+  h.ledger.purchases.push(h.ledger.purchase({
+    user_id: ALICE,
+    collection_id: "c-najdorf",
+    provider: "app_store",
+    product_id: "col_2999",
+    price_tier: 3,
+    list_usd_cents: 2999,
+    status: "active",
+    store_transaction_id: "phone-1",
+  }));
+  const owned = await h.call({
+    action: "intent",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assertEquals([owned.status, owned.body.code], [409, "already_owned"]);
+});
+
+Deno.test("mas intent: only a Mac credit is spent on a Mac intent", async () => {
+  const phoneCredit = harness({ env: MAS_ON });
+  phoneCredit.ledger.purchases.push(phoneCredit.ledger.purchase({
+    user_id: ALICE,
+    provider: "app_store",
+    product_id: "col_2999",
+    price_tier: 3,
+    list_usd_cents: 2999,
+    status: "credit",
+    store_transaction_id: "phone-2",
+  }));
+  const res = await phoneCredit.call({
+    action: "intent",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assert(res.body.intent_id, JSON.stringify(res.body));
+  assertEquals(phoneCredit.ledger.purchases[0].status, "credit");
+
+  const macCredit = harness({ env: MAS_ON });
+  macCredit.ledger.purchases.push(macCredit.ledger.purchase({
+    user_id: ALICE,
+    provider: "mac_app_store",
+    product_id: "mac_col_2999",
+    price_tier: 3,
+    list_usd_cents: 2999,
+    status: "credit",
+    store_transaction_id: "mas-1",
+  }));
+  const spent = await macCredit.call({
+    action: "intent",
+    collection: "najdorf-files",
+    channel: "mac_app_store",
+  });
+  assertEquals([spent.body.granted, spent.body.via], [true, "credit"]);
+  assertEquals(
+    [
+      macCredit.ledger.purchases[0].status,
+      macCredit.ledger.purchases[0].collection_id,
+    ],
+    ["active", "c-najdorf"],
+  );
+});
+
+Deno.test("mas claim: a MAC_APP_STORE transaction grants with provider mac_app_store", async () => {
+  const h = harness({ env: MAS_ON });
+  const intentId = await openMacIntent(h);
+  // Before RevenueCat lists it: pending.
+  const pending = await h.call({
+    action: "claim",
+    intent_id: intentId,
+    transaction_id: "mas-tx-1",
+  });
+  assertEquals([pending.status, pending.body], [202, { pending: true }]);
+  h.rc.add(ALICE, "mac_col_2999", {
+    id: "rc_mac_1",
+    store_transaction_id: "mas-tx-1",
+    store: "mac_app_store",
+  });
+  const res = await h.call({
+    action: "claim",
+    intent_id: intentId,
+    transaction_id: "mas-tx-1",
+  });
+  assertEquals([res.status, res.body.granted], [200, true]);
+  assertEquals(res.body.collection.slug, "najdorf-files");
+  const row = h.ledger.purchases[0];
+  assertEquals(
+    [
+      row.status,
+      row.provider,
+      row.product_id,
+      row.price_tier,
+      row.list_usd_cents,
+      row.store_transaction_id,
+      row.rc_transaction_id,
+      row.intent_id,
+    ],
+    [
+      "active",
+      "mac_app_store",
+      "mac_col_2999",
+      3,
+      2999,
+      "mas-tx-1",
+      "rc_mac_1",
+      intentId,
+    ],
+  );
+  assertEquals(await h.ledger.owns(ALICE, "c-najdorf"), true);
+});
+
+Deno.test("mas claim: the entry's store must be MAC_APP_STORE", async () => {
+  const h = harness({ env: MAS_ON });
+  const intentId = await openMacIntent(h);
+  h.rc.add(ALICE, "mac_col_2999", {
+    id: "rc_mac_2",
+    store_transaction_id: "mas-tx-2",
+    store: "app_store",
+  });
+  const res = await h.call({
+    action: "claim",
+    intent_id: intentId,
+    transaction_id: "mas-tx-2",
+  });
+  assertEquals([res.status, res.body.code], [409, "store_mismatch"]);
+  assertEquals(h.ledger.purchases.length, 0);
+  // A phone purchase of the col_ id never satisfies a Mac intent.
+  h.rc.add(ALICE, "col_2999", {
+    id: "rc_phone",
+    store_transaction_id: "phone-tx",
+    store: "app_store",
+  });
+  const phone = await h.call({
+    action: "claim",
+    intent_id: intentId,
+    transaction_id: "phone-tx",
+  });
+  assertEquals([phone.status, phone.body], [202, { pending: true }]);
+});
+
+Deno.test("mas claim: sandbox rules apply as on the phone", async () => {
+  for (const [uid, ok] of [[ALICE, false], [TESTER, true]] as const) {
+    const h = harness({ env: MAS_ON });
+    const intentId = await openMacIntent(h, "najdorf-files", uid);
+    h.rc.add(uid, "mac_col_2999", {
+      id: `rc_sb_${uid}`,
+      store_transaction_id: `mas-sb-${uid}`,
+      store: "mac_app_store",
+      is_sandbox: true,
+    });
+    const res = await h.call({
+      action: "claim",
+      intent_id: intentId,
+      transaction_id: `mas-sb-${uid}`,
+    }, uid);
+    if (ok) {
+      assertEquals(res.status, 200);
+      assert(h.ledger.purchases[0].expires_at);
+    } else {
+      assertEquals([res.status, res.body.code], [403, "sandbox_rejected"]);
+      assertEquals(h.ledger.purchases[0].revoke_reason, "sandbox_rejected");
+    }
+  }
+});
+
+Deno.test("mas reconcile: Mac transactions go to Mac intents; mismatched stores are skipped", async () => {
+  const h = harness({ env: MAS_ON });
+  await openMacIntent(h);
+  h.rc.add(ALICE, "mac_col_2999", {
+    id: "rc_mac_r",
+    store_transaction_id: "mas-r-1",
+    store: "mac_app_store",
+  });
+  // Neither of these is a real Mac or phone collection purchase.
+  h.rc.add(ALICE, "mac_col_0999", {
+    id: "rc_wrong_1",
+    store_transaction_id: "wrong-1",
+    store: "app_store",
+  });
+  h.rc.add(ALICE, "col_0999", {
+    id: "rc_wrong_2",
+    store_transaction_id: "wrong-2",
+    store: "mac_app_store",
+  });
+  const res = await h.call({ action: "reconcile", channel: "mac_app_store" });
+  assertEquals(res.status, 200);
+  assertEquals(res.body.granted.map((c: { slug: string }) => c.slug), [
+    "najdorf-files",
+  ]);
+  assertEquals(res.body.credits, 0);
+  assertEquals(h.ledger.purchases.length, 1);
+  assertEquals(
+    [h.ledger.purchases[0].provider, h.ledger.purchases[0].product_id],
+    ["mac_app_store", "mac_col_2999"],
+  );
+  const again = await h.call({ action: "reconcile", channel: "mac_app_store" });
+  assertEquals(again.body, { granted: [], credits: 0 });
+});
+
+Deno.test("mas reconcile: a Mac purchase with no intent waits as a Mac credit", async () => {
+  const h = harness({ env: MAS_ON });
+  h.rc.add(ALICE, "mac_col_2999", {
+    id: "rc_mac_c",
+    store_transaction_id: "mas-c-1",
+    store: "mac_app_store",
+  });
+  // A phone reconcile records the reader's Mac purchase too: it is their money.
+  // It does not count it: no phone intent can spend a Mac credit.
+  const res = await h.call({ action: "reconcile", channel: "app_store" });
+  assertEquals(res.body, { granted: [], credits: 0 });
+  const row = h.ledger.purchases[0];
+  assertEquals([row.status, row.provider, row.product_id], [
+    "credit",
+    "mac_app_store",
+    "mac_col_2999",
+  ]);
+  // The Mac edition sees it as its own credit.
+  const mac = await h.call({ action: "reconcile", channel: "mac_app_store" });
+  assertEquals(mac.body, { granted: [], credits: 1 });
+});
+
+Deno.test("mas reconcile: phone credits count on the phone only", async () => {
+  const h = harness({ env: MAS_ON });
+  h.rc.add(ALICE, "col_2999", {
+    id: "rc_phone_c",
+    store_transaction_id: "ios-c-1",
+    store: "app_store",
+  });
+  for (const channel of ["app_store", "play_store"]) {
+    const res = await h.call({ action: "reconcile", channel });
+    assertEquals(res.body, { granted: [], credits: 1 }, channel);
+  }
+  const mac = await h.call({ action: "reconcile", channel: "mac_app_store" });
+  assertEquals(mac.body, { granted: [], credits: 0 });
+});
+
+Deno.test("mas: unknown channels are still refused", async () => {
+  const h = harness({ env: MAS_ON });
+  for (const action of ["intent", "reconcile"]) {
+    for (const channel of ["stripe", "MAC_APP_STORE", "mac"]) {
+      const res = await h.call({
+        action,
+        collection: "najdorf-files",
+        channel,
+      });
+      assertEquals([res.status, res.body.code], [400, "invalid_channel"]);
+    }
+  }
+});

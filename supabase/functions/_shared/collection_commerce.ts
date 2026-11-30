@@ -34,6 +34,16 @@ export function isStoreChannel(
   return value === "app_store" || value === "play_store";
 }
 
+/** The channels that buy through RevenueCat: the phone stores and the Mac App Store. */
+export type RevenueCatChannel = "app_store" | "play_store" | "mac_app_store";
+
+/** isStoreChannel plus the Mac App Store edition (CONTRACT §9). */
+export function isRevenueCatChannel(
+  value: unknown,
+): value is RevenueCatChannel {
+  return isStoreChannel(value) || value === "mac_app_store";
+}
+
 /** GET /api/commerce/collections/:idOrSlug */
 export type CommerceCollection = {
   id: string;

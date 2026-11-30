@@ -110,6 +110,83 @@ class DryRunTest(unittest.TestCase):
                 play.main(['--apply'])
 
 
+class MacAppStoreTest(unittest.TestCase):
+    """--app mas: the Mac App Store edition's mac_col_ ids (CONTRACT section 9)."""
+
+    def run_dry(self, module, argv):
+        out = io.StringIO()
+        with mock.patch.object(urllib.request.OpenerDirector, 'open', no_network), \
+                mock.patch.object(urllib.request, 'urlopen', no_network), \
+                mock.patch.dict(os.environ, {}, clear=True), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(module.main(list(argv)), 0)
+        return out.getvalue()
+
+    def test_mac_ladder(self):
+        rows = collection_ladder.ladder(collection_ladder.MAC_PREFIX)
+        self.assertEqual(len(rows), 40)
+        for (tier, cents, pid), (t, c) in zip(rows, TABLE):
+            self.assertEqual((tier, cents, pid), (t, c, 'mac_col_%04d' % c))
+        self.assertEqual(collection_ladder.tier_mac_product_id(1), 'mac_col_0999')
+        self.assertEqual(collection_ladder.tier_mac_product_id(40), 'mac_col_39999')
+        # The default is still the phone ladder.
+        self.assertEqual(collection_ladder.ladder()[0][2], 'col_0999')
+        with self.assertRaises(ValueError):
+            collection_ladder.ladder('ios_')
+
+    def test_asc_mas_plan(self):
+        text = self.run_dry(asc, ['--app', 'mas'])
+        self.assertIn('app 6824524785 mac_col_0999: CONSUMABLE', text)
+        self.assertIn('mac_col_39999', text)
+        self.assertNotIn('6752567269', text)
+        self.assertNotIn(' col_0999', text)
+        rows = asc.plan(asc.MAS_APP_ID, collection_ladder.MAC_PREFIX)
+        self.assertEqual(len(rows), 40)
+        self.assertIn('USA price 9.99', rows[0])
+        # The default stays the iOS app and the col_ ids.
+        self.assertIn('app 6752567269 col_0999', self.run_dry(asc, []))
+        self.assertIn('app 123 mac_col_0999', self.run_dry(asc, ['--app', 'mas', '--app-id', '123']))
+
+    def test_revenuecat_mas_plan(self):
+        rows = rc.plan({'mas': 'appmas'}, collection_ladder.MAC_PREFIX)
+        self.assertEqual(len(rows), 40)
+        self.assertTrue(rows[0].startswith('mas: product mac_col_0999 consumable'))
+        self.assertTrue(all('no entitlement' in row for row in rows))
+        text = self.run_dry(rc, ['--app', 'mas'])
+        self.assertIn('mac_col_39999', text)
+        self.assertNotIn('ios:', text)
+        default = self.run_dry(rc, [])
+        self.assertIn('ios: product col_0999', default)
+        self.assertNotIn('mac_', default)
+
+    def test_revenuecat_mas_apply_needs_its_app_id(self):
+        with mock.patch.object(urllib.request.OpenerDirector, 'open', no_network), \
+                mock.patch.dict(os.environ, {'REVENUECAT_V2_SECRET_KEY': 'sk_fake'}, clear=True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(collection_ladder.SetupError, 'Mac App Store'):
+                rc.main(['--apply', '--app', 'mas'])
+
+    def test_revenuecat_mas_apply_creates_mac_ids(self):
+        created = []
+
+        def fake(method, url, headers, body=None, data=None):
+            if method == 'GET':
+                self.assertIn('app_id=appmas', url)
+                return 200, {'items': [{'app_id': 'appmas', 'store_identifier': 'mac_col_0999',
+                                        'type': 'consumable'}]}
+            created.append(body)
+            return 201, {}
+
+        with mock.patch.object(rc, 'http_json', fake), \
+                mock.patch.dict(os.environ, {'REVENUECAT_V2_SECRET_KEY': 'sk_fake'}, clear=True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rc.main(['--apply', '--app', 'mas', '--mas-app-id', 'appmas']), 0)
+        self.assertEqual(len(created), 39)
+        self.assertTrue(all(b['store_identifier'].startswith('mac_col_') for b in created))
+        self.assertTrue(all(b['app_id'] == 'appmas' and b['type'] == 'consumable'
+                            for b in created))
+
+
 class StripeApplyTest(unittest.TestCase):
     """--apply against a fake Stripe: creates what is missing, leaves conflicts alone."""
 

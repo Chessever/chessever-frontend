@@ -5,6 +5,9 @@ import {
   type CommerceCollection,
   gamebaseCommerceClient,
   GamebaseUnavailable,
+  isRevenueCatChannel,
+  isSalesChannel,
+  isStoreChannel,
   offerPrices,
   parseCommerceCollection,
   priceKindFor,
@@ -137,5 +140,37 @@ Deno.test("commerce: env, sales channels and the payable author", () => {
       env.projectRef,
     ),
     null,
+  );
+});
+
+Deno.test("commerce: the Mac App Store is a RevenueCat channel, closed until listed", () => {
+  for (const channel of ["app_store", "play_store", "mac_app_store"]) {
+    assertEquals(isRevenueCatChannel(channel), true, channel);
+    assertEquals(isSalesChannel(channel), true, channel);
+  }
+  for (const channel of ["stripe", "share", "MAC_APP_STORE", "", null]) {
+    assertEquals(isRevenueCatChannel(channel), false, String(channel));
+  }
+  // The phone-only guard is unchanged.
+  assertEquals(isStoreChannel("mac_app_store"), false);
+  assertEquals(isStoreChannel("app_store"), true);
+
+  const phoneOnly = collectionEnv((name) =>
+    ({ COLLECTION_SALES_CHANNELS: "app_store,play_store,stripe" } as Record<
+      string,
+      string
+    >)[name]
+  );
+  assertEquals(salesOpen(offer(), "mac_app_store", phoneOnly), false);
+  const withMac = collectionEnv((name) =>
+    ({ COLLECTION_SALES_CHANNELS: "app_store,mac_app_store" } as Record<
+      string,
+      string
+    >)[name]
+  );
+  assertEquals(salesOpen(offer(), "mac_app_store", withMac), true);
+  assertEquals(
+    salesOpen(offer({ status: "draft" }), "mac_app_store", withMac),
+    false,
   );
 });

@@ -181,6 +181,84 @@ enum CollectionViewerPrice {
       };
 }
 
+/// Which readers may do one thing with a collection's games (one half of
+/// [CollectionCopyRules]). A reader in several groups may when any of them
+/// may. A field the server leaves out keeps the default: buyers only.
+@immutable
+class CollectionGroupRule {
+  const CollectionGroupRule({
+    this.free = false,
+    this.premium = false,
+    this.buyers = true,
+  });
+
+  /// Every other signed-in reader who can read the collection.
+  final bool free;
+
+  /// Readers with a Premium subscription (a rewarded session counts as free).
+  final bool premium;
+
+  /// Readers who bought the collection.
+  final bool buyers;
+
+  /// The default when the collection sets nothing: buyers keep what they
+  /// paid for, nobody else may.
+  static const CollectionGroupRule buyersOnly = CollectionGroupRule();
+
+  /// Only a real `true` or `false` counts; anything else keeps the default.
+  static CollectionGroupRule fromJson(Object? raw) {
+    if (raw is! Map) return buyersOnly;
+    bool read(String key, bool fallback) =>
+        raw[key] is bool ? raw[key] as bool : fallback;
+    return CollectionGroupRule(
+      free: read('free', false),
+      premium: read('premium', false),
+      buyers: read('buyers', true),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectionGroupRule &&
+      other.free == free &&
+      other.premium == premium &&
+      other.buyers == buyers;
+
+  @override
+  int get hashCode => Object.hash(free, premium, buyers);
+}
+
+/// Who may copy a collection's games (Copy PGN, share or export the PGN)
+/// and who may save them (like, save to Library): `copyRules` on a detail,
+/// with the server's defaults filled in. The app shows it; what this reader
+/// may do is the server's answer ([Collection.canCopy], [Collection.canSave]).
+@immutable
+class CollectionCopyRules {
+  const CollectionCopyRules({
+    this.copy = CollectionGroupRule.buyersOnly,
+    this.save = CollectionGroupRule.buyersOnly,
+  });
+
+  final CollectionGroupRule copy;
+  final CollectionGroupRule save;
+
+  /// Null when the server sent no rules (an older gamebase, or a list row).
+  static CollectionCopyRules? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    return CollectionCopyRules(
+      copy: CollectionGroupRule.fromJson(raw['copy']),
+      save: CollectionGroupRule.fromJson(raw['save']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectionCopyRules && other.copy == copy && other.save == save;
+
+  @override
+  int get hashCode => Object.hash(copy, save);
+}
+
 /// What a node of a collection's section tree stands for.
 enum CollectionSectionKind {
   /// One round of an event, dated by [CollectionSection.startsOn].
@@ -326,6 +404,9 @@ class Collection {
     this.offer,
     this.owned,
     this.viewerPrice,
+    this.copyRules,
+    this.canCopy = false,
+    this.canSave = false,
   }) : access = access ?? CollectionAccess.premium;
 
   final String id;
@@ -448,6 +529,19 @@ class Collection {
   /// Which price the server would charge this viewer (detail only).
   final CollectionViewerPrice? viewerPrice;
 
+  /// Who may copy and who may save the games (detail only), with the
+  /// server's defaults filled in. Null from a server that does not say.
+  final CollectionCopyRules? copyRules;
+
+  /// Whether this viewer may take a game's PGN out of the board (Copy PGN)
+  /// (detail only). False when the server said no, could not tell (null), or
+  /// did not say: the board then keeps the PGN in, as it always did.
+  final bool canCopy;
+
+  /// Whether this viewer may save a game to their Library (detail only).
+  /// False when the server said no, could not tell, or did not say.
+  final bool canSave;
+
   /// Who may read it: the offer's mode, or the legacy [access] without one.
   CollectionMode get mode =>
       offer?.mode ??
@@ -467,12 +561,16 @@ class Collection {
   bool get isPremium => access == CollectionAccess.premium;
 
   /// This row with the server's verdict replaced: a lock the app learnt
-  /// from a refused read (`purchase_required` on a Feed row), or a
-  /// confirmed purchase. Everything else is kept.
+  /// from a refused read (`purchase_required` on a Feed row), a confirmed
+  /// purchase, or the copy and save answers of a later read. Everything else
+  /// is kept.
   Collection withVerdict({
     bool? contentLocked,
     String? lockReason,
     bool? owned,
+    CollectionCopyRules? copyRules,
+    bool? canCopy,
+    bool? canSave,
   }) => Collection(
     id: id,
     slug: slug,
@@ -518,6 +616,9 @@ class Collection {
     offer: offer,
     owned: owned ?? this.owned,
     viewerPrice: viewerPrice,
+    copyRules: copyRules ?? this.copyRules,
+    canCopy: canCopy ?? this.canCopy,
+    canSave: canSave ?? this.canSave,
   );
 
   factory Collection.fromJson(Map<String, dynamic> json) {
@@ -577,6 +678,11 @@ class Collection {
       offer: CollectionOffer.fromJson(json['offer']),
       owned: json['owned'] == null ? null : _bool(json['owned']),
       viewerPrice: CollectionViewerPrice.tryParse(json['viewerPrice']),
+      copyRules: CollectionCopyRules.fromJson(json['copyRules']),
+      // Only a real true opens the action: null (unchecked) and a missing
+      // field keep the board closed, as before the rules existed.
+      canCopy: json['canCopy'] == true,
+      canSave: json['canSave'] == true,
     );
   }
 }

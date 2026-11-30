@@ -28,6 +28,41 @@ insert into auth.users(id, is_anonymous) values
   ('00000000-0000-0000-0000-00000000000b', false),
   ('00000000-0000-0000-0000-00000000000c', true);
 
+-- Phone intents written before the Mac App Store migration must survive it.
+insert into public.collection_purchase_intents
+  (id, user_id, collection_id, collection_slug, product_id, price_tier, price_kind, channel)
+values
+  ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000a',
+   'pre-mac-ios', 'pre-mac-ios', 'col_0999', 1, 'full', 'app_store'),
+  ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-00000000000a',
+   'pre-mac-play', 'pre-mac-play', 'col_39999', 40, 'full', 'play_store');
+
+\ir ../migrations/20261202130000_collection_purchases_mac_app_store.sql
+-- Applied twice: the Mac App Store migration is safe to re-run.
+\ir ../migrations/20261202130000_collection_purchases_mac_app_store.sql
+
+do $$
+begin
+  assert (select count(*) from public.collection_purchase_intents
+           where id in ('00000000-0000-0000-0000-0000000000e1',
+                        '00000000-0000-0000-0000-0000000000e2')
+             and status = 'pending') = 2, 'phone intents kept by the Mac migration';
+  -- Exactly the two checks this migration owns, the originals replaced, none doubled.
+  assert (select array_agg(conname::text order by conname) from pg_constraint
+           where conrelid = 'public.collection_purchase_intents'::regclass and contype = 'c'
+             and conname in ('collection_purchase_intents_channel_check',
+                             'collection_purchase_intents_product_id_check'))
+         = array['collection_purchase_intents_channel_check',
+                 'collection_purchase_intents_product_id_check'],
+    'Mac migration checks';
+  assert (select count(*) from pg_constraint c
+            join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+           where c.conrelid = 'public.collection_purchase_intents'::regclass
+             and c.contype = 'c' and a.attname = 'channel') = 2,
+    'one channel check plus the product_id check that reads channel';
+end;
+$$;
+
 set local role service_role;
 
 do $$
@@ -267,6 +302,81 @@ begin
     'price_tier', 1, 'price_kind', 'full', 'list_usd_cents', 999,
     'stripe_checkout_session_id', 'cs_5', 'stripe_payment_intent_id', 'pi_5', 'status', 'active'), 'duplicate');
   assert r ->> 'outcome' = 'inserted', 'grant after a won early dispute: ' || r::text;
+end;
+$$;
+
+-- Mac App Store (CONTRACT §9): channel mac_app_store with mac_col_ ids.
+do $$
+declare
+  b constant uuid := '00000000-0000-0000-0000-00000000000b';
+  r jsonb;
+  mac_intent uuid;
+  credit_id uuid;
+begin
+  -- The intent checks: each channel keeps to its own product ids.
+  begin
+    r := public.collection_open_intent(jsonb_build_object(
+      'user_id', b, 'collection_id', 'mac-x', 'collection_slug', 'mac-x', 'product_id', 'col_2999',
+      'price_tier', 3, 'price_kind', 'full', 'channel', 'mac_app_store'));
+    raise exception 'a Mac intent on a col_ id accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    r := public.collection_open_intent(jsonb_build_object(
+      'user_id', b, 'collection_id', 'mac-x', 'collection_slug', 'mac-x', 'product_id', 'mac_col_2999',
+      'price_tier', 3, 'price_kind', 'full', 'channel', 'app_store'));
+    raise exception 'a phone intent on a mac_ id accepted';
+  exception when check_violation then null;
+  end;
+  begin
+    r := public.collection_open_intent(jsonb_build_object(
+      'user_id', b, 'collection_id', 'mac-x', 'collection_slug', 'mac-x', 'product_id', 'col_2999',
+      'price_tier', 3, 'price_kind', 'full', 'channel', 'stripe'));
+    raise exception 'a stripe intent accepted';
+  exception when check_violation then null;
+  end;
+
+  -- A Mac intent, then the claim: provider mac_app_store, ownership as anywhere.
+  r := public.collection_open_intent(jsonb_build_object(
+    'user_id', b, 'collection_id', 'mac-1', 'collection_slug', 'mac-one', 'product_id', 'mac_col_2999',
+    'price_tier', 3, 'price_kind', 'full', 'channel', 'mac_app_store'));
+  assert r ->> 'outcome' = 'intent' and r -> 'intent' ->> 'channel' = 'mac_app_store', 'mac intent: ' || r::text;
+  mac_intent := (r -> 'intent' ->> 'id')::uuid;
+  r := public.collection_record_purchase(jsonb_build_object(
+    'user_id', b, 'user_ref', b::text, 'collection_id', 'mac-1', 'collection_slug', 'mac-one',
+    'provider', 'mac_app_store', 'product_id', 'mac_col_2999', 'price_tier', 3, 'price_kind', 'full',
+    'list_usd_cents', 2999, 'store_transaction_id', 'mas-1', 'rc_transaction_id', 'rc-mas-1',
+    'intent_id', mac_intent, 'status', 'active'), 'credit');
+  assert r ->> 'outcome' = 'inserted' and r -> 'purchase' ->> 'provider' = 'mac_app_store', 'mac grant: ' || r::text;
+  assert (select status from public.collection_purchase_intents where id = mac_intent) = 'claimed';
+  assert exists (select 1 from public.user_collection_ownership
+                  where user_id = b and collection_id = 'mac-1' and provider = 'mac_app_store');
+
+  -- A second Mac purchase of the owned book waits as a Mac credit...
+  r := public.collection_record_purchase(jsonb_build_object(
+    'user_id', b, 'collection_id', 'mac-1', 'provider', 'mac_app_store', 'product_id', 'mac_col_2999',
+    'price_tier', 3, 'price_kind', 'full', 'list_usd_cents', 2999,
+    'store_transaction_id', 'mas-2', 'status', 'active'), 'credit');
+  assert r ->> 'outcome' = 'owned' and r -> 'purchase' ->> 'status' = 'credit', 'mac credit: ' || r::text;
+  credit_id := (r -> 'purchase' ->> 'id')::uuid;
+  -- ...which a phone intent at the same price never spends...
+  r := public.collection_open_intent(jsonb_build_object(
+    'user_id', b, 'collection_id', 'mac-2', 'collection_slug', 'mac-two', 'product_id', 'col_2999',
+    'price_tier', 3, 'price_kind', 'full', 'channel', 'app_store'));
+  assert r ->> 'outcome' = 'intent', 'phone intent leaves the mac credit: ' || r::text;
+  assert (select status from public.collection_purchases where id = credit_id) = 'credit';
+  -- ...and the next Mac intent does.
+  r := public.collection_open_intent(jsonb_build_object(
+    'user_id', b, 'collection_id', 'mac-3', 'collection_slug', 'mac-three', 'product_id', 'mac_col_2999',
+    'price_tier', 3, 'price_kind', 'full', 'channel', 'mac_app_store'));
+  assert r ->> 'outcome' = 'credit' and (r -> 'purchase' ->> 'id')::uuid = credit_id, 'mac credit spent: ' || r::text;
+  assert r -> 'intent' ->> 'channel' = 'mac_app_store' and r -> 'intent' ->> 'status' = 'claimed';
+
+  -- A Mac refund revokes the Mac grant.
+  r := public.collection_store_reversal(jsonb_build_object('store_transaction_id', 'mas-1'), 'REFUND');
+  assert r ->> 'outcome' = 'refunded', 'mac refund: ' || r::text;
+  assert not exists (select 1 from public.user_collection_ownership
+                      where user_id = b and collection_id = 'mac-1');
 end;
 $$;
 reset role;

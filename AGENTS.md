@@ -403,8 +403,15 @@ the three copies).
 - **Sandbox** purchases count only for `COLLECTION_SANDBOX_USER_IDS` and
   expire after 7 days; others are kept as `sandbox_rejected` tombstones.
 - **Sales switch**: `COLLECTION_SALES_CHANNELS` (comma list of `app_store`,
-  `play_store`, `stripe`) on the edge functions, beside gamebase's own list.
-  Empty means nothing is sold. The Mac App Store sells nothing in v1.
+  `play_store`, `stripe`, `mac_app_store`) on the edge functions, beside
+  gamebase's own list.
+  Empty means nothing is sold.
+- **Mac App Store** (CONTRACT §9): RevenueCat like the phone, channel and
+  provider `mac_app_store`, ids `mac_col_*` from store `MAC_APP_STORE` only
+  (migration 20261202130000). Off until `mac_app_store` is in both sales
+  lists; Mac credits spend only on Mac intents. Products:
+  `create_asc_collection_iaps.py` and `create_revenuecat_collection_products.py`
+  with `--app mas`.
 - **Store and Stripe products** come from `scripts/billing/` (dry run by
   default; `--apply` creates only what is missing). Run them only with the
   owner. Tests: `deno test --allow-env --allow-read` on

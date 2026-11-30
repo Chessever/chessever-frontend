@@ -1,9 +1,15 @@
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import {
+  channelPrice,
+  channelProductId,
   isCollectionProductId,
+  isMacProductId,
   ladder,
   LADDER_TIERS,
+  ladderPrice,
+  productFitsProvider,
   tierFromProductId,
+  tierMacProductId,
   tierProductId,
   tierUsdCents,
 } from "./collection_price_ladder.ts";
@@ -76,7 +82,14 @@ Deno.test("ladder: anything off the ladder is null", () => {
       "col_40999",
       "col_00999",
       "col_999",
-      "mac_col_0999",
+      "mac_col_00999",
+      "mac_col_1000",
+      "mac_col_40999",
+      "mac_mac_col_0999",
+      "MAC_col_0999",
+      "mac_0999",
+      "maccol_0999",
+      "ios_col_0999",
       "COL_0999",
       "col_0999 ",
       "web_lifetime",
@@ -97,4 +110,46 @@ Deno.test("ladder: tiers outside 1..40 throw", () => {
     assertThrows(() => tierUsdCents(tier));
     assertThrows(() => tierProductId(tier));
   }
+});
+
+Deno.test("ladder: the Mac App Store ids are mac_ plus the col_ id", () => {
+  for (const [tier, cents, productId] of TABLE) {
+    const mac = `mac_${productId}`;
+    assertEquals(tierMacProductId(tier), mac, `tier ${tier} mac product`);
+    assertEquals(tierFromProductId(mac), tier, `${mac} tier`);
+    assertEquals(isCollectionProductId(mac), true);
+    assertEquals(isMacProductId(mac), true);
+    assertEquals(isMacProductId(productId), false);
+    assertEquals(tierUsdCents(tierFromProductId(mac)!), cents);
+  }
+  assertEquals(tierMacProductId(1), "mac_col_0999");
+  assertEquals(tierMacProductId(40), "mac_col_39999");
+  for (const tier of [0, 41]) assertThrows(() => tierMacProductId(tier));
+});
+
+Deno.test("ladder: the product id a channel's store sells", () => {
+  assertEquals(channelProductId(3, "mac_app_store"), "mac_col_2999");
+  for (const channel of ["app_store", "play_store", "stripe", "share", ""]) {
+    assertEquals(channelProductId(3, channel), "col_2999", channel);
+  }
+  assertEquals(channelPrice(ladderPrice(3), "mac_app_store"), {
+    tier: 3,
+    productId: "mac_col_2999",
+    usdCents: 2999,
+  });
+  assertEquals(channelPrice(ladderPrice(3), "app_store"), ladderPrice(3));
+});
+
+Deno.test("ladder: mac_ ids belong to the Mac App Store alone", () => {
+  assertEquals(productFitsProvider("mac_col_2999", "mac_app_store"), true);
+  assertEquals(productFitsProvider("mac_col_2999", "app_store"), false);
+  assertEquals(productFitsProvider("mac_col_2999", "play_store"), false);
+  assertEquals(productFitsProvider("mac_col_2999", "stripe"), false);
+  assertEquals(productFitsProvider("col_2999", "mac_app_store"), false);
+  for (const provider of ["app_store", "play_store", "stripe"]) {
+    assertEquals(productFitsProvider("col_2999", provider), true, provider);
+  }
+  assertEquals(productFitsProvider("col_2999", null), false);
+  assertEquals(productFitsProvider("mac_col_2998", "mac_app_store"), false);
+  assertEquals(productFitsProvider("premium_monthly", "app_store"), false);
 });

@@ -296,6 +296,32 @@ class _BoardShareBoundaryScopeState extends State<_BoardShareBoundaryScope> {
   }
 }
 
+/// Whether the page's game takes a like
+/// ([ChessBoardScreenNew.allowGameLike]), for the widgets below the app bar
+/// that like it: the board's double tap, its like nudge and the Like under
+/// the notation. With no scope a board likes as it always did.
+class _BoardLikeScope extends InheritedWidget {
+  const _BoardLikeScope({required this.allowLike, required super.child});
+
+  final bool allowLike;
+
+  /// For a build: rebuilds when the answer changes.
+  static bool watch(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_BoardLikeScope>()
+          ?.allowLike ??
+      true;
+
+  /// For a tap or a check outside build.
+  static bool read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_BoardLikeScope>()?.allowLike ??
+      true;
+
+  @override
+  bool updateShouldNotify(_BoardLikeScope oldWidget) =>
+      oldWidget.allowLike != allowLike;
+}
+
 /// Shares one pinch size across the game pages in this board route. Keeping
 /// the notifier above the PageView lets an adjacent board resize before the
 /// swipe reveals it, without keeping the size after the route is closed.
@@ -1252,9 +1278,27 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   final Map<String, int>? initialMoveIndexByGameId;
 
   /// When false, the route offers no way to take the PGN out: the app-bar
-  /// save button is hidden and the 3-dots menu loses Copy PGN. Collection
-  /// games (licensed book/event content) open with this off.
+  /// save button is hidden and the 3-dots menu loses Copy PGN. The default
+  /// of [allowGameCopy] and [allowGameSave], which split it.
   final bool allowGameExport;
+
+  /// Whether the reader may copy a game's PGN (the 3-dots menu's Copy PGN).
+  /// Defaults to [allowGameExport]. A collection's board passes the server's
+  /// `canCopy` (Collection.canCopy).
+  final bool allowGameCopy;
+
+  /// Whether the reader may save a game: the app-bar save button (Save to
+  /// Library, with its like badge) and Save on the post Watch opens; when
+  /// passed, likes too ([allowGameLike]). Defaults to [allowGameExport]. A
+  /// collection's board passes the server's `canSave` (Collection.canSave).
+  final bool allowGameSave;
+
+  /// Whether the board takes a like (double tap, like nudge, the Like under
+  /// the notation, Like on the post Watch opens). Not a parameter: it is
+  /// [allowGameSave] when a caller passes one, and otherwise on, as before
+  /// the rules existed. A like was never tied to [allowGameExport], so a
+  /// board that only turns that off (a broadcast story) keeps its likes.
+  final bool allowGameLike;
 
   /// Reports a user-selected PageView game to the deferred navigation host.
   /// If background event expansion omits that game, the host keeps the
@@ -1288,8 +1332,12 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
     this.onVisibleGameChanged,
     this.onStudyPositionChanged,
     this.allowGameExport = true,
+    bool? allowGameCopy,
+    bool? allowGameSave,
     super.key,
-  });
+  }) : allowGameCopy = allowGameCopy ?? allowGameExport,
+       allowGameSave = allowGameSave ?? allowGameExport,
+       allowGameLike = allowGameSave ?? true;
 
   @override
   ConsumerState<ChessBoardScreenNew> createState() => _ChessBoardScreenState();
@@ -4071,8 +4119,12 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                                                   showGamebaseButton:
                                                       widget.showGamebaseButton,
                                                   showClock: widget.showClock,
-                                                  allowGameExport:
-                                                      widget.allowGameExport,
+                                                  allowGameCopy:
+                                                      widget.allowGameCopy,
+                                                  allowGameSave:
+                                                      widget.allowGameSave,
+                                                  allowGameLike:
+                                                      widget.allowGameLike,
                                                   savedAnalysisData:
                                                       _getSavedAnalysisDataForIndex(
                                                         index,
@@ -4795,7 +4847,9 @@ bool _sameAppBar(_AppBar a, _AppBar b) =>
     a.hideEventInfo == b.hideEventInfo &&
     identical(a.savedAnalysisData, b.savedAnalysisData) &&
     a.isActivePage == b.isActivePage &&
-    a.allowGameExport == b.allowGameExport;
+    a.allowGameCopy == b.allowGameCopy &&
+    a.allowGameSave == b.allowGameSave &&
+    a.allowGameLike == b.allowGameLike;
 
 /// Exactly the board state fields [_MovesDisplay] reads. The notation reads
 /// none of the engine's, and rebuilding it on an engine line re-ran its
@@ -4835,7 +4889,9 @@ class _GamePage extends ConsumerWidget {
   final bool showGamebaseButton;
   final bool showClock;
   final SavedAnalysisData? savedAnalysisData;
-  final bool allowGameExport;
+  final bool allowGameCopy;
+  final bool allowGameSave;
+  final bool allowGameLike;
 
   const _GamePage({
     required this.game,
@@ -4851,7 +4907,9 @@ class _GamePage extends ConsumerWidget {
     this.showGamebaseButton = false,
     this.showClock = true,
     this.savedAnalysisData,
-    this.allowGameExport = true,
+    this.allowGameCopy = true,
+    this.allowGameSave = true,
+    this.allowGameLike = true,
   });
 
   @override
@@ -4894,7 +4952,9 @@ class _GamePage extends ConsumerWidget {
           hideEventInfo: hideEventInfo,
           savedAnalysisData: savedAnalysisData,
           isActivePage: currentGameIndex == currentPageIndex,
-          allowGameExport: allowGameExport,
+          allowGameCopy: allowGameCopy,
+          allowGameSave: allowGameSave,
+          allowGameLike: allowGameLike,
         ),
       ),
       bottomNavigationBar: _BottomNavBar(
@@ -4919,10 +4979,13 @@ class _GamePage extends ConsumerWidget {
     );
     return BoardGameMenuHost(
       child: _BoardShareBoundaryScope(
-        child: MediaQuery.removeViewInsets(
-          context: context,
-          removeBottom: true,
-          child: scaffold,
+        child: _BoardLikeScope(
+          allowLike: allowGameLike,
+          child: MediaQuery.removeViewInsets(
+            context: context,
+            removeBottom: true,
+            child: scaffold,
+          ),
         ),
       ),
     );
@@ -5205,9 +5268,16 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
   /// crash) and the flying-heart would dock onto the wrong page.
   final bool isActivePage;
 
-  /// Mirrors [ChessBoardScreenNew.allowGameExport]: no save button, no Copy
-  /// PGN row for licensed collection content.
-  final bool allowGameExport;
+  /// Mirrors [ChessBoardScreenNew.allowGameCopy]: no Copy PGN row when off.
+  final bool allowGameCopy;
+
+  /// Mirrors [ChessBoardScreenNew.allowGameSave]: no save button when off,
+  /// and the post Watch opens offers no Save.
+  final bool allowGameSave;
+
+  /// Mirrors [ChessBoardScreenNew.allowGameLike]: the post Watch opens
+  /// offers no Like when off.
+  final bool allowGameLike;
 
   const _AppBar({
     required this.game,
@@ -5218,7 +5288,9 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
     this.hideEventInfo = false,
     this.savedAnalysisData,
     this.isActivePage = false,
-    this.allowGameExport = true,
+    this.allowGameCopy = true,
+    this.allowGameSave = true,
+    this.allowGameLike = true,
   });
 
   @override
@@ -5356,7 +5428,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
               .game
               ?.analysisCleared ??
           false,
-      allowCopyPgn: widget.allowGameExport,
+      allowCopyPgn: widget.allowGameCopy,
       allowAttachVideo:
           ref.read(gameVideoAttachRightProvider(_videoRightKey)).valueOrNull ??
           false,
@@ -5390,7 +5462,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
       case 'share':
         await shareGameBtnClicked();
       case 'copy_pgn':
-        if (widget.allowGameExport) copyPgnBtnClicked();
+        if (widget.allowGameCopy) copyPgnBtnClicked();
       case 'attach_video':
         if (!await requireFullAuthGuard(context) || !mounted) return;
         final videoGame = await _resolveAppBarShareData();
@@ -5651,9 +5723,10 @@ class _AppBarState extends ConsumerState<_AppBar> {
       // takes none, no Save where it keeps the moves in.
       final game = widget.game;
       final likeable =
+          widget.allowGameLike &&
           _isLikeableGameSource(game.source) &&
           !_isOwnDatabaseBoardGame(ref, game, widget.currentGameIndex);
-      final exportable = widget.allowGameExport;
+      final exportable = widget.allowGameSave;
       // No Spoilers, as this board applies it: no evaluation for a broadcast
       // game, and no result for a finished one until it is revealed here.
       final spoilers = ref.read(eventNoSpoilersProvider(game.tourId));
@@ -6069,7 +6142,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
                         : () => _showEventInfoSheet(context, ref, infoSheetPgn),
                   ),
                 // Save Analysis button — with auto-save status animation for library games
-                if (widget.allowGameExport) _buildSaveButton(),
+                if (widget.allowGameSave) _buildSaveButton(),
                 // 3-dot menu: the board menu on glass. Tablets hold off the
                 // phantom tap that follows an open (showTabletSafeMenu).
                 Builder(
@@ -10740,6 +10813,8 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     final game = widget.game;
     debugPrint('[HeartFlight] like-trigger fired source=${game.source.name}');
     if (!_isLikeableSource(game.source)) return;
+    // A like saves the game: never where the board keeps it in.
+    if (!_BoardLikeScope.read(context)) return;
     if (_isOwnDatabaseGame(game)) {
       debugPrint(
         '[HeartFlight] like-trigger blocked own-database gameId=${game.gameId}',
@@ -10998,6 +11073,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       _isFinishedGame &&
       _isAtMainlineGameEnd() &&
       _isLikeableSource(widget.game.source) &&
+      _BoardLikeScope.read(context) &&
       !_isOwnDatabaseGame(widget.game);
 
   void _scheduleLikeNudgeCheck() {
@@ -12552,6 +12628,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     // board's own double-tap rules: the same sources, and never a game opened
     // from the user's own library database.
     final likeable =
+        _BoardLikeScope.watch(context) &&
         _isLikeableGameSource(widget.game.source) &&
         !_isOwnDatabaseBoardGame(ref, widget.game, widget.index);
     final footerActions = <Widget>[

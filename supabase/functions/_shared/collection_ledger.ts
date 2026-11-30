@@ -1,6 +1,7 @@
 // The collection purchases ledger (CONTRACT §3.1), as the edge functions see
 // it. Race-sensitive writes go through the SQL functions of migration
-// 20261202120000_collection_purchases.sql, each one transaction:
+// 20261202120000_collection_purchases.sql (intent channels widened to the Mac
+// App Store by 20261202130000), each one transaction:
 //   collection_record_purchase   insert ON CONFLICT DO NOTHING, then re-read
 //   collection_open_intent       spend a credit FOR UPDATE SKIP LOCKED, or open an intent
 //   collection_store_reversal    refund by store transaction, or leave a tombstone
@@ -9,7 +10,7 @@
 // CollectionLedger interface only, so tests swap in collection_ledger_fake.ts.
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.39.0";
-import type { PriceKind } from "./collection_commerce.ts";
+import type { PriceKind, RevenueCatChannel } from "./collection_commerce.ts";
 import type { CollectionProvider } from "./revenuecat_subscriber.ts";
 
 export type PurchaseStatus =
@@ -70,7 +71,7 @@ export type IntentRow = {
   product_id: string;
   price_tier: number;
   price_kind: PriceKind;
-  channel: "app_store" | "play_store";
+  channel: RevenueCatChannel;
   status: "pending" | "claimed" | "expired";
   purchase_id: string | null;
   created_at: string;
@@ -87,7 +88,7 @@ export type OpenIntentInput = {
   product_id: string;
   price_tier: number;
   price_kind: PriceKind;
-  channel: "app_store" | "play_store";
+  channel: RevenueCatChannel;
 };
 
 export type CheckoutRow = {
@@ -161,7 +162,15 @@ export interface CollectionLedger {
     productId: string,
     allowSandbox: boolean,
   ): Promise<PurchaseRow | null>;
-  creditCount(userId: string, allowSandbox: boolean): Promise<number>;
+  /**
+   * Unspent credits. With a channel, only those an intent on that channel
+   * can spend: mac_col_ credits on the Mac App Store, the others elsewhere.
+   */
+  creditCount(
+    userId: string,
+    allowSandbox: boolean,
+    channel?: RevenueCatChannel,
+  ): Promise<number>;
   purchaseByStoreIds(
     storeTransactionId: string | null,
     rcTransactionId: string | null,
@@ -258,13 +267,16 @@ export function supabaseCollectionLedger(
       const rows = check(await query) as PurchaseRow[];
       return rows[0] ?? null;
     },
-    async creditCount(userId, allowSandbox) {
+    async creditCount(userId, allowSandbox, channel) {
       let query = admin.from("collection_purchases").select("id", {
         count: "exact",
         head: true,
       }).eq("user_id", userId).eq("status", "credit")
         .or(`expires_at.is.null,expires_at.gt."${now().toISOString()}"`);
       if (!allowSandbox) query = query.eq("is_sandbox", false);
+      if (channel === "mac_app_store") {
+        query = query.like("product_id", "mac_col_%");
+      } else if (channel) query = query.not("product_id", "like", "mac_%");
       const { count, error } = await query;
       if (error) throw error;
       return count ?? 0;
