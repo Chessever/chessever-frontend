@@ -32,10 +32,13 @@ import 'package:chessever2/screens/player_profile/widgets/performance_stats_row.
 import 'package:chessever2/services/fide_photo_service.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/location_service_provider.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:heroine/heroine.dart';
@@ -537,6 +540,11 @@ class _ScoreCardPage extends HookConsumerWidget {
         ? gamesContext.first.tourId
         : null;
     final contextEvent = contextTourId?.trim();
+    // A pair side (`tours.info.consultationPairs`): every member is shown,
+    // and each opens by their own FIDE id. Null for every 1v1 player.
+    final pair = _scorecardConsultationPair(ref, selectedPlayer.name, [
+      contextEvent,
+    ]);
     final playerGamebaseId = player.gamebasePlayerId?.trim();
     // Always prefer explicit game context tourId when present.
     // This avoids stale selectedBroadcast races causing false empty state.
@@ -817,7 +825,9 @@ class _ScoreCardPage extends HookConsumerWidget {
     }
 
     final nameParts = player.name.split(',');
-    final initials = nameParts.length > 1
+    final initials = pair != null
+        ? pair.members.first.initials
+        : nameParts.length > 1
         ? '${nameParts[0].trim().isNotEmpty ? nameParts[0].trim()[0] : ''}'
               '${nameParts[1].trim().isNotEmpty ? nameParts[1].trim()[0] : ''}'
         : player.name.trim().isNotEmpty
@@ -871,6 +881,8 @@ class _ScoreCardPage extends HookConsumerWidget {
 
     VoidCallback? onRatingBoxTap(String pool) {
       if (!mixedFormats) {
+        // A pair has no one profile; its members' buttons are below.
+        if (pair != null) return null;
         return () => _navigateToPlayerProfile(context, ref, player);
       }
       if (!gameFormats.contains(pool)) return null;
@@ -991,7 +1003,7 @@ class _ScoreCardPage extends HookConsumerWidget {
 
     // When !hasEventContext: performanceRating, eventScore, eventTotalGames remain null
     final photoFuture = FidePhotoService.getPhotoUrlOrNull(
-      player.fideId?.toString(),
+      (pair?.members.first.fideId ?? player.fideId)?.toString(),
     );
     // contextEvent is a Lichess tour ID (e.g. "GtTXd69H"), not a human name.
     // Prefer the broadcast name, then the tour's aboutTourModel name, then a
@@ -1112,6 +1124,7 @@ class _ScoreCardPage extends HookConsumerWidget {
               slivers: [
                 _SliverScoreboardAppBar(
                   player: player,
+                  consultationPair: pair,
                   coachmarkEnabled: isActive,
                   isSheet: isSheet,
                   onSharePerformance: sharePlayerProfile,
@@ -1130,12 +1143,20 @@ class _ScoreCardPage extends HookConsumerWidget {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _PlayerAvatarTile(
-                              photoFuture: photoFuture,
-                              initials: initials,
-                              title: player.title,
-                              fideId: player.fideId?.toString(),
-                            ),
+                            if (pair != null)
+                              ConsultationPairAvatar(
+                                pair: pair,
+                                size: ResponsiveHelper.isTablet ? 120.sp : 90.w,
+                                borderRadius: 12.br,
+                                ringColor: context.colors.background,
+                              )
+                            else
+                              _PlayerAvatarTile(
+                                photoFuture: photoFuture,
+                                initials: initials,
+                                title: player.title,
+                                fideId: player.fideId?.toString(),
+                              ),
                             SizedBox(width: avatarRatingGap),
                             Expanded(
                               child: IntrinsicHeight(
@@ -1203,8 +1224,13 @@ class _ScoreCardPage extends HookConsumerWidget {
                           )
                         else
                           GestureDetector(
-                            onTap: () =>
-                                _navigateToPlayerProfile(context, ref, player),
+                            onTap: pair != null
+                                ? null
+                                : () => _navigateToPlayerProfile(
+                                    context,
+                                    ref,
+                                    player,
+                                  ),
                             child: PerformanceStatsRow(
                               performanceRating: performanceRating,
                               score: eventScore,
@@ -1212,11 +1238,39 @@ class _ScoreCardPage extends HookConsumerWidget {
                               ratingDiff: eventRatingDiff,
                             ),
                           ),
-                        SizedBox(height: 10.h),
-                        _ProfileNavigationButton(
-                          onTap: () =>
-                              _navigateToPlayerProfile(context, ref, player),
-                        ),
+                        if (pair == null) ...[
+                          SizedBox(height: 10.h),
+                          _ProfileNavigationButton(
+                            onTap: () =>
+                                _navigateToPlayerProfile(context, ref, player),
+                          ),
+                        ] else if (pair.members.any(
+                          (member) => member.fideId != null,
+                        )) ...[
+                          // A pair has no one profile: each member with a
+                          // FIDE id gets their own button, side by side.
+                          SizedBox(height: 10.h),
+                          Row(
+                            children: [
+                              for (final (index, member) in pair.members
+                                  .where((member) => member.fideId != null)
+                                  .indexed) ...[
+                                if (index > 0) SizedBox(width: ratingBoxGap),
+                                Expanded(
+                                  child: _ProfileNavigationButton(
+                                    label: member.name,
+                                    semanticsLabel:
+                                        "Open ${member.name}'s profile",
+                                    onTap: () => openConsultationMemberProfile(
+                                      context,
+                                      member,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1372,6 +1426,10 @@ class _ScoreCardPage extends HookConsumerWidget {
                             isLast: whole || lastInStage,
                             onPlayerTap: openOpponent,
                             onTap: openGame,
+                            consultationPair: resolveConsultationPair(
+                              opponent,
+                              game.tourId,
+                            ),
                           );
 
                       final row = Padding(
@@ -1913,9 +1971,18 @@ class _ScoreCardPage extends HookConsumerWidget {
 /// A refined, Motor-animated button for navigating to the player profile screen.
 /// Uses spring-physics press feedback for a tactile, premium feel.
 class _ProfileNavigationButton extends StatefulWidget {
-  const _ProfileNavigationButton({required this.onTap});
+  const _ProfileNavigationButton({
+    required this.onTap,
+    this.label,
+    this.semanticsLabel,
+  });
 
   final VoidCallback onTap;
+
+  /// A pair member's name on their own profile button. Null keeps the
+  /// single player's "View Full Profile".
+  final String? label;
+  final String? semanticsLabel;
 
   @override
   State<_ProfileNavigationButton> createState() =>
@@ -1962,12 +2029,31 @@ class _ProfileNavigationButtonState extends State<_ProfileNavigationButton> {
                     color: context.colors.textPrimary.withValues(alpha: 0.75),
                   ),
                   SizedBox(width: 7.w),
-                  Text(
-                    'View Full Profile',
-                    style: AppTypography.textSmBold.copyWith(
-                      color: context.colors.textPrimary.withValues(alpha: 0.75),
+                  if (widget.label == null)
+                    Text(
+                      'View Full Profile',
+                      style: AppTypography.textSmBold.copyWith(
+                        color: context.colors.textPrimary.withValues(
+                          alpha: 0.75,
+                        ),
+                      ),
+                    )
+                  else
+                    // Half a row wide: a long name ends in an ellipsis
+                    // instead of overflowing the button.
+                    Flexible(
+                      child: Text(
+                        widget.label!,
+                        semanticsLabel: widget.semanticsLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.textSmBold.copyWith(
+                          color: context.colors.textPrimary.withValues(
+                            alpha: 0.75,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -1983,15 +2069,47 @@ class _PlayerHeaderRow extends StatelessWidget {
   final String rawCountryCode;
   final String? title;
   final String name;
+
+  /// Set for a pair side: every member with their own flag and title, full
+  /// names when they fit and "GM Sarin & Ilfeld" when they do not.
+  final ConsultationPair? pair;
   const _PlayerHeaderRow({
     required this.countryCode,
     required this.rawCountryCode,
     required this.title,
     required this.name,
+    this.pair,
   });
 
   @override
   Widget build(BuildContext context) {
+    final pair = this.pair;
+    if (pair != null) {
+      return Row(
+        children: [
+          Expanded(
+            child: ConsultationPairLine(
+              pair: pair,
+              titleStyle: AppTypography.textMdBold.copyWith(
+                color: context.colors.titleAccent,
+              ),
+              nameStyle: AppTypography.textMdBold.copyWith(
+                color: context.colors.textPrimary,
+              ),
+              separatorStyle: AppTypography.textMdBold.copyWith(
+                color: context.colors.textSecondary,
+              ),
+              preferFull: true,
+              flagWidth: 22.w,
+              flagHeight: 16.h,
+              flagGap: 8.w,
+              flagRadius: BorderRadius.circular(2.br),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      );
+    }
     final hasFederation =
         rawCountryCode.trim().isNotEmpty || countryCode.trim().isNotEmpty;
     final titleText = (title ?? '').trim();
@@ -2098,6 +2216,7 @@ class _SliverScoreboardAppBar extends ConsumerStatefulWidget {
     this.isSheet = false,
     this.scorecardShareUrl,
     this.eventName,
+    this.consultationPair,
   });
 
   /// The performance's share destination. Only an event-scoped
@@ -2113,6 +2232,9 @@ class _SliverScoreboardAppBar extends ConsumerStatefulWidget {
   final bool coachmarkEnabled;
   final bool isSheet;
   final Future<void> Function() onSharePerformance;
+
+  /// The members when [player] is a pair side, else null.
+  final ConsultationPair? consultationPair;
 
   @override
   ConsumerState<_SliverScoreboardAppBar> createState() =>
@@ -2309,6 +2431,7 @@ class _SliverScoreboardAppBarState
       rawCountryCode: player.countryCode,
       title: player.title,
       name: player.name,
+      pair: widget.consultationPair,
     );
 
     return SliverAppBar(
@@ -2410,6 +2533,25 @@ class _SliverScoreboardAppBarState
       ],
     );
   }
+}
+
+/// The pair a scorecard's side stands for (`tours.info.consultationPairs` of
+/// [tourIds], the selected tour or a sibling tour of the event), or null for
+/// every 1v1 player, whose card then renders exactly as before.
+ConsultationPair? _scorecardConsultationPair(
+  WidgetRef ref,
+  String sideName,
+  List<String?> tourIds,
+) {
+  ref.watch(consultationPairsRevisionProvider);
+  final registry = ConsultationPairRegistry.instance;
+  if (!registry.isPairSide(sideName)) return null;
+  final detail = ref.read(tourDetailScreenProvider).valueOrNull;
+  return registry.lookupInTours([
+    ...tourIds,
+    detail?.aboutTourModel.id,
+    ...?detail?.tours.map((tour) => tour.tour.id),
+  ], sideName);
 }
 
 /// A player's scorecard in one event as a My Space `link` shortcut: the

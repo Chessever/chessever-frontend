@@ -1,0 +1,32 @@
+[
+  {"side": "GM Nihal Sarin & Etan IIfeld", "members": [
+    {"name": "Nihal Sarin", "title": "GM", "fideId": 25092340, "fed": "IND"},
+    {"name": "Etan Ilfeld", "fideId": 2803470, "fed": "ISR"}]},
+  {"side": "GM Luke McShane & Yuri Bedny", "members": [
+    {"name": "Luke McShane", "title": "GM", "fideId": 404853, "fed": "ENG"},
+    {"name": "Yuri Bedny", "fideId": 4157508, "fed": "RUS"}]},
+  {"side": "GM Nodirbek Abdusattorov & Demis Hassabis", "members": [
+    {"name": "Nodirbek Abdusattorov", "title": "GM", "fideId": 14204118, "fed": "UZB"},
+    {"name": "Demis Hassabis", "title": "CM", "fideId": 401307, "fed": "ENG"}]},
+  {"side": "GM Levon Aronian & Justin Baptie", "members": [
+    {"name": "Levon Aronian", "title": "GM", "fideId": 13300474, "fed": "USA"},
+    {"name": "Justin Baptie", "fideId": 411663, "fed": "ENG"}]},
+  {"side": "GM Michael Adams & Terry Chapman", "members": [
+    {"name": "Michael Adams", "title": "GM", "fideId": 400041, "fed": "ENG"},
+    {"name": "Terry Chapman", "title": "FM", "fideId": 413399, "fed": "ENG"}]},
+  {"side": "GM Vasyl Ivanchuk & Rajko Vujatovic", "members": [
+    {"name": "Vasyl Ivanchuk", "title": "GM", "fideId": 14100010, "fed": "UKR"},
+    {"name": "Rajko Vujatovic", "fideId": 403393, "fed": "ENG"}]},
+  {"side": "IM Bodhana Sivanandan & Ali Mortazavi", "members": [
+    {"name": "Bodhana Sivanandan", "title": "IM", "fideId": 497592, "fed": "ENG"},
+    {"name": "Ali Mortazavi", "title": "IM", "fideId": 401323, "fed": "ENG"}]},
+  {"side": "GM Gawain Jones & Colm O'Shea", "members": [
+    {"name": "Gawain Jones", "title": "GM", "fideId": 409561, "fed": "ENG"},
+    {"name": "Colm O'Shea", "fideId": 449660, "fed": "ENG"}]},
+  {"side": "GM Shreyas Royal & Jeremy Hodgson", "members": [
+    {"name": "Shreyas Royal", "title": "GM", "fideId": 448869, "fed": "ENG"},
+    {"name": "Jeremy Hodgson", "fideId": 434094, "fed": "ENG"}]},
+  {"side": "GM Andy Woodward & Oleg Verbytski", "members": [
+    {"name": "Andy Woodward", "title": "GM", "fideId": 30953499, "fed": "USA"},
+    {"name": "Oleg Verbytski", "fideId": 495506, "fed": "ENG"}]}
+]

@@ -92,6 +92,7 @@ import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
 import 'package:chessever2/screens/chessboard/widgets/save_analysis_sheet.dart';
 import 'package:chessever2/screens/chessboard/widgets/nag_display.dart';
 import 'package:chessever2/screens/chessboard/utils/chess_board_teaching_eligibility.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/screens/chessboard/utils/board_feature_teaching_tracker.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_feature_teaching_host.dart';
 import 'package:chessever2/screens/group_event/providers/countryman_games_tour_screen_provider.dart';
@@ -6362,9 +6363,13 @@ class _GameSelectionDropdown extends StatelessWidget {
 
     final switcher = _GameSwitcherScope.maybeOf(context);
     final currentGame = games[currentGameIndex.clamp(0, games.length - 1)];
+    // A pair side (`tours.info.consultationPairs`) reads "Sarin & Ilfeld".
+    String sideLabel(PlayerCard player) =>
+        resolveConsultationPair(player, currentGame.tourId)?.shortLabel ??
+        _extractLastName(player.displayName);
     final displayText =
-        '${_extractLastName(currentGame.whitePlayer.displayName)} vs '
-        '${_extractLastName(currentGame.blackPlayer.displayName)}';
+        '${sideLabel(currentGame.whitePlayer)} vs '
+        '${sideLabel(currentGame.blackPlayer)}';
     final canOpen = switcher != null && games.length > 1 && !isLoading;
 
     Widget chip(bool isOpen) {

@@ -4,8 +4,10 @@ import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:flutter/material.dart';
@@ -78,6 +80,12 @@ class FigmaPlayerCard extends ConsumerWidget {
   /// height either way, so it measures the same.
   final bool showDivider;
 
+  /// Set when the row's side is a pair playing one board together
+  /// (`tours.info.consultationPairs`): the row then lists every member, one
+  /// per line with their own flag and title, beside both members' photos.
+  /// [player] stays the row's identity. Null renders the row as before.
+  final ConsultationPair? consultationPair;
+
   const FigmaPlayerCard({
     super.key,
     required this.player,
@@ -100,6 +108,7 @@ class FigmaPlayerCard extends ConsumerWidget {
     this.reserveMatchScoreSlot = false,
     this.matchScoreMaxWidth,
     this.showDivider = true,
+    this.consultationPair,
   });
 
   /// The longest record the leaderboard produces. Both the reserved width and
@@ -179,6 +188,15 @@ class FigmaPlayerCard extends ConsumerWidget {
     required double avatarSize,
   }) {
     if (this.avatar != null) return this.avatar!;
+    final pair = consultationPair;
+    if (pair != null) {
+      return ConsultationPairAvatar(
+        pair: pair,
+        size: avatarSize,
+        borderRadius: 8.br,
+        ringColor: context.colors.background,
+      );
+    }
     final tag = avatarHeroTag;
     final useHero = tag != null && tag.isNotEmpty;
 
@@ -210,15 +228,50 @@ class FigmaPlayerCard extends ConsumerWidget {
     );
   }
 
+  /// One line per member, in the row's name style with the title in the
+  /// app's title ink, each member's flag before their name.
+  List<Widget> _pairNameLines(BuildContext context, ConsultationPair pair) {
+    final nameStyle = AppTypography.textSmBold.copyWith(
+      color: context.colors.textPrimary,
+    );
+    return [
+      for (final (index, member) in pair.members.indexed) ...[
+        if (index > 0) SizedBox(height: 2.h),
+        ConsultationPairLine(
+          pair: ConsultationPair(side: pair.side, members: [member]),
+          titleStyle: nameStyle.copyWith(color: context.colors.titleAccent),
+          nameStyle: nameStyle,
+          separatorStyle: nameStyle,
+          preferFull: true,
+          flagWidth: 18.w,
+          flagHeight: 12.h,
+          flagGap: 6.w,
+          flagRadius: BorderRadius.circular(2.br),
+          textScaler: MediaQuery.textScalerOf(context),
+          overflow: TextOverflow.ellipsis,
+          // The single-player name is a [Text]: same ambient style.
+          inheritDefaultStyle: true,
+        ),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final photoAsync = avatar == null
+    final pair = consultationPair;
+    final photoAsync = avatar == null && pair == null
         ? ref.watch(playerPhotoProvider(player.fideId))
         : const AsyncData<String?>(null);
     final avatarSize = 56.w;
     final initials = _getInitials(player.name);
     final federationForFlag = player.countryCode.trim();
     final showFlag = FederationFlag.hasVisibleFlag(federationForFlag);
+    // A pair's flags sit beside its members' names, so its second line is
+    // drawn only for the side's own rating.
+    final showMetaLine =
+        pair == null ||
+        (player.hasRating && (!hideMissingRating || player.score > 0)) ||
+        player.scoreChange != 0;
 
     return GestureDetector(
       onTap: onTap,
@@ -292,65 +345,78 @@ class FigmaPlayerCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Player name
-                  Text(
-                    player.name,
-                    style: AppTypography.textSmBold.copyWith(
-                      color: context.colors.textPrimary,
+                  if (pair != null)
+                    Semantics(
+                      label: pair.fullLabel,
+                      excludeSemantics: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: _pairNameLines(context, pair),
+                      ),
+                    )
+                  else ...[
+                    // Player name
+                    Text(
+                      player.name,
+                      style: AppTypography.textSmBold.copyWith(
+                        color: context.colors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  SizedBox(height: 4.h),
+                  ],
+                  if (showMetaLine) SizedBox(height: 4.h),
                   // Flag + Rating (+ optional change)
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Country flag
-                        if (showFlag)
-                          Padding(
-                            padding: EdgeInsets.only(right: 6.w),
-                            child: SizedBox(
-                              width: 18.w,
-                              height: 12.h,
-                              child: FederationFlag(
-                                federation: federationForFlag,
-                                height: 12.h,
+                  if (showMetaLine)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Country flag
+                          if (showFlag && pair == null)
+                            Padding(
+                              padding: EdgeInsets.only(right: 6.w),
+                              child: SizedBox(
                                 width: 18.w,
-                                borderRadius: BorderRadius.circular(2.br),
+                                height: 12.h,
+                                child: FederationFlag(
+                                  federation: federationForFlag,
+                                  height: 12.h,
+                                  width: 18.w,
+                                  borderRadius: BorderRadius.circular(2.br),
+                                ),
                               ),
                             ),
-                          ),
-                        // Rating. A rating the source never published stays
-                        // blank rather than reading as 0.
-                        if (player.hasRating &&
-                            (!hideMissingRating || player.score > 0))
-                          Text(
-                            player.score.toString(),
-                            style: AppTypography.textSmRegular.copyWith(
-                              color: context.colors.textSecondary,
+                          // Rating. A rating the source never published stays
+                          // blank rather than reading as 0.
+                          if (player.hasRating &&
+                              (!hideMissingRating || player.score > 0))
+                            Text(
+                              player.score.toString(),
+                              style: AppTypography.textSmRegular.copyWith(
+                                color: context.colors.textSecondary,
+                              ),
                             ),
-                          ),
-                        // Rating change (if any), set flush against the rating
-                        // exactly as shipped. The tokens are kGreenColor /
-                        // kRedColor in dark and the deeper paper inks in light.
-                        if (player.scoreChange != 0)
-                          Text(
-                            player.scoreChange > 0
-                                ? '+${player.scoreChange}'
-                                : '${player.scoreChange}',
-                            style: AppTypography.textSmMedium.copyWith(
-                              color: player.scoreChange > 0
-                                  ? context.colors.successStrong
-                                  : context.colors.danger,
+                          // Rating change (if any), set flush against the rating
+                          // exactly as shipped. The tokens are kGreenColor /
+                          // kRedColor in dark and the deeper paper inks in light.
+                          if (player.scoreChange != 0)
+                            Text(
+                              player.scoreChange > 0
+                                  ? '+${player.scoreChange}'
+                                  : '${player.scoreChange}',
+                              style: AppTypography.textSmMedium.copyWith(
+                                color: player.scoreChange > 0
+                                    ? context.colors.successStrong
+                                    : context.colors.danger,
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                   if (detailWidget != null) ...[
                     SizedBox(height: 3.h),
                     detailWidget!,

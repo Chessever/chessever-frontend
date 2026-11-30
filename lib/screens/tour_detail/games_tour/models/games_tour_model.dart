@@ -1,6 +1,8 @@
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/time_control_bonus.dart';
 import 'package:dartchess/dartchess.dart';
@@ -408,8 +410,14 @@ class GamesTourModel {
         source: isVirtualGamebaseId(game.tourId)
             ? GameSource.gamebase
             : GameSource.supabase,
-        whitePlayer: PlayerCard.fromPlayer(white),
-        blackPlayer: PlayerCard.fromPlayer(black),
+        whitePlayer: _withConsultationPair(
+          PlayerCard.fromPlayer(white),
+          game.tourId,
+        ),
+        blackPlayer: _withConsultationPair(
+          PlayerCard.fromPlayer(black),
+          game.tourId,
+        ),
         whiteTimeDisplay: whiteTimeDisplay,
         blackTimeDisplay: blackTimeDisplay,
         whiteClockCentiseconds: white.clock,
@@ -754,6 +762,15 @@ class GamesTourModel {
   }
 }
 
+/// [card] with its pair attached when its tour has been read and names this
+/// side as a pair; the very same card otherwise. Models built in a
+/// background isolate see an empty registry and stay unpaired; their widgets
+/// resolve the pair at render time instead.
+PlayerCard _withConsultationPair(PlayerCard card, String tourId) {
+  final pair = ConsultationPairRegistry.instance.lookup(tourId, card.name);
+  return pair == null ? card : card.copyWith(pair: pair);
+}
+
 // Rest of the classes remain the same...
 class PlayerCard {
   final String name;
@@ -766,6 +783,12 @@ class PlayerCard {
   final String? gamebasePlayerId;
   final double? customPoints;
 
+  /// The members when this side is a pair playing one board together
+  /// (`tours.info.consultationPairs`), else null. Display only: [name] stays
+  /// the side's identity, and [fideId] stays the side's own (null for a
+  /// pair), never a member's.
+  final ConsultationPair? pair;
+
   PlayerCard({
     required this.name,
     required this.federation,
@@ -776,6 +799,7 @@ class PlayerCard {
     this.fideId,
     this.gamebasePlayerId,
     this.customPoints,
+    this.pair,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -806,6 +830,7 @@ class PlayerCard {
     String? team,
     String? gamebasePlayerId,
     double? customPoints,
+    ConsultationPair? pair,
   }) {
     return PlayerCard(
       name: name ?? this.name,
@@ -817,6 +842,7 @@ class PlayerCard {
       team: team ?? this.team,
       gamebasePlayerId: gamebasePlayerId ?? this.gamebasePlayerId,
       customPoints: customPoints ?? this.customPoints,
+      pair: pair ?? this.pair,
     );
   }
 
@@ -836,9 +862,12 @@ class PlayerCard {
         other.fideId == fideId &&
         other.team == team &&
         other.gamebasePlayerId == gamebasePlayerId &&
-        other.customPoints == customPoints;
+        other.customPoints == customPoints &&
+        other.pair == pair;
   }
 
+  // [pair] is left out on purpose: equal cards still hash equal, and a 1v1
+  // card hashes exactly as it did before pairs existed.
   @override
   int get hashCode {
     return Object.hash(

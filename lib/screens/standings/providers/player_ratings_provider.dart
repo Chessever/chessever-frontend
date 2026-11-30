@@ -1,6 +1,7 @@
 import 'package:chessever2/repository/lichess/fide/fide_player.dart';
 import 'package:chessever2/repository/lichess/fide/lichess_fide_repository.dart';
 import 'package:chessever2/repository/supabase/supabase.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const List<String> _chessTitlePrefixes = [
@@ -25,6 +26,15 @@ String _stripTitlePrefix(String playerName) {
   }
   return trimmed;
 }
+
+/// The name the rating sources may search by. Empty, so every by-name source
+/// is skipped, for a pair side (`tours.info.consultationPairs`): a string like
+/// "GM Nihal Sarin & Etan IIfeld" names no one player, and its members are
+/// looked up only by FIDE id.
+String _ratingLookupName(String playerName) =>
+    ConsultationPairRegistry.instance.isPairSide(playerName)
+        ? ''
+        : _stripTitlePrefix(playerName);
 
 String _normalizeNameForMatch(String name) {
   final normalized =
@@ -56,7 +66,7 @@ final unifiedRatingProvider = FutureProvider.family.autoDispose<
   UnifiedRatingRequest
 >((ref, request) async {
   final supabase = ref.read(supabaseProvider);
-  final normalizedName = _stripTitlePrefix(request.playerName);
+  final normalizedName = _ratingLookupName(request.playerName);
 
   // Debug logging (uncomment to troubleshoot rating lookups)
   // print('🔍 UnifiedRating: Starting lookup for ${request.playerName} (fideId: ${request.fideId}, tc: ${request.timeControlType})');
@@ -341,7 +351,7 @@ final allRatingsProvider = FutureProvider.family.autoDispose<
   AllRatingsRequest
 >((ref, request) async {
   final supabase = ref.read(supabaseProvider);
-  final normalizedName = _stripTitlePrefix(request.playerName);
+  final normalizedName = _ratingLookupName(request.playerName);
 
   // Source 1: Try Supabase chess_players table by fideId (most reliable)
   if (request.fideId != null && request.fideId! > 0) {

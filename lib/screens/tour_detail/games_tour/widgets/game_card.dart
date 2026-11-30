@@ -9,12 +9,15 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_con
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/string_utils_provider.dart';
 import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/atomic_countdown_text.dart';
 import 'package:chessever2/widgets/backfilled_federation_flag.dart';
+import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -450,6 +453,7 @@ class _TopSection extends ConsumerWidget {
           Expanded(
             child: _GamesRound(
               player: player1,
+              tourId: matchComparison.game.tourId,
               pieceColor:
                   showPieceColorMarks
                       ? (player1IsWhite ? Side.white : Side.black)
@@ -465,6 +469,7 @@ class _TopSection extends ConsumerWidget {
           Expanded(
             child: _GamesRound(
               player: player2,
+              tourId: matchComparison.game.tourId,
               pieceColor:
                   showPieceColorMarks
                       ? (player1IsWhite ? Side.black : Side.white)
@@ -682,9 +687,12 @@ class _BottomSection extends ConsumerWidget {
 }
 
 class _GamesRound extends ConsumerWidget {
-  const _GamesRound({required this.player, this.pieceColor});
+  const _GamesRound({required this.player, this.tourId, this.pieceColor});
 
   final PlayerCard player;
+
+  /// The game's tour, where a pair side's members are named.
+  final String? tourId;
 
   /// The colour this player has in this game, drawn as a small square before
   /// the name. Null (every list but match play) draws nothing.
@@ -704,6 +712,16 @@ class _GamesRound extends ConsumerWidget {
     final nameColor = isLight ? context.colors.textPrimary : kBlackColor;
     final ratingColor =
         isLight ? context.colors.textSecondary : context.colors.surface;
+    final pair = watchConsultationPair(ref, player, tourId);
+    if (pair != null) {
+      return _PairRound(
+        pair: pair,
+        rating: player.rating,
+        nameColor: nameColor,
+        metaColor: ratingColor,
+        pieceColor: pieceColor,
+      );
+    }
     final name = Text(
       ref.read(stringUtilsProvider).getTrimmedString(player.name),
       maxLines: 1,
@@ -752,6 +770,82 @@ class _GamesRound extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// A pair side (`tours.info.consultationPairs`) in the list card's two
+/// lines: one member per line, each with its own flag and title in the
+/// styles the single-player lines use, short names so both fit. A pair of
+/// three or more keeps the first member alone on the first line. The side's
+/// own rating, when it has one, closes the last line.
+class _PairRound extends StatelessWidget {
+  const _PairRound({
+    required this.pair,
+    required this.rating,
+    required this.nameColor,
+    required this.metaColor,
+    this.pieceColor,
+  });
+
+  final ConsultationPair pair;
+  final int rating;
+  final Color nameColor;
+  final Color metaColor;
+  final Side? pieceColor;
+
+  Widget _line(
+    BuildContext context,
+    List<ConsultationPairMember> members, {
+    String trailing = '',
+  }) {
+    final nameStyle = AppTypography.textXsMedium.copyWith(color: nameColor);
+    final metaStyle = AppTypography.textXsMedium.copyWith(color: metaColor);
+    return ConsultationPairLine(
+      pair: ConsultationPair(side: pair.side, members: members),
+      titleStyle: metaStyle,
+      nameStyle: nameStyle,
+      separatorStyle: metaStyle,
+      flagWidth: 16.w,
+      flagHeight: 12.h,
+      flagGap: 4.w,
+      flagRadius: BorderRadius.circular(2.br),
+      trailing: trailing,
+      trailingStyle: metaStyle,
+      // The single-player lines are [Text]s: same ambient style and scale.
+      inheritDefaultStyle: true,
+      textScaler: MediaQuery.textScalerOf(context),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final first = _line(context, [pair.members.first]);
+    final color = pieceColor;
+    return Semantics(
+      label: [pair.fullLabel, if (rating > 0) '$rating'].join(' '),
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (color == null)
+            first
+          else
+            Row(
+              children: [
+                PieceColorMark(side: color, edgeColor: nameColor),
+                SizedBox(width: 4.w),
+                Flexible(child: first),
+              ],
+            ),
+          _line(
+            context,
+            pair.members.sublist(1),
+            trailing: rating > 0 ? ' $rating' : '',
+          ),
+        ],
+      ),
     );
   }
 }

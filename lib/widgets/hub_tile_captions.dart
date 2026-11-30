@@ -2,6 +2,7 @@ import 'package:chessever2/repository/gamebase/collections/collections_models.da
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/screens/feed/models/feed_models.dart';
 import 'package:chessever2/screens/feed/widgets/feed_format.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -79,8 +80,14 @@ String hubPrepCaption({
 String hubFeedCaption(FeedItem? item) {
   const fallback = 'Games and news';
   if (item == null) return fallback;
-  final white = feedSurname(item.game.whitePlayer.name);
-  final black = feedSurname(item.game.blackPlayer.name);
+  // A pair side (`tours.info.consultationPairs`) reads "Sarin & Ilfeld".
+  final tourId = item.game.tourId;
+  final white =
+      resolveConsultationPair(item.game.whitePlayer, tourId)?.shortLabel ??
+      feedSurname(item.game.whitePlayer.name);
+  final black =
+      resolveConsultationPair(item.game.blackPlayer, tourId)?.shortLabel ??
+      feedSurname(item.game.blackPlayer.name);
   if (white.isEmpty || black.isEmpty) return fallback;
   return '$white vs $black';
 }

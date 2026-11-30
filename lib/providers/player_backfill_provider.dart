@@ -3,6 +3,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Loads a chess player from Supabase by FIDE ID.
@@ -16,6 +17,11 @@ final chessPlayerByFideIdProvider = FutureProvider.family
 /// using the canonical `chess_players` row for the player's FIDE ID.
 final backfilledStandingPlayerProvider = FutureProvider.family
     .autoDispose<PlayerStandingModel, PlayerStandingModel>((ref, player) async {
+      // A pair side (`tours.info.consultationPairs`) names no one player:
+      // never search by its name. Its members open by their own FIDE ids.
+      if (ConsultationPairRegistry.instance.isPairSide(player.name)) {
+        return player;
+      }
       final needsBackfill =
           player.fideId == null ||
           player.fideId! <= 0 ||
