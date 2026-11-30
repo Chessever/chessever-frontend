@@ -12477,7 +12477,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           ),
         ),
       );
-      final notationContent = SingleChildScrollView(
+      final notationContent = NotationScrollView(
         controller: _scrollController,
         padding: EdgeInsets.only(bottom: _kNotationBottomSlack.h),
         child: Column(
@@ -12523,7 +12523,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
             ),
           ),
         );
-        final notationContent = SingleChildScrollView(
+        final notationContent = NotationScrollView(
           controller: _scrollController,
           padding: EdgeInsets.only(bottom: _kNotationBottomSlack.h),
           child: Column(

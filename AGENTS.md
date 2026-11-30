@@ -705,7 +705,7 @@ loaded again on the way back up.
 
 A scrollable inside a Feed page wins every vertical drag that starts on it,
 so one with nowhere to go holds the finger and the Feed does not turn. Wrap
-it in `FeedDragHandoff` (`lib/screens/feed/widgets/feed_drag_handoff.dart`):
+it in `ScrollDragHandoff` (`lib/widgets/scroll_drag_handoff.dart`):
 the same drag carries on on the PageView. A short window's post
 (`FeedPageViewport`) and the collection card's annotation use it. Until
 39.9.0 the collection card's lower half, the annotation's room down to the
