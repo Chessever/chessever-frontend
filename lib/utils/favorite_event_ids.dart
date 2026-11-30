@@ -26,13 +26,15 @@ bool isSyntheticFavoriteEventId(String eventId) {
 }
 
 /// True when [eventId] names a starred row that is not a tournament: a
-/// collection (`collection:<slug>`) or a smart event (`smart_event:…`).
+/// collection (`collection:<slug>`), a collection author
+/// (`collection_author:<catalog id>`) or a smart event (`smart_event:…`).
 ///
 /// These share the favorites table but never the tournament aliasing: a
 /// collection titled like the event it covers must not be read as that
 /// event's star, nor the other way round. They match by exact id only.
 bool isNonEventFavoriteId(String eventId) {
   return eventId.startsWith('collection:') ||
+      eventId.startsWith('collection_author:') ||
       eventId.startsWith('smart_event:');
 }
 

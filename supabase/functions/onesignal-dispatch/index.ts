@@ -13,6 +13,12 @@ import {
 } from "./favorite_copy.ts";
 import { collectionStarRecipients } from "./collection_subscribers.ts";
 import {
+  authorPublicationFromPayload,
+  authorPublishedCopy,
+  authorStarId,
+  authorStarRecipients,
+} from "./collection_author_copy.ts";
+import {
   collectionGamesAddedCopy,
   collectionGamesPushFromPayload,
 } from "./collection_copy.ts";
@@ -853,6 +859,60 @@ async function processItem(item: OutboxItem) {
 
       await markSent(item.id);
       return { id: item.id, status: "sent", recipients: eligible.length };
+    }
+
+    if (item.event_type === "collection_author_published") {
+      const publication = authorPublicationFromPayload(item.payload);
+      if (!publication.slug || publication.authors.length === 0) {
+        await markSkipped(item.id, "missing_collection_author");
+        return {
+          id: item.id,
+          status: "skipped",
+          reason: "missing_collection_author",
+        };
+      }
+
+      const starred = await resolveAuthorStarRecipients(publication.authors);
+      if (starred.size === 0) {
+        await markSkipped(item.id, "no_subscribers");
+        return { id: item.id, status: "skipped", reason: "no_subscribers" };
+      }
+
+      // Same switches as a starred collection's new games.
+      const eligible = new Set(
+        await filterCollectionRecipients([...starred.keys()]),
+      );
+      if (eligible.size === 0) {
+        await markSkipped(item.id, "no_recipients");
+        return { id: item.id, status: "skipped", reason: "no_recipients" };
+      }
+
+      // Readers who starred the same authors get the same words.
+      const groups = new Map<string, { names: string[]; users: string[] }>();
+      for (const [user, names] of starred) {
+        if (!eligible.has(user)) continue;
+        const key = names.join("\u0000");
+        const group = groups.get(key) ?? { names, users: [] };
+        group.users.push(user);
+        groups.set(key, group);
+      }
+      for (const group of groups.values()) {
+        const copy = authorPublishedCopy(publication, group.names);
+        await sendOneSignal(group.users, {
+          title: copy.title,
+          body: copy.body,
+          url: null,
+          data: {
+            type: "collection_author_published",
+            collection_slug: publication.slug,
+            ...(publication.title ? { collection_title: publication.title } : {}),
+          },
+          androidChannelId: channelForEvent("collection_author_published"),
+        });
+      }
+
+      await markSent(item.id);
+      return { id: item.id, status: "sent", recipients: eligible.size };
     }
 
     if (item.event_type === "prep_games_added") {
@@ -2442,6 +2502,26 @@ async function resolveCollectionSubscribers(slug: string): Promise<string[]> {
 }
 
 /** A starred collection is a starred event to the settings: same switch. */
+/** Who starred any of [authors], each with the names they starred. */
+async function resolveAuthorStarRecipients(
+  authors: { id: string; name: string }[],
+): Promise<Map<string, string[]>> {
+  type StarRow = { user_id: string | null; event_id: string; opt_in: unknown };
+  const ids = authors.map((a) => authorStarId(a.id));
+  const rows = await fetchAllPages<StarRow>(
+    "Collection author star lookup",
+    (from, to) =>
+      supabase
+        .from("user_favorite_events")
+        .select("user_id, event_id, opt_in:metadata->starAlertsOptIn")
+        .in("event_id", ids)
+        .or(STAR_ALERT_CHOICE)
+        .order("id")
+        .range(from, to),
+  );
+  return authorStarRecipients(rows, authors);
+}
+
 async function filterCollectionRecipients(
   userIds: string[],
 ): Promise<string[]> {
@@ -3158,6 +3238,7 @@ function channelForEvent(eventType: string) {
     case "call_to_action":
       return ANDROID_CHANNELS.callToAction;
     case "collection_games_added":
+    case "collection_author_published":
     case "prep_games_added":
     case "smart_event_digest":
     case "smart_event_live":

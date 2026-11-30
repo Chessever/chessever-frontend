@@ -1911,12 +1911,17 @@ void main() {
             access: CollectionAccess.free,
           ),
           games: [],
-          authors: const [
+          authors: [
             CollectionAuthor(
               id: authorId,
               name: 'Test Author',
               about: 'I write about chess.\n\nI annotate my own games.',
               bookCount: 1,
+              gameCount: 1240,
+              links: {
+                AuthorChannel.youtube: Uri.parse('https://youtube.com/@test'),
+                AuthorChannel.lichess: Uri.parse('https://lichess.org/@/test'),
+              },
             ),
           ],
         );
@@ -1931,9 +1936,13 @@ void main() {
         await tester.tap(find.text('Authors').first);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'author catalog layout');
+        // A catalog author ends in the star (Trello #1457), not a count.
+        final star = find.byKey(ValueKey('collection_author_star_$authorId'));
+        expect(star, findsOneWidget);
+        expect(tester.getSize(star).height, greaterThanOrEqualTo(48));
         final card = find.byType(FigmaPlayerCard);
         await tester.tapAt(
-          tester.getRect(card).bottomRight - const Offset(20, 20),
+          tester.getRect(card).centerLeft + const Offset(40, 0),
         );
         await tester.pumpAndSettle();
         expect(
@@ -1957,6 +1966,18 @@ void main() {
         expect(tester.widget<SegmentedSwitcher>(strip).currentSelection, 0);
         expect(find.text('I write about chess.'), findsOneWidget);
         expect(find.text('I annotate my own games.'), findsOneWidget);
+        expect(find.text('1 collection · 1,240 games'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('collection_author_subscribe')),
+          findsOneWidget,
+        );
+        expect(find.text('Subscribe'), findsOneWidget);
+        for (final channel in ['youtube', 'lichess']) {
+          final mark = find.byKey(ValueKey('author_channel_$channel'));
+          expect(mark, findsOneWidget);
+          expect(tester.getSize(mark), const Size(44, 44));
+        }
+        expect(find.bySemanticsLabel('Test Author on YouTube'), findsOneWidget);
         await tester.tap(find.text('Collections').first);
         await tester.pumpAndSettle();
         expect(find.byType(CollectionCard), findsOneWidget);
@@ -2382,7 +2403,8 @@ void main() {
       collection.annotatorBio,
       'Annotator biography supplied by the editor.',
     );
-    expect(collection.access, CollectionAccess.free);
+    // Every collection is Premium unless the server says free (#1457).
+    expect(collection.access, CollectionAccess.premium);
     expect(
       collectionContentsSummary(collection),
       'Selected game analysis from Endgame notes.',

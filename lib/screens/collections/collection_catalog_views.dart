@@ -1,4 +1,5 @@
 import 'package:chessever2/screens/collections/collection_author_screen.dart';
+import 'package:chessever2/screens/collections/collection_author_star.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
@@ -21,7 +22,6 @@ import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class CollectionBooksCatalog extends ConsumerWidget {
@@ -132,32 +132,21 @@ class CollectionAuthorsCatalog extends ConsumerWidget {
           showRank: true,
           showFavoriteButton: false,
           hideMissingRating: true,
-          trailing: Semantics(
-            label:
-                '${author.bookCount} ${author.bookCount == 1 ? 'book' : 'books'}',
-            excludeSemantics: true,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SvgPicture.asset(
-                  'assets/svgs/collections_nav.svg',
-                  width: 20.ic,
-                  height: 20.ic,
-                  colorFilter: ColorFilter.mode(
-                    context.colors.textPrimary,
-                    BlendMode.srcIn,
+          // The star follows the author (Trello #1457); a legacy name
+          // credit has no catalog id to follow and keeps its book count.
+          trailing: canStarCollectionAuthor(author)
+              ? CollectionAuthorStarButton(author: author)
+              : Semantics(
+                  label:
+                      '${author.bookCount} ${author.bookCount == 1 ? 'book' : 'books'}',
+                  excludeSemantics: true,
+                  child: Text(
+                    '${author.bookCount}',
+                    style: AppTypography.textMdMedium.copyWith(
+                      color: context.colors.textPrimary,
+                    ),
                   ),
                 ),
-                SizedBox(width: 6.w),
-                Text(
-                  '${author.bookCount}',
-                  style: AppTypography.textMdMedium.copyWith(
-                    color: context.colors.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
           avatar: PlayerInitialsAvatar(
             photoUrl: author.avatarUrl,
             initials: author.name

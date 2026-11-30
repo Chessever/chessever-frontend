@@ -457,11 +457,15 @@ void main() {
   setUpAll(_loadInter);
 
   group('models', () {
-    test('access: books default to Premium, events to free', () {
+    test('access: every kind defaults to Premium (Trello #1457)', () {
       Collection parse(Map<String, dynamic> extra) =>
           Collection.fromJson({'id': 'x', 'slug': 'x', ...extra});
       expect(parse({'kind': 'book'}).access, CollectionAccess.premium);
-      expect(parse({'kind': 'event'}).access, CollectionAccess.free);
+      expect(parse({'kind': 'event'}).access, CollectionAccess.premium);
+      expect(
+        parse({'kind': 'event', 'access': 'free'}).access,
+        CollectionAccess.free,
+      );
       expect(
         parse({'kind': 'book', 'access': 'free'}).access,
         CollectionAccess.free,

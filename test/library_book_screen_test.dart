@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:chessever2/repository/gamebase/collections/collections_models.dart';
 import 'package:chessever2/repository/library/library_book_publication.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/screens/library/library_book_screen.dart';
@@ -497,7 +498,8 @@ void main() {
     await _pump(tester, publisher);
     expect(find.text('Foreword'), findsOneWidget);
     expect(find.text('Publisher'), findsOneWidget);
-    expect(find.text('Optional'), findsNWidgets(8));
+    // Author's channels joined the optional fields (Trello #1457).
+    expect(find.text('Optional'), findsNWidgets(9));
     for (final edit in {
       'Kept foreword': 'First paragraph.\n\nSecond paragraph.',
       'ChessEver': 'Study Press',
@@ -523,6 +525,41 @@ void main() {
     expect(publisher.saves.single.metadata.publisher, 'Study Press');
     expect(publisher.saves.single.metadata.slug, 'shared-study');
     expect(publisher.saves.single.metadata.annotator, 'Notes Writer');
+  });
+
+  testWidgets('author channels are typed one per line and saved by site', (
+    tester,
+  ) async {
+    final publisher = _Publisher()
+      ..publication = const LibraryBookPublication(
+        status: 'unpublished',
+        metadata: LibraryBookMetadata(
+          title: 'My study',
+          author: 'Owner',
+          about: 'A chess study',
+          authorLinks: {},
+        ),
+      );
+    await _pump(tester, publisher);
+    expect(find.text('Author’s channels'), findsOneWidget);
+    final field = find.widgetWithText(
+      TextFormField,
+      'youtube.com/@yourchannel\nlichess.org/@/yourname',
+    );
+    await tester.enterText(field, 'lichess.org/@/owner\nyoutube.com/@owner');
+    await tester.pump();
+    // The recognised sites show as their marks under the field.
+    expect(
+      find.bySemanticsLabel('Recognised: YouTube, Lichess'),
+      findsOneWidget,
+    );
+    await _tap(tester, 'Submit');
+    final links = publisher.saves.single.metadata.authorLinks!;
+    expect(links.keys, [AuthorChannel.youtube, AuthorChannel.lichess]);
+    expect(publisher.saves.single.metadata.toJson()['authorLinks'], {
+      'youtube': 'https://youtube.com/@owner',
+      'lichess': 'https://lichess.org/@/owner',
+    });
   });
 
   testWidgets('preview follows what is typed', (tester) async {

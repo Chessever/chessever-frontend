@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
+import 'package:chessever2/screens/collections/collection_author_about.dart';
 import 'package:chessever2/screens/collections/collection_catalog_views.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
@@ -7,7 +8,6 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -192,23 +192,8 @@ class _CollectionAuthorScreenState
                 32.sp + MediaQuery.viewPaddingOf(context).bottom,
               ),
               children: [
-                if (author.avatarUrl != null) ...[
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: PlayerInitialsAvatar(
-                      photoUrl: author.avatarUrl,
-                      initials: author.name
-                          .split(RegExp(r'\s+'))
-                          .where((part) => part.isNotEmpty)
-                          .take(2)
-                          .map((part) => part.characters.first)
-                          .join(),
-                      size: 72.w,
-                      isCircular: true,
-                    ),
-                  ),
-                  SizedBox(height: 20.sp),
-                ],
+                CollectionAuthorAboutHeader(author: author),
+                SizedBox(height: 28.sp),
                 if (paragraphs.isEmpty)
                   Text(
                     'No author description available yet.',
@@ -221,7 +206,7 @@ class _CollectionAuthorScreenState
                     padding: EdgeInsets.only(bottom: 12.sp),
                     child: Text(
                       paragraph,
-                      style: AppTypography.textSmRegular.copyWith(
+                      style: AppTypography.textMdRegular.copyWith(
                         color: context.colors.textPrimary,
                         height: 1.5,
                       ),

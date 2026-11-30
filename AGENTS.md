@@ -338,6 +338,29 @@ category on.
 - An event star no longer turns `favorite_event_alerts` on by itself; only
   Notify me does (`activateEventStarNotifications`).
 
+## Collection authors: stars, channels, Premium by default (Trello #1457)
+
+- **An author star** is a `user_favorite_events` row keyed
+  `collection_author:<catalog author id>` (the gamebase catalog's
+  `account:`/`credit:` id; legacy name credits have none and keep their book
+  count instead of a star). It asks like every star and writes
+  `starAlertsOptIn`. `isNonEventFavoriteId` keeps it out of every
+  tournament path. The author list's star and the About page's Subscribe
+  are one path: `toggleCollectionAuthorStar`.
+- **The push.** gamebase 1.16.0 queues `collection_author_published` on a
+  collection's first publish (one per collection, ever). `onesignal-dispatch`
+  sends it to starred readers (`collection_author_copy.ts`), with the
+  `favorite_event_alerts` switch the collection push uses. **Deploy the
+  dispatcher before gamebase**: an older dispatcher sends an unknown type
+  down the round path.
+- **Channels** (`AuthorChannel`): YouTube, Twitch, X, Instagram, TikTok,
+  Lichess, Chess.com, website; https only, each on its own site, the same
+  rule in gamebase, chessever.com's console and here. The marks are Simple
+  Icons (CC0) SVGs in `assets/svgs/brand_*.svg`; `font_awesome_flutter` does
+  not compile on this Flutter beta.
+- **Every collection is Premium** unless the server stores it free
+  (`CollectionAccess.parse`); events no longer default to free.
+
 ## Starred smart event pushes (Trello #1411)
 
 A starred smart event (not a Just star one) sends at most two pushes a local

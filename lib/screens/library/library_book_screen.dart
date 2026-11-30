@@ -6,6 +6,7 @@ import 'library_game_videos.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/library/library_book_publication.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
+import 'package:chessever2/screens/collections/collection_author_about.dart';
 import 'package:chessever2/screens/collections/collection_plate_row.dart';
 import 'package:chessever2/screens/library/cover_cropper.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
@@ -76,6 +77,7 @@ enum _Field {
   year,
   about,
   authorAbout,
+  authorLinks,
   publisher,
   foreword,
   slug,
@@ -212,6 +214,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
       _Field.author: m.author,
       _Field.about: m.about,
       _Field.authorAbout: m.authorAbout ?? '',
+      _Field.authorLinks: authorChannelLines(m.authorLinks ?? const {}),
       _Field.year: m.publishedYear?.toString() ?? '',
       _Field.publisher: m.publisher,
       _Field.slug: m.slug ?? '',
@@ -459,6 +462,12 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
               _text(_Field.authorAbout).trim().isNotEmpty
           ? _text(_Field.authorAbout).trim()
           : null,
+      // Likewise: an older server's Library route refuses the key.
+      authorLinks:
+          _publication?.metadata.authorLinks != null ||
+              _text(_Field.authorLinks).trim().isNotEmpty
+          ? parseAuthorChannelLines(_text(_Field.authorLinks)).links
+          : null,
       foreword: _text(_Field.foreword).trim(),
       publisher: _text(_Field.publisher).trim(),
       slug: _text(_Field.slug).trim().isEmpty
@@ -668,6 +677,18 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
           about.clear();
         } else if (next == loadedFor && about.text.trim().isEmpty) {
           about.text = loaded;
+        }
+      }
+      // The channels are that person's too.
+      final channels = _fields[_Field.authorLinks]!;
+      final loadedLinks = authorChannelLines(
+        _publication?.metadata.authorLinks ?? const {},
+      );
+      if (loadedLinks.isNotEmpty) {
+        if (next != loadedFor && channels.text.trim() == loadedLinks) {
+          channels.clear();
+        } else if (next == loadedFor && channels.text.trim().isEmpty) {
+          channels.text = loadedLinks;
         }
       }
       _suggestions = const [];
@@ -1279,6 +1300,8 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
                 RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$').hasMatch(value)
             ? null
             : 'Use lowercase letters, numbers and hyphens.';
+      case _Field.authorLinks:
+        return parseAuthorChannelLines(value).error;
       case _Field.annotator:
       case _Field.authorAbout:
       case _Field.publisher:
@@ -1296,6 +1319,33 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
             ? 'Say something the title doesn’t'
             : null;
     }
+  }
+
+  /// The channels the field recognised, as the marks their author page
+  /// shows: a quiet confirmation of which site each line was read as.
+  Widget? _channelMarks() {
+    final parsed = parseAuthorChannelLines(_text(_Field.authorLinks));
+    if (parsed.error != null || parsed.links.isEmpty) return null;
+    return Padding(
+      padding: EdgeInsets.only(top: 10.sp),
+      child: Semantics(
+        label:
+            'Recognised: ${parsed.links.keys.map((c) => c.label).join(', ')}',
+        excludeSemantics: true,
+        child: Wrap(
+          spacing: 14.sp,
+          runSpacing: 8.sp,
+          children: [
+            for (final channel in parsed.links.keys)
+              AuthorChannelMark(
+                channel: channel,
+                size: 18,
+                color: context.textInk(0.6),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _field(
@@ -1360,6 +1410,8 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
             minLines: lines,
             maxLines: lines == 1 ? 1 : lines + 4,
             maxLength: limit,
+            autocorrect: field != _Field.authorLinks,
+            enableSuggestions: field != _Field.authorLinks,
             keyboardType: switch (field) {
               _Field.year => TextInputType.number,
               _ when lines > 1 => TextInputType.multiline,
@@ -1377,12 +1429,16 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
               _Field.about ||
               _Field.authorAbout ||
               _Field.foreword => [const _TidySpacesFormatter(multiline: true)],
+              // Links hold no spaces: a pasted one often ends in a few.
+              _Field.authorLinks => [
+                FilteringTextInputFormatter.deny(RegExp(r'[ \t]')),
+              ],
               _ => [const _TidySpacesFormatter()],
             },
             // Author is a proper name: every word starts upper-case, so
             // "Jason Statham" is not turned into "Jason statham".
             textCapitalization: switch (field) {
-              _Field.year => TextCapitalization.none,
+              _Field.year || _Field.authorLinks => TextCapitalization.none,
               _Field.title ||
               _Field.subtitle ||
               _Field.author => TextCapitalization.words,
@@ -1394,7 +1450,10 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
               height: 22 / 15,
             ),
             onChanged: (_) {
-              if (!_dirty) setState(() => _dirty = true);
+              if (!_dirty || field == _Field.authorLinks) {
+                // The channel marks under the field follow every edit.
+                setState(() => _dirty = true);
+              }
               if (field == _Field.author) {
                 _authorPrefilled = false;
                 _scheduleSuggestions();
@@ -1628,6 +1687,19 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
                                   'e.g. International Master and coach from Baku, writing about endgames since 2015.',
                               lines: 3,
                               limit: 4000,
+                            ),
+                            _field(
+                              _Field.authorLinks,
+                              label: 'Author’s channels',
+                              optional: true,
+                              where: _creditsOther
+                                  ? 'Where readers find them: YouTube, Twitch, X, Instagram, TikTok, Lichess, Chess.com or a website. One link per line, shown as icons on their author page.'
+                                  : 'Where readers find you: YouTube, Twitch, X, Instagram, TikTok, Lichess, Chess.com or a website. One link per line, shown as icons on your author page.',
+                              hint:
+                                  'youtube.com/@yourchannel\nlichess.org/@/yourname',
+                              lines: 2,
+                              limit: 2700,
+                              below: _channelMarks(),
                             ),
                             _field(
                               _Field.year,

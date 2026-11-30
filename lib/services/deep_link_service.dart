@@ -2219,6 +2219,24 @@ class DeepLinkService {
           );
         }
         return;
+      // A starred author's new collection (gamebase 1.16.0) opens it.
+      case 'collection_author_published':
+        if (collectionSlug != null) {
+          _navigateToCollection(
+            collectionSlug,
+            navigatorKey,
+            ref,
+            title: _firstNonEmptyString([data['collection_title']]),
+            fromPush: true,
+          );
+        } else {
+          _navigateToHome(
+            navigatorKey,
+            reason: 'notification_missing_collection_slug',
+            extras: {'type': type, 'appReady': wasAppReady},
+          );
+        }
+        return;
       case 'collection_games_added':
         if (collectionSlug != null) {
           final added = data['added'];
@@ -2306,6 +2324,18 @@ class DeepLinkService {
 
         if (folderId != null) {
           _navigateToFolder(folderId, navigatorKey, ref);
+          return;
+        }
+
+        // A collection push of a type this build does not know yet.
+        if (collectionSlug != null) {
+          _navigateToCollection(
+            collectionSlug,
+            navigatorKey,
+            ref,
+            title: _firstNonEmptyString([data['collection_title']]),
+            fromPush: true,
+          );
           return;
         }
 

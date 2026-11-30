@@ -39,17 +39,14 @@ enum CollectionAccess {
   /// the table of contents, and the paywall.
   premium;
 
-  /// The value the server applies when a row has none of its own: books are
-  /// Premium, everything else is free. An unknown value reads as that default
-  /// too, so a later server value never opens a Premium book by accident.
-  static CollectionAccess parse(Object? raw, CollectionKind kind) {
+  /// The value the server applies when a row has none of its own: every
+  /// collection, book or event, is Premium (gamebase 1.16.0). An unknown value
+  /// reads as Premium too, so a later server value never opens a collection
+  /// by accident. [kind] is kept for callers; it no longer decides.
+  static CollectionAccess parse(Object? raw, [CollectionKind? kind]) {
     return switch (raw?.toString().trim().toLowerCase()) {
       'free' => CollectionAccess.free,
-      'premium' => CollectionAccess.premium,
-      _ =>
-        kind == CollectionKind.book
-            ? CollectionAccess.premium
-            : CollectionAccess.free,
+      _ => CollectionAccess.premium,
     };
   }
 }
@@ -187,11 +184,7 @@ class Collection {
     this.note,
     this.linkId,
     this.matchedGameCount,
-  }) : access =
-           access ??
-           (kind == CollectionKind.book
-               ? CollectionAccess.premium
-               : CollectionAccess.free);
+  }) : access = access ?? CollectionAccess.premium;
 
   final String id;
 
@@ -1307,6 +1300,7 @@ class CollectionAuthor {
     this.about,
     this.bookCount = 0,
     this.gameCount = 0,
+    this.links = const {},
   });
   final String id;
   final String name;
@@ -1316,6 +1310,10 @@ class CollectionAuthor {
   final String? about;
   final int bookCount;
   final int gameCount;
+
+  /// Where readers find this author outside ChessEver, in [AuthorChannel]
+  /// order: only the channels the server served with a usable https link.
+  final Map<AuthorChannel, Uri> links;
   bool get hasCatalogIdentity =>
       RegExp(r'^(?:account|credit):[a-f0-9]{32}$').hasMatch(id);
   factory CollectionAuthor.fromJson(Map<String, dynamic> json) =>
@@ -1326,5 +1324,57 @@ class CollectionAuthor {
         about: _nullableString(json['about']),
         bookCount: _int(json['bookCount']),
         gameCount: _int(json['gameCount']),
+        links: AuthorChannel.parseLinks(json['links']),
       );
+}
+
+/// A channel an author can link from their page, in the order it shows.
+/// [key] is the server's field name (gamebase `AuthorLinks`).
+enum AuthorChannel {
+  youtube('youtube', 'YouTube', ['youtube.com', 'youtu.be']),
+  twitch('twitch', 'Twitch', ['twitch.tv']),
+  x('x', 'X', ['x.com', 'twitter.com']),
+  instagram('instagram', 'Instagram', ['instagram.com']),
+  tiktok('tiktok', 'TikTok', ['tiktok.com']),
+  lichess('lichess', 'Lichess', ['lichess.org']),
+  chesscom('chesscom', 'Chess.com', ['chess.com']),
+  website('website', 'Website', []);
+
+  const AuthorChannel(this.key, this.label, this.hosts);
+
+  final String key;
+  final String label;
+
+  /// The sites a link of this kind must be on; empty for any site.
+  final List<String> hosts;
+
+  /// The https link [raw] names for this channel, or null when it is not
+  /// one: the server checks the same, so this only drops what it never sends.
+  /// A bare handle or domain ("@anna", "youtube.com/@anna") gains `https://`
+  /// for editors; readers only ever see what the server stored.
+  Uri? linkFrom(String raw) {
+    var text = raw.trim();
+    if (text.isEmpty || text.length > 300) return null;
+    if (!text.contains('://')) text = 'https://$text';
+    final uri = Uri.tryParse(text);
+    if (uri == null || uri.scheme != 'https' || uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    final host = uri.host.toLowerCase().replaceFirst(
+      RegExp(r'^(?:www|m)\.'),
+      '',
+    );
+    if (!host.contains('.')) return null;
+    if (hosts.isNotEmpty && !hosts.contains(host)) return null;
+    return uri;
+  }
+
+  static Map<AuthorChannel, Uri> parseLinks(Object? raw) {
+    if (raw is! Map) return const {};
+    return {
+      for (final channel in values)
+        if (raw[channel.key] case final String value)
+          if (channel.linkFrom(value) case final uri?) channel: uri,
+    };
+  }
 }
