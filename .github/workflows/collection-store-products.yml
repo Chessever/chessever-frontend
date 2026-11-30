@@ -1,0 +1,76 @@
+# Creates the paid-collection price ladder (col_0999 ... col_39999) in App
+# Store Connect and Google Play with the release environment's store
+# credentials (docs/collections-marketplace/CONTRACT.md §1, §9). Run by hand
+# only. Dry run unless "apply" is ticked; with it, each script reads what
+# exists and creates only what is missing, so a re-run is safe.
+name: Collection store products
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which store
+        type: choice
+        options:
+          - all
+          - app-store-ios
+          - mac-app-store
+          - google-play
+        default: all
+      apply:
+        description: Create what is missing (unticked is a dry run)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collection-store-products
+  cancel-in-progress: false
+
+jobs:
+  products:
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 30
+    env:
+      APPLY: ${{ inputs.apply && '--apply' || '' }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install store tools
+        run: python -m pip install --require-hashes -r scripts/ci/release-tools.txt
+
+      - name: App Store (iOS, col_)
+        if: inputs.target == 'all' || inputs.target == 'app-store-ios'
+        working-directory: scripts/billing
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: python3 create_asc_collection_iaps.py --app ios $APPLY
+
+      - name: Mac App Store (mac_col_)
+        if: inputs.target == 'all' || inputs.target == 'mac-app-store'
+        working-directory: scripts/billing
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: python3 create_asc_collection_iaps.py --app mas $APPLY
+
+      - name: Google Play (col_)
+        if: inputs.target == 'all' || inputs.target == 'google-play'
+        working-directory: scripts/billing
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 create_play_collection_products.py $APPLY

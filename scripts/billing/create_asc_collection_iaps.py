@@ -70,8 +70,13 @@ class Apple:
         status, data = http_json(method, API + path, {
             'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'}, body)
         if status not in ok:
-            # Do not echo response bodies: they can carry private resource details.
-            raise SetupError(f'App Store API {method} {path.split("?")[0]} failed (HTTP {status}).')
+            # Only Apple's error codes and their one-line details: never the
+            # whole body, which can carry private resource details.
+            reasons = '; '.join(
+                f"{e.get('code', '')}: {str(e.get('detail', ''))[:200]}"
+                for e in (data.get('errors') or [])[:3] if isinstance(e, dict))
+            raise SetupError(f'App Store API {method} {path.split("?")[0]} failed '
+                             f'(HTTP {status}). {reasons}'.rstrip())
         return status, data
 
     def get(self, path, ok=(200,), **query):

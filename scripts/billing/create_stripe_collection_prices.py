@@ -152,6 +152,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--apply', action='store_true', help='create what is missing')
     parser.add_argument('--project-ref', default=PROJECT_REF)
+    parser.add_argument('--prices-only', action='store_true',
+                        help='the Product and its 40 Prices only; add the webhook once '
+                             'collection-stripe-webhook is deployed')
     args = parser.parse_args(argv)
     if not args.apply:
         print_plan('Stripe collection setup plan:', plan(args.project_ref))
@@ -164,7 +167,11 @@ def main(argv=None):
     stripe = Stripe(key)
     ensure_product(stripe)
     problems = ensure_prices(stripe)
-    problems += ensure_webhook(stripe, webhook_url(args.project_ref))
+    if args.prices_only:
+        print('Webhook skipped (--prices-only): run again without it after deploying '
+              'collection-stripe-webhook.')
+    else:
+        problems += ensure_webhook(stripe, webhook_url(args.project_ref))
     return 1 if problems else 0
 
 
