@@ -133,7 +133,7 @@ def main(argv=None):
     app = f'{API}/{urllib.parse.quote(args.package, safe="")}'
     problems = 0
     for _, cents, pid in ladder():
-        status, body = http_json('GET', f'{app}/onetimeproducts/{pid}', headers)
+        status, body = http_json('GET', f'{app}/oneTimeProducts/{pid}', headers)
         if status == 200:
             existing = us_price_cents(body)
             if existing != cents:
