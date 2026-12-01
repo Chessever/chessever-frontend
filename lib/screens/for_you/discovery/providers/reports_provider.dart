@@ -114,6 +114,12 @@ Map<String, int> missedChanceBoardMoves(Map<String, int> storyPlies) => {
     key: math.max(-1, value - 2),
 };
 
+/// Brilliant opens each game on its first Brilliant move, badge in view.
+Map<String, int> brilliantBoardMoves(Map<String, int> storyPlies) => {
+  for (final MapEntry(:key, :value) in storyPlies.entries)
+    key: math.max(-1, value - 1),
+};
+
 int? _reportUtcDay(DateTime? date) {
   if (date == null) return null;
   final utc = date.toUtc();

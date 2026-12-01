@@ -143,12 +143,15 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
         ref,
         games,
         index,
-        initialMoveIndexByGameId:
-            ref.read(reportsGameTypeProvider) == ReportGameType.missedChance
-            ? missedChanceBoardMoves(
-                ref.read(reportsPaginationProvider).storyPlies,
-              )
-            : null,
+        initialMoveIndexByGameId: switch (ref.read(reportsGameTypeProvider)) {
+          ReportGameType.missedChance => missedChanceBoardMoves(
+            ref.read(reportsPaginationProvider).storyPlies,
+          ),
+          ReportGameType.brilliant => brilliantBoardMoves(
+            ref.read(reportsPaginationProvider).storyPlies,
+          ),
+          _ => null,
+        },
       );
     } finally {
       _opening = false;

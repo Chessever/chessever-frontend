@@ -1,10 +1,19 @@
 /// Stable wire keys shared with the optional Cloudflare game-story metadata.
 /// Stories can overlap; length is independent. Null means All Reports.
+///
+/// Deadlock was retired for Brilliant in 39.17.2. The server still writes its
+/// tag for older builds; this build ignores it, and an old `/reports/deadlock`
+/// link opens All ([kRetiredReportGameTypeKeys]).
 enum ReportGameType {
   missedChance(
     'missed_chance',
     'Missed Chance',
     'A player throws away a clearly winning position and does not win.',
+  ),
+  brilliant(
+    'brilliant',
+    'Brilliant',
+    'A player finds a Brilliant move: a sound sacrifice the engine confirms.',
   ),
   upsideDown(
     'upside_down',
@@ -36,7 +45,6 @@ enum ReportGameType {
     'Squeeze',
     'The winner gradually builds an edge and converts it.',
   ),
-  deadlock('deadlock', 'Deadlock', 'A broadly balanced game ends in a draw.'),
   miniature(
     'miniature',
     'Miniature',
@@ -53,6 +61,9 @@ enum ReportGameType {
   final String label;
   final String description;
 }
+
+/// Report type keys older builds shared that no longer name a type here.
+const kRetiredReportGameTypeKeys = {'deadlock'};
 
 class ReportGameTypesUnavailable implements Exception {
   const ReportGameTypesUnavailable();

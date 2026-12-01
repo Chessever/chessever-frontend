@@ -208,10 +208,17 @@ AppDestination? _parseAppDestination(String raw) {
     case 'reports':
       if (path.length == 2 &&
           (path[1] == 'all' ||
+              kRetiredReportGameTypeKeys.contains(path[1]) ||
               ReportGameType.values.any((type) => type.key == path[1])) &&
           only({'date'}) &&
           _validDate(query['date'])) {
-        return target(AppDestinationKind.reports, section: path[1]);
+        // A retired type's link still opens Reports, on All.
+        return target(
+          AppDestinationKind.reports,
+          section: kRetiredReportGameTypeKeys.contains(path[1])
+              ? 'all'
+              : path[1],
+        );
       }
     case 'news':
       final link = NewsLink.parse(normalized);

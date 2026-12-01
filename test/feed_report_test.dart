@@ -34,6 +34,30 @@ void main() {
       feedReportType(_metadata(['miniature']), _pgn, '1-0'),
       ReportGameType.miniature,
     );
+    expect(
+      feedReportType(
+        _metadata(['comeback', 'brilliant', 'upside_down']),
+        _pgn,
+        '1-0',
+      ),
+      ReportGameType.upsideDown,
+    );
+    expect(
+      feedReportType(
+        _metadata(['missed_chance', 'comeback', 'brilliant']),
+        _pgn,
+        '1-0',
+      ),
+      ReportGameType.brilliant,
+    );
+  });
+
+  test('Deadlock, retired, earns no label; other stories still do', () {
+    expect(feedReportType(_metadata(['deadlock']), _pgn, '1-0'), isNull);
+    expect(
+      feedReportType(_metadata(['deadlock', 'marathon']), _pgn, '1-0'),
+      ReportGameType.marathon,
+    );
   });
 
   test(

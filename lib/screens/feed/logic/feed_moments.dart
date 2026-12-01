@@ -534,9 +534,10 @@ double feedReportInterest(FeedClip clip, {ReportGameType? type}) {
   var score = switch (type) {
     ReportGameType.upsideDown || ReportGameType.comeback => 1.2,
     ReportGameType.greatEscape || ReportGameType.missedChance => 1.0,
+    // The clip's own Brilliant headline already scores below.
+    ReportGameType.brilliant => 0.5,
     ReportGameType.oneBlunder || ReportGameType.miniature => 0.7,
     ReportGameType.squeeze || ReportGameType.domination => 0.5,
-    ReportGameType.deadlock => -0.4,
     ReportGameType.marathon => -0.2,
     null => 0.0,
   };
