@@ -15082,15 +15082,15 @@ class _PrincipalVariationListState
                           sanMoves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'],
                           evaluation: 35,
                         );
+                        // Still: this state can last (nothing is searching).
+                        // A shimmer here drew a shader mask every frame for
+                        // as long as it showed, beside the video and Toby.
                         return Skeletonizer(
                           enabled: true,
-                          effect: ShimmerEffect(
-                            baseColor: context.colors.textPrimary.withValues(
+                          effect: SolidColorEffect(
+                            color: context.colors.textPrimary.withValues(
                               alpha: 0.05,
                             ),
-                            highlightColor: context.colors.textPrimary
-                                .withValues(alpha: 0.1),
-                            duration: const Duration(milliseconds: 1500),
                           ),
                           child: buildVariantCard(
                             line: placeholderLine,

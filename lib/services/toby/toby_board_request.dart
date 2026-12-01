@@ -6,6 +6,7 @@
 /// reading loop and one cache entry per position ([tobyReadingCache]).
 library;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'dart:math' as math;
 
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
@@ -27,6 +28,87 @@ final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
 /// `BlackElo`), the PGN `TimeControl`, the event's speed label, and the PGN
 /// `Site` and `Event` tags.
 TobyRequest? buildTobyRequestFromBoardState(
+  ChessBoardStateNew state, {
+  String? targetFen,
+}) {
+  // The board asks for this from several widgets on every rebuild, and each
+  // engine update rebuilds them; building it replays the whole line with
+  // legality checks. The answer only depends on the inputs in the key.
+  final key = _TobyRequestKey(state, targetFen);
+  if (_requestMemo.containsKey(key)) {
+    final cached = _requestMemo.remove(key);
+    _requestMemo[key] = cached;
+    return cached;
+  }
+  final request = _buildTobyRequest(state, targetFen: targetFen);
+  _requestMemo[key] = request;
+  if (_requestMemo.length > _requestMemoSize) {
+    _requestMemo.remove(_requestMemo.keys.first);
+  }
+  return request;
+}
+
+/// A few boards (the page in view and its neighbours) at a time.
+const _requestMemoSize = 8;
+final _requestMemo = <_TobyRequestKey, TobyRequest?>{};
+
+/// What [buildTobyRequestFromBoardState] reads. Games and move lists by
+/// identity (the board replaces them when they change), the position, move
+/// pointer and move index by value.
+@immutable
+class _TobyRequestKey {
+  _TobyRequestKey(ChessBoardStateNew state, this.targetFen)
+    : threats = state.isThreatsMode,
+      analysisMode = state.isAnalysisMode,
+      game = state.game,
+      analysisGame = state.analysisState.game,
+      allMoves = state.allMoves,
+      startingPosition = state.startingPosition,
+      analysisStartingPosition = state.analysisState.startingPosition,
+      currentMoveIndex = state.currentMoveIndex,
+      analysisFen = state.analysisState.position.fen,
+      boardFen = state.position?.fen,
+      pointer = state.analysisState.movePointer.join(',');
+
+  final String? targetFen, analysisFen, boardFen;
+  final bool threats, analysisMode;
+  final Object? game, analysisGame, allMoves;
+  final Object? startingPosition, analysisStartingPosition;
+  final int currentMoveIndex;
+  final String pointer;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TobyRequestKey &&
+      other.targetFen == targetFen &&
+      other.analysisFen == analysisFen &&
+      other.boardFen == boardFen &&
+      other.threats == threats &&
+      other.analysisMode == analysisMode &&
+      other.currentMoveIndex == currentMoveIndex &&
+      other.pointer == pointer &&
+      identical(other.game, game) &&
+      identical(other.analysisGame, analysisGame) &&
+      identical(other.allMoves, allMoves) &&
+      identical(other.startingPosition, startingPosition) &&
+      identical(other.analysisStartingPosition, analysisStartingPosition);
+
+  @override
+  int get hashCode => Object.hash(
+    targetFen,
+    analysisFen,
+    boardFen,
+    threats,
+    analysisMode,
+    currentMoveIndex,
+    pointer,
+    identityHashCode(game),
+    identityHashCode(analysisGame),
+    identityHashCode(allMoves),
+  );
+}
+
+TobyRequest? _buildTobyRequest(
   ChessBoardStateNew state, {
   String? targetFen,
 }) {

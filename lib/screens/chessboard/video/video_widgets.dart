@@ -833,8 +833,10 @@ class EventVideoGameLayout extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           EventVideoFlagSlot(active: active),
-          EventVideoSurface(active: active),
-          engine,
+          // Each engine report repaints the lines; without these boundaries
+          // it re-recorded the whole column, video included, every time.
+          RepaintBoundary(child: EventVideoSurface(active: active)),
+          RepaintBoundary(child: engine),
           // The notation/explorer panel keeps a bounded, independently
           // usable height under the engine lines on phones and tablets.
           SizedBox(

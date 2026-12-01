@@ -400,9 +400,12 @@ class _ChessBoardBottomNavBarState extends ConsumerState<ChessBoardBottomNavBar>
         ? kBottomNavigationBarHeight + 14.0
         : kBottomNavigationBarHeight;
 
-    // Watch the centralized engine depth status provider
-    final depthSnapshot = ref.watch(engineDepthStatusProvider);
-    final gaugeProgress = depthSnapshot?.progress;
+    // Only the depth number shows. The tracker re-emits on every engine
+    // report to refresh its timestamp (the eval watchdog reads it), which
+    // rebuilt this bar on each one.
+    final gaugeDepth = ref.watch(
+      engineDepthStatusProvider.select((s) => s?.progress.depth),
+    );
 
     // Check if user wants to see depth overlay
     final engineSettings = ref.watch(engineSettingsProviderNew).valueOrNull;
@@ -415,9 +418,8 @@ class _ChessBoardBottomNavBarState extends ConsumerState<ChessBoardBottomNavBar>
     // Format depth text like "D:12"; show "..." while loading if overlay is enabled
     String? depthText;
     if (showDepthOverlay) {
-      if (gaugeProgress != null) {
-        depthText =
-            'D:${gaugeProgress.depth.clamp(0, 99).toString().padLeft(2, '0')}';
+      if (gaugeDepth != null) {
+        depthText = 'D:${gaugeDepth.clamp(0, 99).toString().padLeft(2, '0')}';
       } else if (!usesToby) {
         depthText = '...';
       }

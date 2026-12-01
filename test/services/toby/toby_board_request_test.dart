@@ -120,6 +120,28 @@ void main() {
       expect(request.blackRating, isNull);
     });
 
+    test('an engine update does not build the request again', () {
+      final ucis = ['d2d4', 'g8f6'];
+      final state = ChessBoardStateNew(
+        game: _game(white: 1900),
+        allMoves: [for (final uci in ucis) NormalMove.fromUci(uci)],
+        currentMoveIndex: 1,
+        position: _after(ucis),
+      );
+      final first = buildTobyRequestFromBoardState(state);
+      // What a Stockfish report changes: the evaluation, not the line.
+      final evaluated = state.copyWith(evaluation: 0.4, isEvaluating: true);
+      expect(identical(buildTobyRequestFromBoardState(evaluated), first), isTrue);
+      // A different move is a different request.
+      final earlier = state.copyWith(
+        currentMoveIndex: 0,
+        position: _after(ucis.take(1).toList()),
+      );
+      final back = buildTobyRequestFromBoardState(earlier)!;
+      expect(back.moves, ['d2d4']);
+      expect(identical(back, first), isFalse);
+    });
+
     test('threats mode, other variants and lines that miss the board are '
         'not read', () {
       final ucis = ['e2e4'];

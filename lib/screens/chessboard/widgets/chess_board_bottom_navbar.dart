@@ -1,3 +1,5 @@
+import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart'
+    show kUnseenMoveBlinks;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -267,19 +269,31 @@ class _UnseenMovesBadgeState extends State<_UnseenMovesBadge>
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
   }
 
+  bool _blinkStarted = false;
+  bool _disposed = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Reduced motion keeps the badge steady.
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true);
+    } else if (!_blinkStarted) {
+      // A few blinks catch the eye, then it holds steady. Blinking for as
+      // long as moves were unseen (most of a live game) drew a frame every
+      // vsync, and with a video on screen each of those recomposites it.
+      _blinkStarted = true;
+      _controller
+          .repeat(reverse: true, count: kUnseenMoveBlinks)
+          .whenCompleteOrCancel(() {
+            if (!_disposed) _controller.animateTo(1);
+          });
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _controller.dispose();
     super.dispose();
   }

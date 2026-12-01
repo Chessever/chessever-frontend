@@ -1246,6 +1246,14 @@ class StockfishSingleton {
               }
             }
 
+            // A fail-high/low line carries a bound, not the line's score: the
+            // search is about to re-search it. Taking it made the eval bar and
+            // lines jump to a provisional score and pushed one more board
+            // update per line. The whole-game report already skips them.
+            if (line.contains(' lowerbound') || line.contains(' upperbound')) {
+              return;
+            }
+
             while (pvs.length < multipvIndex) {
               pvs.add(Pv(moves: '', cp: 0));
             }
