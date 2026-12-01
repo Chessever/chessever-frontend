@@ -231,3 +231,11 @@ class StripeApplyTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ConsumedTypesTest(unittest.TestCase):
+    def test_play_one_time_is_consumed_apple_needs_consumable(self):
+        import create_revenuecat_collection_products as rc
+        self.assertIn('one_time', rc.consumed_types('android'))
+        self.assertNotIn('one_time', rc.consumed_types('ios'))
+        self.assertNotIn('non_consumable', rc.consumed_types('android'))

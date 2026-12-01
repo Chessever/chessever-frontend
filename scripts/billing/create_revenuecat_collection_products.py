@@ -81,6 +81,16 @@ class RevenueCat:
         return body
 
 
+def consumed_types(label):
+    """Product types RevenueCat consumes after purchase on that store.
+
+    RevenueCat files a Play one-time product created as consumable under
+    one_time, and consumes every Play one-time product not marked
+    non_consumable; on Apple it keeps consumable.
+    """
+    return ('consumable', 'one_time') if label == 'android' else ('consumable',)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--apply', action='store_true', help='create what is missing')
@@ -115,7 +125,7 @@ def main(argv=None):
             if product is None:
                 rc.create(app_id, pid, cents)
                 print(f'{label} {pid}: created')
-            elif product.get('type') != 'consumable':
+            elif product.get('type') not in consumed_types(label):
                 problems += 1
                 print(f'{label} {pid}: EXISTS AS {product.get("type")}, must be consumable')
             else:
