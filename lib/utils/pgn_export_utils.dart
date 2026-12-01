@@ -33,6 +33,7 @@ const internalPgnMetadataKeys = <String>{
   'allowMainlineExtension',
   'isLiveGame',
   'gameEndingPlyIndex',
+  'localNotationCut',
 };
 
 /// Returns user-facing PGN headers in deterministic interchange order.

@@ -27,6 +27,7 @@ import 'package:chessever2/services/toby/toby_board_request.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart'
     show gradeTobyMoves;
 import 'package:chessever2/services/toby/toby_prediction.dart';
+import 'package:chessever2/screens/chessboard/notation/notation_pointer.dart';
 import 'package:chessever2/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever2/screens/chessboard/utils/engine_pv_arrows.dart';
 import 'package:chessever2/screens/chessboard/utils/engine_pv_palette.dart';
@@ -919,7 +920,10 @@ class ChessBoardScreenNotifierNew
     );
 
     final currentState = state.valueOrNull;
-    if (currentState == null) return;
+    if (currentState == null ||
+        _analysisNavigator?.state.game.hasLocalNotationCut == true) {
+      return;
+    }
 
     // Check if PGN has changed (new moves)
     final newPgn = gameData['pgn'] as String?;
@@ -1239,6 +1243,7 @@ class ChessBoardScreenNotifierNew
   }
 
   Future<void> parseMoves({String? pgnOverride}) async {
+    if (_analysisNavigator?.state.game.hasLocalNotationCut == true) return;
     // Don't reparse if already parsing or already parsed
     if (_hasParsedMoves) return;
     _hasParsedMoves = true;
@@ -2126,20 +2131,103 @@ class ChessBoardScreenNotifierNew
     await _persistAnalysisState();
   }
 
-  Future<void> deleteContinuationFromPointer(ChessMovePointer pointer) async {
-    _exitPvPreviewIfActive();
-    if (_analysisNavigator == null) return;
-    final currentState = state.value;
-    if (currentState == null) return;
-    final cleared = _clearVariantSelection(currentState);
-    if (!identical(cleared, currentState)) {
-      state = AsyncValue.data(cleared);
+  /// Edit only the tree that supplied the menu. A live update or another edit
+  /// can invalidate a pointer while the submenu is open.
+  Future<Future<void> Function()?> deleteNotationMoves(
+    NotationDeleteScope scope,
+    ChessGameNavigatorState target,
+  ) async {
+    final navigator = _analysisNavigator;
+    if (navigator == null || !identical(navigator.state.game, target.game)) {
+      return null;
     }
-    _analysisNavigator!.deleteContinuationAfterPointer(pointer);
-    HapticFeedback.mediumImpact();
-    _syncAnalysisFromNavigator(_analysisNavigator!.state);
+    _exitPvPreviewIfActive();
+    final current = state.valueOrNull;
+    final before = navigator.state;
+    if (current == null ||
+        !identical(before.game, target.game) ||
+        !scope.isAvailable(target)) {
+      return null;
+    }
+
+    final pointer = target.movePointer;
+    final prefix = pointer.sublist(0, pointer.length - 1);
+    final variationParent = prefix.isEmpty ? prefix : prefix.sublist(0, prefix.length - 1);
+    final first = pointer.last;
+    String? rebase(String id) {
+      final path = NotationPointer.decode(id);
+      bool startsWith(ChessMovePointer parent) => path.length >= parent.length &&
+          listEquals(path.sublist(0, parent.length), parent);
+      switch (scope) {
+        case NotationDeleteScope.variation:
+          if (!startsWith(variationParent) || path.length < prefix.length) {
+            return id;
+          }
+          final sibling = path[variationParent.length];
+          if (sibling == prefix.last) return null;
+          if (sibling < prefix.last) return id;
+          return NotationPointer.encode([...variationParent, sibling - 1,
+              ...path.skip(prefix.length)]);
+        case NotationDeleteScope.remaining:
+          return startsWith(prefix) && path.length > prefix.length &&
+                  path[prefix.length] > first ? null : id;
+        case NotationDeleteScope.previous:
+          if (!startsWith(prefix) ||
+              path.length <= prefix.length ||
+              path[prefix.length] < first) {
+            return null;
+          }
+          return NotationPointer.encode([path[prefix.length] - first,
+            ...path.skip(prefix.length + 1)]);
+      }
+    }
+    Map<String, T> rebaseMap<T>(Map<String, T> entries) => {
+      for (final entry in entries.entries)
+        if (rebase(entry.key) case final key?) key: entry.value,
+    };
+
+    final comments = rebaseMap(current.variationComments);
+    final nags = rebaseMap(current.moveNags);
+    state = AsyncValue.data(_clearVariantSelection(current).copyWith(
+      variationComments: comments,
+      moveNags: nags,
+    ));
+    switch (scope) {
+      case NotationDeleteScope.variation:
+        navigator.deleteVariationAtPointer([...prefix, 0]);
+        navigator.goToMovePointerUnchecked(variationParent);
+      case NotationDeleteScope.remaining:
+        navigator.deleteContinuationAfterPointer(pointer);
+      case NotationDeleteScope.previous:
+        navigator.deletePreviousMovesAtPointer(pointer);
+    }
+    final after = navigator.state.game;
+    if (after.hasLocalNotationCut && !before.game.hasLocalNotationCut) {
+      // Invalidate an in-flight feed parse started before we detached.
+      _parseGeneration++;
+    }
+    _syncAnalysisFromNavigator(navigator.state);
     _updateEvaluation(force: true);
     await _persistAnalysisState();
+    return () async {
+      if (!mounted) return;
+      final active = state.valueOrNull;
+      if (active == null ||
+          !identical(_analysisNavigator, navigator) ||
+          !identical(navigator.state.game, after) ||
+          !mapEquals(active.variationComments, comments) ||
+          !mapEquals(active.moveNags, nags)) {
+        return;
+      }
+      state = AsyncValue.data(_clearVariantSelection(active).copyWith(
+        variationComments: current.variationComments,
+        moveNags: current.moveNags,
+      ));
+      navigator.replaceState(before);
+      _syncAnalysisFromNavigator(navigator.state);
+      _updateEvaluation(force: true);
+      await _persistAnalysisState();
+    };
   }
 
   Future<void> insertNullMoveAfterPointer(ChessMovePointer pointer) async {
@@ -7642,13 +7730,21 @@ class ChessBoardScreenNotifierNew
           navigatorState.movePointer.last == line.length - 1;
 
       // Update live-follow flag based on whether the user landed on the last mainline move.
+      final canFollowSource = !navigatorState.game.hasLocalNotationCut;
       if (game.gameStatus.isOngoing) {
-        _isFollowingLive = isAtMainlineTail;
+        _isFollowingLive = isAtMainlineTail && canFollowSource;
       }
 
       final nextState = current.copyWith(
         analysisState: current.analysisState.copyWith(
           game: navigatorState.game,
+          startingPosition: current.analysisState.game?.startingFen ==
+                  navigatorState.game.startingFen
+              ? current.analysisState.startingPosition
+              : Position.setupPosition(
+                  Rule.chess,
+                  Setup.parseFen(navigatorState.game.startingFen),
+                ),
           position: position,
           validMoves: makeLegalMoves(position),
           lastMove: lastMove,
@@ -7669,7 +7765,7 @@ class ChessBoardScreenNotifierNew
         // PiP followLive: only freeze-follow when the user is on the latest move
         // (and not inside an analysis variation). Applies to completed games too
         // so PiP shows the exact viewed move instead of jumping to the latest.
-        isAtLiveTail: isAtMainlineTail,
+        isAtLiveTail: isAtMainlineTail && canFollowSource,
       );
 
       var progressedState = _setVariantProgress(
