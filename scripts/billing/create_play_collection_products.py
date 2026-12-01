@@ -89,7 +89,8 @@ def main(argv=None):
                 print(f'{pid}: exists')
             continue
         if status != 404:
-            raise SetupError(f'Play read {pid} failed ({status}).')
+            message = (body.get('error') or {}).get('message', '')[:300]
+            raise SetupError(f'Play read {pid} failed ({status}). {message}'.rstrip())
         status, body = http_json(
             'POST', f'{base}?autoConvertMissingPrices=true', headers, product_body(pid, cents, args.package))
         if status != 200:
