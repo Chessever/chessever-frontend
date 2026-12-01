@@ -7842,7 +7842,6 @@ class ChessBoardScreenNotifierNew
         maxArrows: maxArrows,
         legalForFen: pos.fen,
         isThreatsMode: isThreatsMode,
-        colorMode: EngineArrowColorMode.uniformRanked,
       ).toISet();
     } else {
       _releaseLog('No evaluation data available.');

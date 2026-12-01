@@ -11103,10 +11103,11 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     // to parent widgets during piece animations and drag operations
 
     final boardState = widget.chessBoardState;
+    final engineDisplayOn = ref.watch(_boardEngineDisplayOnProvider(supportsBoth));
     final canDrawArrows = shouldDrawEnginePvArrows(
-      showEngineAnalysis: boardState.showEngineAnalysis &&
+      showEngineAnalysis: engineDisplayOn &&
+          boardState.showEngineAnalysis &&
           boardState.showPrincipalVariations &&
-          ref.watch(_boardEngineDisplayOnProvider(supportsBoth)) &&
           (!supportsBoth || !shouldHideEventEvaluation(isBroadcastGame: true, spoilerState: spoilerState)),
       showPvArrows: bothArrowSource == null ? showPvArrows : bothArrowSource != BothEngineArrows.off,
       isPvPreviewActive: boardState.isPvPreviewActive,
@@ -11139,12 +11140,13 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
         // shared from a book marks its idea before the first move.
         ? pgnCommentShapes(analysisGame?.rootComments ?? const <String>[])
         : _extractAnnotationShapes(activeMove);
-    // The Toby move tapped in the live prediction, in its own hue. Drawn
-    // whatever the engine arrow settings say: the reader asked for it.
-    final tobyArrow = tobyArrowShape(
-      ref.watch(tobyArrowProvider(widget.game.gameId)),
-      widget.chessBoardState.analysisState.position.fen,
-    );
+    // A tapped Toby move bypasses the automatic arrow setting, not Engine Off.
+    final tobyArrow = engineDisplayOn
+        ? tobyArrowShape(
+            ref.watch(tobyArrowProvider(widget.game.gameId)),
+            widget.chessBoardState.analysisState.position.fen,
+          )
+        : null;
     // chessground v10 takes a plain Set<Shape> (was ISet<Shape>).
     final allShapes = <Shape>{
       ...pvShapes,
