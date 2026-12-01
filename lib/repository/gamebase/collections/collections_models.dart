@@ -51,6 +51,214 @@ enum CollectionAccess {
   }
 }
 
+/// Who may read a collection, as the server's `offer.mode` says it (gamebase
+/// 1.17.0, Trello #1457). The legacy [CollectionAccess] only knows free and
+/// Premium; a paid collection reads as Premium there, so an old build never
+/// opens one by accident.
+enum CollectionMode {
+  /// Everyone, with no popup.
+  free,
+
+  /// Premium members, or a watched ad. The default.
+  premium,
+
+  /// Buyers only, at one price, Premium members included.
+  paid,
+
+  /// Buyers only, with a lower price for Premium members.
+  paidDiscount;
+
+  /// The wire value (`paid_discount`).
+  String get apiValue => switch (this) {
+    CollectionMode.paidDiscount => 'paid_discount',
+    _ => name,
+  };
+
+  /// Sold separately: bought, never opened by Premium or an ad.
+  bool get isPaid =>
+      this == CollectionMode.paid || this == CollectionMode.paidDiscount;
+
+  /// Null for a value this build does not know: the caller keeps the legacy
+  /// access, which reads anything unknown as Premium.
+  static CollectionMode? tryParse(Object? raw) =>
+      switch (raw?.toString().trim().toLowerCase()) {
+        'free' => CollectionMode.free,
+        'premium' => CollectionMode.premium,
+        'paid' => CollectionMode.paid,
+        'paid_discount' => CollectionMode.paidDiscount,
+        _ => null,
+      };
+}
+
+/// One rung of the price ladder: tier n costs `999 + (n-1)*1000` US cents,
+/// sold as the store product `col_<cents padded to 4>`. The server names
+/// all three; the app never computes a price.
+@immutable
+class CollectionPrice {
+  const CollectionPrice({
+    required this.tier,
+    required this.productId,
+    required this.usdCents,
+  });
+
+  final int tier;
+  final String productId;
+  final int usdCents;
+
+  /// "$29.99": the list price in US dollars, for the catalog's plain text.
+  /// The buy popup shows the store's own localized price instead.
+  String get usdText {
+    final dollars = usdCents ~/ 100;
+    final cents = (usdCents % 100).toString().padLeft(2, '0');
+    return '\$$dollars.$cents';
+  }
+
+  /// Null unless every field is present and sane.
+  static CollectionPrice? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final tier = _nullableInt(raw['tier']);
+    final productId = _nullableString(raw['productId']);
+    final cents = _nullableInt(raw['usdCents']);
+    if (tier == null || productId == null || cents == null || cents <= 0) {
+      return null;
+    }
+    return CollectionPrice(tier: tier, productId: productId, usdCents: cents);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectionPrice &&
+      other.tier == tier &&
+      other.productId == productId &&
+      other.usdCents == usdCents;
+
+  @override
+  int get hashCode => Object.hash(tier, productId, usdCents);
+}
+
+/// What a collection costs and to whom (`offer` on summaries and details
+/// read with `offers=<channel>`). The same for every viewer.
+@immutable
+class CollectionOffer {
+  const CollectionOffer({required this.mode, this.price, this.premiumPrice});
+
+  final CollectionMode mode;
+
+  /// The full price; null unless [mode] is paid.
+  final CollectionPrice? price;
+
+  /// The Premium members' price; null unless [mode] is
+  /// [CollectionMode.paidDiscount].
+  final CollectionPrice? premiumPrice;
+
+  /// Null when there is no offer, or its mode is one this build does not
+  /// know (the legacy access then decides, reading it as Premium).
+  static CollectionOffer? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final mode = CollectionMode.tryParse(raw['mode']);
+    if (mode == null) return null;
+    return CollectionOffer(
+      mode: mode,
+      price: mode.isPaid ? CollectionPrice.fromJson(raw['price']) : null,
+      premiumPrice: mode == CollectionMode.paidDiscount
+          ? CollectionPrice.fromJson(raw['premiumPrice'])
+          : null,
+    );
+  }
+}
+
+/// Which price the server would charge this viewer (detail only). A display
+/// hint: the purchase function decides the price.
+enum CollectionViewerPrice {
+  full,
+  premium;
+
+  static CollectionViewerPrice? tryParse(Object? raw) =>
+      switch (raw?.toString().trim().toLowerCase()) {
+        'full' => CollectionViewerPrice.full,
+        'premium' => CollectionViewerPrice.premium,
+        _ => null,
+      };
+}
+
+/// Which readers may do one thing with a collection's games (one half of
+/// [CollectionCopyRules]). A reader in several groups may when any of them
+/// may. A field the server leaves out keeps the default: buyers only.
+@immutable
+class CollectionGroupRule {
+  const CollectionGroupRule({
+    this.free = false,
+    this.premium = false,
+    this.buyers = true,
+  });
+
+  /// Every other signed-in reader who can read the collection.
+  final bool free;
+
+  /// Readers with a Premium subscription (a rewarded session counts as free).
+  final bool premium;
+
+  /// Readers who bought the collection.
+  final bool buyers;
+
+  /// The default when the collection sets nothing: buyers keep what they
+  /// paid for, nobody else may.
+  static const CollectionGroupRule buyersOnly = CollectionGroupRule();
+
+  /// Only a real `true` or `false` counts; anything else keeps the default.
+  static CollectionGroupRule fromJson(Object? raw) {
+    if (raw is! Map) return buyersOnly;
+    bool read(String key, bool fallback) =>
+        raw[key] is bool ? raw[key] as bool : fallback;
+    return CollectionGroupRule(
+      free: read('free', false),
+      premium: read('premium', false),
+      buyers: read('buyers', true),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectionGroupRule &&
+      other.free == free &&
+      other.premium == premium &&
+      other.buyers == buyers;
+
+  @override
+  int get hashCode => Object.hash(free, premium, buyers);
+}
+
+/// Who may copy a collection's games (Copy PGN, share or export the PGN)
+/// and who may save them (like, save to Library): `copyRules` on a detail,
+/// with the server's defaults filled in. The app shows it; what this reader
+/// may do is the server's answer ([Collection.canCopy], [Collection.canSave]).
+@immutable
+class CollectionCopyRules {
+  const CollectionCopyRules({
+    this.copy = CollectionGroupRule.buyersOnly,
+    this.save = CollectionGroupRule.buyersOnly,
+  });
+
+  final CollectionGroupRule copy;
+  final CollectionGroupRule save;
+
+  /// Null when the server sent no rules (an older gamebase, or a list row).
+  static CollectionCopyRules? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    return CollectionCopyRules(
+      copy: CollectionGroupRule.fromJson(raw['copy']),
+      save: CollectionGroupRule.fromJson(raw['save']),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is CollectionCopyRules && other.copy == copy && other.save == save;
+
+  @override
+  int get hashCode => Object.hash(copy, save);
+}
+
 /// What a node of a collection's section tree stands for.
 enum CollectionSectionKind {
   /// One round of an event, dated by [CollectionSection.startsOn].
@@ -83,6 +291,10 @@ enum CollectionSectionKind {
 /// accept: none was sent, or it was spent or refused.
 const String kCollectionLockAuthRequired = 'auth_required';
 
+/// The lock reason (and error code) for a collection sold separately that
+/// this viewer has not bought: the buy popup is the way in.
+const String kCollectionLockPurchaseRequired = 'purchase_required';
+
 /// A collections request gamebase refused, carrying its own `error.message`.
 ///
 /// [toString] keeps the HTTP status (" (HTTP 404)") so `userFacingError`
@@ -106,6 +318,11 @@ class CollectionsRequestException implements Exception {
 
   /// The gate is the session: none was sent, or the server refused it.
   bool get isSignInGate => code == kCollectionLockAuthRequired;
+
+  /// The collection is sold separately and this viewer has not bought it
+  /// ("purchase_required"): a reason to show the buy popup, never an error.
+  /// It arrives even for a row that carried no `offer` (a Feed row).
+  bool get isPurchaseGate => code == kCollectionLockPurchaseRequired;
 
   /// The server could not reach the entitlement check just now. The viewer
   /// may well be entitled, so this is a retry, not a paywall.
@@ -184,6 +401,12 @@ class Collection {
     this.note,
     this.linkId,
     this.matchedGameCount,
+    this.offer,
+    this.owned,
+    this.viewerPrice,
+    this.copyRules,
+    this.canCopy = false,
+    this.canSave = false,
   }) : access = access ?? CollectionAccess.premium;
 
   final String id;
@@ -294,7 +517,109 @@ class Collection {
   /// Games studying the selected opening, on a for-opening result.
   final int? matchedGameCount;
 
+  /// What it costs and to whom, from a server that knows paid collections
+  /// (`offers=<channel>` was sent). Null from an older server, and on a row
+  /// built by the app itself: [mode] then comes from [access].
+  final CollectionOffer? offer;
+
+  /// Whether this viewer bought it (detail only): null when the server did
+  /// not say, or could not check just now.
+  final bool? owned;
+
+  /// Which price the server would charge this viewer (detail only).
+  final CollectionViewerPrice? viewerPrice;
+
+  /// Who may copy and who may save the games (detail only), with the
+  /// server's defaults filled in. Null from a server that does not say.
+  final CollectionCopyRules? copyRules;
+
+  /// Whether this viewer may take a game's PGN out of the board (Copy PGN)
+  /// (detail only). False when the server said no, could not tell (null), or
+  /// did not say: the board then keeps the PGN in, as it always did.
+  final bool canCopy;
+
+  /// Whether this viewer may save a game to their Library (detail only).
+  /// False when the server said no, could not tell, or did not say.
+  final bool canSave;
+
+  /// Who may read it: the offer's mode, or the legacy [access] without one.
+  CollectionMode get mode =>
+      offer?.mode ??
+      (access == CollectionAccess.free
+          ? CollectionMode.free
+          : CollectionMode.premium);
+
+  /// Sold separately (paid or paid with a Premium discount).
+  bool get isPaid => mode.isPaid;
+
+  /// The server kept this collection's games from the viewer because they
+  /// have not bought it.
+  bool get lockedForPurchase => lockReason == kCollectionLockPurchaseRequired;
+
+  /// True for a Premium collection, and for one sold separately (whose
+  /// legacy access reads Premium too). Gates switch on [mode] instead.
   bool get isPremium => access == CollectionAccess.premium;
+
+  /// This row with the server's verdict replaced: a lock the app learnt
+  /// from a refused read (`purchase_required` on a Feed row), a confirmed
+  /// purchase, or the copy and save answers of a later read. Everything else
+  /// is kept.
+  Collection withVerdict({
+    bool? contentLocked,
+    String? lockReason,
+    bool? owned,
+    CollectionCopyRules? copyRules,
+    bool? canCopy,
+    bool? canSave,
+  }) => Collection(
+    id: id,
+    slug: slug,
+    kind: kind,
+    title: title,
+    subtitle: subtitle,
+    author: author,
+    authorId: authorId,
+    annotator: annotator,
+    authorBio: authorBio,
+    annotatorBio: annotatorBio,
+    coverUrl: coverUrl,
+    location: location,
+    dateStart: dateStart,
+    dateEnd: dateEnd,
+    publisher: publisher,
+    publishedYear: publishedYear,
+    sortOrder: sortOrder,
+    publishedAt: publishedAt,
+    gameCount: gameCount,
+    viewCount: viewCount,
+    starCount: starCount,
+    sectionCount: sectionCount,
+    annotatedCount: annotatedCount,
+    plyTotal: plyTotal,
+    players: players,
+    ecos: ecos,
+    contentVersion: contentVersion,
+    updatedAt: updatedAt,
+    about: about,
+    foreword: foreword,
+    sections: sections,
+    unsortedCount: unsortedCount,
+    access: access,
+    contentLocked: contentLocked ?? this.contentLocked,
+    lockReason: lockReason ?? this.lockReason,
+    eventCount: eventCount,
+    bookCount: bookCount,
+    events: events,
+    note: note,
+    linkId: linkId,
+    matchedGameCount: matchedGameCount,
+    offer: offer,
+    owned: owned ?? this.owned,
+    viewerPrice: viewerPrice,
+    copyRules: copyRules ?? this.copyRules,
+    canCopy: canCopy ?? this.canCopy,
+    canSave: canSave ?? this.canSave,
+  );
 
   factory Collection.fromJson(Map<String, dynamic> json) {
     final id = _string(json['id']);
@@ -350,6 +675,14 @@ class Collection {
       note: _nullableString(json['note']),
       linkId: _nullableString(json['linkId']),
       matchedGameCount: _nullableInt(json['matchedGameCount']),
+      offer: CollectionOffer.fromJson(json['offer']),
+      owned: json['owned'] == null ? null : _bool(json['owned']),
+      viewerPrice: CollectionViewerPrice.tryParse(json['viewerPrice']),
+      copyRules: CollectionCopyRules.fromJson(json['copyRules']),
+      // Only a real true opens the action: null (unchecked) and a missing
+      // field keep the board closed, as before the rules existed.
+      canCopy: json['canCopy'] == true,
+      canSave: json['canSave'] == true,
     );
   }
 }

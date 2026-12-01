@@ -12,6 +12,8 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/inbox/inbox_screen.dart';
 import 'package:chessever2/screens/inbox/inbox_unread_dot.dart';
+import 'package:chessever2/screens/learn/learn_gesture.dart';
+import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/streaks/widgets/wall_common.dart';
@@ -126,6 +128,14 @@ class ProfileHubScreen extends HookConsumerWidget {
         onTap: () => push(
           const FavoritesTabScreen(initialMode: FavoritesScreenMode.players),
         ),
+      ),
+      // What the app does that a reader can miss: swipes, holds and pages
+      // a few screens deep, each with a way straight there.
+      _HubRow(
+        key: const ValueKey('profile-learn'),
+        title: 'Learn',
+        mark: const LearnGestureMark(LearnGesture.tap),
+        onTap: () => LearnScreen.open(context),
       ),
     ];
 
@@ -437,9 +447,7 @@ class _HubRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     final subtitle = this.subtitle;
-    final ink = danger ? colors.danger : colors.textPrimary;
     return DiscoveryDotAnchor(
       id: dotId ?? discoveryDotId('profile', title),
       alignment: Alignment.centerLeft,
@@ -456,67 +464,105 @@ class _HubRow extends StatelessWidget {
         // The app's press; a beat late, so a scroll that starts on a row
         // does not dip it first.
         child: PressSpring(
-          pressedScale: 0.97,
+          pressedScale: ProfileHubSlab.pressedScale,
           delay: const Duration(milliseconds: 70),
-          child: Container(
-            constraints: BoxConstraints(minHeight: subtitle == null ? 52 : 64),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(4.br),
-            ),
-            child: Row(
-              children: [
-                // The label above already says the title and its line; read
-                // again here (and Board's mark names itself) they would repeat.
-                // The trailing piece, Inbox's unread dot or Upgrade, still
-                // speaks for itself.
-                ExcludeSemantics(
-                  child: SizedBox.square(
-                    dimension: 24,
-                    child: Center(child: mark),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: ExcludeSemantics(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          style: wallText(15, 20, FontWeight.w600, ink),
-                        ),
-                        if (subtitle != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            subtitle,
-                            style: wallText(
-                              13,
-                              18,
-                              FontWeight.w400,
-                              colors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                if (trailing != null) ...[const SizedBox(width: 12), trailing!],
-                if (showChevron && trailing == null) ...[
-                  const SizedBox(width: 12),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: colors.iconSecondary,
-                  ),
-                ],
-              ],
-            ),
+          child: ProfileHubSlab(
+            title: title,
+            subtitle: subtitle,
+            mark: mark,
+            trailing: trailing,
+            danger: danger,
+            showChevron: showChevron,
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The look of a Profile hub row on its own: the surface slab with the bare
+/// mark, the title (and the line under it) and a chevron or the row's own
+/// trailing piece. At least 52 tall (64 with a line); grows with the text.
+/// The hub's rows add the press ([PressSpring] at [pressedScale]), the tap
+/// and the discovery dot around it; the Learn page's live demos show it as
+/// is.
+class ProfileHubSlab extends StatelessWidget {
+  const ProfileHubSlab({
+    super.key,
+    required this.title,
+    required this.mark,
+    this.subtitle,
+    this.trailing,
+    this.danger = false,
+    this.showChevron = true,
+  });
+
+  /// How far a press takes a hub row down.
+  static const pressedScale = 0.97;
+
+  final String title;
+  final String? subtitle;
+  final Widget mark;
+  final Widget? trailing;
+  final bool danger;
+  final bool showChevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final subtitle = this.subtitle;
+    final ink = danger ? colors.danger : colors.textPrimary;
+    final trailing = this.trailing;
+    return Container(
+      constraints: BoxConstraints(minHeight: subtitle == null ? 52 : 64),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(4.br),
+      ),
+      child: Row(
+        children: [
+          // The label above already says the title and its line; read
+          // again here (and Board's mark names itself) they would repeat.
+          // The trailing piece, Inbox's unread dot or Upgrade, still
+          // speaks for itself.
+          ExcludeSemantics(
+            child: SizedBox.square(dimension: 24, child: Center(child: mark)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: ExcludeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: wallText(15, 20, FontWeight.w600, ink)),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: wallText(
+                        13,
+                        18,
+                        FontWeight.w400,
+                        colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 12), trailing],
+          if (showChevron && trailing == null) ...[
+            const SizedBox(width: 12),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: colors.iconSecondary,
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -165,8 +165,13 @@ Future<bool> showPremiumPaywallSheet({
   // isSubscribed also checks the shared backend entitlement used by Stripe.
   final revenueCat = RevenueCatService();
   final customerInfo = await revenueCat.syncPurchases();
+  // The Premium entitlement only: a store purchase of anything else (a
+  // collection product, which sits on no entitlement today) is not Premium.
   final hasStoreEntitlement =
-      customerInfo?.entitlements.active.isNotEmpty == true;
+      customerInfo?.entitlements.active.containsKey(
+        RevenueCatService.premiumEntitlement,
+      ) ==
+      true;
   final hasActiveSubscription =
       hasStoreEntitlement || await revenueCat.isSubscribed();
   if (!context.mounted) return hasActiveSubscription;

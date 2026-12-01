@@ -3,28 +3,26 @@ import 'dart:async';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/feed/models/feed_collection.dart';
 import 'package:chessever2/screens/feed/providers/board_feed_client.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-bool _collectionNeedsPremium(Collection collection) =>
-    collection.isPremium && collection.contentLocked != false;
+bool _collectionNeedsAccess(Collection collection) =>
+    collectionGateFor(collection) != CollectionGate.open;
 
-Future<bool> _requestCollectionPremium(
+/// The way in [collectionGateFor] names: the Premium chooser, or the buy
+/// popup for a collection sold separately.
+Future<bool> _requestCollectionAccess(
   BuildContext context,
   Collection collection,
-) => ensurePremiumGameAccess(
-  context,
-  featureId: collectionPaywallFeatureId(collection.kind),
-  returnTo: kCollectionPaywallReturnTo,
-);
+) => requestCollectionAccess(context, collection);
 
 /// Check the same entitlement as the game opener for player-name taps on a
 /// published preview, without requesting playable games or their PGNs.
@@ -34,7 +32,9 @@ Future<bool> ensureCollectionPreviewPlayerAccess(
   Collection preview,
 ) async {
   if (!context.mounted) return false;
-  if (!preview.isPremium) return true;
+  if (preview.mode == CollectionMode.free && !preview.lockedForPurchase) {
+    return true;
+  }
   final repository = ref.read(collectionsRepositoryProvider);
   final owner = ref.read(currentUserProvider)?.id;
   bool stillCurrent() =>
@@ -43,8 +43,8 @@ Future<bool> ensureCollectionPreviewPlayerAccess(
   try {
     final detail = await repository.fetchCollection(preview.slug);
     if (!context.mounted || !stillCurrent()) return false;
-    if (!_collectionNeedsPremium(detail)) return true;
-    return await _requestCollectionPremium(context, detail) && stillCurrent();
+    if (!_collectionNeedsAccess(detail)) return true;
+    return await _requestCollectionAccess(context, detail) && stillCurrent();
   } catch (_) {
     if (context.mounted && stillCurrent()) {
       showAppSnack(context, 'Could not check collection access. Try again.');
@@ -71,14 +71,50 @@ Future<List<GamesTourModel>?> resolvePlayableCollectionGames({
   try {
     final detail = await repository.fetchCollection(slug);
     if (!stillCurrent()) return null;
-    if (_collectionNeedsPremium(detail)) {
+    var asked = false;
+    if (_collectionNeedsAccess(detail)) {
+      asked = true;
       if (!await requestAccess(detail) || !stillCurrent()) return null;
     }
     // The server authenticates this separately, including stale local Premium
     // and expired sessions. No unprotected /game or saved-copy fallback.
-    final authorized = await repository.fetchPlayableGames(slug);
+    var verdict = detail;
+    List<CollectionGame> authorized;
+    try {
+      authorized = await repository.fetchPlayableGames(slug);
+    } on CollectionsRequestException catch (error) {
+      // A collection sold separately that the row did not say was (a Feed
+      // row, an older verdict): the server's refusal routes to the buy
+      // popup, once, and the read runs again after a purchase.
+      if (!error.isPurchaseGate || asked) rethrow;
+      final locked = detail.withVerdict(
+        contentLocked: true,
+        lockReason: kCollectionLockPurchaseRequired,
+      );
+      asked = true;
+      if (!await requestAccess(locked) || !stillCurrent()) return null;
+      authorized = await repository.fetchPlayableGames(slug);
+      verdict = locked;
+    }
     if (!stillCurrent()) return null;
-    onResolved?.call(detail);
+    if (asked) {
+      // What the reader may copy and save now: the detail read before the
+      // chooser does not know the purchase or the Premium it just made.
+      try {
+        final fresh = await repository.fetchCollection(slug);
+        verdict = verdict.withVerdict(
+          copyRules: fresh.copyRules,
+          canCopy: fresh.canCopy,
+          canSave: fresh.canSave,
+        );
+      } catch (_) {
+        // The earlier answer stands; without one the board keeps the game in.
+      }
+      if (!stillCurrent()) return null;
+    }
+    // The verdict the games were opened under: a collection the server
+    // proved sold separately stays marked so ([collectionSoldSeparately]).
+    onResolved?.call(verdict);
     if (visibleIds == null) return [for (final game in authorized) game.game];
     final byId = {for (final game in authorized) game.id: game.game};
     if (visibleIds.any((id) => !byId.containsKey(id))) {
@@ -163,7 +199,7 @@ Future<CollectionCheckpoint?> _openCollection(
           : [for (final game in previews) game.gameId],
       onResolved: (resolved) => detail = resolved,
       requestAccess: (collection) =>
-          _requestCollectionPremium(context, collection),
+          _requestCollectionAccess(context, collection),
       stillCurrent: current,
     );
     if (games == null || !context.mounted || !current()) return null;
@@ -198,19 +234,25 @@ Future<CollectionCheckpoint?> _openCollection(
         checkpoint = null;
       }
     }
-    if (!await ensurePastGameAccess(
-          context,
-          game: games[index],
-          publishedEventGame: true,
-        ) ||
-        !context.mounted ||
-        !current()) {
+    // A collection sold separately whose games the server just handed over
+    // is the reader's own: no past-event gate (Premium's), and the whole
+    // book on the board.
+    final resolved = detail;
+    final bought = resolved != null && collectionSoldSeparately(resolved);
+    if (!bought &&
+        (!await ensurePastGameAccess(
+              context,
+              game: games[index],
+              publishedEventGame: true,
+            ) ||
+            !context.mounted ||
+            !current())) {
       return null;
     }
     final navigation = gameNavigationForAccess(
       games: games,
       index: index,
-      premium: ref.read(premiumAccessProvider),
+      premium: bought || ref.read(premiumAccessProvider),
       publishedEventGame: true,
     );
     ref.read(chessboardViewFromProviderNew.notifier).state =
@@ -231,6 +273,10 @@ Future<CollectionCheckpoint?> _openCollection(
             showGamebaseButton: false,
             disableGamebaseOverlayByDefault: true,
             allowGameExport: false,
+            // The server's answers for this reader (copy rules, Trello
+            // #1457); a server that does not say leaves both off.
+            allowGameCopy: resolved?.canCopy ?? false,
+            allowGameSave: resolved?.canSave ?? false,
             initialMoveIndexByGameId: checkpoint == null
                 ? null
                 : {checkpoint.gameId: checkpoint.moveIndex},
@@ -246,7 +292,8 @@ Future<CollectionCheckpoint?> _openCollection(
     if (!context.mounted || !current()) return null;
     showAppSnack(
       context,
-      error is CollectionsRequestException && error.isPremiumGate
+      error is CollectionsRequestException &&
+              (error.isPremiumGate || error.isPurchaseGate)
           ? "Couldn't confirm access to this game. Please try again."
           : "Couldn't open this game. Please try again.",
       tone: AppSnackTone.danger,

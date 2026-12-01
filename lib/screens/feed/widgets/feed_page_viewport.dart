@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:chessever2/screens/feed/widgets/feed_drag_handoff.dart';
 import 'package:chessever2/screens/feed/widgets/feed_layout.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/scroll_drag_handoff.dart';
 import 'package:flutter/widgets.dart';
 
 /// Keeps a playable board and its controls reachable in a short local viewport.
@@ -10,7 +10,7 @@ import 'package:flutter/widgets.dart';
 /// Normal pages retain their exact geometry. A post in a short window scrolls
 /// within a readable column. At either edge its drag continues on the enclosing
 /// PageView, including the first page's existing pull-to-refresh gesture
-/// ([FeedDragHandoff]).
+/// ([ScrollDragHandoff]).
 class FeedPageViewport extends StatefulWidget {
   const FeedPageViewport({required this.builder, super.key});
 
@@ -55,7 +55,7 @@ class _FeedPageViewportState extends State<FeedPageViewport> {
           : constraints.maxHeight;
       return Align(
         alignment: Alignment.topCenter,
-        child: FeedDragHandoff(
+        child: ScrollDragHandoff(
           enabled: shortWindow,
           child: SingleChildScrollView(
             controller: _content,

@@ -4,8 +4,6 @@ import 'package:chessever2/watch/core/watch_models.dart';
 import 'package:chessever2/watch/core/watch_repository.dart';
 import 'package:chessever2/watch/ui/watch_event_boards_page.dart';
 import 'package:chessever2/watch/ui/watch_game_page.dart';
-import 'package:chessever2/watch/ui/watch_round_wheel.dart';
-import 'package:chessever2/watch/ui/watch_widgets.dart';
 import 'package:chessever2/watch/watch_app.dart';
 import 'package:chessever2/watch/watch_controller.dart';
 import 'package:flutter/cupertino.dart';
@@ -36,6 +34,16 @@ class _CrownBindings extends WatchOSNativeBindings {
 /// An event laid out the way the feed serves it: sections, their rounds,
 /// and every board without a position. Positions come by id, on request.
 class _BoardsRepository extends WatchRepository {
+  @override
+  Future<WatchEvent?> currentEvent(String id) async => null;
+
+  @override
+  Stream<WatchChange> watchChanges(List<WatchTable> tables) =>
+      const Stream.empty();
+
+  @override
+  Stream<Games> watchGames(Iterable<String> gameIds) => const Stream.empty();
+
   _BoardsRepository({this.teams = false, this.sections = 1})
     : super(apiKey: 'key');
   final bool teams;
@@ -262,40 +270,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('only the winning result uses the phone brand teal', (
-    tester,
-  ) async {
-    for (final status in ['1-0', '0-1', '1/2-1/2', '*']) {
-      final game = Games.fromJson({...fixtureGame('result'), 'status': status});
-      await tester.pumpWidget(
-        CupertinoApp(
-          home: Column(
-            children: [
-              WatchPlayerLine(game: game, index: 0),
-              WatchPlayerLine(game: game, index: 1),
-            ],
-          ),
-        ),
-      );
-      final tealText = tester
-          .widgetList<Text>(find.byType(Text))
-          .where((text) => text.style?.color == WatchStyle.win);
-      if (status == '1-0' || status == '0-1') {
-        expect(
-          tester.widget<Text>(find.text('1')).style!.color,
-          WatchStyle.win,
-        );
-        expect(
-          tester.widget<Text>(find.text('0')).style!.color,
-          WatchStyle.secondary,
-        );
-        expect(tealText, hasLength(1));
-      } else {
-        expect(tealText, isEmpty);
-      }
-    }
-  });
-
   testWidgets(
     'an event is one list: latest round first with full boards, positions '
     'loaded as boards near the screen, the Crown stepping item by item, the '
@@ -366,18 +340,15 @@ void main() {
       await turn(tester, -0.3);
       expect(_top(tester, 'watch-round-tour1-current'), closeTo(49, 1));
 
-      // The round heading opens the wheel on this round; a tapped round
-      // lands in the resting slot.
+      // The round heading only labels the list: a tap opens nothing.
       await tester.tap(find.byKey(const ValueKey('watch-round-tour1-current')));
       await tester.pumpAndSettle();
-      expect(find.byType(WatchRoundWheelPage), findsOneWidget);
-      expect(find.text('Showing now'), findsOneWidget);
-      expect(bindings.mode, 0, reason: 'the wheel scrolls natively');
-      await tester.tap(find.text('Round 1'));
-      await tester.pumpAndSettle();
-      expect(find.byType(WatchRoundWheelPage), findsNothing);
-      expect(_top(tester, 'watch-round-tour1-older'), closeTo(49, 1));
+      expect(find.byType(WatchGamePage), findsNothing);
       expect(bindings.mode, 1);
+      await _show(
+        tester,
+        find.byKey(const ValueKey('watch-board-tour1-older-0')),
+      );
 
       // A board opens its game tools and hands the Crown back.
       await tester.tap(find.byKey(const ValueKey('watch-board-tour1-older-0')));
@@ -408,8 +379,8 @@ void main() {
   );
 
   testWidgets(
-    'several sections read strongest first under their own headings, and '
-    'Standings asks which section',
+    'several sections read as one Combined list, round by round with the '
+    'strongest section first, and Standings asks which section',
     (tester) async {
       _size(tester);
       final repository = _BoardsRepository(sections: 2);
@@ -422,29 +393,24 @@ void main() {
       await tester.tap(find.text('Grand Open'));
       await tester.pumpAndSettle();
       await watchReviewShot(tester, 'event-sections-top');
-      expect(find.text('2 sections'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('watch-category-tour1')),
-        findsOneWidget,
-      );
-      expect(find.text('Open'), findsOneWidget);
-      expect(find.text('Avg 2600 · 3 rounds'), findsOneWidget);
-      final open = _top(tester, 'watch-category-tour1');
-      await _show(tester, find.byKey(const ValueKey('watch-category-tour2')));
-      expect(find.text('Women'), findsOneWidget);
-      await watchReviewShot(tester, 'event-sections-women');
-      // Every round of Open sits above Women.
+      expect(find.text('2 sections'), findsNothing);
+      expect(find.text('Open · Round 2'), findsOneWidget);
+      // Round 2 of both sections, then Round 1 of both: Women's Round 2
+      // sits between Open's two rounds.
       final scroll = tester
           .state<ScrollableState>(find.byType(Scrollable).last)
           .position;
-      expect(scroll.pixels, greaterThan(open));
-      expect(
-        find.byKey(
-          const ValueKey('watch-round-tour1-future'),
-          skipOffstage: false,
-        ),
-        findsOneWidget,
-      );
+      final offsets = <double>[];
+      for (final id in ['tour1-current', 'tour2-current', 'tour1-older']) {
+        await _show(tester, find.byKey(ValueKey('watch-round-$id')));
+        offsets.add(scroll.pixels);
+        if (id == 'tour2-current') {
+          expect(find.text('Women · Round 2'), findsOneWidget);
+          await watchReviewShot(tester, 'event-sections-women');
+        }
+      }
+      expect(offsets[0], lessThan(offsets[1]));
+      expect(offsets[1], lessThan(offsets[2]));
       await _show(tester, find.text('Standings'));
       await tester.tap(find.text('Standings'));
       await tester.pumpAndSettle();

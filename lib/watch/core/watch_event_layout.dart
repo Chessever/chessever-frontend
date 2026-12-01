@@ -46,16 +46,31 @@ class WatchSection {
   int get playing => games.where(watchGameIsPlaying).length;
 }
 
-/// Lays every section's rounds out as one list, the phone's Combined order:
+/// Lays every section's rounds out as one list, in the phone's Combined
+/// order (`buildCombinedRoundSections` in
+/// lib/screens/tour_detail/combined/combined_round_sections.dart, 38.10.0).
+/// Change one, change the other.
 ///
-/// 1. The strongest section first (highest average rating; unrated last).
-///    Equally rated sections: the one that starts later first, then feed
-///    order.
-/// 2. Inside a section, the round that started latest first, then the
-///    rounds still to come, soonest first. While none of the section's
-///    boards is being played and a round is still to come, that next round
-///    leads instead: its pairings are the next thing to watch there.
-/// 3. Only rounds with boards get a block.
+/// 1. Each section's rounds are ordered as its own Games tab orders them
+///    ([_inRegularOrder], the phone's `selectGamesTourDisplayRounds`): the
+///    next round on top once the latest one is fully played, played rounds
+///    latest first, the other future rounds at the bottom.
+/// 2. Sections that play the same rounds are merged round by round, the
+///    strongest section first inside a round:
+///
+///      Group B, Round 8
+///      Group C, Round 8
+///      Group A, Round 8
+///      Group B, Round 7
+///      ...
+///
+///    "The same round" is the same round name on the same day.
+/// 3. Sections that share no round are separate blocks, and a block's rounds
+///    stay together. Blocks being played come first (latest started first),
+///    then finished ones, see [_orderBlocks].
+///
+/// Sections are ranked by average rating (unrated last); equally rated ones
+/// by the later start, then feed order. Only rounds with boards get a block.
 ///
 /// No board is listed twice: an organiser's own combined section, flagged by
 /// the database or named so (when real sections exist beside it), is left
@@ -102,7 +117,7 @@ List<WatchSection> watchEventSections({
     roundsByTour: roundsByTour,
   );
 
-  final sections = <WatchSection>[];
+  final byTour = <List<WatchSection>>[];
   for (final tour in ranked) {
     if (mirrors.contains(tour.id)) continue;
     final tourGames = gamesByTour[tour.id];
@@ -116,45 +131,409 @@ List<WatchSection> watchEventSections({
       (byRound[game.roundId] ??= []).add(game);
     }
     final label = watchCategoryLabel(tour.name, groupName: eventName);
-    final started = <WatchSection>[];
-    final upcoming = <WatchSection>[];
+    final own = <WatchSection>[];
     for (final entry in byRound.entries) {
       final boards = _orderBoards(entry.value);
       final round =
           roundById[entry.key] ??
           WatchRound(
             id: entry.key,
-            name: _roundNameFromSlug(boards.first.roundSlug),
+            name: watchRoundNameFromSlug(boards.first.roundSlug),
             tourId: tour.id,
           );
       final scheduled = round.startsAt;
-      final hasStarted =
-          boards.any(watchGameHasStarted) ||
-          (scheduled != null && !scheduled.isAfter(now));
-      final section = WatchSection(
-        tour: tour,
-        label: label,
-        round: round,
-        games: boards,
-        startsAt: scheduled ?? _latestActivity(boards),
-        hasStarted: hasStarted,
-        isFullyPlayed: boards.every(watchGameIsFinished),
-        // An unknown round is newer than the ones the schedule has.
-        roundOrder: roundOrder[entry.key] ?? schedule.length,
+      own.add(
+        WatchSection(
+          tour: tour,
+          label: label,
+          round: round,
+          games: boards,
+          startsAt: scheduled ?? _latestActivity(boards),
+          hasStarted:
+              boards.any(watchGameHasStarted) ||
+              boards.any(watchGameIsPlaying) ||
+              (scheduled != null && !scheduled.isAfter(now)),
+          isFullyPlayed: boards.every(watchGameIsFinished),
+          // An unknown round is newer than the ones the schedule has.
+          roundOrder: roundOrder[entry.key] ?? schedule.length,
+        ),
       );
-      (hasStarted ? started : upcoming).add(section);
     }
-    started.sort(_compareStarted);
-    upcoming.sort(_compareUpcoming);
-    final playing = started.any((s) => s.playing > 0);
-    if (!playing && upcoming.isNotEmpty) {
-      sections.add(upcoming.removeAt(0));
-    }
-    sections
-      ..addAll(started)
-      ..addAll(upcoming);
+    byTour.add(own);
   }
-  return sections;
+
+  // Each section's rounds in the order its own Games tab shows them, one
+  // section at a time: pooled, "Round N" would sort by number alone and a
+  // side event's Round 4 would land beside the groups' Round 4.
+  final ordered = [for (final own in byTour) _inRegularOrder(own, now)];
+  final blocks = [
+    for (final members in _blockMembers(ordered))
+      _Block(
+        _mergeByRound([for (final i in members) ordered[i]], now),
+        isOpen: _hasMoreToPlay(
+          [for (final i in members) ordered[i]],
+          roundsByTour,
+          now,
+        ),
+        now: now,
+      ),
+  ];
+  return [for (final block in _orderBlocks(blocks)) ...block.sections];
+}
+
+// ---------------------------------------------------------------------------
+// The phone's single-section round order (`selectGamesTourDisplayRounds` and
+// `sortRoundsForDisplay` in lib/screens/tour_detail/games_tour/providers),
+// on watch models. The phone reads a round's status from the server's live
+// round ids; the watch has none, so a round with a board being played is
+// live and the rest follow the phone's clock rule.
+// ---------------------------------------------------------------------------
+
+enum _Status { live, ongoing, completed, upcoming }
+
+_Status _status(WatchSection section, DateTime now) {
+  if (section.playing > 0) return _Status.live;
+  final start = section.round.startsAt;
+  if (start == null) return _Status.upcoming;
+  if (start.isAfter(now)) return _Status.upcoming;
+  // A rolling day, so a round that began at 23:50 is not "completed" at
+  // midnight while it is still being played.
+  return now.difference(start).inHours < 24
+      ? _Status.ongoing
+      : _Status.completed;
+}
+
+/// An open round with no board the phone's list would show as played.
+bool _isPairingOnly(WatchSection section, DateTime now) =>
+    _status(section, now) != _Status.completed &&
+    !section.games.any(watchGameHasStarted);
+
+List<WatchSection> _inRegularOrder(List<WatchSection> sections, DateTime now) {
+  final status = {for (final s in sections) s.id: _status(s, now)};
+  final pairing = {
+    for (final s in sections)
+      if (_isPairingOnly(s, now)) s.id,
+  };
+  final source = [
+    for (final s in sections)
+      if (!pairing.contains(s.id)) s,
+  ];
+
+  final isPreConfigured = source.every((s) => s.round.startsAt != null);
+  final hasLiveOrOngoing = source.any(
+    (s) => status[s.id] == _Status.live || status[s.id] == _Status.ongoing,
+  );
+  final hasCompleted = source.any((s) => status[s.id] == _Status.completed);
+  final allAreUpcoming = source.every((s) => status[s.id] == _Status.upcoming);
+  final firstUpcoming =
+      (source.where((s) => status[s.id] == _Status.upcoming).toList()
+            ..sort(_byStartThenName))
+          .firstOrNull;
+
+  final visible = source.where((s) {
+    if (isPreConfigured || allAreUpcoming) return true;
+    final upcoming = status[s.id] == _Status.upcoming;
+    if (hasLiveOrOngoing) return !upcoming;
+    if (hasCompleted && upcoming) return firstUpcoming?.id == s.id;
+    return !upcoming;
+  });
+
+  final models = [
+    ...visible,
+    for (final s in sections)
+      if (pairing.contains(s.id)) s,
+  ];
+  if (models.length <= 1) return models;
+
+  bool activity(WatchSection s) => !pairing.contains(s.id);
+  bool started(WatchSection s) {
+    if (activity(s)) return true;
+    if (status[s.id] != _Status.upcoming) return true;
+    final start = s.round.startsAt;
+    return start != null && !start.isAfter(now);
+  }
+
+  bool fullyPlayed(WatchSection s) =>
+      status[s.id] == _Status.completed ||
+      (s.games.isNotEmpty && s.games.every(watchGameIsFinished));
+
+  final generic =
+      !models.every((s) => status[s.id] == _Status.upcoming) &&
+      models.every((s) => _genericRoundNumber(s.round.name) != null);
+  final startedRounds = models.where(started).toList()
+    ..sort((a, b) {
+      if (generic) {
+        final byNumber = _byRoundNumber(a, b);
+        if (byNumber != 0) return byNumber;
+      }
+      return _byStart(a, b, ascending: false);
+    });
+  final future = models.where((s) => !started(s)).toList()
+    ..sort((a, b) => _byStart(a, b, ascending: true));
+
+  // The next round leads once every round with activity is played out,
+  // unless a round is live.
+  WatchSection? promoted;
+  if (!models.any((s) => status[s.id] == _Status.live)) {
+    final withActivity = models.where(activity);
+    if (withActivity.isNotEmpty && withActivity.every(fullyPlayed)) {
+      promoted =
+          (models.where((s) => !activity(s)).toList()
+                ..sort((a, b) => _byStart(a, b, ascending: true)))
+              .firstOrNull;
+    }
+  }
+  return [
+    ?promoted,
+    ...startedRounds.where((s) => s.id != promoted?.id),
+    ...future.where((s) => s.id != promoted?.id),
+  ];
+}
+
+int _byStartThenName(WatchSection a, WatchSection b) {
+  final aStart = a.round.startsAt;
+  final bStart = b.round.startsAt;
+  if (aStart == null && bStart == null) {
+    return a.round.name.compareTo(b.round.name);
+  }
+  if (aStart == null) return 1;
+  if (bStart == null) return -1;
+  final byStart = aStart.compareTo(bStart);
+  return byStart != 0 ? byStart : a.round.name.compareTo(b.round.name);
+}
+
+/// The phone's `_compareByStart`: by schedule, ties and undated pairs by
+/// round number; the whole result flips when descending.
+int _byStart(WatchSection a, WatchSection b, {required bool ascending}) {
+  final aStart = a.round.startsAt;
+  final bStart = b.round.startsAt;
+  int compare;
+  if (aStart == null && bStart == null) {
+    compare = _byRoundNumber(a, b, ascending: true);
+  } else if (aStart == null) {
+    compare = 1;
+  } else if (bStart == null) {
+    compare = -1;
+  } else {
+    compare = aStart.compareTo(bStart);
+    if (compare == 0) compare = _byRoundNumber(a, b, ascending: true);
+  }
+  return ascending ? compare : -compare;
+}
+
+int _byRoundNumber(WatchSection a, WatchSection b, {bool ascending = false}) {
+  final aNumber = _genericRoundNumber(a.round.name);
+  final bNumber = _genericRoundNumber(b.round.name);
+  if (aNumber == null && bNumber == null) {
+    return a.round.name.compareTo(b.round.name);
+  }
+  if (aNumber == null) return 1;
+  if (bNumber == null) return -1;
+  final byNumber = ascending
+      ? aNumber.compareTo(bNumber)
+      : bNumber.compareTo(aNumber);
+  return byNumber != 0 ? byNumber : a.round.name.compareTo(b.round.name);
+}
+
+final RegExp _genericRound = RegExp(r'^round\s+(\d+)$', caseSensitive: false);
+int? _genericRoundNumber(String name) {
+  final match = _genericRound.firstMatch(name.trim());
+  return match == null ? null : int.tryParse(match.group(1)!);
+}
+
+// ---------------------------------------------------------------------------
+// Merging sections into one list, as the phone's Combined does.
+// ---------------------------------------------------------------------------
+
+/// Sections whose rounds read as one uninterrupted run of rounds.
+class _Block {
+  _Block(this.sections, {required this.isOpen, required this.now});
+  final DateTime now;
+
+  /// Round by round, in display order.
+  final List<WatchSection> sections;
+
+  /// Something is still to be played: an unfinished round, or one the
+  /// schedule has yet to start.
+  final bool isOpen;
+
+  late final bool hasStarted = sections.any((s) => !_isPairingOnly(s, now));
+
+  late final DateTime? latestStart = _extremeStart(
+    sections.where((s) => !_isPairingOnly(s, now)),
+    latest: true,
+  );
+
+  late final DateTime? earliestStart = _extremeStart(sections, latest: false);
+}
+
+DateTime? _extremeStart(
+  Iterable<WatchSection> sections, {
+  required bool latest,
+}) {
+  DateTime? result;
+  for (final section in sections) {
+    final start = section.startsAt;
+    if (start == null) continue;
+    if (result == null ||
+        (latest ? start.isAfter(result) : start.isBefore(result))) {
+      result = start;
+    }
+  }
+  return result;
+}
+
+/// Same round across sections: the same name ("Round 8", "round  8") on the
+/// same day. A side event reusing the names on another day keeps its own.
+String watchRoundKey(WatchSection section) {
+  final name = section.round.name.trim().toLowerCase().replaceAll(
+    RegExp(r'\s+'),
+    ' ',
+  );
+  final start = section.startsAt?.toUtc();
+  if (start == null) return name;
+  return '$name@${start.year}-${start.month}-${start.day}';
+}
+
+/// Which sections (by index, strongest first) belong together: those that
+/// share a round, directly or through another section.
+List<List<int>> _blockMembers(List<List<WatchSection>> byTour) {
+  final members = <List<int>>[];
+  final keys = <Set<String>>[];
+  for (var index = 0; index < byTour.length; index++) {
+    if (byTour[index].isEmpty) continue;
+    final own = {for (final s in byTour[index]) watchRoundKey(s)};
+    int? target;
+    for (var block = 0; block < members.length; block++) {
+      if (!keys[block].any(own.contains)) continue;
+      if (target == null) {
+        target = block;
+        continue;
+      }
+      // This section links two blocks that were apart until now.
+      members[target].addAll(members[block]);
+      keys[target].addAll(keys[block]);
+      members.removeAt(block);
+      keys.removeAt(block);
+      block--;
+    }
+    if (target == null) {
+      members.add([index]);
+      keys.add(own);
+    } else {
+      members[target].add(index);
+      keys[target].addAll(own);
+    }
+  }
+  for (final block in members) {
+    block.sort();
+  }
+  return members;
+}
+
+/// Merges one block's sections, strongest first. A round another section
+/// already listed joins it; a new round goes right after the previous round
+/// of its own section, or, with nothing of its section placed yet, by date.
+List<WatchSection> _mergeByRound(
+  List<List<WatchSection>> byTour,
+  DateTime now,
+) {
+  final keys = <String>[];
+  final byKey = <String, List<WatchSection>>{};
+  final dateByKey = <String, DateTime?>{};
+  final futureKeys = <String>{};
+  for (final sections in byTour) {
+    int? previous;
+    for (final section in sections) {
+      final key = watchRoundKey(section);
+      final existing = keys.indexOf(key);
+      if (existing >= 0) {
+        previous = existing;
+      } else {
+        final at = previous != null
+            ? previous + 1
+            : _positionByDate(keys, dateByKey, futureKeys, section.startsAt);
+        keys.insert(at, key);
+        dateByKey[key] = section.startsAt;
+        if (_isPairingOnly(section, now)) futureKeys.add(key);
+        previous = at;
+      }
+      (byKey[key] ??= []).add(section);
+    }
+  }
+  return [for (final key in keys) ...byKey[key]!];
+}
+
+/// Above the first played round that started before [date]; future rounds
+/// at the bottom stay the bottom.
+int _positionByDate(
+  List<String> keys,
+  Map<String, DateTime?> dateByKey,
+  Set<String> futureKeys,
+  DateTime? date,
+) {
+  var tail = keys.length;
+  while (tail > 0 && futureKeys.contains(keys[tail - 1])) {
+    tail--;
+  }
+  if (date == null) return tail;
+  for (var i = 0; i < tail; i++) {
+    if (futureKeys.contains(keys[i])) continue;
+    final other = dateByKey[keys[i]];
+    if (other == null || other.isBefore(date)) return i;
+  }
+  return tail;
+}
+
+bool _hasMoreToPlay(
+  List<List<WatchSection>> byTour,
+  Map<String, List<WatchRound>> roundsByTour,
+  DateTime now,
+) {
+  for (final sections in byTour) {
+    for (final section in sections) {
+      final over =
+          _status(section, now) == _Status.completed || section.isFullyPlayed;
+      if (!over) return true;
+    }
+    final schedule = roundsByTour[sections.first.tour.id] ?? const [];
+    if (schedule.any((r) => r.startsAt?.isAfter(now) ?? false)) return true;
+  }
+  return false;
+}
+
+/// Blocks being played first (latest started first); with none, the next
+/// block to start leads; then finished blocks, then ones not started yet.
+List<_Block> _orderBlocks(List<_Block> blocks) {
+  if (blocks.length < 2) return blocks;
+  final rank = {for (var i = 0; i < blocks.length; i++) blocks[i]: i};
+  int byRank(_Block a, _Block b) => rank[a]!.compareTo(rank[b]!);
+  int latestFirst(_Block a, _Block b) {
+    final byStart = _compareDates(
+      a.latestStart,
+      b.latestStart,
+      latestFirst: true,
+    );
+    return byStart != 0 ? byStart : byRank(a, b);
+  }
+
+  final inPlay = blocks.where((b) => b.hasStarted && b.isOpen).toList()
+    ..sort(latestFirst);
+  final finished = blocks.where((b) => b.hasStarted && !b.isOpen).toList()
+    ..sort(latestFirst);
+  final upcoming = blocks.where((b) => !b.hasStarted).toList()
+    ..sort((a, b) {
+      final byStart = _compareDates(
+        a.earliestStart,
+        b.earliestStart,
+        latestFirst: false,
+      );
+      return byStart != 0 ? byStart : byRank(a, b);
+    });
+  final promoted = inPlay.isEmpty && upcoming.isNotEmpty
+      ? upcoming.removeAt(0)
+      : null;
+  return [...inPlay, ?promoted, ...finished, ...upcoming];
 }
 
 /// How far apart two rounds may start and still be the same sitting. An
@@ -258,18 +637,6 @@ class _Board {
 
 String _playerKey(String? name) => (name ?? '').trim().toLowerCase();
 
-int _compareStarted(WatchSection a, WatchSection b) {
-  final byStart = _compareDates(a.startsAt, b.startsAt, latestFirst: true);
-  if (byStart != 0) return byStart;
-  return b.roundOrder.compareTo(a.roundOrder);
-}
-
-int _compareUpcoming(WatchSection a, WatchSection b) {
-  final byStart = _compareDates(a.startsAt, b.startsAt, latestFirst: false);
-  if (byStart != 0) return byStart;
-  return a.roundOrder.compareTo(b.roundOrder);
-}
-
 /// Undated rounds sink below dated ones in either direction.
 int _compareDates(DateTime? a, DateTime? b, {required bool latestFirst}) {
   if (a == null && b == null) return 0;
@@ -304,7 +671,8 @@ DateTime? _latestActivity(List<Games> games) {
 }
 
 /// "round-3" reads "Round 3" until the schedule supplies the real name.
-String _roundNameFromSlug(String slug) {
+/// "round-1" reads "Round 1", "quarter-final-2" reads "Quarter Final 2".
+String watchRoundNameFromSlug(String slug) {
   final words = slug.split(RegExp(r'[-_\s]+')).where((w) => w.isNotEmpty);
   if (words.isEmpty) return 'Round';
   return words
@@ -312,23 +680,14 @@ String _roundNameFromSlug(String slug) {
       .join(' ');
 }
 
-/// What the event list is made of, in order: a section heading whenever the
-/// section changes (only when the event has more than one), a round heading,
+/// What the event list is made of, in order: for each round of each section
+/// a heading card (it names the section too when the event has several),
 /// then the round's boards, each team match introduced by its match card.
 /// Every item is one Digital Crown step.
 sealed class WatchFeedItem {
   const WatchFeedItem(this.section);
   final WatchSection section;
   String get id;
-}
-
-class WatchCategoryItem extends WatchFeedItem {
-  const WatchCategoryItem(super.section, {required this.rounds});
-
-  /// How many rounds of this section the list holds.
-  final int rounds;
-  @override
-  String get id => 'category-${section.tour.id}';
 }
 
 class WatchRoundItem extends WatchFeedItem {
@@ -353,20 +712,8 @@ class WatchBoardItem extends WatchFeedItem {
 }
 
 List<WatchFeedItem> watchFeedItems(List<WatchSection> sections) {
-  final tourIds = {for (final section in sections) section.tour.id};
-  final roundsPerTour = <String, int>{};
-  for (final section in sections) {
-    roundsPerTour[section.tour.id] = (roundsPerTour[section.tour.id] ?? 0) + 1;
-  }
   final items = <WatchFeedItem>[];
-  String? lastTour;
   for (final section in sections) {
-    if (tourIds.length > 1 && section.tour.id != lastTour) {
-      items.add(
-        WatchCategoryItem(section, rounds: roundsPerTour[section.tour.id]!),
-      );
-    }
-    lastTour = section.tour.id;
     items.add(WatchRoundItem(section));
     final matches = section.matches;
     if (matches == null) {

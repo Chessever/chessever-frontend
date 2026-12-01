@@ -182,6 +182,9 @@ class ChoicePlate extends StatefulWidget {
     ChoiceGlyph.premium => (gap: 8, lead: 0.67),
     ChoiceGlyph.play => (gap: 8.67, lead: 1.17),
     ChoiceGlyph.retry => (gap: 8, lead: 1.17),
+    // "Buy for ..." and "Use your credit" end on a figure or a t, which
+    // stand about as far into their boxes as Upgrade's e.
+    ChoiceGlyph.mount => (gap: 8, lead: 0.67),
   };
 
   @override

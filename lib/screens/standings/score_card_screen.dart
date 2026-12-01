@@ -511,9 +511,11 @@ class _ScoreCardPage extends HookConsumerWidget {
     final contextEvent = contextTourId?.trim();
     // A pair side (`tours.info.consultationPairs`): every member is shown,
     // and each opens by their own FIDE id. Null for every 1v1 player.
-    final pair = _scorecardConsultationPair(ref, selectedPlayer.name, [
+    final pair = _scorecardConsultationPair(
+      ref,
+      selectedPlayer.name,
       contextEvent,
-    ]);
+    );
 
     // A pair side of this tour is never backfilled or rated by its name.
     final player = watchBackfilledStandingPlayer(
@@ -2073,7 +2075,10 @@ class _ProfileNavigationButtonState extends State<_ProfileNavigationButton> {
   }
 }
 
-class _PlayerHeaderRow extends StatelessWidget {
+/// The scorecard's name line: the federation's flag (or its empty slot),
+/// then the title in the title accent and the player's display name, on one
+/// line. Public so the Learn page's live demos show the same line.
+class ScorecardPlayerHeader extends StatelessWidget {
   final String countryCode;
   final String rawCountryCode;
   final String? title;
@@ -2082,7 +2087,9 @@ class _PlayerHeaderRow extends StatelessWidget {
   /// Set for a pair side: every member with their own flag and title, full
   /// names when they fit and "GM Sarin & Ilfeld" when they do not.
   final ConsultationPair? pair;
-  const _PlayerHeaderRow({
+
+  const ScorecardPlayerHeader({
+    super.key,
     required this.countryCode,
     required this.rawCountryCode,
     required this.title,
@@ -2440,7 +2447,7 @@ class _SliverScoreboardAppBarState
     if (_optimisticFavorite == storedFavorite) _optimisticFavorite = null;
     final isFavorite = _optimisticFavorite ?? storedFavorite;
 
-    final headerRow = _PlayerHeaderRow(
+    final headerRow = ScorecardPlayerHeader(
       countryCode: validCountryCode,
       rawCountryCode: player.countryCode,
       title: player.title,
@@ -2549,20 +2556,21 @@ class _SliverScoreboardAppBarState
   }
 }
 
-/// The pair a scorecard's side stands for (`tours.info.consultationPairs` of
-/// [tourIds], the selected tour or a sibling tour of the event), or null for
-/// every 1v1 player, whose card then renders exactly as before.
+/// Resolve the side in its explicit category when one was supplied, or in
+/// the open event when its standings opened the scorecard without game context.
 ConsultationPair? _scorecardConsultationPair(
   WidgetRef ref,
   String sideName,
-  List<String?> tourIds,
+  String? contextTourId,
 ) {
   ref.watch(consultationPairsRevisionProvider);
   final registry = ConsultationPairRegistry.instance;
+  if (contextTourId != null && contextTourId.isNotEmpty) {
+    return registry.lookup(contextTourId, sideName);
+  }
   if (!registry.isPairSide(sideName)) return null;
   final detail = ref.read(tourDetailScreenProvider).valueOrNull;
   return registry.lookupInTours([
-    ...tourIds,
     detail?.aboutTourModel.id,
     ...?detail?.tours.map((tour) => tour.tour.id),
   ], sideName);

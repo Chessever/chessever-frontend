@@ -57,7 +57,8 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackOn(
   FutureOr<void> Function()? onAction,
   Duration? duration,
 }) {
-  final life = duration ?? _defaultDuration(tone: tone, hasAction: actionLabel != null);
+  final life =
+      duration ?? _defaultDuration(tone: tone, hasAction: actionLabel != null);
   // Replace rather than queue: a message that has to wait its turn is stale by
   // the time it lands.
   messenger.hideCurrentSnackBar();
@@ -76,10 +77,12 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackOn(
       // The capsule casts its own shadow; hard-edge clipping would shear it
       // off at the snack bounds and leave a visible seam under the object.
       clipBehavior: Clip.none,
-      margin: width == null ? EdgeInsets.fromLTRB(12.sp, 0, 12.sp, 12.sp) : null,
+      margin: width == null
+          ? EdgeInsets.fromLTRB(12.sp, 0, 12.sp, 12.sp)
+          : null,
       width: width,
       dismissDirection: DismissDirection.down,
-      content: _AppSnackCapsule(
+      content: AppSnackCapsule(
         message: message,
         tone: tone,
         actionLabel: actionLabel,
@@ -90,7 +93,10 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackOn(
   );
 }
 
-Duration _defaultDuration({required AppSnackTone tone, required bool hasAction}) {
+Duration _defaultDuration({
+  required AppSnackTone tone,
+  required bool hasAction,
+}) {
   if (hasAction) return const Duration(seconds: 5);
   return tone == AppSnackTone.danger
       ? const Duration(seconds: 4)
@@ -110,13 +116,22 @@ const Color _capsuleInk = Color(0xFF08080A);
 const Color _dangerInk = Color(0xFFFF8F84);
 const Color _successInk = Color(0xFF5CD08A);
 
-class _AppSnackCapsule extends StatelessWidget {
-  const _AppSnackCapsule({
+/// The snack's capsule itself: the message, the optional action label and
+/// the drain line along the bottom edge. [showAppSnackOn] puts it in a
+/// floating [SnackBar]; it needs no messenger to draw, so the Learn page's
+/// live demos show the same capsule on their stage. The action label closes
+/// the current snack of the nearest [ScaffoldMessenger] when tapped.
+///
+/// [life] is how long the drain line takes to empty (plus the 250ms the
+/// snack's entrance takes).
+class AppSnackCapsule extends StatelessWidget {
+  const AppSnackCapsule({
+    super.key,
     required this.message,
-    required this.tone,
-    required this.actionLabel,
-    required this.onAction,
-    required this.life,
+    this.tone = AppSnackTone.neutral,
+    this.actionLabel,
+    this.onAction,
+    this.life = const Duration(seconds: 3),
   });
 
   final String message;
@@ -162,10 +177,9 @@ class _AppSnackCapsule extends StatelessWidget {
         // drawn outline. On paper the lip is ink, the only thing that
         // separates a pale capsule from a pale page.
         border: Border.all(
-          color:
-              isLight
-                  ? context.colors.textPrimary.withValues(alpha: 0.10)
-                  : Colors.white.withValues(alpha: 0.08),
+          color: isLight
+              ? context.colors.textPrimary.withValues(alpha: 0.10)
+              : Colors.white.withValues(alpha: 0.08),
         ),
         boxShadow: [
           // One tight, low-offset, self-tinted shadow. Enough to lift the
@@ -174,15 +188,15 @@ class _AppSnackCapsule extends StatelessWidget {
           // light casts a short ink shadow.
           context.isLightTheme
               ? const BoxShadow(
-                color: Color(0x2E0E1A1C),
-                blurRadius: 8,
-                offset: Offset(0, 3),
-              )
+                  color: Color(0x2E0E1A1C),
+                  blurRadius: 8,
+                  offset: Offset(0, 3),
+                )
               : BoxShadow(
-                color: Colors.black.withValues(alpha: 0.55),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
+                  color: Colors.black.withValues(alpha: 0.55),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
         ],
       ),
       child: ClipRRect(
@@ -194,10 +208,9 @@ class _AppSnackCapsule extends StatelessWidget {
               // the label's tap target (which has to clear 44dp) supplies the
               // spacing instead, so the capsule keeps one optical rhythm
               // rather than double-padding the button.
-              padding:
-                  actionLabel == null
-                      ? EdgeInsets.fromLTRB(16.sp, 13.sp, 16.sp, 15.sp)
-                      : EdgeInsets.fromLTRB(16.sp, 6.sp, 8.sp, 8.sp),
+              padding: actionLabel == null
+                  ? EdgeInsets.fromLTRB(16.sp, 13.sp, 16.sp, 15.sp)
+                  : EdgeInsets.fromLTRB(16.sp, 6.sp, 8.sp, 8.sp),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -220,14 +233,13 @@ class _AppSnackCapsule extends StatelessWidget {
                       // capsule's plain ink (white in dark, ink on paper). On
                       // paper the accent is the deep accent-text teal: brand
                       // cyan is ~2:1 there.
-                      color:
-                          tone == AppSnackTone.danger
-                              ? (isLight
-                                  ? context.colors.textPrimary
-                                  : Colors.white.withValues(alpha: 0.95))
-                              : (isLight
-                                  ? context.colors.accentText
-                                  : kPrimaryColor),
+                      color: tone == AppSnackTone.danger
+                          ? (isLight
+                                ? context.colors.textPrimary
+                                : Colors.white.withValues(alpha: 0.95))
+                          : (isLight
+                                ? context.colors.accentText
+                                : kPrimaryColor),
                       onPressed: onAction,
                     ),
                   ],
@@ -309,9 +321,9 @@ class _SnackActionLabel extends StatelessWidget {
         borderRadius: BorderRadius.circular(8.br),
         onTap: () {
           // Same contract as SnackBarAction: acting on a snack closes it.
-          ScaffoldMessenger.of(context).hideCurrentSnackBar(
-            reason: SnackBarClosedReason.action,
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).hideCurrentSnackBar(reason: SnackBarClosedReason.action);
           onPressed?.call();
         },
         // 44dp minimum: the label is small, the thing you press is not. Raw

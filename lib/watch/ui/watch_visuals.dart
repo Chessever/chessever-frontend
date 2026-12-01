@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter_watchos/flutter_watchos.dart';
 import 'package:intl/intl.dart';
 import '../../widgets/federation_flag.dart';
+import '../../widgets/time_control_glyph.dart';
 import '../core/watch_models.dart';
 import '../core/watch_repository.dart';
 import 'watch_widgets.dart';
@@ -27,6 +28,51 @@ String watchWhen(DateTime start, DateTime now, {bool use24h = true}) {
     _ => '${DateFormat.MMMd().format(start)} $time',
   };
   return when;
+}
+
+/// The line under an event's name. When it names the time control, the
+/// phone's own mark (owl, rabbit, bolt) leads it, as on the phone's event
+/// cards; the cards sit on a dark scrim, so the original dark-stage art is
+/// drawn. "Next round …" lines and controls without a mark stay text.
+class WatchEventDetailLine extends StatelessWidget {
+  const WatchEventDetailLine(
+    this.text, {
+    super.key,
+    this.timeControl,
+    this.shadows,
+  });
+  final String text;
+
+  /// The event's raw time control when [text] shows it, else null.
+  final String? timeControl;
+  final List<Shadow>? shadows;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: WatchStyle.figures.copyWith(
+        color: const Color(0xFFDCE3D7),
+        shadows: shadows,
+      ),
+    );
+    final asset = TimeControlGlyph.assetForLabel(timeControl);
+    if (asset == null) return label;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TimeControlGlyph(
+          asset,
+          size: MediaQuery.textScalerOf(context).scale(13),
+          onDark: true,
+        ),
+        const SizedBox(width: 4),
+        Flexible(child: label),
+      ],
+    );
+  }
 }
 
 /// An event as a picture: the tournament's own photograph fills the card and
@@ -152,16 +198,14 @@ class WatchEventCard extends StatelessWidget {
                         ),
                         if (detail != null && detail.isNotEmpty) ...[
                           const SizedBox(height: 2),
-                          Text(
+                          WatchEventDetailLine(
                             detail,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: WatchStyle.figures.copyWith(
-                              color: const Color(0xFFDCE3D7),
-                              shadows: const [
-                                Shadow(color: Color(0xB3000000), blurRadius: 3),
-                              ],
-                            ),
+                            timeControl: next == null
+                                ? event.timeControl
+                                : null,
+                            shadows: const [
+                              Shadow(color: Color(0xB3000000), blurRadius: 3),
+                            ],
                           ),
                         ],
                       ],

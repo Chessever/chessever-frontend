@@ -1,11 +1,16 @@
 typedef AnalysisVideoRank = ({
   bool followed,
   String? language,
+
+  /// The publishing channel's subscriber count, when known.
+  int? audience,
   String? publishedAt,
   String label,
   String id,
 });
 
+/// Followed authors, then the reader's language, then bigger channels (a
+/// known count before an unknown one), then the newest, then a stable name.
 int compareAnalysisVideoRanks(
   AnalysisVideoRank a,
   AnalysisVideoRank b,
@@ -18,6 +23,8 @@ int compareAnalysisVideoRanks(
   final aMatches = preferred.isNotEmpty && primary(a.language) == preferred;
   final bMatches = preferred.isNotEmpty && primary(b.language) == preferred;
   if (aMatches != bMatches) return aMatches ? -1 : 1;
+  final audience = (b.audience ?? -1).compareTo(a.audience ?? -1);
+  if (audience != 0) return audience;
   final newest =
       (DateTime.tryParse(b.publishedAt ?? '')?.millisecondsSinceEpoch ?? 0)
           .compareTo(

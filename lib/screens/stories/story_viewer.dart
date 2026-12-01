@@ -5,6 +5,7 @@ import 'dart:ui' show lerpDouble;
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart'
     show CollectionScreen;
@@ -32,7 +33,6 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/game_report_access.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
-import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -113,41 +113,50 @@ final storyEventOpenerProvider = Provider<StoryEventOpener>(
   (ref) => DeepLinkService.instance.openEventForShortcut,
 );
 
-/// The Premium chooser (Upgrade / Watch ad) for [collection], as a
-/// collection's own game opens with it: true once the reader may go on (a
-/// purchase, or a watched ad's rewarded access). A guest meets the same
-/// chooser; Upgrade asks them to sign in before the paywall. Tests hand in
-/// their own.
+/// The way into [collection]'s games, as a collection's own game opens with
+/// it ([requestCollectionAccess]): the Premium chooser (Upgrade / Watch ad)
+/// for a Premium collection, the buy popup for one sold separately. True
+/// once the reader may go on (a purchase, or a watched ad's rewarded
+/// access). A guest meets the same chooser; Upgrade and Buy ask them to sign
+/// in first. Tests hand in their own.
 typedef StoryPremiumChooser =
     Future<bool> Function(BuildContext context, Collection collection);
 
 final storyPremiumChooserProvider = Provider<StoryPremiumChooser>(
-  (ref) =>
-      (context, collection) => ensurePremiumGameAccess(
-        context,
-        featureId: collectionPaywallFeatureId(collection.kind),
-        returnTo: kCollectionPaywallReturnTo,
-      ),
+  (ref) => requestCollectionAccess,
 );
 
 /// Whether the reader may open [collection]'s page from one of its stories
 /// (View collection, a book's header, an event's Go to event). The stories
 /// themselves are the same for every reader; opening a Premium collection
 /// is what asks a reader without Premium for it, with the same chooser its
-/// games open with. Missed chances opens Reports, which anyone may browse.
+/// games open with. A collection sold separately opens on its page, the
+/// storefront everyone may read (its cover, About and contents); its games
+/// ask for the purchase. Missed chances opens Reports, which anyone may
+/// browse.
 Future<bool> ensureStoryCollectionAccess(
   BuildContext context,
   WidgetRef ref,
   Collection collection,
 ) async {
-  if (isMissedChances(collection) || !collection.isPremium) return true;
-  if (ref.read(premiumAccessProvider)) return true;
-  return ref.read(storyPremiumChooserProvider)(context, collection);
+  if (isMissedChances(collection)) return true;
+  switch (collectionGateFor(collection)) {
+    case CollectionGate.open:
+    case CollectionGate.purchase:
+      return true;
+    case CollectionGate.premium:
+      if (ref.read(premiumAccessProvider)) return true;
+      return ref.read(storyPremiumChooserProvider)(context, collection);
+  }
 }
 
 /// Puts a story's game on the board, past every gate: [games] to step
 /// through, at [index], each opened at its move in [moves] (the board's own
-/// count). Tests hand in their own.
+/// count). `allowCopy` and `allowSave` are the collection's answers for this
+/// reader (Collection.canCopy, Collection.canSave), given only for a
+/// collection's games. Left null (a PGN or broadcast story), the board keeps
+/// the PGN in and has no save button, as before, and keeps its likes.
+/// Tests hand in their own.
 typedef StoryBoardOpener =
     Future<void> Function(
       BuildContext context,
@@ -155,6 +164,8 @@ typedef StoryBoardOpener =
       required List<GamesTourModel> games,
       required int index,
       required Map<String, int> moves,
+      bool? allowCopy,
+      bool? allowSave,
     });
 
 final storyBoardOpenerProvider = Provider<StoryBoardOpener>(
@@ -167,6 +178,8 @@ Future<void> _openStoryBoard(
   required List<GamesTourModel> games,
   required int index,
   required Map<String, int> moves,
+  bool? allowCopy,
+  bool? allowSave,
 }) async {
   ref.read(chessboardViewFromProviderNew.notifier).state = ChessboardView.tour;
   await Navigator.of(context).push(
@@ -178,6 +191,8 @@ Future<void> _openStoryBoard(
         showGamebaseButton: false,
         disableGamebaseOverlayByDefault: true,
         allowGameExport: false,
+        allowGameCopy: allowCopy,
+        allowGameSave: allowSave,
         initialMoveIndexByGameId: moves,
       ),
     ),
@@ -234,6 +249,7 @@ Future<void> openStoryGame(
   bool current() =>
       context.mounted && ref.read(currentUserProvider)?.id == owner;
   try {
+    Collection? resolved;
     final games = await resolvePlayableCollectionGames(
       repository: ref.read(collectionsRepositoryProvider),
       slug:
@@ -241,24 +257,30 @@ Future<void> openStoryGame(
           storyPublicationKey(collection.slug)?.sourceSlug ??
           collection.slug,
       visibleIds: [for (final game in previews) game.gameId],
+      onResolved: (detail) => resolved = detail,
       requestAccess: (detail) =>
           ref.read(storyPremiumChooserProvider)(context, detail),
       stillCurrent: current,
     );
     if (games == null || !context.mounted || !current()) return;
-    if (!await ensurePastGameAccess(
-          context,
-          game: games[index],
-          publishedEventGame: true,
-        ) ||
-        !context.mounted ||
-        !current()) {
+    // A collection sold separately that the server opened is the reader's
+    // own: its games skip the past-event gate, which is Premium's.
+    final verdict = resolved;
+    final bought = verdict != null && collectionSoldSeparately(verdict);
+    if (!bought &&
+        (!await ensurePastGameAccess(
+              context,
+              game: games[index],
+              publishedEventGame: true,
+            ) ||
+            !context.mounted ||
+            !current())) {
       return;
     }
     final navigation = gameNavigationForAccess(
       games: games,
       index: index,
-      premium: ref.read(premiumAccessProvider),
+      premium: bought || ref.read(premiumAccessProvider),
       publishedEventGame: true,
     );
     await ref.read(storyBoardOpenerProvider)(
@@ -267,12 +289,17 @@ Future<void> openStoryGame(
       games: navigation.games,
       index: navigation.index,
       moves: moves,
+      // The collection's answers for this reader; none from a server that
+      // does not say.
+      allowCopy: verdict?.canCopy ?? false,
+      allowSave: verdict?.canSave ?? false,
     );
   } catch (error) {
     if (!context.mounted || !current()) return;
     showAppSnack(
       context,
-      error is CollectionsRequestException && error.isPremiumGate
+      error is CollectionsRequestException &&
+              (error.isPremiumGate || error.isPurchaseGate)
           ? "Couldn't confirm access to this game. Please try again."
           : "Couldn't open this game. Please try again.",
       tone: AppSnackTone.danger,

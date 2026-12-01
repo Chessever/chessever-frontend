@@ -1,13 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:realtime_client/realtime_client.dart';
 import '../../repository/supabase/game/games.dart';
 import 'watch_models.dart';
 
 /// Public, read-only projections from the production feed. Account queries stay
 /// on the authenticated phone. Requests time out and lists paginate explicitly.
 class WatchRepository {
-  WatchRepository({required this.apiKey, http.Client? client})
-    : _client = client ?? http.Client();
+  WatchRepository({
+    required this.apiKey,
+    http.Client? client,
+    this.realtimeFactory,
+  }) : _client = client ?? http.Client();
   static const productionUrl = 'https://oelbsuggrzyqwzmvidju.supabase.co';
   static const pageSize = 30;
   static const gameColumns =
@@ -16,6 +21,10 @@ class WatchRepository {
       'last_clock_black';
   String apiKey;
   final http.Client _client;
+  final RealtimeClient Function(String apiKey)? realtimeFactory;
+  final _liveStops = <Future<void> Function()>{};
+  RealtimeClient? _realtime;
+  int _channelId = 0;
   final _artwork = <String, Future<String?>>{};
   bool get configured => apiKey.isNotEmpty;
 
@@ -177,7 +186,7 @@ class WatchRepository {
         'limit': '$pageSize',
       })).map(Games.fromJson).toList();
 
-  /// Load history only on demand; board lists and live polling stay compact.
+  /// Load history only on demand; board lists and live snapshots stay compact.
   Future<String?> gamePgn(String id) async {
     final rows = await _get('games', {
       'select': 'pgn',
@@ -194,6 +203,279 @@ class WatchRepository {
       'limit': '1',
     });
     return rows.isEmpty ? null : Games.fromJson(rows.first);
+  }
+
+  /// A shared socket carries scoped table changes for all visible surfaces.
+  /// A join event asks the consumer to reconcile once, including after reconnect.
+  Stream<WatchChange> watchChanges(List<WatchTable> tables) {
+    if (tables.isEmpty || !configured) return const Stream.empty();
+    late final StreamController<WatchChange> updates;
+    RealtimeChannel? channel;
+    var stopped = false;
+    Future<void> stop() async {
+      if (stopped) return;
+      stopped = true;
+      _liveStops.remove(stop);
+      final client = _realtime;
+      if (channel != null) await client?.removeChannel(channel!);
+      if (_liveStops.isEmpty) {
+        await client?.disconnect();
+        if (identical(client, _realtime)) _realtime = null;
+      }
+    }
+
+    updates = StreamController<WatchChange>(
+      onListen: () {
+        _liveStops.add(stop);
+        try {
+          final client = _realtime ??=
+              realtimeFactory?.call(apiKey) ??
+              RealtimeClient(
+                Uri.parse(
+                  '$productionUrl/realtime/v1',
+                ).replace(scheme: 'wss').toString(),
+                params: {'apikey': apiKey},
+                timeout: const Duration(seconds: 8),
+                disconnectOnEmptyChannelsAfter: Duration.zero,
+              );
+          channel = client.channel('watch-${_channelId++}');
+          for (final table in tables) {
+            channel!.onPostgresChanges(
+              event: PostgresChangeEvent.all,
+              schema: 'public',
+              table: table.name,
+              filter: table.column == null
+                  ? null
+                  : PostgresChangeFilter(
+                      type: table.value is Iterable
+                          ? PostgresChangeFilterType.inFilter
+                          : PostgresChangeFilterType.eq,
+                      column: table.column!,
+                      value: table.value,
+                    ),
+              callback: (payload) {
+                if (!stopped) {
+                  if (payload.table == 'tours' ||
+                      payload.table == 'group_broadcasts') {
+                    final eventId = payload.table == 'tours'
+                        ? payload.newRecord['group_broadcast_id']
+                        : payload.newRecord['id'];
+                    if (eventId is String) _artwork.remove(eventId);
+                  }
+                  updates.add(
+                    WatchChange(
+                      payload.table,
+                      payload.newRecord,
+                      oldRow: payload.oldRecord,
+                    ),
+                  );
+                }
+              },
+            );
+          }
+          channel!.subscribe((status, error) {
+            if (stopped) return;
+            if (status == RealtimeSubscribeStatus.subscribed) {
+              if (tables.any(
+                (t) => t.name == 'tours' || t.name == 'group_broadcasts',
+              )) {
+                _artwork.clear();
+              }
+              updates.add(const WatchChange.joined());
+            } else if (status == RealtimeSubscribeStatus.channelError ||
+                status == RealtimeSubscribeStatus.timedOut) {
+              updates.addError(
+                const WatchDataException('Live connection interrupted.'),
+              );
+            }
+          });
+        } catch (error, stack) {
+          updates.addError(error, stack);
+        }
+      },
+      onCancel: stop,
+    );
+    return updates.stream;
+  }
+
+  Stream<WatchChange> watchCurrent() => watchChanges(const [
+    WatchTable('group_broadcasts'),
+    WatchTable('tours'),
+    WatchTable('rounds'),
+    WatchTable('settings'),
+  ]);
+
+  Stream<WatchChange> watchTour(String tourId) {
+    final seen = <String, String>{};
+    return watchChanges([
+      WatchTable('tours', column: 'id', value: tourId),
+      WatchTable('games', column: 'tour_id', value: tourId),
+      WatchTable('rounds', column: 'tour_id', value: tourId),
+    ]).where((change) {
+      if (change.connected) {
+        seen.clear();
+        return true;
+      }
+      if (change.table != 'games' || change.row.isEmpty) return true;
+      final row = change.row;
+      final id = row['id'] as String;
+      final signature = jsonEncode([
+        row['status'],
+        row['round_id'],
+        row['board_nr'],
+        (row['players'] as List?)
+            ?.map((p) => Map<String, dynamic>.from(p as Map)..remove('clock'))
+            .toList(),
+      ]);
+      if (seen[id] == signature) return false;
+      seen[id] = signature;
+      return true;
+    });
+  }
+
+  /// Watch the displayed position's stored evaluations, including a position
+  /// first analysed after this page opened. The primary Gamebase answer still
+  /// wins; these rows also provide a live fallback when it has no answer.
+  Stream<WatchChange> watchEvaluation(String fen) {
+    final key = fen.trim().split(RegExp(r'\s+')).take(4).join(' ');
+    late final StreamController<WatchChange> updates;
+    StreamSubscription<WatchChange>? positions;
+    StreamSubscription<WatchChange>? evals;
+    var stopped = false;
+    var revision = 0;
+    String? positionKey;
+    Future<void> load() async {
+      final request = ++revision;
+      try {
+        final rows = await _get('positions', {
+          'select': 'id',
+          'fen': 'like.$key %',
+          'limit': '30',
+        });
+        if (stopped || request != revision) return;
+        final ids = rows.map((r) => r['id']).toList();
+        final nextKey = ids.join(',');
+        if (nextKey == positionKey) return;
+        positionKey = nextKey;
+        await evals?.cancel();
+        if (stopped || ids.isEmpty) return;
+        evals =
+            watchChanges([
+              WatchTable('evals', column: 'position_id', value: ids),
+            ]).listen(
+              (change) async {
+                if (stopped) return;
+                if (!change.connected) {
+                  revision++;
+                  updates.add(change);
+                  return;
+                }
+                final before = revision;
+                try {
+                  final values = await _get('evals', {
+                    'select': 'depth,pvs',
+                    'position_id': inList(ids.map((id) => '$id')),
+                    'order': 'depth.desc',
+                    'limit': '1',
+                  });
+                  if (!stopped && revision == before && values.isNotEmpty) {
+                    updates.add(WatchChange('evals', values.first));
+                  }
+                } catch (error, stack) {
+                  if (!stopped) updates.addError(error, stack);
+                }
+              },
+              onError: (Object error, StackTrace stack) {
+                if (!stopped) updates.addError(error, stack);
+              },
+            );
+      } catch (error, stack) {
+        if (!stopped) updates.addError(error, stack);
+      }
+    }
+
+    updates = StreamController<WatchChange>(
+      onListen: () {
+        positions =
+            watchChanges([
+              WatchTable('positions', column: 'fen', value: fen),
+            ]).listen(
+              (change) {
+                if (stopped) return;
+                if (change.connected) updates.add(change);
+                unawaited(load());
+              },
+              onError: (Object error, StackTrace stack) {
+                if (!stopped) updates.addError(error, stack);
+              },
+            );
+      },
+      onCancel: () async {
+        stopped = true;
+        await positions?.cancel();
+        await evals?.cancel();
+      },
+    );
+    return updates.stream;
+  }
+
+  /// Full atomic game rows, plus one snapshot per successful socket join.
+  /// An in-flight snapshot cannot overwrite a newer pushed row.
+  Stream<Games> watchGames(Iterable<String> gameIds) {
+    final ids = gameIds.toSet().take(pageSize).toList()..sort();
+    if (ids.isEmpty || !configured) return const Stream.empty();
+    late final StreamController<Games> updates;
+    StreamSubscription<WatchChange>? subscription;
+    var stopped = false;
+    final revisions = <String, int>{};
+    Future<void> reconcile() async {
+      final before = Map.of(revisions);
+      try {
+        final games = await gamesByIds(ids);
+        if (stopped) return;
+        for (final game in games) {
+          if (revisions[game.id] == before[game.id]) {
+            updates.add(game);
+          }
+        }
+      } catch (error, stack) {
+        if (!stopped) updates.addError(error, stack);
+      }
+    }
+
+    updates = StreamController<Games>(
+      onListen: () {
+        subscription =
+            watchChanges([
+              WatchTable('games', column: 'id', value: ids),
+            ]).listen(
+              (change) {
+                if (change.connected) {
+                  unawaited(reconcile());
+                  return;
+                }
+                if (change.row.isEmpty || !ids.contains(change.row['id'])) {
+                  return;
+                }
+                try {
+                  final game = Games.fromJson(change.row);
+                  revisions[game.id] = (revisions[game.id] ?? 0) + 1;
+                  updates.add(game);
+                } catch (error, stack) {
+                  updates.addError(error, stack);
+                }
+              },
+              onError: (Object error, StackTrace stack) {
+                updates.addError(error, stack);
+              },
+            );
+      },
+      onCancel: () async {
+        stopped = true;
+        await subscription?.cancel();
+      },
+    );
+    return updates.stream;
   }
 
   /// Fetch complete results, including every page, before calculating a
@@ -266,7 +548,12 @@ class WatchRepository {
     return rows.isEmpty ? null : WatchEvent.fromJson(rows.first);
   }
 
-  void dispose() => _client.close();
+  void dispose() {
+    for (final stop in _liveStops.toList()) {
+      unawaited(stop());
+    }
+    _client.close();
+  }
 }
 
 class WatchDataException implements Exception {
@@ -274,4 +561,26 @@ class WatchDataException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+/// A filter on a public table. Iterable values use an IN filter.
+class WatchTable {
+  const WatchTable(this.name, {this.column, this.value});
+  final String name;
+  final String? column;
+  final Object? value;
+}
+
+class WatchChange {
+  const WatchChange(this.table, this.row, {this.oldRow = const {}})
+    : connected = false;
+  const WatchChange.joined()
+    : table = '',
+      row = const {},
+      oldRow = const {},
+      connected = true;
+  final String table;
+  final Map<String, dynamic> row;
+  final Map<String, dynamic> oldRow;
+  final bool connected;
 }

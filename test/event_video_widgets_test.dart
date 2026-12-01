@@ -66,11 +66,17 @@ Widget harness(
   String tour = 'tour',
   bool sideBySide = false,
   VoidCallback? onVideoInteraction,
+  bool completed = false,
+  List<EventVideoStream> analysisStreams = const [],
+  DateTime? broadcastStackFrom,
 }) => MaterialApp(
   home: EventVideoHost(
     gameId: game,
     tourId: tour,
     roundId: 'round',
+    completed: completed,
+    analysisStreams: analysisStreams,
+    broadcastStackFrom: broadcastStackFrom,
     session: session,
     player: player,
     onVideoInteraction: onVideoInteraction,

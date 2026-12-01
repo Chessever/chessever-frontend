@@ -1,4 +1,3 @@
-import 'package:chessever2/screens/settings/widgets/engine_settings_body.dart';
 import 'package:chessever2/services/toby/toby_board_request.dart';
 import 'package:chessever2/screens/chessboard/video/game_video_submission_screen.dart';
 import 'package:chessever2/providers/game_video_sources_provider.dart';
@@ -75,6 +74,16 @@ import 'package:chessever2/screens/tour_detail/games_tour/utils/round_space_shor
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart'
     show GameCardChessboard, showGameShareOverlay;
 import 'package:chessever2/screens/chessboard/widgets/engine_pv_layouts.dart';
+import 'package:chessever2/screens/chessboard/widgets/board_fallen_king_overlay.dart';
+import 'package:chessever2/screens/chessboard/widgets/board_game_title_chip.dart';
+import 'package:chessever2/screens/chessboard/widgets/board_pinch_layout.dart';
+import 'package:chessever2/screens/chessboard/widgets/board_save_action_icon.dart';
+import 'package:chessever2/screens/chessboard/widgets/engine_pv_spans.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_action_menu.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart';
+export 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart'
+    show LichessMoveAnnotationTypeX;
+import 'package:chessever2/screens/chessboard/widgets/phone_engine_settings_sheet.dart';
 import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart'
     show EventVideoSession;
@@ -94,6 +103,8 @@ import 'package:chessever2/screens/chessboard/widgets/nag_display.dart';
 import 'package:chessever2/screens/chessboard/utils/chess_board_teaching_eligibility.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/screens/chessboard/utils/board_feature_teaching_tracker.dart';
+import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
+import 'package:chessever2/widgets/glass_dialog_route.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_feature_teaching_host.dart';
 import 'package:chessever2/screens/group_event/providers/countryman_games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -134,7 +145,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:flutter_animate/flutter_animate.dart' hide ShimmerEffect;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
@@ -295,6 +305,32 @@ class _BoardShareBoundaryScopeState extends State<_BoardShareBoundaryScope> {
   }
 }
 
+/// Whether the page's game takes a like
+/// ([ChessBoardScreenNew.allowGameLike]), for the widgets below the app bar
+/// that like it: the board's double tap, its like nudge and the Like under
+/// the notation. With no scope a board likes as it always did.
+class _BoardLikeScope extends InheritedWidget {
+  const _BoardLikeScope({required this.allowLike, required super.child});
+
+  final bool allowLike;
+
+  /// For a build: rebuilds when the answer changes.
+  static bool watch(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_BoardLikeScope>()
+          ?.allowLike ??
+      true;
+
+  /// For a tap or a check outside build.
+  static bool read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_BoardLikeScope>()?.allowLike ??
+      true;
+
+  @override
+  bool updateShouldNotify(_BoardLikeScope oldWidget) =>
+      oldWidget.allowLike != allowLike;
+}
+
 /// Shares one pinch size across the game pages in this board route. Keeping
 /// the notifier above the PageView lets an adjacent board resize before the
 /// swipe reveals it, without keeping the size after the route is closed.
@@ -423,36 +459,8 @@ class BouncySpringCurve extends Curve {
 //   Map<String, CachedMoveImpact>
 // >((ref) => MoveImpactCacheNotifier());
 
-extension LichessMoveAnnotationTypeX on LichessMoveAnnotationType {
-  String get symbol {
-    switch (this) {
-      case LichessMoveAnnotationType.brilliant:
-        return '!!';
-      case LichessMoveAnnotationType.missedWin:
-        return '??';
-      case LichessMoveAnnotationType.goodMove:
-        return '!';
-      case LichessMoveAnnotationType.bestMove:
-        return '!';
-      case LichessMoveAnnotationType.forced:
-        return '■';
-      case LichessMoveAnnotationType.bookMove:
-        return '';
-      case LichessMoveAnnotationType.inaccuracy:
-        return '?!';
-      case LichessMoveAnnotationType.mistake:
-        return '?';
-      case LichessMoveAnnotationType.blunder:
-        return '??';
-    }
-  }
-
-  /// Both resolve through the shared palette in `classification_style.dart` so
-  /// the board, the notation list and the Game Review recap stay in step.
-  String get iconAssetPath => moveAnnotationIconAsset(this);
-
-  Color get color => moveAnnotationColor(this);
-}
+// LichessMoveAnnotationTypeX (symbol, iconAssetPath, color) lives in
+// widgets/notation_move_chip.dart and is exported from this library.
 
 LichessMoveAnnotationType _annotationTypeForGameReport(
   GameMoveClassification classification,
@@ -1251,9 +1259,27 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   final Map<String, int>? initialMoveIndexByGameId;
 
   /// When false, the route offers no way to take the PGN out: the app-bar
-  /// save button is hidden and the 3-dots menu loses Copy PGN. Collection
-  /// games (licensed book/event content) open with this off.
+  /// save button is hidden and the 3-dots menu loses Copy PGN. The default
+  /// of [allowGameCopy] and [allowGameSave], which split it.
   final bool allowGameExport;
+
+  /// Whether the reader may copy a game's PGN (the 3-dots menu's Copy PGN).
+  /// Defaults to [allowGameExport]. A collection's board passes the server's
+  /// `canCopy` (Collection.canCopy).
+  final bool allowGameCopy;
+
+  /// Whether the reader may save a game: the app-bar save button (Save to
+  /// Library, with its like badge) and Save on the post Watch opens; when
+  /// passed, likes too ([allowGameLike]). Defaults to [allowGameExport]. A
+  /// collection's board passes the server's `canSave` (Collection.canSave).
+  final bool allowGameSave;
+
+  /// Whether the board takes a like (double tap, like nudge, the Like under
+  /// the notation, Like on the post Watch opens). Not a parameter: it is
+  /// [allowGameSave] when a caller passes one, and otherwise on, as before
+  /// the rules existed. A like was never tied to [allowGameExport], so a
+  /// board that only turns that off (a broadcast story) keeps its likes.
+  final bool allowGameLike;
 
   /// Reports a user-selected PageView game to the deferred navigation host.
   /// If background event expansion omits that game, the host keeps the
@@ -1263,7 +1289,12 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// The last visible mainline position, used by collection readers.
   final void Function(String gameId, int moveIndex)? onStudyPositionChanged;
 
+  /// Set when Learn's "Show me" opened this board: the lesson it runs once
+  /// the board is ready, in place of the unprompted swipe/pinch teachings.
+  final BoardLearnRequest? learnDemo;
+
   const ChessBoardScreenNew({
+    this.learnDemo,
     this.swipeCoachingVisit,
     required this.currentIndex,
     required this.games,
@@ -1282,8 +1313,12 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
     this.onVisibleGameChanged,
     this.onStudyPositionChanged,
     this.allowGameExport = true,
+    bool? allowGameCopy,
+    bool? allowGameSave,
     super.key,
-  });
+  }) : allowGameCopy = allowGameCopy ?? allowGameExport,
+       allowGameSave = allowGameSave ?? allowGameExport,
+       allowGameLike = allowGameSave ?? true;
 
   @override
   ConsumerState<ChessBoardScreenNew> createState() => _ChessBoardScreenState();
@@ -1705,6 +1740,17 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
   Future<void> _checkAndShowWalkthrough(BuildContext context) async {
     if (_checkingWalkthrough || _didShowWalkthrough) return;
+    final learn = widget.learnDemo;
+    if (learn != null) {
+      // Learn's "Show me" takes the place of the unprompted lessons.
+      _didShowWalkthrough = true;
+      _walkthroughCheckPending = false;
+      if (!_learnDemoStarted) {
+        _learnDemoStarted = true;
+        unawaited(_runLearnDemo(learn));
+      }
+      return;
+    }
     final visit = widget.swipeCoachingVisit;
     if (visit?.eligible != true || visit?.active != true) {
       // Not a swipe-lesson visit: board open hands off to the once-only pinch
@@ -1826,6 +1872,110 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   //     },
   //   );
   // }
+
+  bool _learnDemoStarted = false;
+
+  bool _learnDemoReady() {
+    if (!mounted ||
+        _route?.isCurrent != true ||
+        _isRouteCovered ||
+        _isLifecycleBackgrounded ||
+        widget.games.isEmpty) {
+      return false;
+    }
+    final game = _resolveGameForIndex(_currentPageIndex);
+    return ref
+        .read(
+          chessBoardScreenProviderNew(_createParams(game, _currentPageIndex)),
+        )
+        .hasValue;
+  }
+
+  /// Learn's "Show me": waits for the visible game to load, then runs the
+  /// requested lesson once and names the gesture. The reader asked for it,
+  /// so none of the unprompted lessons' caps apply; it still buys those a
+  /// quiet week, as any shown lesson does.
+  Future<void> _runLearnDemo(BoardLearnRequest request) async {
+    for (var i = 0; i < 60 && !_learnDemoReady(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      if (!mounted) return;
+    }
+    if (!_learnDemoReady()) return;
+    // A beat on the settled board first, so the reader sees what moves.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    if (!_learnDemoReady()) return;
+    unawaited(
+      ref.read(boardFeatureTeachingTrackerProvider).recordOtherTeaching(),
+    );
+    switch (request.demo) {
+      case BoardLearnDemo.explorer:
+        ref.read(boardLearnExplorerOrderProvider.notifier).state = (
+          gameId: _resolveGameForIndex(_currentPageIndex).gameId,
+          serial: DateTime.now().microsecondsSinceEpoch,
+        );
+      case BoardLearnDemo.swipeGames:
+        if (widget.games.map((g) => g.gameId).toSet().length > 1 &&
+            !_showTutorialOverlay) {
+          setState(() => _showTutorialOverlay = true);
+          void settle(AnimationStatus status) {
+            if (status != AnimationStatus.completed) return;
+            _swipeController.removeStatusListener(settle);
+            // The hand rests; the board goes back to the game it left.
+            if (_pageController.hasClients) {
+              _pageController.jumpToPage(_currentPageIndex);
+            }
+          }
+
+          _swipeController.addStatusListener(settle);
+          unawaited(_swipeController.forward(from: 0));
+        }
+      case BoardLearnDemo.pinch:
+        if (!_showPinchTutorial) {
+          _showPinchTutorial = true;
+          _insertPinchTutorialOverlay();
+        }
+      case BoardLearnDemo.like:
+        // Never teach a double-tap the game in front of the reader ignores.
+        if (_isLikeableGameSource(
+          _resolveGameForIndex(_currentPageIndex).source,
+        )) {
+          _showLearnLikeLesson();
+        }
+      case BoardLearnDemo.hint:
+        break;
+    }
+    final hint = request.hint;
+    if (hint != null && mounted) showAppSnack(context, hint);
+  }
+
+  /// The like lesson on demand: the same dialog the board shows unprompted.
+  void _showLearnLikeLesson() {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final tracker = ref.read(boardFeatureTeachingTrackerProvider);
+    late final GlassDialogRoute<void> route;
+    void close() {
+      if (!route.isActive) return;
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        navigator.removeRoute(route);
+      }
+    }
+
+    route = GlassDialogRoute<void>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: (_) => BoardFeatureTeachingDialog(
+        feature: BoardTeachingFeature.like,
+        onDismiss: close,
+        onDontShowAgain: () {
+          unawaited(tracker.disable(BoardTeachingFeature.like));
+          close();
+        },
+      ),
+    );
+    unawaited(navigator.push(route));
+  }
 
   void _onWalkthroughFinished() {
     setState(() {
@@ -3792,6 +3942,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     );
     return EventVideoHost(
       completed: currentGame.gameStatus.isFinished,
+      broadcastStackFrom: broadcastStackTime(currentGame),
       analysisStreams: gameAnalysisStreams(currentGame, analysisSources),
       metadata: ref.watch(eventVideoMetadataProvider.notifier),
       configuration: ref.watch(eventVideoConfigurationProvider),
@@ -3950,8 +4101,12 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                                                   showGamebaseButton:
                                                       widget.showGamebaseButton,
                                                   showClock: widget.showClock,
-                                                  allowGameExport:
-                                                      widget.allowGameExport,
+                                                  allowGameCopy:
+                                                      widget.allowGameCopy,
+                                                  allowGameSave:
+                                                      widget.allowGameSave,
+                                                  allowGameLike:
+                                                      widget.allowGameLike,
                                                   savedAnalysisData:
                                                       _getSavedAnalysisDataForIndex(
                                                         index,
@@ -4674,7 +4829,9 @@ bool _sameAppBar(_AppBar a, _AppBar b) =>
     a.hideEventInfo == b.hideEventInfo &&
     identical(a.savedAnalysisData, b.savedAnalysisData) &&
     a.isActivePage == b.isActivePage &&
-    a.allowGameExport == b.allowGameExport;
+    a.allowGameCopy == b.allowGameCopy &&
+    a.allowGameSave == b.allowGameSave &&
+    a.allowGameLike == b.allowGameLike;
 
 /// Exactly the board state fields [_MovesDisplay] reads. The notation reads
 /// none of the engine's, and rebuilding it on an engine line re-ran its
@@ -4714,7 +4871,9 @@ class _GamePage extends ConsumerWidget {
   final bool showGamebaseButton;
   final bool showClock;
   final SavedAnalysisData? savedAnalysisData;
-  final bool allowGameExport;
+  final bool allowGameCopy;
+  final bool allowGameSave;
+  final bool allowGameLike;
 
   const _GamePage({
     required this.game,
@@ -4730,7 +4889,9 @@ class _GamePage extends ConsumerWidget {
     this.showGamebaseButton = false,
     this.showClock = true,
     this.savedAnalysisData,
-    this.allowGameExport = true,
+    this.allowGameCopy = true,
+    this.allowGameSave = true,
+    this.allowGameLike = true,
   });
 
   @override
@@ -4773,7 +4934,9 @@ class _GamePage extends ConsumerWidget {
           hideEventInfo: hideEventInfo,
           savedAnalysisData: savedAnalysisData,
           isActivePage: currentGameIndex == currentPageIndex,
-          allowGameExport: allowGameExport,
+          allowGameCopy: allowGameCopy,
+          allowGameSave: allowGameSave,
+          allowGameLike: allowGameLike,
         ),
       ),
       bottomNavigationBar: _BottomNavBar(
@@ -4798,10 +4961,13 @@ class _GamePage extends ConsumerWidget {
     );
     return BoardGameMenuHost(
       child: _BoardShareBoundaryScope(
-        child: MediaQuery.removeViewInsets(
-          context: context,
-          removeBottom: true,
-          child: scaffold,
+        child: _BoardLikeScope(
+          allowLike: allowGameLike,
+          child: MediaQuery.removeViewInsets(
+            context: context,
+            removeBottom: true,
+            child: scaffold,
+          ),
         ),
       ),
     );
@@ -5084,9 +5250,16 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
   /// crash) and the flying-heart would dock onto the wrong page.
   final bool isActivePage;
 
-  /// Mirrors [ChessBoardScreenNew.allowGameExport]: no save button, no Copy
-  /// PGN row for licensed collection content.
-  final bool allowGameExport;
+  /// Mirrors [ChessBoardScreenNew.allowGameCopy]: no Copy PGN row when off.
+  final bool allowGameCopy;
+
+  /// Mirrors [ChessBoardScreenNew.allowGameSave]: no save button when off,
+  /// and the post Watch opens offers no Save.
+  final bool allowGameSave;
+
+  /// Mirrors [ChessBoardScreenNew.allowGameLike]: the post Watch opens
+  /// offers no Like when off.
+  final bool allowGameLike;
 
   const _AppBar({
     required this.game,
@@ -5097,7 +5270,9 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
     this.hideEventInfo = false,
     this.savedAnalysisData,
     this.isActivePage = false,
-    this.allowGameExport = true,
+    this.allowGameCopy = true,
+    this.allowGameSave = true,
+    this.allowGameLike = true,
   });
 
   @override
@@ -5235,7 +5410,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
               .game
               ?.analysisCleared ??
           false,
-      allowCopyPgn: widget.allowGameExport,
+      allowCopyPgn: widget.allowGameCopy,
       allowAttachVideo:
           ref.read(gameVideoAttachRightProvider(_videoRightKey)).valueOrNull ??
           false,
@@ -5269,7 +5444,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
       case 'share':
         await shareGameBtnClicked();
       case 'copy_pgn':
-        if (widget.allowGameExport) copyPgnBtnClicked();
+        if (widget.allowGameCopy) copyPgnBtnClicked();
       case 'attach_video':
         if (!await requireFullAuthGuard(context) || !mounted) return;
         final videoGame = await _resolveAppBarShareData();
@@ -5530,9 +5705,10 @@ class _AppBarState extends ConsumerState<_AppBar> {
       // takes none, no Save where it keeps the moves in.
       final game = widget.game;
       final likeable =
+          widget.allowGameLike &&
           _isLikeableGameSource(game.source) &&
           !_isOwnDatabaseBoardGame(ref, game, widget.currentGameIndex);
-      final exportable = widget.allowGameExport;
+      final exportable = widget.allowGameSave;
       // No Spoilers, as this board applies it: no evaluation for a broadcast
       // game, and no result for a finished one until it is revealed here.
       final spoilers = ref.read(eventNoSpoilersProvider(game.tourId));
@@ -5679,135 +5855,12 @@ class _AppBarState extends ConsumerState<_AppBar> {
     return ValueListenableBuilder<LikeFlightPhase>(
       valueListenable: anchor.phase,
       builder: (context, phase, __) {
-        // Inner save-state icon: idle disk / saving spinner / saved check.
-        // Each variant carries a stable ValueKey so AnimatedSwitcher knows
-        // they're distinct children and crossfades+scales between them
-        // instead of hard-swapping. Removes the flicker that used to make
-        // save → saved → idle feel like three separate icons.
-        final Widget innerIcon;
-        switch (autoSaveStatus) {
-          case AutoSaveStatus.saving:
-            innerIcon = SizedBox(
-              key: const ValueKey('save-spinner'),
-              width: 20.sp,
-              height: 20.sp,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation(
-                  context.colors.textPrimary.withValues(alpha: 0.7),
-                ),
-              ),
-            );
-            break;
-          case AutoSaveStatus.saved:
-            innerIcon = Icon(
-              Icons.check_circle_outline_rounded,
-              key: const ValueKey('save-check'),
-              color: context.colors.accentText,
-              size: 20.sp,
-            );
-            break;
-          case AutoSaveStatus.idle:
-            innerIcon = Icon(
-              Icons.save_outlined,
-              key: const ValueKey('save-disk'),
-              color: context.colors.textPrimary,
-              size: 20.sp,
-            );
-            break;
-        }
-
-        final animatedInner = AnimatedSwitcher(
-          duration: const Duration(milliseconds: 260),
-          switchInCurve: Curves.easeOutBack,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            return FadeTransition(
-              opacity: animation,
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 0.7, end: 1.0).animate(animation),
-                child: child,
-              ),
-            );
-          },
-          child: innerIcon,
+        final pulsing = BoardSaveActionIcon(
+          status: autoSaveStatus,
+          liked: isLiked,
+          phase: phase,
+          heartBadgeKey: widget.isActivePage ? anchor.heartBadgeKey : null,
         );
-
-        // Heart badge fades + scales in/out smoothly when isLiked toggles.
-        // The outer scale uses Curves.easeOutBack so the badge sticks the
-        // landing with a tiny overshoot — same physics feel the flying
-        // heart had, no hard pop at the end of the flight.
-        //
-        // While a like flight is in progress (bursting/flying) the badge is
-        // kept hidden so the big flying heart is the ONLY heart on screen —
-        // no "two hearts" overlap. The flying heart docks onto this badge's
-        // exact rect, then on `landed` the badge appears INSTANTLY
-        // (Duration.zero) so the docked-heart → badge handoff is seamless
-        // (same glyph, same size, same spot). The optimistic `isLiked` flips
-        // true early, so gating on phase is what keeps the badge hidden until
-        // the flying heart actually arrives.
-        final inFlight =
-            phase == LikeFlightPhase.bursting ||
-            phase == LikeFlightPhase.flying;
-        final justLanded = phase == LikeFlightPhase.landed;
-        final showBadge = isLiked && !inFlight;
-        final heartBadge = AnimatedScale(
-          scale: showBadge ? 1.0 : 0.0,
-          duration: justLanded
-              ? Duration.zero
-              : const Duration(milliseconds: 320),
-          curve: Curves.easeOutBack,
-          child: AnimatedOpacity(
-            opacity: showBadge ? 1.0 : 0.0,
-            duration: justLanded
-                ? Duration.zero
-                : const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            child: Icon(
-              Icons.favorite_rounded,
-              size: 11.sp,
-              color: context.colors.danger,
-            ),
-          ),
-        );
-
-        final stack = Stack(
-          clipBehavior: Clip.none,
-          children: [
-            animatedInner,
-            Positioned(
-              right: -4.sp,
-              bottom: -4.sp,
-              // Key sits ABOVE the AnimatedScale on purpose: the badge is
-              // scaled to 0 while hidden during flight, and a key INSIDE the
-              // scale would have `localToGlobal` collapse to the transform
-              // origin (scale-0 maps every child point to center), giving the
-              // flight a wrong dock target. Measuring the un-transformed box
-              // here yields the badge's true rect even while it's invisible.
-              child: KeyedSubtree(
-                key: widget.isActivePage ? anchor.heartBadgeKey : null,
-                child: heartBadge,
-              ),
-            ),
-          ],
-        );
-
-        // When the heart just landed, give the whole slot a one-shot pulse
-        // so the badge's arrival reads as a continuation of the flight
-        // instead of a sudden appearance. The const ValueKey keeps the
-        // Animate state alive across rebuilds inside the same `landed`
-        // window so the pulse runs once, not on every rebuild.
-        final landed = phase == LikeFlightPhase.landed;
-        final pulsing = landed
-            ? stack
-                  .animate(key: const ValueKey('save-button-landed-pulse'))
-                  .scaleXY(
-                    begin: 1.28,
-                    end: 1.0,
-                    duration: 360.ms,
-                    curve: Curves.easeOutBack,
-                  )
-            : stack;
 
         // Header action stays the save icon at all times — a double-tap
         // like is represented only by the small red badge above. The
@@ -5948,7 +6001,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
                         : () => _showEventInfoSheet(context, ref, infoSheetPgn),
                   ),
                 // Save Analysis button — with auto-save status animation for library games
-                if (widget.allowGameExport) _buildSaveButton(),
+                if (widget.allowGameSave) _buildSaveButton(),
                 // 3-dot menu: the board menu on glass. Tablets hold off the
                 // phantom tap that follows an open (showTabletSafeMenu).
                 Builder(
@@ -6293,7 +6346,7 @@ class _TabletPopupMenuWrapperState extends State<_TabletPopupMenuWrapper>
 /// [_GameSwitcherController] at screen level (see [_GameSwitcherScope]), which
 /// is what lets a selection switch pages without the panel — or its scroll
 /// position — being torn down along with this app bar.
-class _GameSelectionDropdown extends StatelessWidget {
+class _GameSelectionDropdown extends ConsumerWidget {
   final List<GamesTourModel> games;
   final int currentGameIndex;
   final bool isLoading;
@@ -6304,46 +6357,6 @@ class _GameSelectionDropdown extends StatelessWidget {
     required this.currentGameIndex,
     this.isLoading = false,
   });
-
-  String _extractLastName(String fullName) {
-    final name = fullName.trim();
-    if (name.isEmpty) return fullName;
-
-    // Handle "LastName, FirstName" format (common in chess)
-    if (name.contains(',')) {
-      final lastName = name.split(',').first.trim();
-      if (lastName.isNotEmpty) return lastName;
-    }
-
-    // Suffixes to ignore when finding last name
-    const suffixes = {
-      'jr',
-      'jr.',
-      'sr',
-      'sr.',
-      'ii',
-      'iii',
-      'iv',
-      'v',
-      '2nd',
-      '3rd',
-      '4th',
-      '5th',
-    };
-
-    final parts = name.split(' ').where((p) => p.isNotEmpty).toList();
-    if (parts.isEmpty) return fullName;
-    if (parts.length == 1) return parts.first;
-
-    // Find the last part that isn't a suffix
-    for (int i = parts.length - 1; i >= 0; i--) {
-      if (!suffixes.contains(parts[i].toLowerCase())) {
-        return parts[i];
-      }
-    }
-
-    return parts.last;
-  }
 
   /// Rect of this chip in the panel host's coordinate space, used to hang the
   /// panel under it. Every page's app bar puts the chip in the same place, so
@@ -6358,22 +6371,17 @@ class _GameSelectionDropdown extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (games.isEmpty) return const SizedBox.shrink();
 
+    ref.watch(consultationPairsRevisionProvider);
     final switcher = _GameSwitcherScope.maybeOf(context);
     final currentGame = games[currentGameIndex.clamp(0, games.length - 1)];
-    // A pair side (`tours.info.consultationPairs`) reads "Sarin & Ilfeld".
-    String sideLabel(PlayerCard player) =>
-        resolveConsultationPair(player, currentGame.tourId)?.shortLabel ??
-        _extractLastName(player.displayName);
-    final displayText =
-        '${sideLabel(currentGame.whitePlayer)} vs '
-        '${sideLabel(currentGame.blackPlayer)}';
+    final displayText = boardGameTitleLabel(currentGame);
     final canOpen = switcher != null && games.length > 1 && !isLoading;
 
     Widget chip(bool isOpen) {
-      return _GameChipButton(
+      return BoardGameTitleChipButton(
         label: displayText,
         isOpen: isOpen,
         isLoading: isLoading,
@@ -6393,97 +6401,6 @@ class _GameSelectionDropdown extends StatelessWidget {
     return ListenableBuilder(
       listenable: switcher,
       builder: (context, _) => chip(switcher.isOpen),
-    );
-  }
-}
-
-/// Stadium-shaped chip button for game selection trigger
-class _GameChipButton extends StatelessWidget {
-  final String label;
-  final bool isOpen;
-  final bool isLoading;
-  final bool showChevron;
-  final VoidCallback? onTap;
-
-  const _GameChipButton({
-    required this.label,
-    required this.isOpen,
-    this.onTap,
-    this.isLoading = false,
-    this.showChevron = true,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-        padding: EdgeInsets.symmetric(horizontal: 10.sp, vertical: 6.sp),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(100.br),
-          color: isOpen
-              ? kPrimaryColor.withValues(alpha: 0.15)
-              : context.colors.textPrimary.withValues(alpha: 0.06),
-          border: Border.all(
-            color: isOpen
-                ? kPrimaryColor.withValues(alpha: 0.4)
-                : context.colors.textPrimary.withValues(alpha: 0.12),
-            width: 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.max,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (isLoading) ...[
-              SizedBox(
-                width: 10.sp,
-                height: 10.sp,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.5,
-                  color: context.colors.accentText,
-                ),
-              ),
-              SizedBox(width: 6.sp),
-            ],
-            // Game label ("Surname vs Surname"): one fixed size; a label too
-            // wide for the chip fades at its end, never an ellipsis.
-            Flexible(
-              child: Text(
-                label,
-                style: AppTypography.textXsMedium.copyWith(
-                  color: isOpen
-                      ? context.colors.accentText
-                      : context.colors.textPrimary,
-                ),
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
-                textAlign: TextAlign.center,
-              ),
-            ),
-            // Chevron
-            if (showChevron) ...[
-              SizedBox(width: 4.sp),
-              AnimatedRotation(
-                turns: isOpen ? 0.5 : 0,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeOutCubic,
-                child: Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: isOpen
-                      ? context.colors.accentText
-                      : context.colors.textPrimary.withValues(alpha: 0.7),
-                  size: 16.ic,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }
@@ -8373,24 +8290,9 @@ Future<void> _openPhoneEngineSettings(
     constraints: ResponsiveHelper.bottomSheetConstraints,
     builder: (context) => FractionallySizedBox(
       heightFactor: .85,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text('Engine Experience', style: Theme.of(context).textTheme.titleMedium),
-            ),
-            Expanded(child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: EngineSettingsBody(
-                boardOnly: true,
-                bothAvailable: bothAvailable,
-                trackPersist: pending.add,
-              ),
-            )),
-          ],
-        ),
+      child: PhoneEngineSettingsSheetBody(
+        bothAvailable: bothAvailable,
+        trackPersist: pending.add,
       ),
     ),
   );
@@ -8458,24 +8360,21 @@ class _AnalysisGameBody extends ConsumerWidget {
     final engineDisplayEnabled = ref.watch(
       _boardEngineDisplayOnProvider(game.source == GameSource.supabase),
     );
-    final showPv =
-        engineDisplayEnabled &&
-        state.isAnalysisMode &&
-        state.showEngineAnalysis &&
-        state.showPrincipalVariations &&
-        ref.watch(
-          boardEngineLinesVisibleProvider.select(
-            (value) => value.valueOrNull ?? true,
-          ),
-        );
+    final canShowPv = engineDisplayEnabled && state.isAnalysisMode &&
+        state.showEngineAnalysis && state.showPrincipalVariations;
+    final stockfishLinesVisible = ref.watch(boardEngineLinesVisibleProvider).valueOrNull ?? true;
+    final tobySelected = ref.watch(boardUsesTobyProvider);
 
-    final wantsBoth = ref.watch(engineSettingsProviderNew.select(
+    final wantsBoth = ref.watch(boardEngineSettingsProvider.select(
       (value) => value.valueOrNull?.wantsBothEngines ?? false,
     ));
     final entitled = ref.watch(tobyReaderHasPremiumProvider);
-    final stockfishRows = ref.watch(engineSettingsProviderNew.select(
-      (settings) => settings.valueOrNull?.multiPvForLichess() ?? 3,
-    ));
+    final (stockfishRows, tobyRows, tobyLinesVisible) = ref.watch(
+      boardEngineSettingsProvider.select((value) {
+        final settings = value.valueOrNull ?? const EngineSettings();
+        return (settings.multiPvForLichess(), settings.tobyLineCount, settings.showTobyLines);
+      }),
+    );
     final hideEvaluation = game.source == GameSource.supabase && ref.watch(
       eventNoSpoilersProvider(game.tourId).select((value) => shouldHideEventEvaluation(
         isBroadcastGame: true, spoilerState: value,
@@ -8500,15 +8399,17 @@ class _AnalysisGameBody extends ConsumerWidget {
             both &&
             !hideEvaluation &&
             state.showEngineAnalysis &&
-            ref.watch(engineSettingsProviderNew.select((value) {
+            ref.watch(boardEngineSettingsProvider.select((value) {
               final settings = value.valueOrNull;
-              return settings != null &&
-                  settings.shouldShowEngineGaugeOnBoard &&
-                  settings.showTobyGaugeInBoth;
+              return settings?.showTobyGaugeInBoth ?? false;
             }));
-        final scrollEngine = showPv && supportsBoth && (both || stockfishRows > 3);
-        final showBothLines = both && isVisiblePage && !hideEvaluation &&
-            !expandGamesOverPv && !state.isPvPreviewActive && !state.isThreatsMode;
+        final showBothLines = both && tobyLinesVisible && isVisiblePage &&
+            !hideEvaluation && !expandGamesOverPv && !state.isPvPreviewActive &&
+            !state.isThreatsMode;
+        final showPrimaryLines = !both && tobySelected ? tobyLinesVisible : stockfishLinesVisible;
+        final showPv = canShowPv && (showPrimaryLines || showBothLines);
+        final scrollEngine = showPv && supportsBoth &&
+            (both || (tobySelected ? tobyRows : stockfishRows) > 3);
         final compactThreshold = 620.h;
         final useCompactLayout =
             availableHeight < compactThreshold && !isTabletLandscape;
@@ -8550,6 +8451,7 @@ class _AnalysisGameBody extends ConsumerWidget {
                       state: state,
                       game: game,
                       both: both,
+                      showPrimaryLines: showPrimaryLines,
                       showBothLines: showBothLines,
                     ),
                   ],
@@ -8744,6 +8646,7 @@ class _AnalysisGameBody extends ConsumerWidget {
                       state: state,
                       game: game,
                       both: both,
+                      showPrimaryLines: showPrimaryLines,
                       showBothLines: showBothLines,
                     )
                   : const SizedBox.shrink(),
@@ -9259,7 +9162,7 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // PERF: Use .select() to only rebuild when showEngineGauge changes
     final engineGaugeEnabled = ref.watch(
-      engineSettingsProviderNew.select(
+      boardEngineSettingsProvider.select(
         (s) => s.valueOrNull?.shouldShowEngineGaugeOnBoard ?? true,
       ),
     );
@@ -9324,7 +9227,7 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
           index: index,
           game: state.game,
         ),
-        if (showRightTobyGauge && showEngineGauge)
+        if (showRightTobyGauge)
           _SecondaryTobyGauge(state: state, game: game, index: index,
             active: index == currentPageIndex, height: boardSize, width: evalBarWidth),
       ],
@@ -9435,7 +9338,7 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
     final sharedBoardWidth = _BoardZoomScope.of(context);
     // PERF: Use .select() to only rebuild when showEngineGauge changes
     final engineGaugeEnabled = ref.watch(
-      engineSettingsProviderNew.select(
+      boardEngineSettingsProvider.select(
         (s) => s.valueOrNull?.shouldShowEngineGaugeOnBoard ?? true,
       ),
     );
@@ -9468,25 +9371,22 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
       builder: (context, constraints) {
         // Use consistent .sp units for all sizing
         final sideBarWidth = showEngineGauge ? 20.sp : 0.0;
+        final tobyBarWidth = widget.showRightTobyGauge ? 20.sp : 0.0;
         final horizontalMargin = 16.sp * 2;
         // Respect the available column on tablets while filling the phone
         // width at maximum zoom.
-        final screenWidth = constraints.maxWidth;
-        final maxBoardWidth = math.max(
-          1.0,
-          math.min(
-            screenWidth - sideBarWidth * (widget.showRightTobyGauge ? 2 : 1),
-            widget.maxSize ?? double.infinity,
-          ),
+        final pinchRange = boardPinchWidthRange(
+          columnWidth: constraints.maxWidth,
+          sideBarWidth: sideBarWidth,
+          screenWidth: MediaQuery.sizeOf(context).width,
+          maxSize: widget.maxSize,
+          rightGaugeWidth: tobyBarWidth,
+          horizontalMargin: horizontalMargin,
         );
-        final minBoardWidth = math.min(
-          maxBoardWidth,
-          MediaQuery.sizeOf(context).width / 3,
-        );
+        final maxBoardWidth = pinchRange.max;
+        final minBoardWidth = pinchRange.min;
         final boardSize =
-            (sharedBoardWidth.value ??
-                    _boardWidth ??
-                    math.max(minBoardWidth, maxBoardWidth - horizontalMargin))
+            (sharedBoardWidth.value ?? _boardWidth ?? pinchRange.initial)
                 .clamp(minBoardWidth, maxBoardWidth);
 
         // Analysis mode is always active, always use analysis state
@@ -9541,17 +9441,13 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
           },
           onPointerUp: (event) => _endTouch(event.pointer),
           onPointerCancel: (event) => _endTouch(event.pointer),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Conditionally show evaluation bar based on settings
-                if (showEngineGauge)
-                  SizedBox(
-                    width: sideBarWidth,
-                    height: boardSize,
-                    child: Builder(
+          child: BoardWithEvalBarLayout(
+            boardSize: boardSize,
+            evalBarWidth: sideBarWidth,
+            // Conditionally show evaluation bar based on settings
+            evalBar: !showEngineGauge
+                ? null
+                : Builder(
                       builder: (context) {
                         final activePosition = widget.state.isAnalysisMode
                             ? widget.state.analysisState.position
@@ -9587,8 +9483,7 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
                         );
                       },
                     ),
-                  ),
-                Stack(
+            board: Stack(
                   children: [
                     // Analysis mode is always active, always use analysis board
                     _AnalysisBoard(
@@ -9612,12 +9507,16 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
                     //   ),
                   ],
                 ),
-                if (widget.showRightTobyGauge && showEngineGauge)
-                  _SecondaryTobyGauge(state: widget.state, game: widget.game,
-                    index: widget.index, active: widget.index == widget.currentPageIndex,
-                    height: boardSize, width: sideBarWidth),
-              ],
-            ),
+            rightGauge: widget.showRightTobyGauge
+                ? _SecondaryTobyGauge(
+                    state: widget.state,
+                    game: widget.game,
+                    index: widget.index,
+                    active: widget.index == widget.currentPageIndex,
+                    height: boardSize,
+                    width: tobyBarWidth,
+                  )
+                : null,
           ),
         );
       },
@@ -9650,25 +9549,6 @@ class _AnalysisBoard extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<_AnalysisBoard> createState() => _AnalysisBoardState();
-}
-
-/// Typography rung in the move-list ladder. Higher rungs (mainline) get
-/// larger size, heavier weight, tighter tracking; deeper variations step
-/// down each axis so the hierarchy is legible at a glance.
-class _MoveLadder {
-  final double sanSize;
-  final FontWeight sanWeight;
-  final double sanLetterSpacing;
-  final double numberSize;
-  final double numberAlpha;
-
-  const _MoveLadder({
-    required this.sanSize,
-    required this.sanWeight,
-    required this.sanLetterSpacing,
-    required this.numberSize,
-    required this.numberAlpha,
-  });
 }
 
 class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
@@ -10623,6 +10503,8 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     final game = widget.game;
     debugPrint('[HeartFlight] like-trigger fired source=${game.source.name}');
     if (!_isLikeableSource(game.source)) return;
+    // A like saves the game: never where the board keeps it in.
+    if (!_BoardLikeScope.read(context)) return;
     if (_isOwnDatabaseGame(game)) {
       debugPrint(
         '[HeartFlight] like-trigger blocked own-database gameId=${game.gameId}',
@@ -10881,6 +10763,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       _isFinishedGame &&
       _isAtMainlineGameEnd() &&
       _isLikeableSource(widget.game.source) &&
+      _BoardLikeScope.read(context) &&
       !_isOwnDatabaseGame(widget.game);
 
   void _scheduleLikeNudgeCheck() {
@@ -11090,16 +10973,21 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       isPvPreviewActive: widget.chessBoardState.isPvPreviewActive,
     );
 
-    // PERF: Use .select() to only rebuild when showPvArrows changes
-    final showPvArrows = ref.watch(
-      engineSettingsProviderNew.select(
-        (s) => s.valueOrNull?.showPvArrows ?? true,
-      ),
+    final supportsBoth = widget.game.source == GameSource.supabase;
+    final (showPvArrows, bothArrowSource, arrowCount) = ref.watch(
+      boardEngineSettingsProvider.select((value) {
+        final settings = value.valueOrNull ?? const EngineSettings();
+        return (settings.showPvArrows,
+            supportsBoth && settings.wantsBothEngines ? settings.bothEngineArrows : null,
+            settings.maxArrowsOnBoard + 1);
+      }),
     );
 
     // Game-ending effects only belong to the original mainline, not branches.
     final gameStatus = widget.game.gameStatus;
     final isAtGameEnd =
+        (analysisGame?.hasLocalNotationCut != true ||
+            analysisGame?.metadata['Result'] != '*') &&
         _isAtGameEnd(widget.chessBoardState.analysisState) &&
         activeMovePointer.length == 1;
     final isGameOver =
@@ -11214,21 +11102,34 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     // PERF: RepaintBoundary isolates chessboard repaints from propagating
     // to parent widgets during piece animations and drag operations
 
-    final pvShapes =
-        shouldDrawEnginePvArrows(
-          showEngineAnalysis:
-              widget.chessBoardState.showEngineAnalysis &&
-              widget.chessBoardState.showPrincipalVariations &&
-              !ref.watch(
-                boardTobyLockedProvider(
-                  widget.game.source == GameSource.supabase,
-                ),
-              ),
-          showPvArrows: showPvArrows,
-          isPvPreviewActive: widget.chessBoardState.isPvPreviewActive,
-        )
-        ? (widget.chessBoardState.shapes ?? const ISet<Shape>.empty())
-        : const ISet<Shape>.empty();
+    final boardState = widget.chessBoardState;
+    final canDrawArrows = shouldDrawEnginePvArrows(
+      showEngineAnalysis: boardState.showEngineAnalysis &&
+          boardState.showPrincipalVariations &&
+          ref.watch(_boardEngineDisplayOnProvider(supportsBoth)) &&
+          (!supportsBoth || !shouldHideEventEvaluation(isBroadcastGame: true, spoilerState: spoilerState)),
+      showPvArrows: bothArrowSource == null ? showPvArrows : bothArrowSource != BothEngineArrows.off,
+      isPvPreviewActive: boardState.isPvPreviewActive,
+    );
+    Iterable<Shape> pvShapes = const [];
+    if (canDrawArrows) {
+      if (bothArrowSource != BothEngineArrows.toby) {
+        pvShapes = boardState.shapes ?? const ISet<Shape>.empty();
+      } else if (ref.watch(currentlyVisiblePageIndexProvider) == widget.index) {
+        // Use the same session + position reader as the Toby bar and lines.
+        final query = _stackedTobyQuery(ref, boardState, params);
+        final reading = query == null ? null : ref.watch(tobyReadingProvider(query)).reading;
+        final position = boardState.isAnalysisMode ? boardState.analysisState.position : boardState.position;
+        if (reading != null && position != null) {
+          final fen = position.fen;
+          pvShapes = [
+            for (final token in tobyPredictionTokens(reading, fen, count: arrowCount))
+              if (tobyArrowShape((fen: fen, uci: token.uci, color: token.hue), fen) case final arrow?)
+                arrow,
+          ];
+        }
+      }
+    }
 
     final annotationShapes = !showLocalAnnotations
         ? const <Shape>[]
@@ -11348,7 +11249,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
                 classificationLanding,
                 if (boardAnnotationBadge != null) boardAnnotationBadge,
                 // Animated falling king overlay using motor springs
-                _FallenKingOverlay(
+                BoardFallenKingOverlay(
                   left: effectiveFile * squareSize,
                   top: effectiveRank * squareSize,
                   squareSize: squareSize,
@@ -11388,7 +11289,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
           final baseSquareColor = isLightSquare
               ? colorScheme.lightSquare
               : colorScheme.darkSquare;
-          return _FallenKingOverlay(
+          return BoardFallenKingOverlay(
             left: effectiveFile * squareSize,
             top: effectiveRank * squareSize,
             squareSize: squareSize,
@@ -11488,95 +11389,6 @@ class _GameEndingData {
   final Square? loserKingSquare;
 
   const _GameEndingData({required this.loserKingSquare});
-}
-
-/// Animated fallen king overlay using motor springs
-/// Shows the losing king tilting and falling with smooth physics-based animation
-class _FallenKingOverlay extends StatefulWidget {
-  final double left;
-  final double top;
-  final double squareSize;
-  final ImageProvider pieceImage;
-  final Color squareColor;
-
-  /// When true (win), the king topples with a bouncy -45° spring. When false
-  /// (draw mint tint) it sits upright — the overlay is only used to re-draw the
-  /// king above a tinted square.
-  final bool rotate;
-
-  const _FallenKingOverlay({
-    required this.left,
-    required this.top,
-    required this.squareSize,
-    required this.pieceImage,
-    required this.squareColor,
-    this.rotate = true,
-  });
-
-  @override
-  State<_FallenKingOverlay> createState() => _FallenKingOverlayState();
-}
-
-class _FallenKingOverlayState extends State<_FallenKingOverlay> {
-  bool _animate = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // Trigger animation after first frame
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        setState(() => _animate = true);
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Positioned(
-      left: widget.left,
-      top: widget.top,
-      child: IgnorePointer(
-        child: SizedBox(
-          width: widget.squareSize,
-          height: widget.squareSize,
-          child: Stack(
-            children: [
-              // Opaque background to hide the king piece underneath
-              ColoredBox(
-                color: widget.squareColor,
-                child: const SizedBox.expand(),
-              ),
-              Center(
-                child: widget.rotate
-                    // Animate rotation with motor's bouncy spring
-                    ? SingleMotionBuilder(
-                        motion: const CupertinoMotion.bouncy(),
-                        value: _animate
-                            ? -math.pi / 4
-                            : 0.0, // -45 degrees when animated
-                        builder: (context, rotation, child) {
-                          return Transform.rotate(
-                            angle: rotation,
-                            // Rotate around exact center - no offset needed
-                            alignment: Alignment.center,
-                            child: child,
-                          );
-                        },
-                        child: Image(
-                          image: widget.pieceImage,
-                          fit: BoxFit.contain,
-                        ),
-                      )
-                    // Upright (draw): just re-draw the king above the tint.
-                    : Image(image: widget.pieceImage, fit: BoxFit.contain),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// Animated peace icon overlay for draw games using motor springs
@@ -11784,6 +11596,25 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
 
   @override
   Widget build(BuildContext context) {
+    // Learn's "Show me" slides the notation over to the explorer, the way a
+    // left swipe does, on the game the reader is looking at.
+    ref.listen<BoardLearnExplorerOrder?>(boardLearnExplorerOrderProvider, (
+      previous,
+      next,
+    ) {
+      if (next == null ||
+          next.gameId != widget.gameId ||
+          !widget.isActivePage ||
+          !_pageController.hasClients ||
+          _currentPage == 1) {
+        return;
+      }
+      _pageController.animateToPage(
+        1,
+        duration: const Duration(milliseconds: 620),
+        curve: Curves.easeInOutCubic,
+      );
+    });
     if (widget.syncWithGamebaseToggle) {
       ref.listen<int>(boardExplorerToggleRequestProvider(widget.gameId), (
         previous,
@@ -12416,6 +12247,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     // board's own double-tap rules: the same sources, and never a game opened
     // from the user's own library database.
     final likeable =
+        _BoardLikeScope.watch(context) &&
         _isLikeableGameSource(widget.game.source) &&
         !_isOwnDatabaseBoardGame(ref, widget.game, widget.index);
     final footerActions = <Widget>[
@@ -12482,7 +12314,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           ),
         ),
       );
-      final notationContent = SingleChildScrollView(
+      final notationContent = NotationScrollView(
         controller: _scrollController,
         padding: EdgeInsets.only(bottom: _kNotationBottomSlack.h),
         child: Column(
@@ -12495,15 +12327,8 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           ],
         ),
       );
-      Widget content = Container(
+      Widget content = NotationPanelSurface(
         key: e2eKey(E2eIds.boardNotationRoot),
-        decoration: BoxDecoration(
-          color: context.colors.surfaceRecessed.withValues(alpha: 0.3),
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(12.sp),
-            topRight: Radius.circular(12.sp),
-          ),
-        ),
         child: notationContent,
       );
       return content;
@@ -12528,30 +12353,16 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
             ),
           ),
         );
-        final notationContent = SingleChildScrollView(
+        final notationContent = NotationScrollView(
           controller: _scrollController,
           padding: EdgeInsets.only(bottom: _kNotationBottomSlack.h),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                alignment: Alignment.centerLeft,
-                padding: EdgeInsets.fromLTRB(16.sp, 16.sp, 16.sp, 20.sp),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ExcludeSemantics(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: rows,
-                      ),
-                    ),
-                    if (!pinToby && !widget.tobyInEngineStrip) toby,
-                  ],
-                ),
+              NotationMovesBody(
+                rows: rows,
+                trailing: (!pinToby && !widget.tobyInEngineStrip) ? toby : null,
               ),
               if (footerActions.isNotEmpty)
                 NotationFooterActions(children: footerActions),
@@ -12559,15 +12370,8 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           ),
         );
 
-        return Container(
+        return NotationPanelSurface(
           key: e2eKey(E2eIds.boardNotationRoot),
-          decoration: BoxDecoration(
-            color: context.colors.surfaceRecessed.withValues(alpha: 0.3),
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(12.sp),
-              topRight: Radius.circular(12.sp),
-            ),
-          ),
           child: Column(
             children: [
               if (pinToby && !widget.tobyInEngineStrip) toby,
@@ -12799,242 +12603,20 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
             reportJudgedMove: reportJudgedThisMove,
           );
 
-    // A quality glyph that has a classification badge is drawn as that badge,
-    // exactly as a report verdict is — a hand-applied `!!` and an analysed one
-    // are the same claim about the move, so they must not read as two different
-    // things in the same list. The board has always resolved these NAGs to the
-    // SVG; the notation printed coloured text beside the SAN instead.
-    //
-    // `nags` is already ordered reader-first (mergeMoveNags drops the PGN's
-    // verdict when the reader applied their own), so this picks their glyph.
-    // `$5` (!?) and `$7` (□) have no badge and stay text — see
-    // [kQualityNagClassifications].
-    final badgedQualityNag = firstBadgedQualityNag(nags);
-    final qualityBadgeAnnotation = badgedQualityNag == null
-        ? null
-        : LichessMoveAnnotation(
-            type: annotationTypeForQualityNag(badgedQualityNag)!,
-            comment: '',
-            useClassificationIcon: true,
-          );
-
-    // Resolve the remaining NAGs into displays. Quality NAGs are highlighted on
-    // the move text itself; evaluation/observation NAGs render in their muted
-    // slate and never tint the SAN.
-    final displayNags = <NagDisplay>[];
-    NagDisplay? firstQualityNag;
-    final seen = <int>{};
-    for (final nag in nags) {
-      if (!seen.add(nag)) continue;
-      // Already spoken for by the badge — printing it again would put `!!`
-      // beside its own icon. ChessEver verdict codes are badge-only too.
-      if (nag == badgedQualityNag || !nagShownAsText(nag)) continue;
-      final d = getNagDisplay(nag);
-      if (d != null) {
-        displayNags.add(d);
-        if (d.isQuality) firstQualityNag ??= d;
-      }
-    }
-
-    // Only quality NAGs suppress inline Lichess classification symbols.
-    final annotation = qualityNagsSuppressLichess(nags) ? null : rawAnnotation;
-
-    // Report classification icons still show when the *PGN* baked quality NAGs
-    // into the move (broadcast games) — those author glyphs are stripped via
-    // mergeMoveNags once the report judged the move, and must not hide our
-    // badge. The reader's own Annotate quality NAG is different: it is
-    // explicit intent and must override the report badge so board + notation
-    // stay in step (board already prefers user quality NAGs).
-    final userNags = userNagsForMovePointer(
-      token.pointer,
-      widget.state.moveNags,
-    );
-    // The reader's glyph already resolved to a badge above, so the report badge
-    // steps aside for it rather than both being drawn.
-    final classificationAnnotation =
-        qualityBadgeAnnotation ??
-        resolveClassificationBadgeAnnotation(
-          rawAnnotation: rawAnnotation,
-          userNags: userNags,
-        );
-
-    final depth = token.depth;
-    final isMainline = token.node?.isMainline ?? (depth <= 0);
-    final ladder = _moveLadderForDepth(depth, isMainline: isMainline);
-    final baseColor = _resolveMoveColor(token, currentPly);
-    // Palette hues are tuned on black; on paper they resolve to the same hue
-    // darkened to AA (identity in dark).
-    final qualityColor = firstQualityNag == null
-        ? null
-        : nagInk(context, firstQualityNag);
-    final annotationColor = annotation == null
-        ? null
-        : moveAnnotationInk(context, annotation.type);
-    // Report classification color must tint the SAN even when author NAGs
-    // suppressed the inline-annotation path above.
-    final classificationColor = classificationAnnotation == null
-        ? null
-        : moveAnnotationInk(context, classificationAnnotation.type);
-    // Badge first: it is the verdict on the move, so it owns the SAN colour.
-    // A leftover text glyph ($5/$7) only tints when nothing badged it.
-    // The current move sits on its own plate. On paper that plate is a hair
-    // darker than the page, so coloured SAN is re-inked against it.
-    final isLight = context.isLightTheme;
-    final currentPlate = isLight
-        ? context.colors.textPrimary.withValues(alpha: 0.08)
-        : context.colors.textPrimaryMuted.withValues(alpha: 0.25);
-    final plateSolid = Color.alphaBlend(
-      currentPlate,
-      context.colors.background,
-    );
-    Color onPlate(Color ink) =>
-        isCurrent && isLight ? legibleHueInkOn(ink, plateSolid) : ink;
-    final color = onPlate(
-      classificationColor ?? qualityColor ?? annotationColor ?? baseColor,
-    );
-
-    final textStyle = AppTypography.textXsMedium.copyWith(
-      color: color,
-      fontSize: ladder.sanSize,
-      fontWeight: isCurrent ? FontWeight.w800 : ladder.sanWeight,
-      letterSpacing: ladder.sanLetterSpacing,
-      height: 1.2,
-    );
-    final numberStyle = AppTypography.textXsMedium.copyWith(
-      color: context.textInk(ladder.numberAlpha),
-      fontSize: ladder.numberSize,
-      fontWeight: FontWeight.w500,
-      fontFeatures: const [FontFeature.tabularFigures()],
-      letterSpacing: 0.0,
-      height: 1.2,
-    );
-
-    // Build move text spans - either with figurine pieces or plain text
-    final List<InlineSpan> moveSpans;
-    if (useFigurine && pieceAssets != null) {
-      moveSpans = buildFigurineSpans(
-        text: token.text,
-        pieceAssets: pieceAssets,
-        style: textStyle,
-        pieceSize: 14.sp, // Slightly larger than text for clarity
-        numberStyle: numberStyle,
-      );
-    } else {
-      // Derive move-number prefix directly from the formatted move text
-      final String fullText = token.text;
-      String prefix = '';
-      String body = fullText;
-
-      final prefixRegex = RegExp(r'^(\d+\.{1,3}\s+)(.*)$');
-      final match = prefixRegex.firstMatch(fullText);
-      if (match != null) {
-        prefix = match.group(1)!;
-        body = match.group(2)!;
-      }
-
-      moveSpans = [
-        if (prefix.isNotEmpty) TextSpan(text: prefix, style: numberStyle),
-        TextSpan(text: body, style: textStyle),
-      ];
-    }
-
-    // Determine annotation presentation: inline symbol or badge
-    final annotationPres = annotation != null
-        ? resolveAnnotationPresentation(annotation.type)
-        : null;
-
-    // Evaluative annotations: append colored symbol inline after the SAN text
-    if (annotationPres == AnnotationPresentation.inlineSymbol &&
-        annotation?.useClassificationIcon != true) {
-      moveSpans.add(
-        TextSpan(
-          text: annotation!.type.symbol,
-          style: textStyle.copyWith(
-            color: onPlate(moveAnnotationInk(context, annotation.type)),
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      );
-    } else if (annotation == null && displayNags.isNotEmpty) {
-      // Quality glyphs (!, ??, !?, ?!, ...) — bold, color-coded, hugged to SAN.
-      // Eval glyphs (±, ∞, ⩲, ⩱, +-, ...) — separated by a hair-space and
-      // rendered in muted slate so they don't compete with quality glyphs.
-      // Order: quality first, then evaluation, then observation.
-      final ordered = [...displayNags]
-        ..sort((a, b) {
-          int rank(NagDisplay d) => switch (d.category) {
-            NagCategory.quality => 0,
-            NagCategory.evaluation => 1,
-            NagCategory.observation => 2,
-          };
-          return rank(a).compareTo(rank(b));
-        });
-      for (final d in ordered) {
-        if (d.isQuality) {
-          moveSpans.add(
-            TextSpan(
-              text: d.symbol,
-              style: textStyle.copyWith(
-                color: onPlate(nagInk(context, d)),
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
-              ),
-            ),
-          );
-        } else {
-          moveSpans.add(
-            TextSpan(
-              text: ' ${d.symbol}',
-              style: textStyle.copyWith(
-                color: onPlate(nagInk(context, d)),
-                fontWeight: FontWeight.w500,
-                fontSize: ladder.sanSize - 0.5,
-                letterSpacing: 0.0,
-              ),
-            ),
-          );
-        }
-      }
-    }
-
-    // bookMove: keep the floating badge (no inline symbol available)
-    // The annotation SVGs paint their own coloured disc, so these render the
-    // asset at badge size with no container fill or padding — wrapping them in
-    // a tinted circle again would nest a second disc inside the first.
-    // The floating badge and the classification badge are two presentations of
-    // the SAME annotation, so a report verdict that presents as a badge (Book)
-    // must not be drawn twice — once floating and once inline. Mirrors the
-    // guard the inline-symbol branch above already applies.
-    final Widget? annotationBadge =
-        annotationPres == AnnotationPresentation.badgeOnly &&
-            annotation?.useClassificationIcon != true
-        ? SizedBox(
-            width: 14.sp,
-            height: 14.sp,
-            child: RepaintBoundary(
-              child: SvgPicture.asset(
-                annotation!.type.iconAssetPath,
-                fit: BoxFit.contain,
-              ),
-            ),
-          )
-        : null;
-    final Widget? classificationBadge = classificationAnnotation != null
-        ? Container(
-            width: 17.sp,
-            height: 17.sp,
-            margin: EdgeInsets.only(left: 4.sp),
-            child: RepaintBoundary(
-              child: SvgPicture.asset(
-                classificationAnnotation.type.iconAssetPath,
-                fit: BoxFit.contain,
-              ),
-            ),
-          )
-        : null;
-
-    return GestureDetector(
+    return NotationMoveChip(
       key: key,
+      token: token,
+      currentPly: currentPly,
+      isCurrent: isCurrent,
+      showUnseenDot: isTail && widget.state.hasUnseenMoves,
+      nags: nags,
+      // Report classification icons still show when the *PGN* baked quality
+      // NAGs into the move; the reader's own Annotate quality NAG overrides
+      // the report badge (the chip resolves both).
+      userNags: userNagsForMovePointer(token.pointer, widget.state.moveNags),
+      lichessAnnotation: rawAnnotation,
+      useFigurine: useFigurine,
+      pieceAssets: pieceAssets,
       onTap: () {
         final pointer = token.pointer;
         if (pointer == null) return;
@@ -13058,39 +12640,6 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           token.node?.isMainline ?? false,
         );
       },
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: 6.sp, vertical: 2.sp),
-            decoration: BoxDecoration(
-              color: isCurrent ? currentPlate : Colors.transparent,
-              borderRadius: BorderRadius.circular(4.sp),
-              border: Border.all(
-                color: isCurrent
-                    ? context.colors.textPrimary
-                    : Colors.transparent,
-                width: 0.7,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text.rich(TextSpan(children: moveSpans)),
-                if (classificationBadge != null) classificationBadge,
-              ],
-            ),
-          ),
-          if (isTail && widget.state.hasUnseenMoves)
-            Positioned(
-              top: -2.sp,
-              right: -2.sp,
-              child: _BlinkingRedDot(size: 6.sp),
-            ),
-          if (annotationBadge != null)
-            Positioned(top: -4.sp, right: 10.sp, child: annotationBadge),
-        ],
-      ),
     );
   }
 
@@ -13120,29 +12669,23 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     void flushRun() {
       if (currentRun.isEmpty) return;
       widgets.add(
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: 1.sp),
-          child: Wrap(
-            spacing: 4.sp,
-            runSpacing: 3.sp,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: currentRun
-                .map(
-                  (t) => _buildMoveChip(
-                    t,
-                    params,
-                    currentPly,
-                    currentPointerId,
-                    tailPointerId,
-                    lichessAnnotations,
-                    useFigurine: useFigurine,
-                    pieceAssets: pieceAssets,
-                    rawPgnMode: rawPgnMode,
-                    reportedMoveCount: reportedMoveCount,
-                  ),
-                )
-                .toList(),
-          ),
+        NotationMoveRun(
+          children: currentRun
+              .map(
+                (t) => _buildMoveChip(
+                  t,
+                  params,
+                  currentPly,
+                  currentPointerId,
+                  tailPointerId,
+                  lichessAnnotations,
+                  useFigurine: useFigurine,
+                  pieceAssets: pieceAssets,
+                  rawPgnMode: rawPgnMode,
+                  reportedMoveCount: reportedMoveCount,
+                ),
+              )
+              .toList(),
         ),
       );
       currentRun = <NotationDisplayToken>[];
@@ -13725,90 +13268,10 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     return _variationDepthPalette[paletteIndex];
   }
 
-  Color _resolveMoveColor(NotationDisplayToken token, int currentPly) {
-    final node = token.node;
-    if (node == null) {
-      return context.colors.textPrimary;
-    }
-
-    if (token.pointerId == null) {
-      return context.colors.textPrimary;
-    }
-
-    final isPast = currentPly >= 0 && node.ply <= currentPly;
-    if (node.isMainline || token.depth <= 0) {
-      return context.textInk(0.95);
-    }
-
-    // Variation moves: white with alpha that decays by depth — readable
-    // hierarchy without per-line tinting (the rail carries the depth color).
-    final alpha = switch (token.depth) {
-      1 => isPast ? 0.85 : 0.78,
-      2 => isPast ? 0.70 : 0.62,
-      _ => isPast ? 0.58 : 0.50,
-    };
-    return context.textInk(alpha);
-  }
-
-  /// Typography ladder per variation depth — the visual hierarchy that lets
-  /// the eye separate mainline from subline at a glance, in concert with the
-  /// guide-rail colors.
-  _MoveLadder _moveLadderForDepth(int depth, {required bool isMainline}) {
-    if (isMainline || depth <= 0) {
-      return _MoveLadder(
-        sanSize: 13.sp,
-        sanWeight: FontWeight.w700,
-        sanLetterSpacing: -0.1,
-        numberSize: 12.sp,
-        numberAlpha: 0.55,
-      );
-    }
-    if (depth == 1) {
-      return _MoveLadder(
-        sanSize: 12.5.sp,
-        sanWeight: FontWeight.w600,
-        sanLetterSpacing: -0.05,
-        numberSize: 11.5.sp,
-        numberAlpha: 0.45,
-      );
-    }
-    if (depth == 2) {
-      return _MoveLadder(
-        sanSize: 12.sp,
-        sanWeight: FontWeight.w500,
-        sanLetterSpacing: 0.0,
-        numberSize: 11.sp,
-        numberAlpha: 0.40,
-      );
-    }
-    return _MoveLadder(
-      sanSize: 11.5.sp,
-      sanWeight: FontWeight.w500,
-      sanLetterSpacing: 0.0,
-      numberSize: 10.5.sp,
-      numberAlpha: 0.35,
-    );
-  }
-
   LichessMoveAnnotation? _resolveLichessAnnotation(
     NotationDisplayToken token,
     Map<int, LichessMoveAnnotation> annotations,
-  ) {
-    final node = token.node;
-    if (node == null || !node.isMainline) return null;
-    final moveIndex = token.moveIndex;
-    if (moveIndex != null) {
-      final byMoveIndex = annotations[moveIndex];
-      if (byMoveIndex != null) return byMoveIndex;
-    }
-    // Fallback: mainline pointer head is the zero-based mainline index used by
-    // report attach maps (gameReportClassificationByMoveIndex).
-    final pointer = token.pointer;
-    if (pointer != null && pointer.length == 1) {
-      return annotations[pointer[0].toInt()];
-    }
-    return null;
-  }
+  ) => notationTokenLichessAnnotation(token, annotations);
 
   void _schedulePointerScroll(ChessMovePointer pointer, String? pointerId) {
     if (widget.index != widget.currentPageIndex) return;
@@ -14187,9 +13650,9 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         positionDraft != null &&
         ref.read(spaceShortcutExistsProvider(positionDraft.key));
 
-    final actions = <_NotationActionItem>[
+    final actions = <NotationActionItem>[
       if (!isMainlineMove)
-        _NotationActionItem(
+        NotationActionItem(
           icon: Icons.upgrade_rounded,
           label: 'Promote',
           color: context.colors.accentText,
@@ -14197,14 +13660,14 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
             await notifier.promoteBranchToMainVariant(List<Number>.of(pointer));
           },
         ),
-      _NotationActionItem(
+      NotationActionItem(
         icon: Icons.add_comment_outlined,
         label: 'Comment',
         color: context.colors.textPrimary,
         triggersCommentEditor: true,
         onSelected: (_) async {},
       ),
-      _NotationActionItem(
+      NotationActionItem(
         icon: Icons.label_important_outline_rounded,
         label: 'Annotate (!? ± ∞ =)',
         color: context.isLightTheme
@@ -14221,7 +13684,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         },
       ),
       if (positionDraft != null && positionInSpace)
-        _NotationActionItem(
+        NotationActionItem(
           icon: positionInSpace
               ? Icons.dashboard_customize
               : Icons.dashboard_customize_outlined,
@@ -14238,18 +13701,9 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
             );
           },
         ),
-      _NotationActionItem(
-        icon: Icons.delete_outline,
-        label: 'Delete',
-        color: context.colors.danger,
-        onSelected: (_) async {
-          await notifier.deleteContinuationFromPointer(
-            List<Number>.of(pointer),
-          );
-        },
-      ),
+      if (_notationDeleteAction(params, pointer) case final delete?) delete,
       // if (canModifyVariant)
-      //   _NotationActionItem(
+      //   NotationActionItem(
       //     icon: Icons.trending_up_rounded,
       //     label: 'Promote variant',
       //     color: kPrimaryColor,
@@ -14323,8 +13777,8 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       notifier: notifier,
       hostContext: hostContext,
     );
-    final actions = <_NotationActionItem>[
-      _NotationActionItem(
+    final actions = <NotationActionItem>[
+      NotationActionItem(
         icon: Icons.upgrade_rounded,
         label: 'Promote',
         color: context.colors.accentText,
@@ -14334,34 +13788,14 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           );
         },
       ),
-      _NotationActionItem(
+      NotationActionItem(
         icon: Icons.add_comment_outlined,
         label: 'Comment',
         color: context.colors.textPrimary,
         onSelected: (_) async {},
         triggersCommentEditor: true,
       ),
-      _NotationActionItem(
-        icon: Icons.delete_forever,
-        label: 'Delete',
-        color: context.colors.danger,
-        onSelected: (_) async {
-          final snapshot = notifier.navigatorStateSnapshot();
-          await notifier.deleteVariationAtPointer(List<Number>.of(headPointer));
-          if (!context.mounted) return;
-          final currentContext = context;
-          if (snapshot != null) {
-            _showUndoSnackBar(
-              currentContext,
-              params,
-              snapshot,
-              'Variation removed',
-            );
-          } else {
-            _showInfoSnack(currentContext, 'Variation removed');
-          }
-        },
-      ),
+      if (_notationDeleteAction(params, headPointer) case final delete?) delete,
     ];
 
     final hasExpandedOptions = actions.length > 3;
@@ -14461,23 +13895,60 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     );
   }
 
-  void _showUndoSnackBar(
-    BuildContext context,
+  NotationActionItem? _notationDeleteAction(
     ChessBoardProviderParams params,
-    ChessGameNavigatorState snapshot,
-    String message,
+    ChessMovePointer pointer,
   ) {
-    showAppSnack(
-      context,
-      message,
-      tone: AppSnackTone.danger,
-      actionLabel: 'Undo',
-      onAction: () {
-        ref
-            .read(chessBoardScreenProviderNew(params).notifier)
-            .restoreNavigatorState(snapshot);
+    final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
+    final snapshot = notifier.navigatorStateSnapshot();
+    if (snapshot == null) return null;
+    final target = ChessGameNavigatorState(
+      game: snapshot.game,
+      movePointer: List<Number>.unmodifiable(pointer),
+    );
+    final color = context.colors.danger;
+    NotationActionItem option(
+      NotationDeleteScope scope, IconData icon, String label, String message,
+    ) => NotationActionItem(
+      icon: icon,
+      label: label,
+      color: color,
+      enabled: scope.isAvailable(target),
+      showTrailing: false,
+      onSelected: (host) async {
+        final undo = await notifier.deleteNotationMoves(scope, target);
+        if (!host.mounted) return;
+        if (undo == null) {
+          _showInfoSnack(host, 'Moves changed. Open the menu again.');
+          return;
+        }
+        showAppSnack(host, message, tone: AppSnackTone.danger,
+          actionLabel: 'Undo', onAction: () => unawaited(undo()));
       },
     );
+    final children = [
+      option(
+        NotationDeleteScope.variation,
+        Icons.account_tree_outlined,
+        'Delete Variation',
+        'Variation removed',
+      ),
+      option(
+        NotationDeleteScope.remaining,
+        Icons.content_cut_rounded,
+        'Delete Remaining Moves',
+        'Remaining moves removed',
+      ),
+      option(
+        NotationDeleteScope.previous,
+        Icons.keyboard_tab_rounded,
+        'Delete Previous Moves',
+        'Previous moves removed',
+      ),
+    ];
+    if (!children.any((item) => item.enabled)) return null;
+    return NotationActionItem(icon: Icons.delete_outline, label: 'Delete',
+      color: color, onSelected: (_) {}, children: children);
   }
 
   void _showInfoSnack(BuildContext context, String message) {
@@ -14551,6 +14022,7 @@ class _PrincipalVariationList extends ConsumerStatefulWidget {
   final ChessBoardStateNew state;
   final GamesTourModel game;
   final bool both;
+  final bool showPrimaryLines;
   final bool showBothLines;
 
   const _PrincipalVariationList({
@@ -14559,6 +14031,7 @@ class _PrincipalVariationList extends ConsumerStatefulWidget {
     required this.state,
     required this.game,
     required this.both,
+    required this.showPrimaryLines,
     required this.showBothLines,
   });
 
@@ -14792,7 +14265,7 @@ class _PrincipalVariationListState
 
   @override
   Widget build(BuildContext context) {
-    final engineSettings = ref.watch(engineSettingsProviderNew).valueOrNull;
+    final engineSettings = ref.watch(boardEngineSettingsProvider).valueOrNull;
     final tobySelected = !widget.both && ref.watch(boardUsesTobyProvider);
     final realTobyLines = tobySelected && _hasTobyStrip(widget.state);
     final stockfishFallback = !widget.state.isEvaluating &&
@@ -14800,6 +14273,11 @@ class _PrincipalVariationListState
         widget.state.principalVariations.any((line) => line.evalLabel == null);
     final useTobyTable = realTobyLines || (!stockfishFallback &&
         widget.game.source == GameSource.supabase && _showPhoneTobyStrip(widget.state, tobySelected));
+    if (!widget.showPrimaryLines) {
+      return widget.showBothLines
+          ? _buildStackedToby(context, ref, engineSettings)
+          : const SizedBox.shrink();
+    }
     final body = _buildEngineLines(
       context,
       engineSettings: engineSettings,
@@ -14847,7 +14325,7 @@ class _PrincipalVariationListState
   Widget _buildStackedToby(BuildContext context, WidgetRef ref, EngineSettings? settings) {
     final state = widget.state;
     final position = state.analysisState.position;
-    final count = settings?.multiPvForLichess() ?? 3;
+    final count = settings?.tobyLineCount ?? 3;
     final params = ChessBoardProviderParams(game: widget.game, index: widget.index);
     final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
     final query = _stackedTobyQuery(ref, state, params);
@@ -14865,7 +14343,7 @@ class _PrincipalVariationListState
       if (current == null || current.isPvPreviewActive || current.isThreatsMode ||
           current.analysisState.position.fen != position.fen ||
           !ref.read(tobyReaderHasPremiumProvider) || widget.game.source != GameSource.supabase ||
-          !(ref.read(engineSettingsProviderNew).valueOrNull?.wantsBothEngines ?? false)) {
+          !(ref.read(boardEngineSettingsProvider).valueOrNull?.wantsBothEngines ?? false)) {
         return null;
       }
       final move = position.parseSan(token.san) ?? Move.parse(token.uci);
@@ -14925,14 +14403,15 @@ class _PrincipalVariationListState
     );
 
     if (useTobyTable) {
+      final tobyCount = engineSettings?.tobyLineCount ?? 3;
       final lines = realTobyLines
-          ? widget.state.principalVariations.take(multiPV).toList()
+          ? widget.state.principalVariations.take(tobyCount).toList()
           : const <AnalysisLine>[];
       return Padding(
         padding: EdgeInsets.fromLTRB(12.sp, 0, 12.sp, 4.h),
         child: TobyPredictsLine(
           compactEngineStrip: true,
-          engineRowCount: multiPV,
+          engineRowCount: tobyCount,
           waiting: widget.state.isEvaluating,
           note: lines.isNotEmpty
               ? null
@@ -15019,7 +14498,7 @@ class _PrincipalVariationListState
     final pageCount = hasLockedPv ? 1 : basePageCount;
 
     List<InlineSpan> buildPreviewCardSpans(
-      List<_PvToken> tokens,
+      List<EnginePvToken> tokens,
       Color variantColor,
     ) {
       final spans = <InlineSpan>[];
@@ -15291,7 +14770,7 @@ class _PrincipalVariationListState
         },
         onLongPress: () {
           HapticFeedback.mediumImpact();
-          _PvToken? focusToken;
+          EnginePvToken? focusToken;
           for (final token in pvTokens.reversed) {
             if (token.moveIndex != null) {
               focusToken = token;
@@ -15403,7 +14882,6 @@ class _PrincipalVariationListState
                               notifier: notifier,
                               line: line,
                               variantIndex: variantIndex,
-                              variantColor: activeVariantColor,
                               previewMoveIndex: isPreviewingThisVariant
                                   ? widget.state.pvPreviewMoveIndex
                                   : null,
@@ -15725,129 +15203,47 @@ class _PrincipalVariationListState
     );
   }
 
-  List<_PvToken> _buildPvTokens(List<String> formattedMoves) {
-    final tokens = <_PvToken>[];
-    var moveCursor = -1;
-    for (final entry in formattedMoves) {
-      if (entry.trim().isEmpty) continue;
-      final trimmed = entry.trim();
-      // Check if this is a move number (white or black)
-      // White: "1.", "2.", etc. (number followed by single period)
-      // Black: "1...", "2...", etc. (number followed by three periods)
-      final isNumber = RegExp(r'^\d+\.\.?\.?$').hasMatch(trimmed);
-      if (isNumber) {
-        tokens.add(_PvToken(text: entry));
-      } else {
-        moveCursor++;
-        tokens.add(_PvToken(text: entry, moveIndex: moveCursor));
-      }
-    }
-    return tokens;
-  }
+  List<EnginePvToken> _buildPvTokens(List<String> formattedMoves) =>
+      enginePvTokens(formattedMoves);
 
   List<InlineSpan> _buildPvSpans({
-    required List<_PvToken> tokens,
+    required List<EnginePvToken> tokens,
     required ChessBoardScreenNotifierNew notifier,
     required AnalysisLine line,
     required int variantIndex,
-    required Color variantColor,
     int? previewMoveIndex,
     bool useFigurine = true,
     PieceAssets? pieceAssets,
     GlobalKey? selectedMoveKey,
   }) {
-    final spans = <InlineSpan>[];
-    // Use consistent styling for all text in PV notation
-    final baseStyle = AppTypography.textXsMedium.copyWith(
-      color: context.colors.textPrimary.withValues(alpha: 0.95),
-      fontWeight: FontWeight.w600,
+    return buildEnginePvMoveSpans(
+      context,
+      tokens: tokens,
+      previewMoveIndex: previewMoveIndex,
+      useFigurine: useFigurine,
+      pieceAssets: pieceAssets,
+      selectedMoveKey: selectedMoveKey,
+      onTapMove: (token) {
+        HapticFeedback.lightImpact();
+        // Single tap: Enter preview mode and navigate to the tapped move
+        if (_videoDisablesPreview) return;
+        notifier.previewPrincipalVariationMoveAt(
+          line,
+          variantIndex,
+          token.moveIndex ?? 0,
+        );
+      },
+      onLongPressMove: (token) {
+        HapticFeedback.mediumImpact();
+        _showPvMoveActionSheet(
+          context,
+          token.text,
+          line,
+          token.moveIndex!,
+          notifier,
+        );
+      },
     );
-
-    for (final token in tokens) {
-      final isMove = token.moveIndex != null;
-      final isSelectedMove = isMove && token.moveIndex == previewMoveIndex;
-
-      if (!isMove) {
-        spans.add(
-          TextSpan(
-            text: '${token.text} ',
-            style: baseStyle, // Same style as moves
-          ),
-        );
-        continue;
-      }
-
-      // Highlight the WHOLE move token (piece figurine + square, e.g. "Rh7")
-      // when selected — not just the destination square.
-      final moveStyle = isSelectedMove
-          ? baseStyle.copyWith(color: context.colors.textPrimary)
-          : baseStyle;
-
-      // Build move content - either with figurine pieces or plain text
-      Widget inner;
-      if (useFigurine && pieceAssets != null) {
-        final figurineSpans = buildFigurineSpans(
-          text: token.text,
-          pieceAssets: pieceAssets,
-          style: moveStyle,
-          pieceSize: 12.sp,
-        );
-        inner = Text.rich(TextSpan(children: figurineSpans));
-      } else {
-        inner = Text(token.text, style: moveStyle);
-      }
-
-      final Widget moveContent = isSelectedMove
-          ? Container(
-              padding: EdgeInsets.symmetric(horizontal: 3.sp, vertical: 1.sp),
-              decoration: BoxDecoration(
-                color: kPrimaryColor.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(3.sp),
-              ),
-              child: inner,
-            )
-          : inner;
-
-      // Use WidgetSpan with GestureDetector to handle tap and long press.
-      // A trailing gap separates moves without becoming part of the highlight.
-      final Widget spanChild = Padding(
-        padding: EdgeInsets.only(right: 4.sp),
-        child: GestureDetector(
-          onTap: () {
-            HapticFeedback.lightImpact();
-            // Single tap: Enter preview mode and navigate to the tapped move
-            if (_videoDisablesPreview) return;
-            notifier.previewPrincipalVariationMoveAt(
-              line,
-              variantIndex,
-              token.moveIndex ?? 0,
-            );
-          },
-          onLongPress: () {
-            HapticFeedback.mediumImpact();
-            _showPvMoveActionSheet(
-              context,
-              token.text,
-              line,
-              token.moveIndex!,
-              notifier,
-            );
-          },
-          child: Material(color: Colors.transparent, child: moveContent),
-        ),
-      );
-
-      spans.add(
-        WidgetSpan(
-          alignment: PlaceholderAlignment.middle,
-          // Tag the highlighted move so the list row can auto-scroll to it.
-          child: (isSelectedMove && selectedMoveKey != null)
-              ? KeyedSubtree(key: selectedMoveKey, child: spanChild)
-              : spanChild,
-        ),
-      );
-    }
-    return spans;
   }
 
   List<String> _formatPv(
@@ -15875,8 +15271,8 @@ class _PrincipalVariationListState
   ) async {
     final hostContext = context;
     final isThreatsMode = widget.state.isThreatsMode;
-    final actions = <_NotationActionItem>[
-      _NotationActionItem(
+    final actions = <NotationActionItem>[
+      NotationActionItem(
         icon: Icons.playlist_add_check_circle_rounded,
         label: 'Insert entire line',
         color: context.colors.accentText,
@@ -15885,7 +15281,7 @@ class _PrincipalVariationListState
           notifier.insertPvMoves(line);
         },
       ),
-      _NotationActionItem(
+      NotationActionItem(
         icon: isThreatsMode ? Icons.gps_off : Icons.gps_fixed,
         label: isThreatsMode ? 'Hide Threats' : 'Show Threats',
         color: context.isLightTheme ? context.colors.danger : Colors.red,
@@ -15893,7 +15289,7 @@ class _PrincipalVariationListState
           notifier.toggleThreatsMode();
         },
       ),
-      _NotationActionItem(
+      NotationActionItem(
         icon: Icons.block,
         label: 'Add null move after',
         color: context.colors.accentText,
@@ -15975,7 +15371,6 @@ class _PrincipalVariationListState
         notifier: notifier,
         line: line,
         variantIndex: variantIndex,
-        variantColor: variantColor,
         previewMoveIndex: isPreviewingThisVariant
             ? widget.state.pvPreviewMoveIndex
             : null,
@@ -15986,7 +15381,7 @@ class _PrincipalVariationListState
         selectedMoveKey: isPreviewingThisVariant ? _listCursorKey : null,
       );
 
-      _PvToken? focusToken;
+      EnginePvToken? focusToken;
       for (final token in pvTokens.reversed) {
         if (token.moveIndex != null) {
           focusToken = token;
@@ -16135,107 +15530,7 @@ class _PrincipalVariationListState
     return pos?.fen ?? state.game.fen ?? '';
   }
 
-  String _formatEvalLabel(AnalysisLine line) {
-    final label = line.evalLabel;
-    if (label != null) return label;
-    if (line.isMate) {
-      final mate = line.mate ?? 0;
-      final absMate = mate.abs();
-      final prefix = mate >= 0 ? '#+' : '#-';
-      return '$prefix$absMate';
-    }
-
-    final eval = line.evaluation;
-    if (eval == null) {
-      return '--';
-    }
-
-    final formatted = eval.abs().toStringAsFixed(1);
-    return eval >= 0 ? '+$formatted' : '-$formatted';
-  }
-}
-
-class _PvToken {
-  final String text;
-  final int? moveIndex;
-
-  const _PvToken({required this.text, this.moveIndex});
-}
-
-/// Blinking red dot indicator widget to show unseen moves
-class _BlinkingRedDot extends StatefulWidget {
-  final double size;
-
-  const _BlinkingRedDot({this.size = 8.0});
-
-  @override
-  State<_BlinkingRedDot> createState() => _BlinkingRedDotState();
-}
-
-class _BlinkingRedDotState extends State<_BlinkingRedDot>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 800),
-      vsync: this,
-    );
-    _animation = Tween<double>(
-      begin: 0.3,
-      end: 1.0,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Reduced motion keeps the dot steady.
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _controller.value = 1;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // The blink is a layer opacity: no frame of it rebuilds, lays out or
-    // repaints anything. Rebuilt on every frame, the dot scheduled the page's
-    // LayoutBuilder layout and repainted the page and the whole notation
-    // (about 1,160 paints a frame) for as long as moves were unseen.
-    return RepaintBoundary(
-      child: FadeTransition(
-        opacity: _animation,
-        child: Container(
-          width: widget.size,
-          height: widget.size,
-          decoration: BoxDecoration(
-            color: context.isLightTheme ? context.colors.danger : Colors.red,
-            shape: BoxShape.circle,
-            boxShadow: context.isLightTheme
-                ? null
-                : [
-                    BoxShadow(
-                      color: Colors.red.withValues(alpha: 0.5),
-                      blurRadius: 4,
-                      spreadRadius: 1,
-                    ),
-                  ],
-          ),
-        ),
-      ),
-    );
-  }
+  String _formatEvalLabel(AnalysisLine line) => enginePvEvalLabel(line);
 }
 
 const double _mainlineActionSheetInitialFraction = 0.45;
@@ -16248,27 +15543,11 @@ class _TimeControlSnapshot {
   const _TimeControlSnapshot({required this.base, required this.increment});
 }
 
-class _NotationActionItem {
-  final IconData icon;
-  final String label;
-  final Color color;
-  final FutureOr<void> Function(BuildContext hostContext) onSelected;
-  final bool triggersCommentEditor;
-
-  const _NotationActionItem({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onSelected,
-    this.triggersCommentEditor = false,
-  });
-}
-
 Future<void> _showNotationActionSheet({
   required BuildContext context,
   required String title,
   String? subtitle,
-  required List<_NotationActionItem> actions,
+  required List<NotationActionItem> actions,
   _VariationCommentSheetConfig? commentConfig,
   String? timeSpentLabel,
   double initialSheetFraction = _mainlineActionSheetInitialFraction,
@@ -16324,7 +15603,7 @@ class _VariationCommentSheetConfig {
 class _NotationActionSheet extends ConsumerWidget {
   final String title;
   final String? subtitle;
-  final List<_NotationActionItem> actions;
+  final List<NotationActionItem> actions;
   final BuildContext hostContext;
   final _VariationCommentSheetConfig? commentConfig;
   final String? timeSpentLabel;
@@ -16396,7 +15675,7 @@ class _NotationActionSheet extends ConsumerWidget {
 class _NotationActionListPage extends ConsumerWidget {
   final String title;
   final String? subtitle;
-  final List<_NotationActionItem> actions;
+  final List<NotationActionItem> actions;
   final _VariationCommentSheetConfig? commentConfig;
   final BuildContext hostContext;
   final String? timeSpentLabel;
@@ -16414,9 +15693,29 @@ class _NotationActionListPage extends ConsumerWidget {
 
   Future<void> _handleActionTap(
     BuildContext context,
-    _NotationActionItem action,
+    NotationActionItem action,
   ) async {
+    if (!action.enabled) return;
     HapticFeedback.selectionClick();
+
+    if (action.children.isNotEmpty) {
+      const offset = RelativeSheetOffset(1.0);
+      await Navigator.of(context).push(
+        SpringPagedSheetRoute(
+          scrollConfiguration: const SheetScrollConfiguration(),
+          dragConfiguration: ChessSheetConfigs.actionMenu,
+          initialOffset: offset,
+          snapGrid: SheetSnapGrid.single(snap: offset),
+          builder: (pageContext) => NotationActionListPage(
+            title: 'Delete moves',
+            actions: action.children,
+            onBack: () => Navigator.of(pageContext).pop(),
+            onActionTap: _handleActionTap,
+          ),
+        ),
+      );
+      return;
+    }
 
     if (action.triggersCommentEditor && commentConfig != null) {
       // Under the board's lower player row when it has been measured, so the
@@ -16451,214 +15750,12 @@ class _NotationActionListPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final viewInsets = MediaQuery.viewInsetsOf(context);
-    final safeBottom = MediaQuery.viewPaddingOf(context).bottom;
-
-    // When keyboard is visible, add its height to bottom padding so sheet rides with keyboard
-    final bottomPadding = viewInsets.bottom > 0
-        ? viewInsets.bottom + 12.sp
-        : math.max(20.sp, safeBottom + 8.sp);
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20.sp, 12.sp, 20.sp, bottomPadding),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(height: 4.h),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppTypography.textLgBold.copyWith(
-                        color: context.colors.textPrimary,
-                        letterSpacing: 0.25,
-                      ),
-                    ),
-                    if (subtitle != null) ...[
-                      SizedBox(height: 4.h),
-                      Text(
-                        subtitle!,
-                        style: AppTypography.textSmRegular.copyWith(
-                          color: context.colors.textPrimaryMuted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (timeSpentLabel != null) ...[
-                SizedBox(width: 12.w),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Time spent',
-                      style: AppTypography.textXsMedium.copyWith(
-                        color: context.colors.textPrimaryMuted,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                    SizedBox(height: 4.h),
-                    Text(
-                      timeSpentLabel!,
-                      style: AppTypography.textSmMedium.copyWith(
-                        color: context.colors.textPrimary,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-          if (actions.isNotEmpty) ...[
-            SizedBox(height: 12.h),
-            for (var i = 0; i < actions.length; i++) ...[
-              _NotationActionTile(
-                action: actions[i],
-                onTap: () => _handleActionTap(context, actions[i]),
-              ),
-              if (i != actions.length - 1) SizedBox(height: 8.h),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _NotationActionTile extends StatefulWidget {
-  final _NotationActionItem action;
-  final VoidCallback onTap;
-
-  const _NotationActionTile({required this.action, required this.onTap});
-
-  @override
-  State<_NotationActionTile> createState() => _NotationActionTileState();
-}
-
-class _NotationActionTileState extends State<_NotationActionTile>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _scaleAnimation;
-  late final Animation<double> _glowAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 150),
-      vsync: this,
-    );
-
-    // Use spring curve for natural bouncy feel
-    _scaleAnimation = Tween<double>(begin: 1.0, end: 0.96).animate(
-      CurvedAnimation(parent: _controller, curve: ChessSheetCurves.bouncy),
-    );
-
-    _glowAnimation = Tween<double>(
-      begin: 0.02,
-      end: 0.08,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut));
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _onTapDown(TapDownDetails details) {
-    _controller.forward();
-  }
-
-  void _onTapUp(TapUpDetails details) {
-    _controller.reverse();
-  }
-
-  void _onTapCancel() {
-    _controller.reverse();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return Transform.scale(
-          scale: _scaleAnimation.value,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14.sp),
-              onTapDown: _onTapDown,
-              onTapUp: _onTapUp,
-              onTapCancel: _onTapCancel,
-              onTap: widget.onTap,
-              splashColor: widget.action.color.withValues(alpha: 0.1),
-              highlightColor: widget.action.color.withValues(alpha: 0.05),
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: 12.sp,
-                  vertical: 14.sp,
-                ),
-                decoration: BoxDecoration(
-                  color: context.colors.textPrimary.withValues(
-                    alpha: _glowAnimation.value,
-                  ),
-                  borderRadius: BorderRadius.circular(14.sp),
-                  border: Border.all(
-                    color: context.colors.textPrimary.withValues(
-                      alpha: 0.05 + (_controller.value * 0.05),
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: widget.action.color.withValues(
-                          alpha: 0.15 + (_controller.value * 0.05),
-                        ),
-                        borderRadius: BorderRadius.circular(10.sp),
-                      ),
-                      padding: EdgeInsets.all(8.sp),
-                      child: Icon(
-                        widget.action.icon,
-                        color: widget.action.color,
-                        size: 18.ic,
-                      ),
-                    ),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: Text(
-                        widget.action.label,
-                        style: AppTypography.textMdMedium.copyWith(
-                          color: context.colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      widget.action.triggersCommentEditor
-                          ? Icons.drive_file_rename_outline
-                          : Icons.arrow_forward_ios_rounded,
-                      color: context.textInk(0.35),
-                      size: 14.ic,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+    return NotationActionListPage(
+      title: title,
+      subtitle: subtitle,
+      actions: actions,
+      timeSpentLabel: timeSpentLabel,
+      onActionTap: _handleActionTap,
     );
   }
 }

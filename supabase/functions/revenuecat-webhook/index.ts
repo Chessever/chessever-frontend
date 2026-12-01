@@ -8,6 +8,11 @@ import {
   affectedAccounts,
   syncSubscriptionEvent,
 } from "./subscription-sync.ts";
+import {
+  collectionWebhookDeps,
+  handleCollectionEvent,
+  isCollectionEvent,
+} from "./collection-purchases.ts";
 
 console.log("RevenueCat Webhook Function Started!");
 
@@ -231,6 +236,19 @@ Deno.serve(async (req) => {
     console.log(
       `Event: ${eventType} env=${event.environment} user=${appUserId} store=${event.store} period=${periodType}`,
     );
+
+    // Paid collections (product ids on the col_ ladder) are consumables with
+    // no entitlement: record them in the collection ledger and stop. They
+    // never sync subscriptions and never earn affiliate commission. The
+    // branch sets analyticsEvent itself so the finally records it once.
+    if (isCollectionEvent(event)) {
+      const outcome = await handleCollectionEvent(
+        event,
+        collectionWebhookDeps(supabase),
+      );
+      analyticsEvent = outcome.analyticsEvent;
+      return Response.json(outcome.body, { status: outcome.status });
+    }
 
     // Transfers have no app_user_id or product_id. The shared reconciler reads
     // current receipts for both accounts; stale deliveries cannot restore an

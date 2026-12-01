@@ -14,7 +14,7 @@ import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_s
 import 'package:chessever2/screens/chessboard/widgets/toby_live_prediction.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:chessground/chessground.dart'
-    show Chessboard, ChessgroundImages;
+    show Arrow, Chessboard, ChessgroundImages;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +29,7 @@ const _captureKey = ValueKey('toby_compact_capture');
 const _capturePath = String.fromEnvironment('TOBY_BOARD_CAPTURE');
 const _badgeCapturePath = String.fromEnvironment('TOBY_BADGE_CAPTURE');
 const _bothBarsCapturePath = String.fromEnvironment('TOBY_BOTH_BARS_CAPTURE');
+const _bothSettingsCapture = String.fromEnvironment('TOBY_BOTH_SETTINGS_CAPTURE');
 
 class _FixtureReading extends TobyReadingNotifier {
   _FixtureReading(this.reading);
@@ -107,7 +108,8 @@ void main() {
 
     if (_capturePath.isNotEmpty ||
         _badgeCapturePath.isNotEmpty ||
-        _bothBarsCapturePath.isNotEmpty) {
+        _bothBarsCapturePath.isNotEmpty ||
+        _bothSettingsCapture.isNotEmpty) {
       Future<void> family(String name, Iterable<String> paths) async {
         final loader = FontLoader(name);
         for (final path in paths) {
@@ -665,6 +667,76 @@ void main() {
     }
   });
 
+  for (final (name, paid, otherAccess, legacyIndex, both, sfRows) in [
+    ('paid Premium on old defaults', true, false, 2, true, 2),
+    ('free on old defaults', false, false, 2, false, 2),
+    ('rewarded access alone on old defaults', false, true, 2, false, 2),
+    ('paid Premium with a custom Stockfish count', true, false, 3, false, 4),
+  ]) {
+    testWidgets('Board defaults: $name', (tester) async {
+      final board = await pumpEngineBoard(
+        tester,
+        const Size(411, 914),
+        premium: paid || otherAccess,
+        source: EngineSource.stockfish,
+        lineIndex: legacyIndex,
+        extraOverrides: [
+          subscriptionProvider.overrideWith((ref) => _BoardSubscription(paid)),
+        ],
+      );
+      try {
+        final toby = find.byKey(const ValueKey('board-stacked-toby-lines'));
+        final tobyBar = find.byKey(const ValueKey('board-toby-secondary-gauge'));
+        expect(tobyBar, both ? findsOneWidget : findsNothing);
+        expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsOneWidget);
+        if (both) {
+          expect(tester.widget<TobyPredictsLine>(toby).tokens, hasLength(3));
+        } else {
+          expect(toby, findsNothing);
+        }
+        await openEngineSettings(tester);
+        final sfCount = find.descendant(
+          of: both ? find.byKey(const ValueKey('both-sf-lines')) : find.ancestor(
+            of: find.text('Number of Lines'),
+            matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_SettingsControl'),
+          ),
+          matching: find.byType(Slider),
+        );
+        expect(tester.widget<Slider>(sfCount).value, both ? sfRows : sfRows - 1);
+        await closeEngineSettings(tester);
+      } finally {
+        await board.dispose();
+      }
+    });
+  }
+
+  testWidgets('changing a bar keeps the rest of the Premium default setup', (
+    tester,
+  ) async {
+    final board = await pumpEngineBoard(
+      tester,
+      const Size(411, 914),
+      source: EngineSource.stockfish,
+      extraOverrides: [
+        subscriptionProvider.overrideWith((ref) => _BoardSubscription(true)),
+      ],
+    );
+    try {
+      await openEngineSettings(tester);
+      await tester.tap(find.byKey(const ValueKey('evaluation-bar-board-switch')));
+      await closeEngineSettings(tester);
+      expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsNothing);
+      expect(find.byKey(const ValueKey('board-toby-secondary-gauge')), findsOneWidget);
+      final settings = board.container.read(boardEngineSettingsProvider).requireValue;
+      expect(settings.boardEngineSetupCustomized, isTrue);
+      expect(settings.wantsBothEngines, isTrue);
+      expect(settings.multiPvForStockfish(), 2);
+      expect(settings.tobyLineCount, 3);
+    } finally {
+      await board.dispose();
+    }
+  });
+
   testWidgets('Both puts Stockfish above Toby and keeps one board gauge', (
     tester,
   ) async {
@@ -780,7 +852,12 @@ void main() {
 
         await powerCycle(lines: true, bars: true);
         await openEngineSettings(tester);
-        await tester.tap(find.text('Off'));
+        void count(String key, int value) => tester.widget<Slider>(
+          find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Slider)),
+        ).onChanged!(value.toDouble());
+        count('both-sf-lines', 0);
+        await tester.pump();
+        count('toby-line-count', 0);
         await closeEngineSettings(tester);
         await powerCycle(lines: false, bars: true);
 
@@ -790,14 +867,65 @@ void main() {
         await tester.pump();
         await openEngineSettings(tester);
         await tester.tap(boardBarSwitch);
+        await tester.pumpAndSettle();
+        await _captureBoard(tester, _bothSettingsCapture);
         await closeEngineSettings(tester);
-        await powerCycle(lines: true, bars: false);
+        expect(left, findsNothing);
+        expect(right, findsOneWidget);
+        expect(find.byKey(e2eKey(E2eIds.boardPvList)), findsOneWidget);
+        expect(find.byKey(const ValueKey('board-stacked-toby-lines')), findsNothing);
+        expect(tester.getSize(right).width, greaterThan(0));
+        expect(tester.getRect(right).left,
+          greaterThanOrEqualTo(tester.getRect(find.byType(Chessboard).first).right));
+        await tapEngine(tester);
+        expect(right, findsNothing);
+        await tapEngine(tester);
+        expect(left, findsNothing);
+        expect(right, findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
         await board.dispose();
       }
     },
   );
+
+  testWidgets('Both changes Toby rows and automatic arrows independently', (tester) async {
+    final board = await pumpEngineBoard(tester, const Size(411, 914), both: true);
+    final toby = find.byKey(const ValueKey('board-stacked-toby-lines'));
+    final primary = find.byKey(const ValueKey('board-stacked-stockfish-lines'));
+    Finder slider(String key) => find.descendant(
+      of: find.byKey(ValueKey(key)), matching: find.byType(Slider));
+    Iterable<Arrow> arrows() => tester.widget<Chessboard>(find.byType(Chessboard).first)
+      .shapes.whereType<Arrow>();
+    try {
+      final previous = arrows().toSet();
+      await openEngineSettings(tester);
+      tester.widget<Slider>(slider('both-sf-lines')).onChanged!(5);
+      await tester.pump();
+      expect(tester.widget<Slider>(slider('toby-line-count')).value, 3);
+      tester.widget<Slider>(slider('toby-line-count')).onChanged!(1);
+      await tester.pump();
+      expect(tester.widget<Slider>(slider('both-sf-lines')).value, 5);
+      final tobyArrows = find.byKey(const ValueKey('both-arrows-toby'));
+      await tester.ensureVisible(tobyArrows);
+      await tester.tap(tobyArrows);
+      await closeEngineSettings(tester);
+      expect(tester.widget<TobyPredictsLine>(toby).tokens, hasLength(1));
+      expect(primary, findsOneWidget);
+      expect(arrows().toSet(), isNot(equals(previous)));
+      expect(arrows(), hasLength(3));
+      await openEngineSettings(tester);
+      final off = find.byKey(const ValueKey('both-arrows-off'));
+      await tester.ensureVisible(off);
+      await tester.tap(off);
+      await closeEngineSettings(tester);
+      expect(arrows(), isEmpty);
+      expect(toby, findsOneWidget);
+      expect(primary, findsOneWidget);
+    } finally {
+      await board.dispose();
+    }
+  });
 
   testWidgets('Both stays enabled and scrolls five lines on a short phone', (
     tester,

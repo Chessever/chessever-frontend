@@ -20,6 +20,7 @@ import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/classification_fx/move_class.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_footer_actions.dart';
 import 'package:chessever2/screens/feed/audio/feed_sfx.dart';
 import 'package:chessever2/screens/feed/feed_screen.dart';
 import 'package:chessever2/screens/feed/models/feed_models.dart';
@@ -204,7 +205,14 @@ void main() {
       await _watch(
         tester,
         game: _model('a-${source.name}', source: source, pgn: finished),
-        want: const _Expect(plies: 7, like: true, save: true),
+        want: const _Expect(
+          plies: 7,
+          like: true,
+          save: true,
+          saveButton: true,
+          copyPgn: true,
+          notationLike: true,
+        ),
       );
     });
   }
@@ -267,7 +275,126 @@ void main() {
       tester,
       game: _model('coll_1', source: GameSource.boardEditor, pgn: finished),
       allowGameExport: false,
-      want: const _Expect(plies: 7, like: false, save: false),
+      want: const _Expect(
+        plies: 7,
+        like: false,
+        save: false,
+        saveButton: false,
+        copyPgn: false,
+      ),
+    );
+  });
+
+  // Copy and save rules (Trello #1457): a collection's board offers what
+  // the server's canCopy and canSave allow, each on its own.
+  testWidgets('a board with no rules offers Save and Copy PGN as before', (
+    tester,
+  ) async {
+    await _watch(
+      tester,
+      game: _model('free_1', source: GameSource.boardEditor, pgn: finished),
+      want: const _Expect(
+        plies: 7,
+        like: false,
+        save: true,
+        saveButton: true,
+        copyPgn: true,
+      ),
+    );
+  });
+
+  testWidgets('a collection that allows copy only: Copy PGN, no Save', (
+    tester,
+  ) async {
+    await _watch(
+      tester,
+      game: _model('coll_2', source: GameSource.boardEditor, pgn: finished),
+      allowGameExport: false,
+      allowGameCopy: true,
+      allowGameSave: false,
+      want: const _Expect(
+        plies: 7,
+        like: false,
+        save: false,
+        saveButton: false,
+        copyPgn: true,
+      ),
+    );
+  });
+
+  testWidgets('a collection that allows save only: Save, no Copy PGN', (
+    tester,
+  ) async {
+    await _watch(
+      tester,
+      game: _model('coll_3', source: GameSource.boardEditor, pgn: finished),
+      allowGameExport: false,
+      allowGameCopy: false,
+      allowGameSave: true,
+      want: const _Expect(
+        plies: 7,
+        like: false,
+        save: true,
+        saveButton: true,
+        copyPgn: false,
+      ),
+    );
+  });
+
+  testWidgets('a collection that allows both: Save and Copy PGN', (
+    tester,
+  ) async {
+    await _watch(
+      tester,
+      game: _model('coll_4', source: GameSource.boardEditor, pgn: finished),
+      allowGameExport: false,
+      allowGameCopy: true,
+      allowGameSave: true,
+      want: const _Expect(
+        plies: 7,
+        like: false,
+        save: true,
+        saveButton: true,
+        copyPgn: true,
+      ),
+    );
+  });
+
+  // A broadcast story opens with allowGameExport: false and no rules. Its
+  // likes were never tied to export, so they stay; Save and Copy PGN stay
+  // off, as before.
+  testWidgets('allowGameExport: false alone keeps the Like of a likeable '
+      'game', (tester) async {
+    await _watch(
+      tester,
+      game: _model('a10', source: GameSource.gamebase, pgn: finished),
+      allowGameExport: false,
+      want: const _Expect(
+        plies: 7,
+        like: true,
+        save: false,
+        saveButton: false,
+        copyPgn: false,
+        notationLike: true,
+      ),
+    );
+  });
+
+  testWidgets('save off takes the Like from a likeable game too', (
+    tester,
+  ) async {
+    await _watch(
+      tester,
+      game: _model('a9', source: GameSource.gamebase, pgn: finished),
+      allowGameSave: false,
+      want: const _Expect(
+        plies: 7,
+        like: false,
+        save: false,
+        saveButton: false,
+        copyPgn: true,
+        notationLike: false,
+      ),
     );
   });
 
@@ -301,6 +428,9 @@ class _Expect {
     this.result = true,
     this.hideEvaluation = false,
     this.hideResult = false,
+    this.saveButton,
+    this.copyPgn,
+    this.notationLike,
   }) : opens = true;
 
   const _Expect.nothing()
@@ -310,7 +440,10 @@ class _Expect {
       save = false,
       result = false,
       hideEvaluation = false,
-      hideResult = false;
+      hideResult = false,
+      saveButton = null,
+      copyPgn = null,
+      notationLike = null;
 
   final bool opens;
   final int plies;
@@ -321,6 +454,15 @@ class _Expect {
   final bool result;
   final bool hideEvaluation;
   final bool hideResult;
+
+  /// The app bar's save button is there; null leaves it unchecked.
+  final bool? saveButton;
+
+  /// The 3-dot menu offers Copy PGN; null leaves it unchecked.
+  final bool? copyPgn;
+
+  /// The Like under the notation is there; null leaves it unchecked.
+  final bool? notationLike;
 }
 
 /// Opens [game] on the real board, taps 3-dot > Watch, checks the Feed it
@@ -336,6 +478,8 @@ Future<void> _watch(
   List<Games> raws = const [],
   SavedAnalysisData? saved,
   bool allowGameExport = true,
+  bool? allowGameCopy,
+  bool? allowGameSave,
   bool hideEventInfo = false,
   bool noSpoilers = false,
   bool tablet = false,
@@ -424,6 +568,8 @@ Future<void> _watch(
               savedAnalysisData: saved,
               savedAnalysesDataByIndex: savedByIndex,
               allowGameExport: allowGameExport,
+              allowGameCopy: allowGameCopy,
+              allowGameSave: allowGameSave,
               hideEventInfo: hideEventInfo,
             );
           },
@@ -499,9 +645,24 @@ Future<void> _watch(
     );
     await openBoardMenu();
   } else {
+    if (want.notationLike case final notationLike?) {
+      expect(
+        find.byType(LikeGameButton, skipOffstage: false),
+        notationLike ? findsWidgets : findsNothing,
+      );
+    }
+    if (want.saveButton case final saveButton?) {
+      expect(
+        find.byTooltip('Save analysis'),
+        saveButton ? findsOneWidget : findsNothing,
+      );
+    }
     await tester.tap(find.byIcon(Icons.more_vert).first);
   }
   await _frames(tester, 6);
+  if (want.copyPgn case final copyPgn?) {
+    expect(find.text('Copy PGN'), copyPgn ? findsOneWidget : findsNothing);
+  }
   expect(find.text('Watch'), findsOneWidget);
   expect(find.byIcon(Icons.smart_display_outlined), findsOneWidget);
   await tester.tap(find.text('Watch'));

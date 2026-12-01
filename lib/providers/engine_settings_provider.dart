@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+
+import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
 import 'package:chessever2/repository/engine_settings/models/engine_settings_model.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -206,6 +209,9 @@ EngineSource engineSourceFromName(Object? name) {
   return EngineSource.stockfish;
 }
 
+/// Automatic arrow source when the broadcast board runs both engines.
+enum BothEngineArrows { stockfish, toby, off }
+
 /// Engine settings configuration class
 class EngineSettings {
   const EngineSettings({
@@ -221,6 +227,11 @@ class EngineSettings {
     this.engineSource = EngineSource.stockfish,
     this.showBothEngines = false,
     this.showTobyGaugeInBoth = false,
+    this.showTobyLines = true,
+    this.tobyLineCountOverride,
+    this.bothEngineArrowsOverride,
+    this.boardEngineSetupCustomized = false,
+    this.pinnedDefaultStockfishCount = false,
     this.tobyEnabled = true,
     int principalVariationIndex = defaultLineCountIndex,
     int maxArrowsOnBoard = 2, // Default to 3 arrows (index 2)
@@ -271,6 +282,42 @@ class EngineSettings {
   /// Optional right-side evaluation bar when both engines are selected.
   final bool showTobyGaugeInBoth;
 
+  final bool showTobyLines;
+  final int? tobyLineCountOverride;
+  final BothEngineArrows? bothEngineArrowsOverride;
+
+  /// Explicit choices are device-local, including a re-selection of what
+  /// happened to be the default. Older records only stored the values.
+  final bool boardEngineSetupCustomized;
+  /// A local-only edit can pin the projected two-line default while the
+  /// account still contains the old three-line value.
+  final bool pinnedDefaultStockfishCount;
+
+  bool get matchesLegacyBoardDefaults =>
+      !boardEngineSetupCustomized &&
+      engineSource == EngineSource.stockfish &&
+      tobyEnabled &&
+      !showBothEngines &&
+      !showTobyGaugeInBoth &&
+      showTobyLines &&
+      tobyLineCount == 3 &&
+      bothEngineArrowsOverride == null &&
+      principalVariationIndex == defaultLineCountIndex &&
+      shouldShowEngineGaugeOnBoard &&
+      showEngineAnalysis &&
+      showDepthOverlay &&
+      showPvArrows &&
+      searchTimeIndex == 0 &&
+      maxArrowsOnBoard == 2 &&
+      engineLinesView == EngineLinesView.list;
+
+  // Before the split, the one saved line count applied to both engines.
+  int get tobyLineCount =>
+      (tobyLineCountOverride ?? principalVariationIndex + 1).clamp(1, 5);
+
+  BothEngineArrows get bothEngineArrows => bothEngineArrowsOverride ??
+      (showPvArrows ? BothEngineArrows.stockfish : BothEngineArrows.off);
+
   /// Whether Toby replaces Stockfish on the board: chosen, and Toby on.
   bool get usesToby => tobyEnabled && engineSource == EngineSource.toby;
   bool get wantsBothEngines => tobyEnabled && showBothEngines;
@@ -291,7 +338,14 @@ class EngineSettings {
   /// null read as on). Kept for other clients and existing saved choices.
   final bool tobyEnabled;
 
-  static const defaultLineCountIndex = 2; // Three lines.
+  // Retained for the persisted account and non-Board callers. The Board
+  // profile only substitutes two lines for untouched legacy settings.
+  static const defaultLineCountIndex = 2;
+  static const boardDefaultLineCountIndex = 1;
+
+  int get syncedPrincipalVariationIndex => pinnedDefaultStockfishCount
+      ? defaultLineCountIndex
+      : principalVariationIndex;
 
   // Principal variation options: 1, 2, 3, 4, 5 (max 5)
   static const List<int?> _principalVariationOptions = <int?>[1, 2, 3, 4, 5];
@@ -417,6 +471,11 @@ class EngineSettings {
     EngineSource? engineSource,
     bool? showBothEngines,
     bool? showTobyGaugeInBoth,
+    bool? showTobyLines,
+    int? tobyLineCountOverride,
+    BothEngineArrows? bothEngineArrowsOverride,
+    bool? boardEngineSetupCustomized,
+    bool? pinnedDefaultStockfishCount,
     bool? tobyEnabled,
     int? principalVariationIndex,
     int? maxArrowsOnBoard,
@@ -436,6 +495,16 @@ class EngineSettings {
       engineSource: engineSource ?? this.engineSource,
       showBothEngines: showBothEngines ?? this.showBothEngines,
       showTobyGaugeInBoth: showTobyGaugeInBoth ?? this.showTobyGaugeInBoth,
+      showTobyLines: showTobyLines ?? this.showTobyLines,
+      // Freeze the old shared count when Stockfish gets its first new value.
+      tobyLineCountOverride: tobyLineCountOverride ?? this.tobyLineCountOverride ??
+          (principalVariationIndex == null || principalVariationIndex == this.principalVariationIndex
+              ? null : tobyLineCount),
+      bothEngineArrowsOverride: bothEngineArrowsOverride ?? this.bothEngineArrowsOverride,
+      boardEngineSetupCustomized:
+          boardEngineSetupCustomized ?? this.boardEngineSetupCustomized,
+      pinnedDefaultStockfishCount:
+          pinnedDefaultStockfishCount ?? this.pinnedDefaultStockfishCount,
       tobyEnabled: tobyEnabled ?? this.tobyEnabled,
       principalVariationIndex:
           (principalVariationIndex ?? this.principalVariationIndex).clamp(
@@ -545,6 +614,13 @@ int resolveSearchTimeIndex({required int cloud, required int? cached}) {
   return cached.clamp(0, EngineSettings.searchTimeLabels.length - 1);
 }
 
+BothEngineArrows? _cachedBothEngineArrows(Object? value) {
+  for (final source in BothEngineArrows.values) {
+    if (source.name == value) return source;
+  }
+  return null;
+}
+
 /// Overlays every device-local choice (evaluation bar surfaces, thinking
 /// time and the engine source) on settings loaded from the cloud.
 EngineSettings applyDeviceLocalEngineSettings(
@@ -554,6 +630,8 @@ EngineSettings applyDeviceLocalEngineSettings(
   // Engine source and Toby are on the account; the device copy only fills
   // in where the account has nothing (signed out, no row, never chosen).
   final cachedSearchTime = cache['searchTimeIndex'];
+  final keepPinnedCount = cache['pinnedDefaultStockfishCount'] == true &&
+      settings.principalVariationIndex == EngineSettings.defaultLineCountIndex;
   return applyCachedEngineGaugeSurfaceSettings(settings, cache).copyWith(
     independentGaugeControls: cache['independentGaugeControls'] == true,
     searchTimeIndex: resolveSearchTimeIndex(
@@ -565,6 +643,15 @@ EngineSettings applyDeviceLocalEngineSettings(
         : settings.engineSource,
     showBothEngines: cache['showBothEngines'] == true,
     showTobyGaugeInBoth: cache['showTobyGaugeInBoth'] == true,
+    showTobyLines: cache['showTobyLines'] as bool? ?? true,
+    tobyLineCountOverride: cache['tobyLineCountOverride'] as int? ??
+        (cache['principalVariationIndex'] is int ? (cache['principalVariationIndex'] as int) + 1 : null),
+    bothEngineArrowsOverride: _cachedBothEngineArrows(cache['bothEngineArrows']),
+    boardEngineSetupCustomized: cache['boardEngineSetupCustomized'] == true,
+    pinnedDefaultStockfishCount: keepPinnedCount,
+    principalVariationIndex: keepPinnedCount
+        ? EngineSettings.boardDefaultLineCountIndex
+        : null,
     tobyEnabled: cache['tobyEnabled'] is bool
         ? cache['tobyEnabled'] as bool
         : settings.tobyEnabled,
@@ -602,6 +689,28 @@ final engineSettingsProviderNew =
     AsyncNotifierProvider<EngineSettingsNotifierNew, EngineSettings>(
       EngineSettingsNotifierNew.new,
     );
+
+/// Board-specific defaults are derived, never written just because a profile
+/// opens or Premium changes. The analysis worker and sheet use the same value.
+final boardEngineSettingsProvider = Provider<AsyncValue<EngineSettings>>((ref) {
+  return ref.watch(engineSettingsProviderNew).whenData((saved) {
+    if (!saved.matchesLegacyBoardDefaults) return saved;
+    final lines = ref.watch(boardEngineLinesVisibleProvider);
+    if (!lines.hasValue || !lines.requireValue ||
+        ref.read(boardEngineLinesVisibleProvider.notifier).hasSavedChoice) {
+      return saved;
+    }
+    // Only an actual subscription changes the default. An ad unlock still
+    // lets the reader choose Toby, but does not auto-select it.
+    final paid = ref.watch(subscriptionProvider.select((s) => s.isSubscribed));
+    return saved.copyWith(
+      principalVariationIndex: EngineSettings.boardDefaultLineCountIndex,
+      tobyLineCountOverride: 3,
+      showBothEngines: paid,
+      showTobyGaugeInBoth: paid,
+    );
+  });
+});
 
 class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
   static const String _cacheKey = 'cached_engine_settings';
@@ -712,6 +821,31 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     }
   }
 
+  /// Commit a user action against the profile displayed by the Board sheet.
+  /// The projection is supplied by the caller, so this notifier never reads
+  /// a provider that depends on its own state.
+  Future<void> applyBoardEngineChoice(
+    EngineSettings? displayed,
+    Future<void> Function() change,
+  ) async {
+    final current = state.valueOrNull;
+    if (displayed == null || current == null ||
+        current.boardEngineSetupCustomized) {
+      await change();
+      return;
+    }
+    final pinned = displayed.copyWith(
+      boardEngineSetupCustomized: true,
+      pinnedDefaultStockfishCount:
+          displayed.principalVariationIndex != current.principalVariationIndex,
+    );
+    state = AsyncData(pinned);
+    await change();
+    // Visibility has its own store, and a mode tap can be a no-op. If the
+    // callback did not already persist a different snapshot, persist this one.
+    if (identical(state.valueOrNull, pinned)) await _cacheSettings(pinned);
+  }
+
   /// Toggle evaluation bar visibility across all surfaces without changing the
   /// saved per-surface choices.
   Future<void> toggleEngineGauge(bool value) async {
@@ -736,6 +870,23 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final current = state.valueOrNull ?? const EngineSettings();
     if (current.showTobyGaugeInBoth == value) return;
     final next = current.copyWith(showTobyGaugeInBoth: value);
+    state = AsyncData(next);
+    await _cacheSettings(next);
+  }
+
+  Future<void> setTobyLineCount(int count) async {
+    final current = state.valueOrNull ?? const EngineSettings();
+    final next = current.copyWith(
+      showTobyLines: count > 0,
+      tobyLineCountOverride: count > 0 ? count.clamp(1, 5) : current.tobyLineCount,
+    );
+    state = AsyncData(next);
+    await _cacheSettings(next);
+  }
+
+  Future<void> setBothEngineArrows(BothEngineArrows source) async {
+    final current = state.valueOrNull ?? const EngineSettings();
+    final next = current.copyWith(bothEngineArrowsOverride: source);
     state = AsyncData(next);
     await _cacheSettings(next);
   }
@@ -828,7 +979,10 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
       EngineSettings.principalVariationLabels.length - 1,
     );
     final currentState = state.valueOrNull ?? const EngineSettings();
-    final newSettings = currentState.copyWith(principalVariationIndex: clamped);
+    final newSettings = currentState.copyWith(
+      principalVariationIndex: clamped,
+      pinnedDefaultStockfishCount: false,
+    );
     final label = newSettings.principalVariationLabel();
     debugPrint('🔧 EngineSettings: PV setting changed to $label');
     state = AsyncValue.data(newSettings);
@@ -959,7 +1113,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
           'show_engine_analysis': settings.showEngineAnalysis,
           'search_time_index': settings.searchTimeIndex,
           'engine_lines_view_index': settings.engineLinesView.index,
-          'principal_variation_index': settings.principalVariationIndex,
+          'principal_variation_index': settings.syncedPrincipalVariationIndex,
           'max_arrows_on_board': settings.maxArrowsOnBoard,
           'engine_source': settings.engineSource.name,
           'toby_enabled': settings.tobyEnabled,
@@ -990,6 +1144,11 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         'engineSource': settings.engineSource.name,
         'showBothEngines': settings.showBothEngines,
         'showTobyGaugeInBoth': settings.showTobyGaugeInBoth,
+        'showTobyLines': settings.showTobyLines,
+        'tobyLineCountOverride': settings.tobyLineCountOverride,
+        'bothEngineArrows': settings.bothEngineArrowsOverride?.name,
+        'boardEngineSetupCustomized': settings.boardEngineSetupCustomized,
+        'pinnedDefaultStockfishCount': settings.pinnedDefaultStockfishCount,
         'tobyEnabled': settings.tobyEnabled,
         'principalVariationIndex': settings.principalVariationIndex,
         'maxArrowsOnBoard': settings.maxArrowsOnBoard,
@@ -1046,6 +1205,11 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         engineSource: engineSourceFromName(map['engineSource']),
         showBothEngines: map['showBothEngines'] == true,
         showTobyGaugeInBoth: map['showTobyGaugeInBoth'] == true,
+        showTobyLines: map['showTobyLines'] as bool? ?? true,
+        tobyLineCountOverride: map['tobyLineCountOverride'] as int?,
+        bothEngineArrowsOverride: _cachedBothEngineArrows(map['bothEngineArrows']),
+        boardEngineSetupCustomized: map['boardEngineSetupCustomized'] == true,
+        pinnedDefaultStockfishCount: map['pinnedDefaultStockfishCount'] == true,
         tobyEnabled: map['tobyEnabled'] as bool? ?? true,
         principalVariationIndex: map['principalVariationIndex'] as int? ??
             EngineSettings.defaultLineCountIndex,

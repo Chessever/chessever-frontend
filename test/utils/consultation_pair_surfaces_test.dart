@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever2/providers/player_backfill_provider.dart';
+import 'package:chessever2/screens/chessboard/widgets/board_game_title_chip.dart';
 import 'package:chessever2/screens/feed/models/feed_models.dart';
 import 'package:chessever2/screens/feed/widgets/feed_format.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
@@ -82,6 +83,19 @@ void main() {
   tearDown(ConsultationPairRegistry.instance.clear);
 
   group('surname slots', () {
+    test('board game title uses only pairs from the game\'s tour', () {
+      expect(boardGameTitleLabel(_game()), 'IIfeld vs Bedny');
+      _register();
+      expect(
+        boardGameTitleLabel(_game()),
+        'Sarin & Ilfeld vs McShane & Bedny',
+      );
+      expect(
+        boardGameTitleLabel(_game(tourId: _otherTour)),
+        'IIfeld vs Bedny',
+      );
+    });
+
     test('Feed hub caption reads the pair short labels', () {
       expect(hubFeedCaption(_item(_game())), 'IIfeld vs Bedny');
       _register();

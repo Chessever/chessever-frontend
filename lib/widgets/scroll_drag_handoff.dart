@@ -1,30 +1,28 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
-/// Lets a vertical scroll inside a Feed page give its drag to the pages.
-///
-/// A scrollable inside a page wins every vertical drag that starts on it. One
-/// that has nowhere to go (its content fits, or it stands at its edge) would
-/// hold the finger there and the Feed would not turn. Here that drag carries
-/// on, the same gesture, on the enclosing vertical Scrollable (Feed's
-/// PageView, the first page's pull-to-refresh included) until the finger
-/// lifts.
-///
-/// It only listens: the scrollable under it keeps every drag it can use.
-class FeedDragHandoff extends StatefulWidget {
-  const FeedDragHandoff({required this.child, this.enabled = true, super.key});
+/// Carries a vertical drag past an inner scrollable's edge onto the enclosing
+/// vertical scrollable. Use clamping physics on the inner scrollable so it
+/// reports the unused drag as overscroll.
+class ScrollDragHandoff extends StatefulWidget {
+  const ScrollDragHandoff({
+    required this.child,
+    this.enabled = true,
+    this.leadingEdgeOnly = false,
+    super.key,
+  });
 
-  /// False keeps the drag where it started.
   final bool enabled;
+  final bool leadingEdgeOnly;
   final Widget child;
 
   @override
-  State<FeedDragHandoff> createState() => _FeedDragHandoffState();
+  State<ScrollDragHandoff> createState() => _ScrollDragHandoffState();
 }
 
-class _FeedDragHandoffState extends State<FeedDragHandoff> {
-  ScrollableState? _pages;
-  Drag? _pageDrag;
+class _ScrollDragHandoffState extends State<ScrollDragHandoff> {
+  ScrollableState? _outer;
+  Drag? _outerDrag;
   ScrollHoldController? _innerHold;
   VelocityTracker? _velocity;
   int? _pointer;
@@ -32,14 +30,14 @@ class _FeedDragHandoffState extends State<FeedDragHandoff> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _pages = Scrollable.maybeOf(context, axis: Axis.vertical);
+    _outer = Scrollable.maybeOf(context, axis: Axis.vertical);
   }
 
   @override
   void dispose() {
     // The enclosing Scrollable owns its drag activity's disposal. Avoid
     // calling back into that ancestor while its subtree is being removed.
-    _pageDrag = null;
+    _outerDrag = null;
     _innerHold = null;
     super.dispose();
   }
@@ -54,7 +52,7 @@ class _FeedDragHandoffState extends State<FeedDragHandoff> {
   void _pointerMove(PointerMoveEvent event) {
     if (event.pointer != _pointer) return;
     _velocity?.addPosition(event.timeStamp, event.position);
-    _pageDrag?.update(
+    _outerDrag?.update(
       DragUpdateDetails(
         sourceTimeStamp: event.timeStamp,
         delta: Offset(0, event.delta.dy),
@@ -68,8 +66,8 @@ class _FeedDragHandoffState extends State<FeedDragHandoff> {
   void _pointerEnd(PointerEvent event, {bool cancelled = false}) {
     if (event.pointer != _pointer) return;
     _velocity?.addPosition(event.timeStamp, event.position);
-    final drag = _pageDrag;
-    _pageDrag = null;
+    final drag = _outerDrag;
+    _outerDrag = null;
     if (cancelled) {
       drag?.cancel();
     } else {
@@ -96,35 +94,36 @@ class _FeedDragHandoffState extends State<FeedDragHandoff> {
         notification is! OverscrollNotification ||
         notification.metrics.axis != Axis.vertical ||
         notification.dragDetails == null ||
-        _pageDrag != null ||
+        (widget.leadingEdgeOnly && notification.overscroll > 0) ||
+        _outerDrag != null ||
         _pointer == null) {
       return false;
     }
-    final pages = _pages;
-    if (pages == null ||
-        !pages.mounted ||
-        !pages.position.physics.shouldAcceptUserOffset(pages.position)) {
+    final outer = _outer;
+    if (outer == null ||
+        !outer.mounted ||
+        !outer.position.physics.shouldAcceptUserOffset(outer.position)) {
       return false;
     }
     final details = notification.dragDetails!;
     final remainder = -notification.overscroll;
-    _pageDrag = pages.position.drag(
+    _outerDrag = outer.position.drag(
       DragStartDetails(
         sourceTimeStamp: details.sourceTimeStamp,
         globalPosition: details.globalPosition - Offset(0, remainder),
         localPosition: details.localPosition - Offset(0, remainder),
       ),
-      () => _pageDrag = null,
+      () => _outerDrag = null,
     );
     // Cancel the inner recognizer's scroll activity. Its Scrollable clears
     // its drag reference, and the raw pointer listener continues the SAME
     // gesture on the outer position until release or cancellation.
     final from = notification.context;
     final inner = from == null ? null : Scrollable.maybeOf(from);
-    if (inner != null && !identical(inner, pages)) {
+    if (inner != null && !identical(inner, outer)) {
       _innerHold = inner.position.hold(() => _innerHold = null);
     }
-    _pageDrag?.update(
+    _outerDrag?.update(
       DragUpdateDetails(
         sourceTimeStamp: details.sourceTimeStamp,
         delta: Offset(0, remainder),

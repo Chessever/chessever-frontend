@@ -2,6 +2,7 @@ import 'package:chessever2/screens/chessboard/video/video_player.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart';
 import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
+import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
@@ -620,7 +621,30 @@ void main() {
     expect(shown.documents.last, isNot(contains('ChessVideo')));
     expect(tester.takeException(), isNull);
   });
-  testWidgets('switching to Twitch carries mute and restores page scrolling', (
+  testWidgets('expanded YouTube keeps vertical gestures for settings', (
+    tester,
+  ) async {
+    final h = _Harness();
+    await tester.pumpWidget(h.widget);
+    await _flushPlayer(tester);
+    h.session.select('english-main');
+    await _flushPlayer(tester);
+    final webView = find.byType(WebViewWidget);
+    final revision = h.session.playerRevision;
+
+    h.session.setExpanded(true);
+    await _flushPlayer(tester);
+
+    expect(
+      tester.widget<WebViewWidget>(webView).gestureRecognizers.single.type,
+      EagerGestureRecognizer,
+    );
+    expect(h.session.playerRevision, revision);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets('inline players let the page scroll and carry mute', (
     tester,
   ) async {
     final h = _Harness();
@@ -633,7 +657,7 @@ void main() {
     final webView = find.byType(WebViewWidget);
     expect(
       tester.widget<WebViewWidget>(webView).gestureRecognizers,
-      youtubeVideoGestureRecognizers,
+      eventVideoGestureRecognizers,
     );
     h.session.reportPlayback(true, h.session.playerRevision);
     controller.channel!.onMessageReceived(

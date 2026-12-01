@@ -1403,19 +1403,8 @@ class _GamebaseChessBoardState extends ConsumerState<_GamebaseChessBoard>
       child: ValueListenableBuilder<double>(
         valueListenable: _flipProgress,
         child: child,
-        builder: (context, progress, c) {
-          if (progress == 0.0) return c!;
-          final rotation = progress * math.pi;
-          final scale = 1.0 - 0.06 * math.sin(rotation.abs());
-          return Transform(
-            alignment: Alignment.center,
-            transform: Matrix4.identity()
-              ..setEntry(3, 2, 0.0014)
-              ..rotateX(rotation)
-              ..scaleByDouble(scale, scale, scale, 1.0),
-            child: c,
-          );
-        },
+        builder: (context, progress, c) =>
+            ExplorerBoardFlip(progress: progress, child: c!),
       ),
     );
   }
@@ -3817,6 +3806,37 @@ class _ExplorerNotationViewState extends ConsumerState<_ExplorerNotationView> {
       duration: const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       alignment: 0.5,
+    );
+  }
+}
+
+/// The explorer board's flip at [progress] of a half turn (0 at rest, 1
+/// flipped; negative turns the other way): the board tips about its
+/// horizontal axis in perspective and dips a little at the edge-on middle.
+/// The explorer drives it from a vertical drag; the Learn page's live demos
+/// drive it from their loop, so the flip they show is the shipped one.
+class ExplorerBoardFlip extends StatelessWidget {
+  const ExplorerBoardFlip({
+    super.key,
+    required this.progress,
+    required this.child,
+  });
+
+  final double progress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (progress == 0.0) return child;
+    final rotation = progress * math.pi;
+    final scale = 1.0 - 0.06 * math.sin(rotation.abs());
+    return Transform(
+      alignment: Alignment.center,
+      transform: Matrix4.identity()
+        ..setEntry(3, 2, 0.0014)
+        ..rotateX(rotation)
+        ..scaleByDouble(scale, scale, scale, 1.0),
+      child: child,
     );
   }
 }

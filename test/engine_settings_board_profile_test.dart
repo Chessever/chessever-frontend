@@ -106,12 +106,11 @@ void main() {
       expect(profile.maxDepth, lessThanOrEqualTo(99));
     });
 
-    test('default settings match product defaults (5s, 5 lines)', () {
+    test('legacy settings use five seconds and three lines', () {
       const settings = EngineSettings();
       final profile = settings.resolveBoardSearchProfile();
-      // Default searchTimeIndex 0 → 5s; principalVariationIndex 4 → 5 lines.
       expect(profile.searchDuration, const Duration(seconds: 5));
-      expect(profile.multiPv, 5);
+      expect(profile.multiPv, 3);
     });
 
     test('max arrows options are 1–5 by index', () {

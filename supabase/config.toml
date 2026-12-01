@@ -69,5 +69,20 @@ verify_jwt = false
 [functions.finish-live-saved-games]
 verify_jwt = false
 
+# Paid collections (Trello #1457). collection-purchase authenticates the
+# reader's bearer itself and refuses anonymous accounts; the phone, the desktop
+# app and app.chessever.com all call it. The project's ES256 signing keys make
+# the gateway reject legacy anon keys, so gateway verification would only break
+# it. NEVER set this to true.
+[functions.collection-purchase]
+verify_jwt = false
+
+# Stripe posts collection Checkout, refund and dispute events here with its own
+# signature (STRIPE_COLLECTION_WEBHOOK_SECRET), which the function verifies.
+# Stripe sends no Supabase JWT: gateway verification would 401 every event and
+# no web or desktop purchase would ever unlock. NEVER set this to true.
+[functions.collection-stripe-webhook]
+verify_jwt = false
+
 # partner-news-sync is owned/deployed by chessever-web-frontend beside create-news.
 # Its existing live deployment and cron remain; do not deploy a mobile copy.
