@@ -3941,6 +3941,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     );
     return EventVideoHost(
       completed: currentGame.gameStatus.isFinished,
+      broadcastStackFrom: broadcastStackTime(currentGame),
       analysisStreams: gameAnalysisStreams(currentGame, analysisSources),
       metadata: ref.watch(eventVideoMetadataProvider.notifier),
       configuration: ref.watch(eventVideoConfigurationProvider),

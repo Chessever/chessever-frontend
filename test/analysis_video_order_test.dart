@@ -14,6 +14,7 @@ void main() {
       }) => (
         followed: followed,
         language: language,
+        audience: null,
         publishedAt: date,
         label: 'Author',
         id: id,

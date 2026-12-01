@@ -171,6 +171,7 @@ class EventVideoStream {
   AnalysisVideoRank get analysisRank => (
     followed: followed,
     language: language,
+    audience: audience?.count,
     publishedAt: publishedAt,
     label: label,
     id: id,
