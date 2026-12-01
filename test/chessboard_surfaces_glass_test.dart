@@ -275,11 +275,10 @@ void main() {
 
     testWidgets('Delete opens a submenu without removing moves', (tester) async {
       final b = await board(tester);
-      final notifier = b.container.read(
-        chessBoardScreenProviderNew(
-          ChessBoardProviderParams(game: b.games.first, index: 0),
-        ).notifier,
+      final boardProvider = chessBoardScreenProviderNew(
+        ChessBoardProviderParams(game: b.games.first, index: 0),
       );
+      final notifier = b.container.read(boardProvider.notifier);
       final before = notifier.navigatorStateSnapshot()!;
       await tester.longPress(_move.first);
       await b.settle();
@@ -314,10 +313,23 @@ void main() {
       final cut = notifier.navigatorStateSnapshot()!;
       expect(cut.game.mainline.length, lessThan(before.game.mainline.length));
       expect(cut.game.mainline.last, same(cut.currentMove));
+      final source = b.games.first;
+      notifier.applyNavigationGameSnapshot(
+        source.copyWith(whiteClockSeconds: 43),
+      );
+      notifier.applyNavigationGameSnapshot(
+        source.copyWith(whiteClockSeconds: 42),
+      );
+      expect(notifier.navigatorStateSnapshot()!.game, same(cut.game));
+      expect(
+        b.container.read(boardProvider).value!.game.whiteClockSeconds,
+        isNot(42),
+      );
       expect(find.text('Undo'), findsOneWidget);
       await tester.tap(find.text('Undo'));
       await b.settle();
       expect(notifier.navigatorStateSnapshot()!.game, same(before.game));
+      expect(b.container.read(boardProvider).value!.game.whiteClockSeconds, 42);
       expect(tester.takeException(), isNull);
       await b.dispose();
     });

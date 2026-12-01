@@ -329,6 +329,7 @@ class ChessBoardScreenNotifierNew
   /// Snapshot of the game tree at last auto-save for diff detection
   String? _lastAutoSavedGameJson;
   int _parseGeneration = 0;
+  ({Map<String, dynamic> data, String source})? _notationCutSourceUpdate;
 
   // Deep equality is required because nag values are List<int>; MapEquality
   // alone would fall back to reference comparison on the list values.
@@ -925,8 +926,10 @@ class ChessBoardScreenNotifierNew
     );
 
     final currentState = state.valueOrNull;
-    if (currentState == null ||
-        _analysisNavigator?.state.game.hasLocalNotationCut == true) {
+    if (currentState == null) return;
+    if (_analysisNavigator?.state.game.hasLocalNotationCut == true) {
+      // Keep the latest relay snapshot for Undo while the edited line is open.
+      _notationCutSourceUpdate = (data: gameData, source: source);
       return;
     }
 
@@ -2208,6 +2211,7 @@ class ChessBoardScreenNotifierNew
     }
     final after = navigator.state.game;
     if (after.hasLocalNotationCut && !before.game.hasLocalNotationCut) {
+      _notationCutSourceUpdate = null;
       // Invalidate an in-flight feed parse started before we detached.
       _parseGeneration++;
     }
@@ -2230,6 +2234,11 @@ class ChessBoardScreenNotifierNew
       ));
       navigator.replaceState(before);
       _syncAnalysisFromNavigator(navigator.state);
+      final sourceUpdate = _notationCutSourceUpdate;
+      if (sourceUpdate != null && !before.game.hasLocalNotationCut) {
+        _notationCutSourceUpdate = null;
+        _handleGameStreamUpdate(sourceUpdate.data, source: sourceUpdate.source);
+      }
       _updateEvaluation(force: true);
       await _persistAnalysisState();
     };
