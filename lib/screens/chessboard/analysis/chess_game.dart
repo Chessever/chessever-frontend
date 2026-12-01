@@ -29,6 +29,9 @@ String? _fenSideToMove(String fen) {
 
 class ChessGame {
   static const String metadataIsLiveKey = 'isLiveGame';
+  static const String metadataNotationCutKey = 'localNotationCut';
+
+  bool get hasLocalNotationCut => metadata[metadataNotationCutKey] == true;
   static const String metadataAllowMainlineExtensionKey =
       'allowMainlineExtension';
 

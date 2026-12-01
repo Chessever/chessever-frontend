@@ -19,12 +19,12 @@ class WatchController extends ChangeNotifier {
   bool hasMore = true;
   bool favoritesOnly = false;
   String? error;
-  DateTime? updatedAt;
   bool _disposed = false;
   SharedPreferences? _storage;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   Future<void> _persisting = Future.value();
   Future<bool>? _syncRequest;
+  bool _refreshPending = false;
 
   List<WatchEvent> get visibleEvents {
     final result = favoritesOnly
@@ -148,21 +148,37 @@ class WatchController extends ChangeNotifier {
   }
 
   Future<void> refresh({bool more = false}) async {
-    if (loading || _disposed || (more && !hasMore)) return;
+    if (_disposed || (more && !hasMore)) return;
+    if (loading) {
+      if (!more) _refreshPending = true;
+      return;
+    }
     loading = true;
     error = null;
     _notify();
     try {
-      final page = await repository.events(offset: more ? events.length : 0);
+      final page = <WatchEvent>[];
+      var pageHasMore = false;
+      final wanted = more ? WatchRepository.pageSize : events.length;
+      do {
+        final next = await repository.events(
+          offset: (more ? events.length : 0) + page.length,
+        );
+        page.addAll(next);
+        pageHasMore = next.length == WatchRepository.pageSize;
+      } while (!more && pageHasMore && page.length < wanted);
       if (_disposed) return;
       events = more ? [...events, ...page] : page;
-      hasMore = page.length == WatchRepository.pageSize;
-      updatedAt = DateTime.now();
+      hasMore = pageHasMore;
     } catch (e) {
       error = e is WatchDataException ? e.message : 'No connection. Try again.';
     } finally {
       loading = false;
       _notify();
+      if (!_disposed && _refreshPending) {
+        _refreshPending = false;
+        unawaited(refresh());
+      }
     }
   }
 

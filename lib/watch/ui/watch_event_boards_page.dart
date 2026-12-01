@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'package:chessever_watch_bridge/chessever_watch_bridge.dart';
+import 'dart:convert';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/physics.dart';
 import 'package:flutter_watchos/flutter_watchos.dart';
 import 'package:sensors_plus/sensors_plus.dart';
@@ -16,7 +17,7 @@ import '../watch_controller.dart';
 import 'watch_board.dart';
 import 'watch_event_pages.dart';
 import 'watch_game_page.dart';
-import 'watch_round_wheel.dart';
+import 'watch_live_clock.dart';
 import 'watch_visuals.dart';
 import 'watch_widgets.dart';
 
@@ -29,13 +30,13 @@ const watchEmptyFen = '8/8/8/8/8/8/8/8 w - - 0 1';
 /// One round trip lays the whole event out: every section, every round and
 /// every board, without positions. The positions and clocks of a board come
 /// separately, by id, as the board nears the screen ([need]), and live ones
-/// are refreshed in place every poll. The layout itself only changes on
-/// [load] or [refresh], never under the reader's finger.
+/// are pushed in place through Realtime. Layout changes follow round,
+/// pairing and result events.
 class WatchEventFeed extends ChangeNotifier {
   WatchEventFeed(this._repository, this.event, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
   final WatchRepository _repository;
-  final WatchEvent event;
+  WatchEvent event;
   final DateTime Function() _now;
 
   List<WatchTour> tours = [];
@@ -54,6 +55,111 @@ class WatchEventFeed extends ChangeNotifier {
   bool _fetching = false;
   DateTime? _detailFailure;
   bool _disposed = false;
+  List<WatchRound> _rounds = [];
+  final _boards = <String, Games>{};
+  StreamSubscription<WatchChange>? _metadata;
+  String? _metadataKey;
+  bool _reloadPending = false;
+  int _layoutRevision = 0;
+
+  void watchEvent(bool active) {
+    final ids = tours.map((t) => t.id).toList()..sort();
+    final key = active ? ids.join('|') : null;
+    if (_metadataKey == key) return;
+    _metadataKey = key;
+    unawaited(_metadata?.cancel());
+    _metadata = null;
+    if (!active || _disposed) return;
+    _metadata = _repository
+        .watchChanges([
+          WatchTable('group_broadcasts', column: 'id', value: event.id),
+          WatchTable('tours', column: 'group_broadcast_id', value: event.id),
+          if (ids.isNotEmpty) ...[
+            WatchTable('rounds', column: 'tour_id', value: ids),
+            WatchTable('games', column: 'tour_id', value: ids),
+          ],
+        ])
+        .listen(
+          (change) {
+            if (_disposed || _metadataKey != key) return;
+            if (change.table == 'group_broadcasts' && change.row.isNotEmpty) {
+              event = WatchEvent.fromJson(change.row);
+            }
+            if (change.connected || change.table != 'games') {
+              _layoutRevision++;
+              unawaited(load());
+              return;
+            }
+            final id = (change.row['id'] ?? change.oldRow['id']) as String?;
+            if (id == null) return;
+            final before = _boards[id];
+            if (change.row.isEmpty) {
+              _boards.remove(id);
+              details.remove(id);
+            } else {
+              final game = Games.fromJson(change.row);
+              _boards[id] = game;
+              if (details.containsKey(id)) details[id] = game;
+              if (before != null && _layoutKey(before) == _layoutKey(game)) {
+                _changed();
+                return;
+              }
+            }
+            _layoutRevision++;
+            _rebuild();
+            _changed();
+          },
+          onError: (Object error) {
+            // The SDK reconnects and reconciles missed changes after
+            // joining; the list keeps its last state meanwhile.
+          },
+        );
+  }
+
+  String _layoutKey(Games game) => jsonEncode([
+    game.roundId,
+    game.boardNr,
+    game.status,
+    watchGameHasStarted(game),
+    game.players?.map((p) => p.toJson()..remove('clock')).toList(),
+  ]);
+
+  void _rebuild() {
+    sections = watchEventSections(
+      tours: tours,
+      rounds: _rounds,
+      games: _boards.values.toList(),
+      now: _now(),
+      eventName: event.name,
+    );
+    items = watchFeedItems(sections);
+  }
+
+  StreamSubscription<Games>? _live;
+  List<String> _liveIds = const [];
+
+  /// Only boards actually visible on this route share its one Realtime
+  /// subscription. Loaded boards far down the list do not own sockets.
+  void watchLive(Iterable<String> gameIds) {
+    final ids = gameIds.toSet().take(WatchRepository.pageSize).toList()..sort();
+    if (listEquals(ids, _liveIds)) return;
+    _liveIds = ids;
+    unawaited(_live?.cancel());
+    _live = null;
+    if (ids.isEmpty || _disposed) return;
+    _live = _repository
+        .watchGames(ids)
+        .listen(
+          (game) {
+            if (_disposed || !identical(ids, _liveIds)) return;
+            details[game.id] = game;
+            _changed();
+          },
+          onError: (Object error) {
+            // The SDK reconnects and reconciles missed changes after joining.
+          },
+        );
+  }
 
   /// The sections' tours, strongest first, each once.
   List<WatchTour> get rankedTours {
@@ -78,31 +184,34 @@ class WatchEventFeed extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    if (busy) return;
+    if (busy) {
+      _reloadPending = true;
+      return;
+    }
+    final revision = _layoutRevision;
     busy = true;
     error = null;
     _changed();
     try {
+      final currentEvent = await _repository.currentEvent(event.id);
+      if (currentEvent != null) event = currentEvent;
       tours = await _repository.tours(event.id);
       final ids = [for (final tour in tours) tour.id];
       final (rounds, boards) = await (
         _repository.eventRounds(ids),
         _repository.eventBoards(ids),
       ).wait;
-      sections = watchEventSections(
-        tours: tours,
-        rounds: rounds,
-        games: boards,
-        now: _now(),
-        eventName: event.name,
-      );
-      items = watchFeedItems(sections);
-      // Live boards already on screen refresh with the new layout; finished
-      // ones keep their position, which cannot change.
-      final live = [
-        for (final game in details.values)
-          if (watchGameIsLive(game)) game.id,
-      ];
+      if (_disposed) return;
+      if (revision != _layoutRevision) {
+        _reloadPending = true;
+        return;
+      }
+      _rounds = rounds;
+      _boards
+        ..clear()
+        ..addEntries(boards.map((g) => MapEntry(g.id, g)));
+      _rebuild();
+      final live = _liveIds;
       _requested.removeAll(live);
       _wanted.addAll(live);
       _scheduleFlush();
@@ -114,6 +223,10 @@ class WatchEventFeed extends ChangeNotifier {
       busy = false;
       loaded = true;
       _changed();
+      if (!_disposed && _reloadPending) {
+        _reloadPending = false;
+        unawaited(load());
+      }
     }
   }
 
@@ -148,8 +261,11 @@ class WatchEventFeed extends ChangeNotifier {
         final chunk = _wanted.take(WatchRepository.pageSize).toSet().toList();
         _wanted.removeRange(0, math.min(_wanted.length, chunk.length));
         try {
+          final before = {for (final id in chunk) id: details[id]};
           for (final game in await _repository.gamesByIds(chunk)) {
-            details[game.id] = game;
+            if (!_disposed && identical(details[game.id], before[game.id])) {
+              details[game.id] = game;
+            }
           }
           _changed();
         } catch (_) {
@@ -163,31 +279,11 @@ class WatchEventFeed extends ChangeNotifier {
     }
   }
 
-  /// Refreshes the loaded boards that are still being played, in place.
-  Future<void> pollLive() async {
-    final live = [
-      for (final game in details.values)
-        if (watchGameIsLive(game)) game.id,
-    ];
-    for (var i = 0; i < live.length; i += WatchRepository.pageSize) {
-      final chunk = live.sublist(
-        i,
-        math.min(live.length, i + WatchRepository.pageSize),
-      );
-      try {
-        for (final game in await _repository.gamesByIds(chunk)) {
-          details[game.id] = game;
-        }
-      } catch (_) {
-        return;
-      }
-    }
-    _changed();
-  }
-
   @override
   void dispose() {
     _disposed = true;
+    unawaited(_metadata?.cancel());
+    unawaited(_live?.cancel());
     _flush?.cancel();
     super.dispose();
   }
@@ -239,8 +335,6 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
   StreamSubscription<GyroscopeEvent>? _gyro;
   final _hapticClock = Stopwatch()..start();
   int _lastHapticMs = -100;
-  Timer? _timer;
-  bool _polling = false;
   bool _foreground = true;
   bool _visible = false;
   bool _covered = false;
@@ -272,7 +366,6 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     _syncInputs();
-    if (_foreground && _feed.loaded) unawaited(_feed.pollLive());
   }
 
   bool get _reading =>
@@ -282,10 +375,16 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
       !_covered &&
       !WatchAlwaysOn.isActive;
 
-  /// Starts and stops the Crown, the gyroscope and live polling together,
+  /// Starts and stops the Crown, the gyroscope and Realtime subscriptions together,
   /// from one reading of the page's state.
   void _syncInputs() {
     final reading = _reading;
+    _feed.watchEvent(reading);
+    if (!reading) {
+      _feed.watchLive(const []);
+    } else {
+      _queueMeasure();
+    }
     final items = _feed.items;
 
     // Digital Crown: one detent, one item. Listening takes the Crown off
@@ -335,26 +434,6 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
     } else if (!flick) {
       _stopFlick();
     }
-
-    // Live boards: refresh the loaded ones in place every 15 s, every 60 s
-    // when watchOS asks for restraint.
-    final poll = reading && _feed.anyLive;
-    if (poll != _polling) {
-      _polling = poll;
-      _timer?.cancel();
-      _timer = !poll
-          ? null
-          : Timer.periodic(const Duration(seconds: 15), (timer) {
-              if (!_reading) return;
-              if (!watchShouldPoll(
-                timer.tick,
-                constrained: ChesseverWatchBridge.powerConstrained,
-              )) {
-                return;
-              }
-              unawaited(_feed.pollLive());
-            });
-    }
   }
 
   void _stopFlick() {
@@ -391,11 +470,21 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
   /// the rest are far off screen and cannot be the one.
   void _measure() {
     final items = _feed.items;
+    final liveIds = <String>[];
+    final height = MediaQuery.sizeOf(context).height;
     var best = -1;
     var distance = double.infinity;
     for (var i = -1; i < items.length; i++) {
       final top = _topOf(_idAt(i));
       if (top == null) continue;
+      final item = i < 0 ? null : items[i];
+      if (item case final WatchBoardItem board when _reading) {
+        final box =
+            _keys[board.id]?.currentContext?.findRenderObject() as RenderBox?;
+        if (top < height && top + (box?.size.height ?? 0) > _resting) {
+          liveIds.add(board.game.id);
+        }
+      }
       final d = (top - _resting).abs();
       if (d < distance) {
         distance = d;
@@ -403,6 +492,7 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
       }
     }
     if (best != _current.value) _current.value = best;
+    _feed.watchLive(liveIds);
   }
 
   void _haptic(WatchHapticType type) {
@@ -420,7 +510,6 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
       WatchBoardItem() => _tileHeight(context) + 16,
       WatchMatchItem() => scale.scale(96),
       WatchRoundItem() => scale.scale(58),
-      WatchCategoryItem() => scale.scale(56),
     };
   }
 
@@ -524,38 +613,6 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
       );
       if (index >= 0) _goTo(index, haptic: false);
     }
-    if (_feed.loaded) unawaited(_feed.pollLive());
-  }
-
-  Future<void> _chooseRound(WatchSection shown) async {
-    final multi = _feed.multiSection;
-    final rounds = [
-      for (final section in _feed.sections)
-        WatchRound(
-          id: section.id,
-          name: multi
-              ? '${section.label} · ${section.round.name}'
-              : section.round.name,
-          startsAt: section.startsAt,
-          tourId: section.tour.id,
-        ),
-    ];
-    setState(() => _covered = true);
-    _syncInputs();
-    final chosen = await Navigator.of(context).push<WatchRound>(
-      CupertinoPageRoute(
-        builder: (_) =>
-            WatchRoundWheelPage(rounds: rounds, selectedId: shown.id),
-      ),
-    );
-    if (!mounted) return;
-    setState(() => _covered = false);
-    _syncInputs();
-    if (chosen == null) return;
-    final index = _feed.items.indexWhere(
-      (item) => item is WatchRoundItem && item.section.id == chosen.id,
-    );
-    if (index >= 0) _goTo(index, haptic: false);
   }
 
   Future<void> _openStandings() async {
@@ -571,10 +628,19 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
     };
     watchPush(
       context,
-      WatchPage(
+      WatchDataPage<WatchTour>(
         title: 'Standings',
-        children: [
-          for (final tour in tours)
+        sourceKey: _feed.event.id,
+        updates: () => widget.controller.repository.watchChanges([
+          WatchTable(
+            'tours',
+            column: 'group_broadcast_id',
+            value: _feed.event.id,
+          ),
+        ]),
+        load: (_) => widget.controller.repository.tours(_feed.event.id),
+        items: (context, currentTours) => [
+          for (final tour in currentTours)
             WatchRow(
               label: labels[tour.id] ?? tour.name,
               icon: CupertinoIcons.person_2,
@@ -589,17 +655,12 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
   }
 
   Widget _item(WatchFeedItem item, DateTime now, bool use24h) => switch (item) {
-    WatchCategoryItem(:final section, :final rounds) => _CategoryHeading(
-      key: ValueKey('watch-category-${section.tour.id}'),
-      section: section,
-      rounds: rounds,
-    ),
     WatchRoundItem(:final section) => _RoundHeading(
       key: ValueKey('watch-round-${section.id}'),
       section: section,
+      multi: _feed.multiSection,
       now: now,
       use24h: use24h,
-      onTap: () => _chooseRound(section),
     ),
     WatchMatchItem(:final section, :final match) => _MatchCard(
       key: ValueKey('watch-match-${section.id}-${match.key}'),
@@ -636,17 +697,14 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
       return Stack(
         children: [
           WatchPage(
-            title: widget.event.name,
+            title: feed.event.name,
             boardBackLabel: 'Back to Current',
             scrollController: _scroll,
             header: KeyedSubtree(
               key: _keys.putIfAbsent(_heroKey, GlobalKey.new),
               child: _EventHero(
                 repository: widget.controller.repository,
-                event: widget.event,
-                detail: feed.multiSection
-                    ? '${feed.rankedTours.length} sections'
-                    : null,
+                event: feed.event,
               ),
             ),
             onRefresh: feed.refresh,
@@ -675,9 +733,6 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
                 WatchRow(
                   label: 'Standings',
                   icon: CupertinoIcons.person_2,
-                  detail: feed.multiSection
-                      ? '${feed.rankedTours.length} sections'
-                      : null,
                   onTap: _openStandings,
                 ),
             ],
@@ -726,7 +781,6 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
   void dispose() {
     unawaited(_crown?.cancel());
     _stopFlick();
-    _timer?.cancel();
     _scroll
       ..removeListener(_queueMeasure)
       ..dispose();
@@ -741,19 +795,17 @@ class _WatchEventBoardsPageState extends State<WatchEventBoardsPage>
   }
 }
 
-/// "R3 · B2" or, with several sections, "Group A · R3 · B2": where the list
+/// "R3" or, with several sections, "Group A · R3": where the list
 /// is, set in the band under the clock as the list scrolls.
 String _markerText(WatchFeedItem item, bool multi) {
   final section = item.section;
   final round = _shortRound(section.round.name);
   final parts = [if (multi) section.label, round];
   switch (item) {
-    case WatchBoardItem(:final game):
-      if (game.boardNr != null) parts.add('B${game.boardNr}');
     case WatchMatchItem(:final match):
       parts.add('${_firstWord(match.home)}–${_firstWord(match.away)}');
+    case WatchBoardItem():
     case WatchRoundItem():
-    case WatchCategoryItem():
       break;
   }
   return parts.join(' · ');
@@ -893,21 +945,14 @@ class _Marker extends StatelessWidget {
 /// The event's photograph with its name set on it, the same object the
 /// Current card shows, so opening an event keeps its picture.
 class _EventHero extends StatelessWidget {
-  const _EventHero({
-    required this.repository,
-    required this.event,
-    this.detail,
-  });
+  const _EventHero({required this.repository, required this.event});
   final WatchRepository repository;
   final WatchEvent event;
-
-  /// Replaces the time control under the name.
-  final String? detail;
 
   @override
   Widget build(BuildContext context) {
     final scale = MediaQuery.textScalerOf(context);
-    final line = detail ?? watchTimeControl(event.timeControl);
+    final line = watchTimeControl(event.timeControl);
     const shade = [Shadow(color: Color(0xB3000000), blurRadius: 4)];
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -967,14 +1012,10 @@ class _EventHero extends StatelessWidget {
                     ),
                     if (line != null && line.isNotEmpty) ...[
                       const SizedBox(height: 2),
-                      Text(
+                      WatchEventDetailLine(
                         line,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: WatchStyle.figures.copyWith(
-                          color: const Color(0xFFDCE3D7),
-                          shadows: shade,
-                        ),
+                        timeControl: event.timeControl,
+                        shadows: shade,
                       ),
                     ],
                   ],
@@ -988,64 +1029,22 @@ class _EventHero extends StatelessWidget {
   }
 }
 
-/// A section's heading where the list moves into it: its label large, its
-/// strength and length under it. Only events with several sections have it.
-class _CategoryHeading extends StatelessWidget {
-  const _CategoryHeading({
-    super.key,
-    required this.section,
-    required this.rounds,
-  });
-  final WatchSection section;
-  final int rounds;
-
-  @override
-  Widget build(BuildContext context) {
-    final elo = section.tour.avgElo;
-    final caption = [
-      if (elo != null) 'Avg $elo',
-      '$rounds ${rounds == 1 ? 'round' : 'rounds'}',
-    ].join(' · ');
-    return Semantics(
-      header: true,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          WatchStyle.contentInset,
-          10,
-          WatchStyle.contentInset,
-          8,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              section.label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: WatchStyle.heading.copyWith(fontSize: 19),
-            ),
-            Text(caption, maxLines: 1, style: WatchStyle.figures),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A round's heading: its name, where it stands, and a wheel glyph, since
-/// tapping it opens the round wheel over every round of the event.
+/// A round's heading between the boards: which section and round follow
+/// ("Group B · Round 8" when the event has several sections) and where the
+/// round stands. It only labels the list; the event is one list on the
+/// wrist, in the phone's Combined order, with nothing to choose.
 class _RoundHeading extends StatelessWidget {
   const _RoundHeading({
     super.key,
     required this.section,
+    required this.multi,
     required this.now,
     required this.use24h,
-    required this.onTap,
   });
   final WatchSection section;
+  final bool multi;
   final DateTime now;
   final bool use24h;
-  final VoidCallback onTap;
 
   String get _status {
     final playing = section.playing;
@@ -1068,67 +1067,49 @@ class _RoundHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = _status;
     final live = section.playing > 0;
+    final title = multi
+        ? '${section.label} · ${section.round.name}'
+        : section.round.name;
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Semantics(
-        button: true,
         header: true,
-        label: '${section.round.name}. $status',
-        hint: 'Choose a round',
+        label: '$title. $status',
         excludeSemantics: true,
-        onTap: onTap,
-        child: WatchPressable(
-          onPressed: () {
-            WatchHaptics.click();
-            onTap();
-          },
-          builder: (context, pressed) => Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: WatchStyle.contentInset,
-              vertical: 8,
-            ),
-            decoration: BoxDecoration(
-              color: pressed ? WatchStyle.surfacePressed : WatchStyle.surface,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        section.round.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: WatchStyle.body.copyWith(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          height: 1.18,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        status,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: WatchStyle.figures.copyWith(
-                          color: live ? WatchStyle.ink : null,
-                          fontWeight: live ? FontWeight.w600 : null,
-                        ),
-                      ),
-                    ],
-                  ),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: WatchStyle.contentInset,
+            vertical: 7,
+          ),
+          decoration: BoxDecoration(
+            color: WatchStyle.surface,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: WatchStyle.body.copyWith(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  height: 1.18,
                 ),
-                const SizedBox(width: 6),
-                const Icon(
-                  CupertinoIcons.chevron_up_chevron_down,
-                  size: 15,
-                  color: WatchStyle.secondary,
+              ),
+              const SizedBox(height: 1),
+              Text(
+                status,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: WatchStyle.figures.copyWith(
+                  color: live ? WatchStyle.ink : null,
+                  fontWeight: live ? FontWeight.w600 : null,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1145,16 +1126,11 @@ class _MatchCard extends StatelessWidget {
   final WatchTeamMatch match;
   final VoidCallback onTap;
 
-  String _board(Games game) {
+  WatchOutcome _board(Games game) {
     final whiteIsHome =
         game.players![0].team.trim().toLowerCase() ==
         match.home.trim().toLowerCase();
-    return switch (game.status?.trim()) {
-      '1-0' => whiteIsHome ? '1' : '0',
-      '0-1' => whiteIsHome ? '0' : '1',
-      '1/2-1/2' => '½',
-      _ => '•',
-    };
+    return watchOutcome(game.status, white: whiteIsHome);
   }
 
   Widget _team(String name, double score, bool lead) => Row(
@@ -1195,8 +1171,20 @@ class _MatchCard extends StatelessWidget {
         : match.finished
         ? 'Final'
         : '';
-    // Thin spaces: the figures read as one line of a scoresheet.
-    final boards = match.games.map(_board).join('\u2009\u2009');
+    // Thin spaces: the figures read as one line of a scoresheet, each in
+    // its result colour; a game still on is a dot.
+    final boards = [
+      for (final (i, game) in match.games.indexed) ...[
+        if (i > 0) const TextSpan(text: '\u2009\u2009'),
+        switch (_board(game)) {
+          final o when o.decided => TextSpan(
+            text: o.mark,
+            style: TextStyle(color: o.color, fontWeight: FontWeight.w800),
+          ),
+          _ => const TextSpan(text: '•'),
+        },
+      ],
+    ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Semantics(
@@ -1238,11 +1226,11 @@ class _MatchCard extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        boards,
+                      child: Text.rich(
+                        TextSpan(children: boards),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: WatchStyle.figures,
+                        style: WatchStyle.figures.copyWith(fontSize: 15),
                       ),
                     ),
                     if (status.isNotEmpty) ...[
@@ -1283,7 +1271,13 @@ class WatchPlayerLine extends StatelessWidget {
     this.fontSize = 12,
     this.flagWidth = 21,
     this.showFlag = true,
+    this.valueOpacity = 1,
   });
+
+  /// How much of a running clock shows, 0 to 1: the game page's focus view
+  /// keeps the names and any result, and fades the clocks in when it opens
+  /// up. A finished game's result always shows.
+  final double valueOpacity;
 
   /// False on rows too narrow for flag, name and clock together: the name
   /// wins, since the flag repeats on the full board.
@@ -1303,23 +1297,26 @@ class WatchPlayerLine extends StatelessWidget {
     final flag = showFlag
         ? watchFederation(player?.fed, width: flagWidth)
         : null;
-    final clock = index == 0 ? game.lastClockWhite : game.lastClockBlack;
+    final clock = watchRemainingSeconds(
+      game,
+      white: index == 0,
+      now: DateTime.now(),
+    );
     final white = index == 0;
-    final won = switch (game.status) {
-      '1-0' => white,
-      '0-1' => !white,
+    final outcome = watchOutcome(game.status, white: white);
+    final won = switch (outcome) {
+      WatchOutcome.win => true,
+      WatchOutcome.loss => false,
       _ => null,
     };
-    final value = switch (game.status) {
-      '1-0' => white ? '1' : '0',
-      '0-1' => white ? '0' : '1',
-      '1/2-1/2' => '½',
-      _ => clock == null ? '' : watchClock(clock),
-    };
+    final value = outcome.decided
+        ? outcome.mark
+        : (clock == null ? '' : watchClock(clock));
     final lit =
         won ??
         (watchIsLive(game.status) && watchWhiteToMove(game.fen) == white);
     final tone = lit ? WatchStyle.ink : WatchStyle.secondary;
+    final shown = outcome.decided ? 1.0 : valueOpacity.clamp(0.0, 1.0);
     final name = player?.name.trim();
     final title = ChessTitleUtils.normalize(player?.title);
     return Row(
@@ -1345,16 +1342,36 @@ class WatchPlayerLine extends StatelessWidget {
             ),
           ),
         ),
-        if (value.isNotEmpty) ...[
+        if (value.isNotEmpty && shown > 0) ...[
           const SizedBox(width: 5),
-          Text(
-            value,
-            style: WatchStyle.figures.copyWith(
-              fontSize: fontSize,
-              // Match the phone's brand teal for the winner's "1".
-              color: won == true ? WatchStyle.win : tone,
-              fontWeight: lit ? FontWeight.w600 : FontWeight.w400,
-            ),
+          Opacity(
+            opacity: shown,
+            child: !outcome.decided
+                ? WatchLiveClock(
+                    game: game,
+                    white: white,
+                    builder: (seconds) => Text(
+                      seconds == null ? '' : watchClock(seconds),
+                      style: WatchStyle.figures.copyWith(
+                        fontSize: fontSize,
+                        color: tone,
+                        fontWeight: lit ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  )
+                : Text(
+                    value,
+                    // A finished game's result outranks the name: bold,
+                    // larger, and in its colour (teal 1, red 0, grey ½).
+                    // Line height 1 keeps the strip on its measured height.
+                    style: WatchStyle.figures.copyWith(
+                      fontFamily: 'CupertinoSystemDisplay',
+                      fontSize: fontSize * 1.3,
+                      height: 1,
+                      color: outcome.color,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
           ),
         ],
       ],

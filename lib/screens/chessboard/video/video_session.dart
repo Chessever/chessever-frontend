@@ -177,6 +177,53 @@ class EventVideoSession extends ChangeNotifier {
         : [..._broadcastStreams, ...analysis];
   }
 
+  /// When the game's live broadcasts fold into one "+N" mark beside its
+  /// analysis videos: an hour after the game ended. Null never folds them.
+  DateTime? _stackFrom;
+  bool _stackDue = false;
+  Timer? _stackTimer;
+  bool _broadcastsExpanded = false;
+
+  /// A finished game's broadcasts are history once analysis exists: they sit
+  /// behind one mark, analysis first. With no analysis, or one broadcast,
+  /// the row stays as it is so the place never looks empty.
+  bool get stacksBroadcasts =>
+      _stackDue &&
+      preferAnalysis &&
+      _analysisStreams.isNotEmpty &&
+      _broadcastStreams.length >= 2;
+
+  /// The reader opened the stack for this game.
+  bool get broadcastsExpanded => _broadcastsExpanded;
+
+  List<EventVideoStream> get broadcastStreams => _broadcastStreams;
+
+  void setBroadcastStackFrom(DateTime? at) {
+    if (at == _stackFrom) return;
+    _stackFrom = at;
+    _stackTimer?.cancel();
+    _stackTimer = null;
+    final wait = at?.difference(DateTime.now());
+    final due = wait != null && wait <= Duration.zero;
+    if (wait != null && !due) {
+      // The board does not rebuild on its own when the hour passes.
+      _stackTimer = Timer(wait, () {
+        if (_disposed || _stackFrom != at) return;
+        _stackDue = true;
+        notifyListeners();
+      });
+    }
+    if (due == _stackDue) return;
+    _stackDue = due;
+    notifyListeners();
+  }
+
+  void setBroadcastsExpanded(bool value) {
+    if (_disposed || _broadcastsExpanded == value) return;
+    _broadcastsExpanded = value;
+    notifyListeners();
+  }
+
   void setCompleted(bool value) {
     if (preferAnalysis == value) return;
     preferAnalysis = value;
@@ -240,6 +287,7 @@ class EventVideoSession extends ChangeNotifier {
       return;
     }
     if (this.gameId != gameId) {
+      _broadcastsExpanded = false;
       _analysisStreams = const [];
       streams = _broadcastStreams;
       if (selected?.isAnalysis == true) {
@@ -499,6 +547,7 @@ class EventVideoSession extends ChangeNotifier {
     }
     _releaseMetadata?.call();
     _refreshTimer?.cancel();
+    _stackTimer?.cancel();
     repository?.close();
     super.dispose();
   }

@@ -33,11 +33,13 @@ void main() {
     expect(restored.shouldShowEngineGaugeOnBoard, isFalse);
     expect(restored.showTobyGaugeInBoth, isTrue);
     expect(restored.multiPvForStockfish(), 2);
+    expect(restored.syncedPrincipalVariationIndex, 2);
     expect(restored.tobyLineCount, 3);
     final newerCloudChoice = applyDeviceLocalEngineSettings(
       const EngineSettings(principalVariationIndex: 4), local,
     );
     expect(newerCloudChoice.multiPvForStockfish(), 5);
+    expect(newerCloudChoice.syncedPrincipalVariationIndex, 4);
   });
 
   test('explicitly reselected defaults are not treated as untouched', () {

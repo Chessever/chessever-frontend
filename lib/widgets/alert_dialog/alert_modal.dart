@@ -2,6 +2,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:motor/motor.dart';
 
@@ -79,63 +80,115 @@ class _SmoothAlertWrapperState<T> extends State<_SmoothAlertWrapper<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final scrimStrength = PopupGlassStyle.of(context).scrim;
     // Built once; the spring only moves the scale and the scrim around it.
-    final popup = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 560),
-      child: GestureDetector(
-        onTap: () {}, // Absorb tap
-        child: widget.child,
-      ),
+    final popup = GestureDetector(
+      onTap: () {}, // Absorb tap
+      child: widget.child,
     );
     return SingleMotionBuilder(
       motion: const CupertinoMotion.bouncy(),
       value: _animationProgress,
       child: popup,
       builder: (context, value, popup) {
-        final progress = MediaQuery.disableAnimationsOf(context) ? 1.0 : value;
-        final scale = 0.85 + (0.15 * progress);
-        final opacity = progress.clamp(0.0, 1.0);
-
-        return Material(
-          color: Colors.transparent,
-          child: GestureDetector(
-            onTap: widget.barrierDismissible
-                ? () => Navigator.pop(context)
-                : null,
-            child: Stack(
-              children: [
-                // The scrim: a plain tint that fades in. No backdrop blur.
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: widget.barrierColor.withValues(
-                      alpha: opacity * scrimStrength,
-                    ),
-                  ),
-                ),
-                // Dialog content. Centered in the space above the keyboard so
-                // a dialog with a text field never slides its actions under it.
-                // Never faded: live controls stay visible even if motion is
-                // paused, and glass under an opacity would lose its frost.
-                Padding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.viewInsetsOf(context).bottom,
-                  ),
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: widget.horizontalPadding.w,
-                        vertical: widget.verticalPadding.h,
-                      ),
-                      child: Transform.scale(scale: scale, child: popup),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        return SmoothAlertFrame(
+          progress: MediaQuery.disableAnimationsOf(context) ? 1.0 : value,
+          barrierColor: widget.barrierColor,
+          horizontalPadding: widget.horizontalPadding,
+          verticalPadding: widget.verticalPadding,
+          onBarrierTap: widget.barrierDismissible
+              ? () => Navigator.pop(context)
+              : null,
+          child: popup!,
         );
       },
+    );
+  }
+}
+
+/// One frame of [showAlertModal]'s popup at [progress] of its spring (0
+/// closed, 1 open; a little over 1 in the overshoot): the scrim at
+/// `progress` of its strength, and [child] centred, at most 560 wide,
+/// scaled from 0.85 up to 1.
+///
+/// [showAlertModal] drives it from its Motor spring; the Learn page's live
+/// demos drive it from their own loop, so the dialog they show opens exactly
+/// as the app's does without a route.
+class SmoothAlertFrame extends StatelessWidget {
+  const SmoothAlertFrame({
+    super.key,
+    required this.progress,
+    required this.child,
+    this.barrierColor,
+    this.horizontalPadding = 24,
+    this.verticalPadding = 0,
+    this.onBarrierTap,
+  });
+
+  /// The spring's value: 0 closed, 1 open.
+  final double progress;
+
+  /// The popup. Never faded, only scaled.
+  final Widget child;
+
+  /// The scrim tint, at [PopupGlassStyle.scrim] strength when open. Null is
+  /// the theme's scrim.
+  final Color? barrierColor;
+
+  /// Room left and right of the popup, in `.w` units.
+  final double horizontalPadding;
+
+  /// Room above and below the popup, in `.h` units.
+  final double verticalPadding;
+
+  /// A tap on the scrim. Null leaves the scrim inert.
+  final VoidCallback? onBarrierTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scrimStrength = PopupGlassStyle.of(context).scrim;
+    final color = barrierColor ?? context.colors.scrim;
+    final scale = 0.85 + (0.15 * progress);
+    final opacity = progress.clamp(0.0, 1.0);
+
+    return Material(
+      color: Colors.transparent,
+      child: GestureDetector(
+        onTap: onBarrierTap,
+        child: Stack(
+          children: [
+            // The scrim: a plain tint that fades in. No backdrop blur.
+            Positioned.fill(
+              child: ColoredBox(
+                color: color.withValues(alpha: opacity * scrimStrength),
+              ),
+            ),
+            // Dialog content. Centered in the space above the keyboard so
+            // a dialog with a text field never slides its actions under it.
+            // Never faded: live controls stay visible even if motion is
+            // paused, and glass under an opacity would lose its frost.
+            Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: horizontalPadding.w,
+                    vertical: verticalPadding.h,
+                  ),
+                  child: Transform.scale(
+                    scale: scale,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: child,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -153,7 +206,64 @@ Future<bool?> showSmoothConfirmDialog({
 }) {
   return showAlertModal<bool>(
     context: context,
-    child: PopupGlass(
+    child: SmoothConfirmCard(
+      title: title,
+      message: message,
+      confirmText: confirmText,
+      cancelText: cancelText,
+      confirmColor: confirmColor,
+      isDangerous: isDangerous,
+      onConfirm: () => Navigator.pop(context, true),
+      onCancel: () => Navigator.pop(context, false),
+    ),
+  );
+}
+
+/// The card [showSmoothConfirmDialog] shows: the title, the optional
+/// message, and Cancel beside the confirm button, on [PopupGlass].
+///
+/// [pressed] holds a button down with no finger, for the Learn page's live
+/// demos: [SmoothConfirmCard.confirmButton] or [SmoothConfirmCard.cancelButton]
+/// presses that button on the same spring a touch does, null lets it go.
+/// [confirmKey] and [cancelKey] sit on the buttons so a demo can find them.
+class SmoothConfirmCard extends StatelessWidget {
+  const SmoothConfirmCard({
+    super.key,
+    required this.title,
+    this.message,
+    this.confirmText = 'Confirm',
+    this.cancelText = 'Cancel',
+    this.confirmColor,
+    this.isDangerous = false,
+    required this.onConfirm,
+    required this.onCancel,
+    this.pressed,
+    this.confirmKey,
+    this.cancelKey,
+  });
+
+  /// The [pressed] value that holds the confirm button down.
+  static const confirmButton = 'confirm';
+
+  /// The [pressed] value that holds the cancel button down.
+  static const cancelButton = 'cancel';
+
+  final String title;
+  final String? message;
+  final String confirmText;
+  final String cancelText;
+  final Color? confirmColor;
+  final bool isDangerous;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
+  final ValueListenable<String?>? pressed;
+  final Key? confirmKey;
+  final Key? cancelKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = this.message;
+    return PopupGlass(
       width: double.infinity,
       padding: EdgeInsets.all(24.sp),
       borderRadius: BorderRadius.circular(16.br),
@@ -184,34 +294,43 @@ Future<bool?> showSmoothConfirmDialog({
             children: [
               Expanded(
                 child: _DialogButton(
+                  key: cancelKey,
                   text: cancelText,
-                  onTap: () => Navigator.pop(context, false),
+                  onTap: onCancel,
                   isOutlined: true,
+                  pressed: pressed,
+                  pressedId: cancelButton,
                 ),
               ),
               SizedBox(width: 12.w),
               Expanded(
                 child: _DialogButton(
+                  key: confirmKey,
                   text: confirmText,
-                  onTap: () => Navigator.pop(context, true),
+                  onTap: onConfirm,
                   color:
                       confirmColor ?? (isDangerous ? kRedColor : kPrimaryColor),
+                  pressed: pressed,
+                  pressedId: confirmButton,
                 ),
               ),
             ],
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _DialogButton extends StatefulWidget {
   const _DialogButton({
+    super.key,
     required this.text,
     required this.onTap,
     this.color,
     this.isOutlined = false,
+    this.pressed,
+    this.pressedId,
   });
 
   final String text;
@@ -219,12 +338,48 @@ class _DialogButton extends StatefulWidget {
   final Color? color;
   final bool isOutlined;
 
+  /// A press with no finger: the button is down while this reads
+  /// [pressedId].
+  final ValueListenable<String?>? pressed;
+  final String? pressedId;
+
   @override
   State<_DialogButton> createState() => _DialogButtonState();
 }
 
 class _DialogButtonState extends State<_DialogButton> {
   double _scale = 1.0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pressed?.addListener(_drive);
+    if (widget.pressed != null) _scale = _drivenScale;
+  }
+
+  @override
+  void didUpdateWidget(_DialogButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pressed != widget.pressed) {
+      oldWidget.pressed?.removeListener(_drive);
+      widget.pressed?.addListener(_drive);
+      if (widget.pressed != null) _scale = _drivenScale;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.pressed?.removeListener(_drive);
+    super.dispose();
+  }
+
+  double get _drivenScale =>
+      widget.pressed?.value == widget.pressedId ? 0.95 : 1.0;
+
+  void _drive() {
+    final next = _drivenScale;
+    if (next != _scale && mounted) setState(() => _scale = next);
+  }
 
   /// The label ink. Dark keeps its white label. On paper a filled button
   /// takes whichever of ink or white reads better on its fill: ink on the

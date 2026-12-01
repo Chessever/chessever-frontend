@@ -134,6 +134,7 @@ class EventVideoHost extends StatefulWidget {
     this.eventTourIds = const <String>{},
     this.analysisStreams = const [],
     this.completed = false,
+    this.broadcastStackFrom,
     required this.child,
     this.session,
     this.player,
@@ -150,6 +151,9 @@ class EventVideoHost extends StatefulWidget {
   final Set<String> eventTourIds;
   final List<EventVideoStream> analysisStreams;
   final bool completed;
+
+  /// When the broadcasts fold behind one mark ([broadcastStackTime]).
+  final DateTime? broadcastStackFrom;
   final String? preferredCountry;
   final VoidCallback? onVideoInteraction;
   final Widget child;
@@ -224,6 +228,7 @@ class EventVideoHostState extends State<EventVideoHost>
     _open();
     session.setCompleted(widget.completed);
     session.setAnalysisStreams(widget.analysisStreams);
+    session.setBroadcastStackFrom(widget.broadcastStackFrom);
   }
 
   void _open() => session.openGame(
@@ -250,6 +255,7 @@ class EventVideoHostState extends State<EventVideoHost>
     _open();
     session.setCompleted(widget.completed);
     session.setAnalysisStreams(widget.analysisStreams);
+    session.setBroadcastStackFrom(widget.broadcastStackFrom);
     if (oldWidget.pageObserver != widget.pageObserver) {
       oldWidget.pageObserver?.unsubscribe(this);
       if (_route != null) widget.pageObserver?.subscribe(this, _route!);
@@ -374,16 +380,29 @@ class EventVideoFlags extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final session = EventVideoScope.maybeOf(context)!.session;
+    // Null marks the stack that holds a finished game's live broadcasts.
+    final List<EventVideoStream?> entries;
+    if (session.stacksBroadcasts) {
+      final broadcasts = session.broadcastStreams.toSet();
+      entries = [
+        ...session.streams.where((s) => !broadcasts.contains(s)),
+        null,
+        if (session.broadcastsExpanded) ...session.broadcastStreams,
+      ];
+    } else {
+      entries = session.streams;
+    }
     return SizedBox(
       key: const ValueKey('event_video_flags'),
       height: EventVideoFlagSlot.heightFor(context),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        itemCount: session.streams.length,
+        itemCount: entries.length,
         separatorBuilder: (_, __) => const SizedBox(width: 4),
         itemBuilder: (context, index) {
-          final stream = session.streams[index];
+          final stream = entries[index];
+          if (stream == null) return _BroadcastStack(session: session);
           final selected = session.selected?.id == stream.id;
           final label = '${stream.displayName} · ${stream.source.providerName}';
           return Semantics(
@@ -498,6 +517,108 @@ class EventVideoFlags extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// One circle holding a finished game's live broadcasts ("+39"). Tapping it
+/// lays them out after it; tapping again folds them back. It never hides the
+/// video, so it stays out of the selected-chip dismissals.
+class _BroadcastStack extends StatelessWidget {
+  const _BroadcastStack({required this.session});
+  final EventVideoSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = theme.colorScheme.onSurface;
+    final count = session.broadcastStreams.length;
+    final expanded = session.broadcastsExpanded;
+    final selected = session.selected;
+    // A broadcast still playing from before the fold is inside the stack.
+    final holdsSelection =
+        !expanded &&
+        selected != null &&
+        session.broadcastStreams.any((s) => s.id == selected.id);
+    final label = expanded ? 'Show less' : 'Live streams';
+    return Semantics(
+      button: true,
+      selected: holdsSelection,
+      expanded: expanded,
+      label: expanded ? 'Hide $count live streams' : '$count more live streams',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: expanded ? 'Hide live streams' : 'Show $count live streams',
+        child: InkWell(
+          key: const ValueKey('video_broadcast_stack'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => session.setBroadcastsExpanded(!expanded),
+          child: Container(
+            width: 112,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              color: holdsSelection
+                  ? theme.colorScheme.primary.withValues(alpha: .14)
+                  : null,
+              border: Border.all(
+                color: holdsSelection
+                    ? theme.colorScheme.primary
+                    : Colors.transparent,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // Laid out in the flags' 20 px row, so this label shares
+                // their baseline; the circle reaches 3 px past it each way.
+                SizedBox(
+                  height: 20,
+                  child: OverflowBox(
+                    maxHeight: 26,
+                    child: Container(
+                      key: const ValueKey('video_broadcast_stack_circle'),
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: ink.withValues(alpha: .06),
+                        border: Border.all(color: ink.withValues(alpha: .32)),
+                      ),
+                      // One piece of type in both states: "+39" folded,
+                      // "−39" (a minus sign) open. No icon in the circle.
+                      child: Text(
+                        count > 99
+                            ? '99+'
+                            : '${expanded ? '\u2212' : '+'}$count',
+                        // The circle is fixed; the label below scales.
+                        textScaler: TextScaler.noScaling,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: count > 99 ? 8 : 10,
+                          fontWeight: FontWeight.w700,
+                          height: 1,
+                          leadingDistribution: TextLeadingDistribution.even,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, height: 1.5),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

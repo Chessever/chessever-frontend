@@ -343,6 +343,10 @@ class EngineSettings {
   static const defaultLineCountIndex = 2;
   static const boardDefaultLineCountIndex = 1;
 
+  int get syncedPrincipalVariationIndex => pinnedDefaultStockfishCount
+      ? defaultLineCountIndex
+      : principalVariationIndex;
+
   // Principal variation options: 1, 2, 3, 4, 5 (max 5)
   static const List<int?> _principalVariationOptions = <int?>[1, 2, 3, 4, 5];
 
@@ -626,6 +630,8 @@ EngineSettings applyDeviceLocalEngineSettings(
   // Engine source and Toby are on the account; the device copy only fills
   // in where the account has nothing (signed out, no row, never chosen).
   final cachedSearchTime = cache['searchTimeIndex'];
+  final keepPinnedCount = cache['pinnedDefaultStockfishCount'] == true &&
+      settings.principalVariationIndex == EngineSettings.defaultLineCountIndex;
   return applyCachedEngineGaugeSurfaceSettings(settings, cache).copyWith(
     independentGaugeControls: cache['independentGaugeControls'] == true,
     searchTimeIndex: resolveSearchTimeIndex(
@@ -642,9 +648,8 @@ EngineSettings applyDeviceLocalEngineSettings(
         (cache['principalVariationIndex'] is int ? (cache['principalVariationIndex'] as int) + 1 : null),
     bothEngineArrowsOverride: _cachedBothEngineArrows(cache['bothEngineArrows']),
     boardEngineSetupCustomized: cache['boardEngineSetupCustomized'] == true,
-    pinnedDefaultStockfishCount: cache['pinnedDefaultStockfishCount'] == true,
-    principalVariationIndex: cache['pinnedDefaultStockfishCount'] == true &&
-            settings.principalVariationIndex == EngineSettings.defaultLineCountIndex
+    pinnedDefaultStockfishCount: keepPinnedCount,
+    principalVariationIndex: keepPinnedCount
         ? EngineSettings.boardDefaultLineCountIndex
         : null,
     tobyEnabled: cache['tobyEnabled'] is bool
@@ -1108,7 +1113,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
           'show_engine_analysis': settings.showEngineAnalysis,
           'search_time_index': settings.searchTimeIndex,
           'engine_lines_view_index': settings.engineLinesView.index,
-          'principal_variation_index': settings.principalVariationIndex,
+          'principal_variation_index': settings.syncedPrincipalVariationIndex,
           'max_arrows_on_board': settings.maxArrowsOnBoard,
           'engine_source': settings.engineSource.name,
           'toby_enabled': settings.tobyEnabled,
