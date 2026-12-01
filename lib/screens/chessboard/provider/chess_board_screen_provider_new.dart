@@ -20,6 +20,7 @@ import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dar
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/services/toby/toby_board_request.dart';
@@ -6456,6 +6457,40 @@ class ChessBoardScreenNotifierNew
         }
       } catch (e) {
         _releaseLog('🎯 EVAL ERROR: Cascade failed for $fen: $e');
+      }
+
+      // A position Stockfish refuses (stockfishEngineFen) can only come back
+      // empty. An empty settle re-arms the incomplete-width retry below, and
+      // every settle resets the retry breaker, so the board would ask again
+      // several times a second for as long as it is open, and a Game Review
+      // waiting for the board to go idle would never start. Keep whatever the
+      // cascade applied, or show no evaluation, and stop here.
+      if (stockfishEngineFen(fenToAnalyze) == null) {
+        if (_evalApplyStillValid(
+          currentRequestId: currentRequestId,
+          expectedBoardFen: fen,
+        )) {
+          final snapshot = state.value;
+          if (snapshot != null) {
+            state = AsyncValue.data(
+              pvLines.isNotEmpty
+                  ? snapshot.copyWith(isEvaluating: false)
+                  : snapshot.copyWith(
+                    evaluation: null,
+                    mate: null,
+                    isEvaluating: false,
+                    principalVariations: const [],
+                    principalVariationsBaseFen: fen,
+                    analysisState: snapshot.analysisState.copyWith(
+                      suggestionLines: const [],
+                    ),
+                  ),
+            );
+          }
+        }
+        _resolvePendingEvaluation(fen);
+        _releaseLog('🛑 EVAL: Stockfish refuses $fenToAnalyze; not searching');
+        return;
       }
 
       final multiPV = configuredMultiPV;
