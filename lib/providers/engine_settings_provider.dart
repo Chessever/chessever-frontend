@@ -206,6 +206,9 @@ EngineSource engineSourceFromName(Object? name) {
   return EngineSource.stockfish;
 }
 
+/// Automatic arrow source when the broadcast board runs both engines.
+enum BothEngineArrows { stockfish, toby, off }
+
 /// Engine settings configuration class
 class EngineSettings {
   const EngineSettings({
@@ -221,6 +224,9 @@ class EngineSettings {
     this.engineSource = EngineSource.stockfish,
     this.showBothEngines = false,
     this.showTobyGaugeInBoth = false,
+    this.showTobyLines = true,
+    this.tobyLineCountOverride,
+    this.bothEngineArrowsOverride,
     this.tobyEnabled = true,
     int principalVariationIndex = defaultLineCountIndex,
     int maxArrowsOnBoard = 2, // Default to 3 arrows (index 2)
@@ -270,6 +276,17 @@ class EngineSettings {
 
   /// Optional right-side evaluation bar when both engines are selected.
   final bool showTobyGaugeInBoth;
+
+  final bool showTobyLines;
+  final int? tobyLineCountOverride;
+  final BothEngineArrows? bothEngineArrowsOverride;
+
+  // Before the split, the one saved line count applied to both engines.
+  int get tobyLineCount =>
+      (tobyLineCountOverride ?? principalVariationIndex + 1).clamp(1, 5);
+
+  BothEngineArrows get bothEngineArrows => bothEngineArrowsOverride ??
+      (showPvArrows ? BothEngineArrows.stockfish : BothEngineArrows.off);
 
   /// Whether Toby replaces Stockfish on the board: chosen, and Toby on.
   bool get usesToby => tobyEnabled && engineSource == EngineSource.toby;
@@ -417,6 +434,9 @@ class EngineSettings {
     EngineSource? engineSource,
     bool? showBothEngines,
     bool? showTobyGaugeInBoth,
+    bool? showTobyLines,
+    int? tobyLineCountOverride,
+    BothEngineArrows? bothEngineArrowsOverride,
     bool? tobyEnabled,
     int? principalVariationIndex,
     int? maxArrowsOnBoard,
@@ -436,6 +456,12 @@ class EngineSettings {
       engineSource: engineSource ?? this.engineSource,
       showBothEngines: showBothEngines ?? this.showBothEngines,
       showTobyGaugeInBoth: showTobyGaugeInBoth ?? this.showTobyGaugeInBoth,
+      showTobyLines: showTobyLines ?? this.showTobyLines,
+      // Freeze the old shared count when Stockfish gets its first new value.
+      tobyLineCountOverride: tobyLineCountOverride ?? this.tobyLineCountOverride ??
+          (principalVariationIndex == null || principalVariationIndex == this.principalVariationIndex
+              ? null : tobyLineCount),
+      bothEngineArrowsOverride: bothEngineArrowsOverride ?? this.bothEngineArrowsOverride,
       tobyEnabled: tobyEnabled ?? this.tobyEnabled,
       principalVariationIndex:
           (principalVariationIndex ?? this.principalVariationIndex).clamp(
@@ -545,6 +571,13 @@ int resolveSearchTimeIndex({required int cloud, required int? cached}) {
   return cached.clamp(0, EngineSettings.searchTimeLabels.length - 1);
 }
 
+BothEngineArrows? _cachedBothEngineArrows(Object? value) {
+  for (final source in BothEngineArrows.values) {
+    if (source.name == value) return source;
+  }
+  return null;
+}
+
 /// Overlays every device-local choice (evaluation bar surfaces, thinking
 /// time and the engine source) on settings loaded from the cloud.
 EngineSettings applyDeviceLocalEngineSettings(
@@ -565,6 +598,10 @@ EngineSettings applyDeviceLocalEngineSettings(
         : settings.engineSource,
     showBothEngines: cache['showBothEngines'] == true,
     showTobyGaugeInBoth: cache['showTobyGaugeInBoth'] == true,
+    showTobyLines: cache['showTobyLines'] as bool? ?? true,
+    tobyLineCountOverride: cache['tobyLineCountOverride'] as int? ??
+        (cache['principalVariationIndex'] is int ? (cache['principalVariationIndex'] as int) + 1 : null),
+    bothEngineArrowsOverride: _cachedBothEngineArrows(cache['bothEngineArrows']),
     tobyEnabled: cache['tobyEnabled'] is bool
         ? cache['tobyEnabled'] as bool
         : settings.tobyEnabled,
@@ -736,6 +773,23 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final current = state.valueOrNull ?? const EngineSettings();
     if (current.showTobyGaugeInBoth == value) return;
     final next = current.copyWith(showTobyGaugeInBoth: value);
+    state = AsyncData(next);
+    await _cacheSettings(next);
+  }
+
+  Future<void> setTobyLineCount(int count) async {
+    final current = state.valueOrNull ?? const EngineSettings();
+    final next = current.copyWith(
+      showTobyLines: count > 0,
+      tobyLineCountOverride: count > 0 ? count.clamp(1, 5) : current.tobyLineCount,
+    );
+    state = AsyncData(next);
+    await _cacheSettings(next);
+  }
+
+  Future<void> setBothEngineArrows(BothEngineArrows source) async {
+    final current = state.valueOrNull ?? const EngineSettings();
+    final next = current.copyWith(bothEngineArrowsOverride: source);
     state = AsyncData(next);
     await _cacheSettings(next);
   }
@@ -990,6 +1044,9 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         'engineSource': settings.engineSource.name,
         'showBothEngines': settings.showBothEngines,
         'showTobyGaugeInBoth': settings.showTobyGaugeInBoth,
+        'showTobyLines': settings.showTobyLines,
+        'tobyLineCountOverride': settings.tobyLineCountOverride,
+        'bothEngineArrows': settings.bothEngineArrowsOverride?.name,
         'tobyEnabled': settings.tobyEnabled,
         'principalVariationIndex': settings.principalVariationIndex,
         'maxArrowsOnBoard': settings.maxArrowsOnBoard,
@@ -1046,6 +1103,9 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         engineSource: engineSourceFromName(map['engineSource']),
         showBothEngines: map['showBothEngines'] == true,
         showTobyGaugeInBoth: map['showTobyGaugeInBoth'] == true,
+        showTobyLines: map['showTobyLines'] as bool? ?? true,
+        tobyLineCountOverride: map['tobyLineCountOverride'] as int?,
+        bothEngineArrowsOverride: _cachedBothEngineArrows(map['bothEngineArrows']),
         tobyEnabled: map['tobyEnabled'] as bool? ?? true,
         principalVariationIndex: map['principalVariationIndex'] as int? ??
             EngineSettings.defaultLineCountIndex,

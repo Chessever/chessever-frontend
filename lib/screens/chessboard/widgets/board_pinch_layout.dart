@@ -7,8 +7,8 @@ import 'package:flutter/widgets.dart';
 typedef BoardPinchWidthRange = ({double min, double max, double initial});
 
 /// The board's pinch range in a column [columnWidth] wide on a screen
-/// [screenWidth] wide, beside an eval bar [sideBarWidth] wide (0 when there
-/// is none, counted twice with a [rightGauge]).
+/// [screenWidth] wide, between eval bars of [sideBarWidth] and
+/// [rightGaugeWidth] (0 when that bar is hidden).
 ///
 /// The widest board fills the column (capped by [maxSize]); the narrowest is
 /// a third of the screen; a board nobody has pinched yet starts
@@ -19,14 +19,14 @@ BoardPinchWidthRange boardPinchWidthRange({
   required double sideBarWidth,
   required double screenWidth,
   double? maxSize,
-  bool rightGauge = false,
+  double rightGaugeWidth = 0,
   double? horizontalMargin,
 }) {
   final margin = horizontalMargin ?? 16.sp * 2;
   final maxBoardWidth = math.max(
     1.0,
     math.min(
-      columnWidth - sideBarWidth * (rightGauge ? 2 : 1),
+      columnWidth - sideBarWidth - rightGaugeWidth,
       maxSize ?? double.infinity,
     ),
   );

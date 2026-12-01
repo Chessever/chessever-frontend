@@ -14,7 +14,7 @@ import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_s
 import 'package:chessever2/screens/chessboard/widgets/toby_live_prediction.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:chessground/chessground.dart'
-    show Chessboard, ChessgroundImages;
+    show Arrow, Chessboard, ChessgroundImages;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -29,6 +29,7 @@ const _captureKey = ValueKey('toby_compact_capture');
 const _capturePath = String.fromEnvironment('TOBY_BOARD_CAPTURE');
 const _badgeCapturePath = String.fromEnvironment('TOBY_BADGE_CAPTURE');
 const _bothBarsCapturePath = String.fromEnvironment('TOBY_BOTH_BARS_CAPTURE');
+const _bothSettingsCapture = String.fromEnvironment('TOBY_BOTH_SETTINGS_CAPTURE');
 
 class _FixtureReading extends TobyReadingNotifier {
   _FixtureReading(this.reading);
@@ -107,7 +108,8 @@ void main() {
 
     if (_capturePath.isNotEmpty ||
         _badgeCapturePath.isNotEmpty ||
-        _bothBarsCapturePath.isNotEmpty) {
+        _bothBarsCapturePath.isNotEmpty ||
+        _bothSettingsCapture.isNotEmpty) {
       Future<void> family(String name, Iterable<String> paths) async {
         final loader = FontLoader(name);
         for (final path in paths) {
@@ -780,7 +782,12 @@ void main() {
 
         await powerCycle(lines: true, bars: true);
         await openEngineSettings(tester);
-        await tester.tap(find.text('Off'));
+        void count(String key, int value) => tester.widget<Slider>(
+          find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(Slider)),
+        ).onChanged!(value.toDouble());
+        count('both-sf-lines', 0);
+        await tester.pump();
+        count('toby-line-count', 0);
         await closeEngineSettings(tester);
         await powerCycle(lines: false, bars: true);
 
@@ -790,14 +797,65 @@ void main() {
         await tester.pump();
         await openEngineSettings(tester);
         await tester.tap(boardBarSwitch);
+        await tester.pumpAndSettle();
+        await _captureBoard(tester, _bothSettingsCapture);
         await closeEngineSettings(tester);
-        await powerCycle(lines: true, bars: false);
+        expect(left, findsNothing);
+        expect(right, findsOneWidget);
+        expect(find.byKey(e2eKey(E2eIds.boardPvList)), findsOneWidget);
+        expect(find.byKey(const ValueKey('board-stacked-toby-lines')), findsNothing);
+        expect(tester.getSize(right).width, greaterThan(0));
+        expect(tester.getRect(right).left,
+          greaterThanOrEqualTo(tester.getRect(find.byType(Chessboard).first).right));
+        await tapEngine(tester);
+        expect(right, findsNothing);
+        await tapEngine(tester);
+        expect(left, findsNothing);
+        expect(right, findsOneWidget);
         expect(tester.takeException(), isNull);
       } finally {
         await board.dispose();
       }
     },
   );
+
+  testWidgets('Both changes Toby rows and automatic arrows independently', (tester) async {
+    final board = await pumpEngineBoard(tester, const Size(411, 914), both: true);
+    final toby = find.byKey(const ValueKey('board-stacked-toby-lines'));
+    final primary = find.byKey(const ValueKey('board-stacked-stockfish-lines'));
+    Finder slider(String key) => find.descendant(
+      of: find.byKey(ValueKey(key)), matching: find.byType(Slider));
+    Iterable<Arrow> arrows() => tester.widget<Chessboard>(find.byType(Chessboard).first)
+      .shapes.whereType<Arrow>();
+    try {
+      final previous = arrows().toSet();
+      await openEngineSettings(tester);
+      tester.widget<Slider>(slider('both-sf-lines')).onChanged!(5);
+      await tester.pump();
+      expect(tester.widget<Slider>(slider('toby-line-count')).value, 3);
+      tester.widget<Slider>(slider('toby-line-count')).onChanged!(1);
+      await tester.pump();
+      expect(tester.widget<Slider>(slider('both-sf-lines')).value, 5);
+      final tobyArrows = find.byKey(const ValueKey('both-arrows-toby'));
+      await tester.ensureVisible(tobyArrows);
+      await tester.tap(tobyArrows);
+      await closeEngineSettings(tester);
+      expect(tester.widget<TobyPredictsLine>(toby).tokens, hasLength(1));
+      expect(primary, findsOneWidget);
+      expect(arrows().toSet(), isNot(equals(previous)));
+      expect(arrows(), hasLength(3));
+      await openEngineSettings(tester);
+      final off = find.byKey(const ValueKey('both-arrows-off'));
+      await tester.ensureVisible(off);
+      await tester.tap(off);
+      await closeEngineSettings(tester);
+      expect(arrows(), isEmpty);
+      expect(toby, findsOneWidget);
+      expect(primary, findsOneWidget);
+    } finally {
+      await board.dispose();
+    }
+  });
 
   testWidgets('Both stays enabled and scrolls five lines on a short phone', (
     tester,
