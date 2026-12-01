@@ -133,7 +133,7 @@ class ProfileHubScreen extends HookConsumerWidget {
       // a few screens deep, each with a way straight there.
       _HubRow(
         key: const ValueKey('profile-learn'),
-        title: 'Learn',
+        title: learnPageTitle,
         mark: const LearnGestureMark(LearnGesture.tap),
         onTap: () => LearnScreen.open(context),
       ),
