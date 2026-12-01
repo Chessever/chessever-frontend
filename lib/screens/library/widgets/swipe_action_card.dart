@@ -3,6 +3,7 @@ import 'package:chessever2/screens/chessboard/utils/legible_ink.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:motor/motor.dart';
@@ -37,6 +38,8 @@ class SwipeActionCard extends StatefulWidget {
     this.behavior = SwipeActionBehavior.bounceBack,
     this.showSwipeHint = false,
     this.swipeHintKey,
+    this.demoExtent,
+    this.demoRelease,
   });
 
   final Key dismissKey;
@@ -61,6 +64,17 @@ class SwipeActionCard extends StatefulWidget {
   /// Required when [showSwipeHint] is true.
   final String? swipeHintKey;
 
+  /// A drag with no finger, for the Learn page's live demos (their stage
+  /// takes no pointer): the card follows this horizontal offset as it
+  /// follows a finger, clamped to [dismissDirection]. Null in the app.
+  final ValueListenable<double>? demoExtent;
+
+  /// Lets go of the [demoExtent] drag when it turns true: past
+  /// [dismissThreshold] the real action runs (the dismiss or the success
+  /// flash, then [onAction]), short of it the card springs back. Turning
+  /// false brings a dismissed card back at rest, so a demo can loop.
+  final ValueListenable<bool>? demoRelease;
+
   @override
   State<SwipeActionCard> createState() => _SwipeActionCardState();
 }
@@ -82,9 +96,63 @@ class _SwipeActionCardState extends State<SwipeActionCard>
   @override
   void initState() {
     super.initState();
+    widget.demoExtent?.addListener(_demoDrag);
+    widget.demoRelease?.addListener(_demoReleased);
     if (widget.showSwipeHint && widget.swipeHintKey != null) {
       _maybeShowSwipeHint();
     }
+  }
+
+  @override
+  void didUpdateWidget(SwipeActionCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.demoExtent != widget.demoExtent) {
+      oldWidget.demoExtent?.removeListener(_demoDrag);
+      widget.demoExtent?.addListener(_demoDrag);
+    }
+    if (oldWidget.demoRelease != widget.demoRelease) {
+      oldWidget.demoRelease?.removeListener(_demoReleased);
+      widget.demoRelease?.addListener(_demoReleased);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.demoExtent?.removeListener(_demoDrag);
+    widget.demoRelease?.removeListener(_demoReleased);
+    super.dispose();
+  }
+
+  bool _demoLetGo = false;
+
+  void _demoDrag() {
+    final extent = widget.demoExtent?.value ?? 0;
+    // A drag only moves the card while the finger is down.
+    if (_demoLetGo || !mounted) return;
+    _handleDragUpdate(
+      DragUpdateDetails(
+        globalPosition: Offset.zero,
+        delta: Offset(extent - _dragExtent, 0),
+      ),
+    );
+  }
+
+  void _demoReleased() {
+    if (!mounted) return;
+    final release = widget.demoRelease?.value ?? false;
+    if (release == _demoLetGo) return;
+    _demoLetGo = release;
+    if (release) {
+      _handleDragEnd(DragEndDetails());
+      return;
+    }
+    // The next loop: the card back at rest, whatever the last one did.
+    setState(() {
+      _dragExtent = 0;
+      _isDismissing = false;
+      _isVisible = true;
+      _showSuccessFlash = false;
+    });
   }
 
   Future<void> _maybeShowSwipeHint() async {
@@ -109,10 +177,9 @@ class _SwipeActionCardState extends State<SwipeActionCard>
 
     // Slide out
     setState(() {
-      _dragExtent =
-          widget.dismissDirection == DismissDirection.endToStart
-              ? -hintDistance
-              : hintDistance;
+      _dragExtent = widget.dismissDirection == DismissDirection.endToStart
+          ? -hintDistance
+          : hintDistance;
     });
 
     await Future.delayed(const Duration(milliseconds: 600));
@@ -171,7 +238,8 @@ class _SwipeActionCardState extends State<SwipeActionCard>
     // Wait for slide-out animation
     await Future.delayed(const Duration(milliseconds: 250));
 
-    if (!mounted) return;
+    // A demo that loops may have brought the card back meanwhile.
+    if (!mounted || !_isDismissing) return;
     setState(() => _isVisible = false);
 
     // Call the action after the exit animation completes
@@ -229,8 +297,9 @@ class _SwipeActionCardState extends State<SwipeActionCard>
                   color: widget.backgroundColor,
                   padding: EdgeInsets.symmetric(horizontal: 20.w),
                   child: Align(
-                    alignment:
-                        isRtl ? Alignment.centerRight : Alignment.centerLeft,
+                    alignment: isRtl
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -263,41 +332,41 @@ class _SwipeActionCardState extends State<SwipeActionCard>
           // Success flash overlay
           if (_showSuccessFlash)
             Positioned.fill(
-              child: ClipRRect(
-                    borderRadius: BorderRadius.circular(widget.borderRadius.br),
-                    child: Container(color: widget.backgroundColor),
-                  )
-                  .animate()
-                  .fadeIn(duration: 100.ms)
-                  .then()
-                  .fadeOut(duration: 300.ms, delay: 100.ms),
+              child:
+                  ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          widget.borderRadius.br,
+                        ),
+                        child: Container(color: widget.backgroundColor),
+                      )
+                      .animate()
+                      .fadeIn(duration: 100.ms)
+                      .then()
+                      .fadeOut(duration: 300.ms, delay: 100.ms),
             ),
 
           // Foreground card with spring animation
           SingleMotionBuilder(
-            motion:
-                _isDismissing
-                    ? CupertinoMotion.snappy()
-                    : CupertinoMotion.bouncy(),
-            value:
-                _isDismissing
-                    ? (isRtl
-                        ? -MediaQuery.of(context).size.width
-                        : MediaQuery.of(context).size.width)
-                    : _dragExtent,
+            motion: _isDismissing
+                ? CupertinoMotion.snappy()
+                : CupertinoMotion.bouncy(),
+            value: _isDismissing
+                ? (isRtl
+                      ? -MediaQuery.of(context).size.width
+                      : MediaQuery.of(context).size.width)
+                : _dragExtent,
             builder: (context, offsetX, child) {
               return Transform.translate(
                 offset: Offset(offsetX, 0),
                 child: child,
               );
             },
-            child:
-                _isDismissing
-                    ? widget.child.animate().fadeOut(
-                      duration: 250.ms,
-                      curve: Curves.easeOut,
-                    )
-                    : widget.child,
+            child: _isDismissing
+                ? widget.child.animate().fadeOut(
+                    duration: 250.ms,
+                    curve: Curves.easeOut,
+                  )
+                : widget.child,
           ),
         ],
       ),

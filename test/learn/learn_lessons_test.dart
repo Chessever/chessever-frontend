@@ -2,6 +2,7 @@ import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/learn/learn_classic_games.dart';
 import 'package:chessever2/screens/learn/learn_lessons.dart';
 import 'package:chessever2/screens/learn/learn_models.dart';
+import 'package:chessever2/screens/learn/scenes/learn_scenes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -14,7 +15,12 @@ void main() {
         expect(lesson.summary.trim(), isNotEmpty);
         expect(lesson.where.trim(), isNotEmpty);
         expect(lesson.steps, isNotEmpty, reason: lesson.id);
-        expect(lesson.scene.title.trim(), isNotEmpty);
+      }
+    });
+
+    test('every lesson has a live demo of the real app', () {
+      for (final lesson in learnLessons) {
+        expect(learnSceneFor(lesson.id), isNotNull, reason: lesson.id);
       }
     });
 

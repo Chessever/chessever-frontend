@@ -3,6 +3,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/discovery_dot.dart';
 import 'package:chessever2/widgets/press_spring.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// A phone navigation target: the section's mark alone, large, in a slot
@@ -31,6 +32,7 @@ class BottomNavBarWidget extends StatefulWidget {
     this.semanticsValue,
     this.onLongPress,
     this.dotId,
+    this.demoPressed,
     super.key,
   });
 
@@ -59,6 +61,11 @@ class BottomNavBarWidget extends StatefulWidget {
 
   /// Discovery-dot anchor id, so the admin console can point at this tab.
   final String? dotId;
+
+  /// Presses the slot with no finger ([PressSpring.pressed]), so the mark
+  /// dips about its own centre exactly as under a touch. Only the Learn
+  /// page's live demos pass it.
+  final ValueListenable<bool>? demoPressed;
 
   /// The mark's side: square on every phone (`20.h` by `20.w` went 15 by 18
   /// on short ones).
@@ -109,6 +116,7 @@ class _BottomNavBarWidgetState extends State<BottomNavBarWidget> {
           // mark scales, about its own centre.
           child: PressSpring(
             pressedScale: BottomNavBarWidget.pressedScale,
+            pressed: widget.demoPressed,
             builder: (context, press, child) {
               final scale = 1 - (1 - BottomNavBarWidget.pressedScale) * press;
               return Padding(

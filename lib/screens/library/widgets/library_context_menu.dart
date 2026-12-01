@@ -13,6 +13,7 @@ import 'package:chessever2/utils/tablet_safe_menu.dart'
         TabletPopupState,
         TransientOverlayRoute;
 import 'package:chessever2/widgets/popup_glass.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show
@@ -1337,6 +1338,105 @@ class _LiftedPreview extends StatelessWidget {
   }
 }
 
+/// The focus menu's panels on their own: the quick buttons, the list and
+/// the destructive group, laid out exactly as [showLibraryContextMenu] lays
+/// them out for [actions] at [width], with no route, no veil and no shared
+/// frost behind them (each panel is an opaque plate in its tone,
+/// [PopupGlassNoFrost]). For the Learn page's live demos, which show the
+/// menu on a stage that takes no pointer: [pressed] holds the action with
+/// that label down on the same spring a finger does, and [keys] (by label)
+/// sit on the actions' buttons so a demo can find them. Selecting does
+/// nothing here.
+class FocusMenuPanel extends StatelessWidget {
+  const FocusMenuPanel({
+    super.key,
+    required this.actions,
+    required this.width,
+    this.pressed,
+    this.keys,
+  });
+
+  /// The menu's actions, in order. Hidden ones are left out, as in the app.
+  final List<LibraryMenuAction> actions;
+
+  /// The block's width; [widthFor] gives the app's for a card.
+  final double width;
+
+  /// The label of the action held down, or null.
+  final ValueListenable<String?>? pressed;
+
+  /// Keys for the actions' buttons, by label.
+  final Map<String, Key>? keys;
+
+  /// The menu's width for a card [cardWidth] wide on a screen
+  /// [screenWidth] wide with [prominentCount] quick buttons.
+  static double widthFor({
+    required double screenWidth,
+    required double cardWidth,
+    int prominentCount = 0,
+  }) => _menuWidth(
+    screenWidth: screenWidth,
+    cardWidth: cardWidth,
+    prominentCount: prominentCount,
+  );
+
+  /// The height [FocusMenuPanel] lays out to for [actions] at [width].
+  static double heightFor(
+    BuildContext context,
+    List<LibraryMenuAction> actions,
+    double width,
+  ) => _MenuMetrics.measure(context, _model(context, actions), width).height;
+
+  /// The page's dim under the menu, at full strength.
+  static Color veilOf(BuildContext context) => _FocusStyle.of(context).veil;
+
+  /// How far the menu lifts a card of [size] (a scale, a little over 1).
+  static double liftFor(Size size) => _FocusGeometry.liftFor(size);
+
+  /// The gap between the lifted card and the menu.
+  static const double gap = _kGap;
+
+  static _MenuModel _model(
+    BuildContext context,
+    List<LibraryMenuAction> actions,
+  ) {
+    final screen = MediaQuery.sizeOf(context);
+    final roomy = math.max(screen.width - 2 * _kScreenMargin.w, 1.0);
+    return _MenuModel.from(
+      actions.where((action) => action.visible).toList(),
+      maxProminent: ((roomy + _kGroupGap) / (_kMinTileWidth + _kGroupGap))
+          .floor()
+          .clamp(0, _kMaxProminent),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final model = _model(context, actions);
+    final metrics = _MenuMetrics.measure(context, model, width);
+    return PopupGlassNoFrost(
+      child: Material(
+        type: MaterialType.transparency,
+        child: SizedBox(
+          width: width,
+          child: _MenuBlock(
+            model: model,
+            metrics: metrics,
+            style: _FocusStyle.of(context),
+            reduceMotion: MediaQuery.disableAnimationsOf(context),
+            maxHeight: null,
+            onSelect: (_) {},
+            contentOpacity: kAlwaysCompleteAnimation,
+            cluster: false,
+            pressed: pressed,
+            keys: keys,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------- style
 
 @immutable
@@ -1749,6 +1849,9 @@ class _MenuBlock extends StatelessWidget {
     required this.maxHeight,
     required this.onSelect,
     required this.contentOpacity,
+    this.cluster = true,
+    this.pressed,
+    this.keys,
   });
 
   final _MenuModel model;
@@ -1761,6 +1864,16 @@ class _MenuBlock extends StatelessWidget {
   /// The rows on the glass: whole until the menu closes, then fading.
   final Animation<double> contentOpacity;
 
+  /// Frost the block as one ([PopupGlassCluster]). Off for [FocusMenuPanel],
+  /// whose panels stand alone.
+  final bool cluster;
+
+  /// The label of an action held down with no finger ([FocusMenuPanel]).
+  final ValueListenable<String?>? pressed;
+
+  /// Keys for the actions' buttons, by label ([FocusMenuPanel]).
+  final Map<String, Key>? keys;
+
   @override
   Widget build(BuildContext context) {
     final groups = <Widget>[];
@@ -1772,12 +1885,14 @@ class _MenuBlock extends StatelessWidget {
         tiles.add(
           Expanded(
             child: _ActionTile(
+              key: keys?[model.prominent[i].label],
               action: model.prominent[i],
               height: metrics.tileHeight,
               style: style,
               reduceMotion: reduceMotion,
               onSelect: onSelect,
               contentOpacity: contentOpacity,
+              pressed: pressed,
             ),
           ),
         );
@@ -1798,11 +1913,13 @@ class _MenuBlock extends StatelessWidget {
             children: [
               for (var i = 0; i < actions.length; i++)
                 _ActionRow(
+                  key: keys?[actions[i].label],
                   action: actions[i],
                   height: heights[i],
                   style: style,
                   reduceMotion: reduceMotion,
                   onSelect: onSelect,
+                  pressed: pressed,
                 ),
             ],
           ),
@@ -1831,6 +1948,13 @@ class _MenuBlock extends StatelessWidget {
     );
 
     final limit = maxHeight;
+    if (!cluster) {
+      if (limit == null) return column;
+      return ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: limit),
+        child: SingleChildScrollView(child: column),
+      );
+    }
     final radius = BorderRadius.circular(_panelRadius());
     // One frost for every panel: the page under the whole block is read and
     // blurred once (not once per quick button, list and destructive group),
@@ -1920,11 +2044,13 @@ class _Surface extends StatelessWidget {
 
 class _ActionRow extends StatelessWidget {
   const _ActionRow({
+    super.key,
     required this.action,
     required this.height,
     required this.style,
     required this.reduceMotion,
     required this.onSelect,
+    this.pressed,
   });
 
   final LibraryMenuAction action;
@@ -1932,6 +2058,7 @@ class _ActionRow extends StatelessWidget {
   final _FocusStyle style;
   final bool reduceMotion;
   final ValueChanged<LibraryMenuAction> onSelect;
+  final ValueListenable<String?>? pressed;
 
   @override
   Widget build(BuildContext context) {
@@ -1955,6 +2082,8 @@ class _ActionRow extends StatelessWidget {
           radius: _rowRadius(),
           foregroundFill: false,
           reduceMotion: reduceMotion,
+          pressed: pressed,
+          pressedLabel: action.label,
           child: Container(
             height: height,
             padding: EdgeInsets.symmetric(horizontal: _kRowHPad.w),
@@ -1989,12 +2118,14 @@ class _ActionRow extends StatelessWidget {
 
 class _ActionTile extends StatelessWidget {
   const _ActionTile({
+    super.key,
     required this.action,
     required this.height,
     required this.style,
     required this.reduceMotion,
     required this.onSelect,
     required this.contentOpacity,
+    this.pressed,
   });
 
   final LibraryMenuAction action;
@@ -2003,6 +2134,7 @@ class _ActionTile extends StatelessWidget {
   final bool reduceMotion;
   final ValueChanged<LibraryMenuAction> onSelect;
   final Animation<double> contentOpacity;
+  final ValueListenable<String?>? pressed;
 
   @override
   Widget build(BuildContext context) {
@@ -2023,6 +2155,8 @@ class _ActionTile extends StatelessWidget {
         radius: radius,
         foregroundFill: true,
         reduceMotion: reduceMotion,
+        pressed: pressed,
+        pressedLabel: action.label,
         child: _Surface(
           style: style,
           radius: radius,
@@ -2071,6 +2205,8 @@ class _Pressable extends StatefulWidget {
     required this.foregroundFill,
     required this.reduceMotion,
     required this.child,
+    this.pressed,
+    this.pressedLabel,
   });
 
   final bool enabled;
@@ -2085,12 +2221,45 @@ class _Pressable extends StatefulWidget {
   final bool reduceMotion;
   final Widget child;
 
+  /// A press with no finger: down while this reads [pressedLabel].
+  final ValueListenable<String?>? pressed;
+  final String? pressedLabel;
+
   @override
   State<_Pressable> createState() => _PressableState();
 }
 
 class _PressableState extends State<_Pressable> {
   bool _down = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pressed?.addListener(_drive);
+    if (widget.pressed != null) _down = _driven;
+  }
+
+  @override
+  void didUpdateWidget(_Pressable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pressed != widget.pressed) {
+      oldWidget.pressed?.removeListener(_drive);
+      widget.pressed?.addListener(_drive);
+      if (widget.pressed != null) _down = _driven;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.pressed?.removeListener(_drive);
+    super.dispose();
+  }
+
+  bool get _driven =>
+      widget.pressedLabel != null &&
+      widget.pressed?.value == widget.pressedLabel;
+
+  void _drive() => _set(_driven);
 
   void _set(bool value) {
     if (_down == value || !mounted) return;

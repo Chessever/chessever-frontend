@@ -1978,12 +1978,16 @@ class _ProfileNavigationButtonState extends State<_ProfileNavigationButton> {
   }
 }
 
-class _PlayerHeaderRow extends StatelessWidget {
+/// The scorecard's name line: the federation's flag (or its empty slot),
+/// then the title in the title accent and the player's display name, on one
+/// line. Public so the Learn page's live demos show the same line.
+class ScorecardPlayerHeader extends StatelessWidget {
   final String countryCode;
   final String rawCountryCode;
   final String? title;
   final String name;
-  const _PlayerHeaderRow({
+  const ScorecardPlayerHeader({
+    super.key,
     required this.countryCode,
     required this.rawCountryCode,
     required this.title,
@@ -2304,7 +2308,7 @@ class _SliverScoreboardAppBarState
     if (_optimisticFavorite == storedFavorite) _optimisticFavorite = null;
     final isFavorite = _optimisticFavorite ?? storedFavorite;
 
-    final headerRow = _PlayerHeaderRow(
+    final headerRow = ScorecardPlayerHeader(
       countryCode: validCountryCode,
       rawCountryCode: player.countryCode,
       title: player.title,

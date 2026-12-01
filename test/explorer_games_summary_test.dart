@@ -40,7 +40,7 @@ void main() {
       expect(
         source,
         contains(
-          '_MoveStatisticsSummaryRow(\n'
+          'ExplorerMovesSummaryRow(\n'
           '          aggregates: aggregates,\n'
           '          currentFen: state.currentFen,\n'
           '          exploredMoves: state.exploredMoves,\n'
@@ -55,7 +55,7 @@ void main() {
       );
       // Both peer and SUM open paths present in file; SUM must not pass uci.
       final summaryClassStart = source.indexOf(
-        'class _MoveStatisticsSummaryRow',
+        'class ExplorerMovesSummaryRow',
       );
       final nextClass = source.indexOf(
         'class _MoveStatisticsSkeletonRow',

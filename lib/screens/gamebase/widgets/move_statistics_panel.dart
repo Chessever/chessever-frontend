@@ -1344,7 +1344,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
       final aggregate = aggregates[i];
       if (i > 0) children.add(divider());
       children.add(
-        _MoveStatisticsRow(
+        ExplorerMoveRow(
           aggregate: aggregate,
           currentFen: state.currentFen,
           exploredMoves: state.exploredMoves,
@@ -1382,7 +1382,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
     if (aggregates.length > 1) {
       children.add(divider());
       children.add(
-        _MoveStatisticsSummaryRow(
+        ExplorerMovesSummaryRow(
           aggregates: aggregates,
           currentFen: state.currentFen,
           exploredMoves: state.exploredMoves,
@@ -1421,8 +1421,12 @@ class _MoveStatisticsTable extends HookConsumerWidget {
 /// Totals row summing every move row above it ('∑'): weighted W/D/L bar,
 /// aggregate game count, and the most recent last-played date. Mirrors the
 /// per-row column geometry so it reads as part of the table.
-class _MoveStatisticsSummaryRow extends ConsumerWidget {
-  const _MoveStatisticsSummaryRow({
+///
+/// Public so the Learn page's live demos show the same row; its build reads
+/// nothing but its arguments, and the games chip only fetches when tapped.
+class ExplorerMovesSummaryRow extends ConsumerWidget {
+  const ExplorerMovesSummaryRow({
+    super.key,
     required this.aggregates,
     required this.currentFen,
     required this.exploredMoves,
@@ -1584,7 +1588,7 @@ class _MoveStatisticsSummaryRow extends ConsumerWidget {
 }
 
 /// Shimmering skeleton row shown during first load / position change. Mirrors
-/// the real [_MoveStatisticsRow] column geometry so swapping in live data
+/// the real [ExplorerMoveRow] column geometry so swapping in live data
 /// causes no layout shift; the wrapping [Skeletonizer] paints the grey shimmer
 /// over these leaves.
 class _MoveStatisticsSkeletonRow extends StatelessWidget {
@@ -1657,9 +1661,15 @@ class _MoveStatisticsSkeletonRow extends StatelessWidget {
   }
 }
 
-/// Individual row showing move statistics.
-class _MoveStatisticsRow extends ConsumerWidget {
-  const _MoveStatisticsRow({
+/// Individual row showing move statistics: the move, its W/D/L bar, the
+/// games chip and when it was last played.
+///
+/// Public so the Learn page's live demos show the same row. Its build reads
+/// only the board settings (figurines, piece set); the games chip, the
+/// long-press menu and [onTap] fetch or navigate only when used.
+class ExplorerMoveRow extends ConsumerWidget {
+  const ExplorerMoveRow({
+    super.key,
     required this.aggregate,
     required this.currentFen,
     required this.exploredMoves,
@@ -1708,7 +1718,7 @@ class _MoveStatisticsRow extends ConsumerWidget {
             color: surface,
             outset: EdgeInsets.zero,
             borderRadius: BorderRadius.circular(10.br),
-            child: _MoveStatisticsRow(
+            child: ExplorerMoveRow(
               aggregate: aggregate,
               currentFen: currentFen,
               exploredMoves: exploredMoves,

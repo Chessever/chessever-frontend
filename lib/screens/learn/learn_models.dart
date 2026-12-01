@@ -39,7 +39,6 @@ class LearnLesson {
     required this.gesture,
     required this.title,
     required this.summary,
-    required this.scene,
     required this.where,
     required this.steps,
     required this.showMe,
@@ -55,7 +54,6 @@ class LearnLesson {
 
   /// One line for the list.
   final String summary;
-  final LearnScene scene;
 
   /// The way there, screen by screen ("Any game · the moves").
   final String where;
