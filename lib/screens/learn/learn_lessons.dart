@@ -22,12 +22,6 @@ final List<LearnLesson> learnLessons = [
         'Every game has a second panel. Swipe left on the moves to see what '
         'was played from this position. The first 10 moves are free; past '
         'that the explorer is Premium.',
-    scene: const LearnScene(
-      title: 'Moves',
-      lines: ['1. e4 e5  2. Nf3 d6', '3. d4 Bg4  4. dxe5 Bxf3', '5. Qxf3 dxe5'],
-      nextTitle: 'Opening Explorer',
-      nextLines: ['6. Bc4', '6. Nc3', '6. Bb5+'],
-    ),
     where: 'Any game · the moves under the board',
     steps: const [
       LearnStep(
@@ -61,12 +55,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'A board opened from a round holds the whole round. Swipe sideways '
         'to go from game to game without going back.',
-    scene: const LearnScene(
-      title: 'Board 1',
-      lines: ['White to move', 'Move 24'],
-      nextTitle: 'Board 2',
-      nextLines: ['Black to move', 'Move 31'],
-    ),
     where: 'Any event · Games · any game',
     steps: const [
       LearnStep(
@@ -94,12 +82,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Double-tap the same square and the game is kept in My Likes, to '
         'replay, share or study later.',
-    scene: const LearnScene(
-      title: 'Board',
-      lines: ['Double-tap one square'],
-      nextTitle: 'Liked',
-      nextLines: ['Saved to My Likes'],
-    ),
     where: 'Any game · the board',
     steps: const [
       LearnStep(
@@ -119,7 +101,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Make the board bigger to see the position, or smaller to make room '
         'for the moves and the engine.',
-    scene: const LearnScene(title: 'Board', lines: ['Two fingers, apart']),
     where: 'Any game · the board',
     steps: const [
       LearnStep(
@@ -142,12 +123,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Press and hold back or forward under the board to jump straight to '
         'the first position or the last move.',
-    scene: const LearnScene(
-      title: 'Under the board',
-      lines: ['Hold  ›'],
-      nextTitle: 'Last move',
-      nextLines: ['The game’s final position'],
-    ),
     where: 'Any game · the arrows under the board',
     steps: const [
       LearnStep('Hold the forward arrow', 'to jump to the last move.'),
@@ -170,12 +145,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'A tap shows or hides the engine. Hold it to choose the engine, how '
         'many lines it shows, its arrows and its thinking time.',
-    scene: const LearnScene(
-      title: 'Engine',
-      lines: ['Hold the engine button'],
-      nextTitle: 'Engine Experience',
-      nextLines: ['Engine: SF · Toby', 'Number of Lines', 'Show Arrows'],
-    ),
     where: 'Any game · the engine button under the board',
     steps: const [
       LearnStep('Tap the engine button', 'to show or hide its lines.'),
@@ -197,12 +166,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Hold any move in the notation to comment on it, mark it !? or ±, '
         'promote a side line or delete from there.',
-    scene: const LearnScene(
-      title: 'Moves',
-      lines: ['14. Nxe5', '14... Qd4'],
-      nextTitle: 'Move',
-      nextLines: ['Comment', 'Annotate (!? ± ∞ =)', 'Delete'],
-    ),
     where: 'Any game · a move in the notation',
     steps: const [
       LearnStep('Hold a move.', 'Its options rise from the bottom.'),
@@ -229,12 +192,6 @@ final List<LearnLesson> learnLessons = [
         'Tap a move inside a Stockfish line to step through it on the board. '
         'Hold a move there for the line’s options, among them Insert entire '
         'line.',
-    scene: const LearnScene(
-      title: 'Stockfish',
-      lines: ['+0.8  23. Rd1 Qe7 24. Bf4'],
-      nextTitle: 'Engine line options',
-      nextLines: ['Insert entire line', 'Show Threats', 'Add null move after'],
-    ),
     where: 'Any game · the engine lines',
     steps: const [
       LearnStep(
@@ -266,12 +223,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Events, games, players and collections all have one. Hold a card '
         'to share it, add it to My Space or turn on No Spoilers.',
-    scene: const LearnScene(
-      title: 'Events',
-      lines: ['Live · Round 5', 'Starts tomorrow'],
-      nextTitle: 'Event',
-      nextLines: ['Turn on No Spoilers', 'Share', 'Add to My Space'],
-    ),
     where: 'Events, Today, Library and everywhere cards are',
     steps: const [
       LearnStep('Hold a card.', 'It lifts, and its menu opens beside it.'),
@@ -291,12 +242,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Every row in an event’s standings opens its scorecard: each game or '
         'match, its result and, for a player, their rating change.',
-    scene: const LearnScene(
-      title: 'Standings',
-      lines: ['1   6½ / 9', '2   6 / 9', '3   5½ / 9'],
-      nextTitle: 'Scorecard',
-      nextLines: ['Round 1 · Win', 'Round 2 · Draw'],
-    ),
     where: 'Any event · Standings',
     steps: const [
       LearnStep('Tap a row.', 'Its scorecard opens.'),
@@ -320,12 +265,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Swipe up through games as they replay. Double-tap one to like it, '
         'hold its right side to speed it up, hold the board for more.',
-    scene: const LearnScene(
-      title: 'Feed',
-      lines: ['Replaying · move 18'],
-      nextTitle: 'Next game',
-      nextLines: ['Replaying · move 4'],
-    ),
     where: 'Feed, at the bottom',
     steps: const [
       LearnStep('Swipe up', 'for the next game.'),
@@ -350,12 +289,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'The story row on Today steps through a collection’s best moments. '
         'Swipe up on one to open that game at that move.',
-    scene: const LearnScene(
-      title: 'Story',
-      lines: ['The moment', 'Move 27'],
-      nextTitle: 'The game',
-      nextLines: ['Opened at move 27'],
-    ),
     where: 'Home · Today · the story row',
     steps: const [
       LearnStep(
@@ -377,12 +310,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'In the News reader, swipe sideways for the next story, or keep '
         'pulling past the end of one to turn to the next.',
-    scene: const LearnScene(
-      title: 'News',
-      lines: ['Today’s story'],
-      nextTitle: 'News',
-      nextLines: ['The next story'],
-    ),
     where: 'Home · Discovery · News',
     steps: const [
       LearnStep('Swipe sideways', 'for the next or previous story.'),
@@ -400,10 +327,6 @@ final List<LearnLesson> learnLessons = [
         'Profile has a board of its own: play a line and see how often each '
         'move was played and how it scored. The first 10 moves are free; '
         'deeper lines are Premium.',
-    scene: const LearnScene(
-      title: 'Profile',
-      lines: ['Board', 'Your line, move by move'],
-    ),
     where: 'Profile · Board',
     steps: const [
       LearnStep(
@@ -430,12 +353,6 @@ final List<LearnLesson> learnLessons = [
         'Put what you follow in the order you want. Hold a card to move it, '
         'tap the cards you saved to select them, and remove what you no '
         'longer need.',
-    scene: const LearnScene(
-      title: 'My Space',
-      lines: ['Prep', 'Library', 'Likes'],
-      nextTitle: 'Edit',
-      nextLines: ['Hold to Reorder', 'Tap to Select'],
-    ),
     where: 'Home · My Space · + · Edit',
     steps: const [
       LearnStep(
@@ -462,12 +379,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'In Likes, swipe a game left to remove it. In the Miniatures list, '
         'the same swipe lets you add a game to a folder.',
-    scene: const LearnScene(
-      title: 'Likes',
-      lines: ['A liked game', 'Another one'],
-      nextTitle: 'Removed',
-      nextLines: ['Gone from Likes'],
-    ),
     where: 'Home · My Space · Likes',
     steps: const [
       LearnStep('Swipe a game card left', 'to remove it from Likes.'),
@@ -491,12 +402,6 @@ final List<LearnLesson> learnLessons = [
         'Star a player in Prep and choose Notify me: you hear when they play '
         'new games on Lichess or Chess.com, so your preparation is never out '
         'of date.',
-    scene: const LearnScene(
-      title: 'Prep',
-      lines: ['Your next opponent  ☆'],
-      nextTitle: 'Starred',
-      nextLines: ['You’ll hear about new games'],
-    ),
     where: 'Home · My Space · Prep',
     steps: const [
       LearnStep(
@@ -522,13 +427,6 @@ final List<LearnLesson> learnLessons = [
         'Deep in a long list? Tap its tab at the bottom again and the page '
         'goes back to the top. On Feed, to the first post; on Home, back to '
         'Today.',
-    scene: const LearnScene(
-      title: 'Far down the list',
-      lines: ['Round 7', 'Round 6', 'Home  ·  Events  ·  Feed'],
-      target: 2,
-      nextTitle: 'Back at the top',
-      nextLines: ['Round 9'],
-    ),
     where: 'The tabs at the bottom',
     steps: const [
       LearnStep('Tap the tab you are on.', 'The page goes back to the top.'),
@@ -548,12 +446,6 @@ final List<LearnLesson> learnLessons = [
     summary:
         'Open ChessEver where you always go first. Hold a tab at the bottom '
         'to make it your start screen. A Premium feature.',
-    scene: const LearnScene(
-      title: 'Tabs',
-      lines: ['Home  ·  Events  ·  Feed'],
-      nextTitle: 'Start screen',
-      nextLines: ['Open the app on Events'],
-    ),
     where: 'The tabs at the bottom · Settings · Customization',
     steps: const [
       LearnStep('Hold a tab.', 'It becomes the screen the app opens on.'),
@@ -574,19 +466,13 @@ final List<LearnLesson> learnLessons = [
         'Take a screenshot of a game, an event’s standings, a scorecard or a '
         'profile and ChessEver offers a clean card to share instead. On '
         'iPhone, and on Android 14 or later.',
-    scene: const LearnScene(
-      title: 'After a screenshot',
-      lines: ['Share card for this game'],
-      nextTitle: 'Share card',
-      nextLines: ['Share Image', 'Share GIF', 'Copy link'],
-    ),
     where: 'Games, event standings, scorecards and profiles',
     steps: const [
       LearnStep('Take a screenshot', 'the way you always do.'),
       LearnStep(
         'The share card opens by itself.',
-        'Share it as an image or a GIF, or copy its link. Close keeps just '
-            'your screenshot.',
+        'Share it as an image or a GIF, or copy the position. Close keeps '
+            'just your screenshot.',
       ),
     ],
     showMe: (context, ref) => learnOpenBoard(

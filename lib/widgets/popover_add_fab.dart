@@ -13,6 +13,7 @@ import 'package:chessever2/widgets/glass_surface.dart';
 import 'package:chessever2/widgets/ink_fab.dart' show InkFab, InkFabSize;
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:chessever2/widgets/press_spring.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:motor/motor.dart';
 
@@ -382,11 +383,9 @@ class _Popover<T> extends StatefulWidget {
 }
 
 class _PopoverState<T> extends State<_Popover<T>> {
-  static const double _width = 236;
-  static const double _pointerWidth = 18;
-  static const double _pointerHeight = 9;
-  static const double _gap = 10;
-  static const double _radius = 16;
+  static const double _width = PopoverAddMenu.width;
+  static const double _pointerHeight = PopoverAddMenu.pointerHeight;
+  static const double _gap = PopoverAddMenu.gap;
 
   bool _closed = false;
 
@@ -400,61 +399,22 @@ class _PopoverState<T> extends State<_Popover<T>> {
   }
 
   Widget _card(BuildContext context, Color surface, double tipX) {
-    final colors = context.colors;
     final anchor = widget.anchor;
-    // The popover's panel is the popups' frosted glass, averaging to the
-    // surface the opaque card was; its lit rim is the edge. The pointer is
-    // cut from the same glass: one silhouette, one frost, one rim, so the
-    // tip never reads as a separate piece.
-    return PopupGlass(
-      width: _width,
-      tone: surface,
-      page: AnchoredGlassDim.pageOf(context),
-      cover: AnchoredGlassDim.cover,
-      borderRadius: BorderRadius.circular(_radius),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      pointer: PopupGlassPointer(
-        width: _pointerWidth,
-        height: _pointerHeight,
-        tipX: tipX,
+    return PopoverAddMenu<T>(
+      title: widget.title,
+      choices: widget.choices,
+      onPicked: _close,
+      tipX: tipX,
+      surface: surface,
+      maxHeight: math.max(
+        44,
+        anchor.top -
+            MediaQuery.paddingOf(context).top -
+            _gap -
+            _pointerHeight -
+            8,
       ),
-      constraints: BoxConstraints(
-        maxHeight: math.max(
-          44,
-          anchor.top -
-              MediaQuery.paddingOf(context).top -
-              _gap -
-              _pointerHeight -
-              8,
-        ),
-      ),
-      // The rows fade as it folds; the glass itself never does.
-      child: FadeTransition(
-        opacity: widget.fold,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
-                child: Text(
-                  widget.title,
-                  style: AppTypography.textXsMedium.copyWith(
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ),
-              for (final choice in widget.choices)
-                _PopoverRow(
-                  leading: choice.leading,
-                  label: choice.label,
-                  onTap: () => _close(choice.value),
-                ),
-            ],
-          ),
-        ),
-      ),
+      rowsOpacity: widget.fold,
     );
   }
 
@@ -536,16 +496,137 @@ class _PopoverState<T> extends State<_Popover<T>> {
   }
 }
 
+/// The popover a [PopoverAddFab] springs out: its heading and one row per
+/// choice, on the popups' frosted glass with the pointer cut from it at
+/// [tipX] along the bottom edge. [PopoverAddFab] shows it in its own route,
+/// [width] wide, [gap] above the button, the pointer over the button's
+/// centre ([tipXFor]). Public so the Learn page's live demos show the same
+/// menu on their stage (under [PopupGlassNoFrost] there): [pressed] holds
+/// the row with that label down as a finger does, and [rowKeys] (by label)
+/// sit on the rows so a demo can find them.
+class PopoverAddMenu<T> extends StatelessWidget {
+  const PopoverAddMenu({
+    super.key,
+    required this.title,
+    required this.choices,
+    required this.onPicked,
+    required this.tipX,
+    this.surface,
+    this.maxHeight = double.infinity,
+    this.rowsOpacity = kAlwaysCompleteAnimation,
+    this.pressed,
+    this.rowKeys,
+  });
+
+  /// The popover's width.
+  static const double width = 236;
+
+  /// The pointer's base and height.
+  static const double pointerWidth = 18;
+  static const double pointerHeight = 9;
+
+  /// Between the pointer's tip and the button.
+  static const double gap = 10;
+
+  static const double radius = 16;
+
+  /// The pointer's [tipX] over the centre of a button [anchorWidth] wide
+  /// whose right edge the popover's lines up with.
+  static double tipXFor(double anchorWidth) => width - anchorWidth / 2;
+
+  final String title;
+  final List<PopoverAddChoice<T>> choices;
+  final ValueChanged<T> onPicked;
+
+  /// Where the pointer's tip is, from the popover's left edge.
+  final double tipX;
+
+  /// The tone the glass averages to. Null is the popover's own: the popup
+  /// paper in light, the surface in dark.
+  final Color? surface;
+
+  /// The tallest the panel may be; past it the rows scroll.
+  final double maxHeight;
+
+  /// The rows' opacity: whole until the popover folds shut.
+  final Animation<double> rowsOpacity;
+
+  /// The label of the row held down, or null.
+  final ValueListenable<String?>? pressed;
+
+  /// Keys for the rows, by label.
+  final Map<String, Key>? rowKeys;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final tone =
+        surface ?? (context.isLightTheme ? colors.popup : colors.surface);
+    // The popover's panel is the popups' frosted glass, averaging to the
+    // surface the opaque card was; its lit rim is the edge. The pointer is
+    // cut from the same glass: one silhouette, one frost, one rim, so the
+    // tip never reads as a separate piece.
+    return PopupGlass(
+      width: width,
+      tone: tone,
+      page: AnchoredGlassDim.pageOf(context),
+      cover: AnchoredGlassDim.cover,
+      borderRadius: BorderRadius.circular(radius),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      pointer: PopupGlassPointer(
+        width: pointerWidth,
+        height: pointerHeight,
+        tipX: tipX,
+      ),
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      // The rows fade as it folds; the glass itself never does.
+      child: FadeTransition(
+        opacity: rowsOpacity,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+                child: Text(
+                  title,
+                  style: AppTypography.textXsMedium.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+              for (final choice in choices)
+                _PopoverRow(
+                  key: rowKeys?[choice.label],
+                  leading: choice.leading,
+                  label: choice.label,
+                  onTap: () => onPicked(choice.value),
+                  pressed: pressed,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PopoverRow extends StatefulWidget {
   const _PopoverRow({
+    super.key,
     required this.leading,
     required this.label,
     required this.onTap,
+    this.pressed,
   });
 
   final Widget leading;
   final String label;
   final VoidCallback onTap;
+
+  /// A press with no finger: down while this reads [label].
+  final ValueListenable<String?>? pressed;
 
   @override
   State<_PopoverRow> createState() => _PopoverRowState();
@@ -553,6 +634,36 @@ class _PopoverRow extends StatefulWidget {
 
 class _PopoverRowState extends State<_PopoverRow> {
   bool _down = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pressed?.addListener(_drive);
+    if (widget.pressed != null) _down = _driven;
+  }
+
+  @override
+  void didUpdateWidget(_PopoverRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pressed != widget.pressed) {
+      oldWidget.pressed?.removeListener(_drive);
+      widget.pressed?.addListener(_drive);
+      if (widget.pressed != null) _down = _driven;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.pressed?.removeListener(_drive);
+    super.dispose();
+  }
+
+  bool get _driven => widget.pressed?.value == widget.label;
+
+  void _drive() {
+    final down = _driven;
+    if (down != _down && mounted) setState(() => _down = down);
+  }
 
   @override
   Widget build(BuildContext context) {

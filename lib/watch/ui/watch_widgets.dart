@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_watchos/flutter_watchos.dart';
 import 'package:motor/motor.dart';
 import '../core/watch_models.dart';
+import '../core/watch_repository.dart';
+import 'watch_realtime_scope.dart';
 
 /// watchOS is always dark. The board is the identity, so every surface is
 /// drawn from it: rows are a green-black lifted off the OLED floor toward the
@@ -21,6 +24,13 @@ abstract final class WatchStyle {
   /// The phone's brand teal (kPrimaryColor), used where the phone uses it on
   /// a result: the winner's "1".
   static const win = Color(0xFF0FB4E5);
+
+  /// The phone's kRedColor: the loser's "0".
+  static const loss = Color(0xFFF5453A);
+
+  /// A draw is neither side's result, so its "½" is passive: the phone's
+  /// draw grey, quieter than ink and the coloured results.
+  static const draw = Color(0xFF868C97);
   static const lightSquare = Color(0xFFBDC4B8);
   static const darkSquare = Color(0xFF596653);
   static const lastMove = Color(0x667F9648);
@@ -327,6 +337,7 @@ class WatchRow extends StatelessWidget {
     this.trailing,
     this.visual,
     this.icon,
+    this.leading,
     this.onTap,
     this.semanticLabel,
     this.showChevron = true,
@@ -342,6 +353,9 @@ class WatchRow extends StatelessWidget {
   final Widget? trailing;
   final Widget? visual;
   final IconData? icon;
+
+  /// A mark ahead of the text, centred on the row (a game's result).
+  final Widget? leading;
   final VoidCallback? onTap;
   final String? semanticLabel;
   final bool showChevron;
@@ -375,12 +389,31 @@ class WatchRow extends StatelessWidget {
         ],
       );
     }
-    return Row(
+    final lead = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         if (mark != null) ...[mark, const SizedBox(width: 6)],
-        Expanded(child: Text(detail ?? '', style: WatchStyle.figures)),
-        if (figure != null) ...[const SizedBox(width: 6), figure],
+        if (detail != null)
+          Flexible(
+            child: Text(
+              detail!,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: WatchStyle.figures,
+            ),
+          ),
       ],
+    );
+    if (figure == null) return lead;
+    // The figure sits flush right beside the marks; on a row too narrow for
+    // both (a result mark ahead, a long clock) it drops under them instead
+    // of overflowing.
+    return OverflowBar(
+      alignment: MainAxisAlignment.spaceBetween,
+      spacing: 6,
+      overflowSpacing: 2,
+      children: [lead, figure],
     );
   }
 
@@ -409,6 +442,7 @@ class WatchRow extends StatelessWidget {
             Icon(icon, size: 18, color: WatchStyle.secondary),
             const SizedBox(width: 8),
           ],
+          if (leading != null) ...[leading!, const SizedBox(width: 9)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -559,12 +593,16 @@ class WatchDataPage<T> extends StatefulWidget {
     required this.items,
     this.pageSize,
     this.empty = 'Nothing here yet.',
+    this.updates,
+    this.sourceKey,
   });
   final String title;
   final Future<List<T>> Function(int offset) load;
   final List<Widget> Function(BuildContext context, List<T> data) items;
   final int? pageSize;
   final String empty;
+  final Stream<WatchChange> Function()? updates;
+  final Object? sourceKey;
   @override
   State<WatchDataPage<T>> createState() => _WatchDataPageState<T>();
 }
@@ -574,6 +612,7 @@ class _WatchDataPageState<T> extends State<WatchDataPage<T>> {
   bool _busy = false;
   bool _more = false;
   String? _error;
+  bool _reloadPending = false;
   @override
   void initState() {
     super.initState();
@@ -581,7 +620,10 @@ class _WatchDataPageState<T> extends State<WatchDataPage<T>> {
   }
 
   Future<void> _load({bool more = false}) async {
-    if (_busy) return;
+    if (_busy) {
+      if (!more) _reloadPending = true;
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -597,25 +639,110 @@ class _WatchDataPageState<T> extends State<WatchDataPage<T>> {
       if (mounted) setState(() => _error = 'Could not update. Try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
+      if (mounted && _reloadPending) {
+        _reloadPending = false;
+        unawaited(_load());
+      }
     }
   }
 
   @override
-  Widget build(BuildContext context) => WatchPage(
-    title: widget.title,
-    onRefresh: () => _load(),
-    refreshing: _busy,
-    children: [
-      if (_busy && _data.isEmpty)
-        const Padding(
-          padding: EdgeInsets.all(12),
-          child: Center(child: CupertinoActivityIndicator()),
+  Widget build(BuildContext context) {
+    final page = WatchPage(
+      title: widget.title,
+      onRefresh: () => _load(),
+      refreshing: _busy,
+      children: [
+        if (_busy && _data.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: CupertinoActivityIndicator()),
+          ),
+        if (_error != null) WatchNote.status(_error!),
+        if (!_busy && _error == null && _data.isEmpty) WatchNote(widget.empty),
+        ...widget.items(context, _data),
+        if (_more && !_busy)
+          WatchRow(label: 'Load more', onTap: () => _load(more: true)),
+      ],
+    );
+    final updates = widget.updates;
+    return updates == null
+        ? page
+        : WatchRealtimeScope(
+            sourceKey: widget.sourceKey,
+            subscribe: updates,
+            onChange: (_) => unawaited(_load()),
+            child: page,
+          );
+  }
+}
+
+/// One side's result in a game, the way a scoresheet reads it.
+enum WatchOutcome {
+  win('1', 'Won'),
+  loss('0', 'Lost'),
+  draw('½', 'Drew'),
+  live('Live', 'Live'),
+  pending('–', 'Scheduled');
+
+  const WatchOutcome(this.mark, this.spoken);
+  final String mark;
+  final String spoken;
+
+  bool get decided => this == win || this == loss || this == draw;
+
+  /// Teal win, red loss, passive grey draw: the phone's result colours, so
+  /// the outcome reads before any word on a glance at the wrist.
+  Color get color => switch (this) {
+    win => WatchStyle.win,
+    loss => WatchStyle.loss,
+    draw => WatchStyle.draw,
+    live => WatchStyle.ink,
+    pending => WatchStyle.disabled,
+  };
+}
+
+WatchOutcome watchOutcome(String? status, {required bool white}) {
+  if (watchIsLive(status)) return WatchOutcome.live;
+  return switch (status?.trim()) {
+    '1-0' => white ? WatchOutcome.win : WatchOutcome.loss,
+    '0-1' => white ? WatchOutcome.loss : WatchOutcome.win,
+    '1/2-1/2' => WatchOutcome.draw,
+    _ => WatchOutcome.pending,
+  };
+}
+
+/// A result set big at the head of a row, in a fixed column so the names
+/// after it share one left edge.
+class WatchResultMark extends StatelessWidget {
+  const WatchResultMark(this.outcome, {super.key, this.compact = false});
+  final WatchOutcome outcome;
+
+  /// Text-sized and inline, for a detail line beside the side mark and flag
+  /// (a game's player rows), so the name keeps the row's full width.
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: compact ? null : 30,
+      child: Text(
+        outcome.mark,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        softWrap: false,
+        style: WatchStyle.figures.copyWith(
+          fontFamily: 'CupertinoSystemDisplay',
+          fontSize: outcome == WatchOutcome.live
+              ? 12
+              : compact
+              ? 16
+              : 30,
+          height: 1,
+          fontWeight: FontWeight.w700,
+          color: outcome.color,
         ),
-      if (_error != null) WatchNote.status(_error!),
-      if (!_busy && _error == null && _data.isEmpty) WatchNote(widget.empty),
-      ...widget.items(context, _data),
-      if (_more && !_busy)
-        WatchRow(label: 'Load more', onTap: () => _load(more: true)),
-    ],
+      ),
+    ),
   );
 }

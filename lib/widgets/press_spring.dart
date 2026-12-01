@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
@@ -23,6 +24,7 @@ class PressSpring extends StatefulWidget {
     this.delay = Duration.zero,
     this.builder,
     this.behavior = HitTestBehavior.translucent,
+    this.pressed,
   });
 
   final Widget child;
@@ -45,6 +47,12 @@ class PressSpring extends StatefulWidget {
   /// only one landing on painted pixels, and the control under it still
   /// gets its tap.
   final HitTestBehavior behavior;
+
+  /// A press with no pointer: while this reads true the control is down, and
+  /// when it turns false it springs back on the same motions a finger gets.
+  /// For the Learn page's live demos, whose stage takes no pointer events;
+  /// null in the app, where only touches press.
+  final ValueListenable<bool>? pressed;
 
   /// The shortest press a tap shows.
   static const minHold = Duration(milliseconds: 90);
@@ -79,11 +87,31 @@ class _PressSpringState extends State<PressSpring> {
   Timer? _release;
 
   @override
+  void initState() {
+    super.initState();
+    widget.pressed?.addListener(_drive);
+    _pressed = widget.pressed?.value ?? false;
+  }
+
+  @override
+  void didUpdateWidget(PressSpring oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pressed != widget.pressed) {
+      oldWidget.pressed?.removeListener(_drive);
+      widget.pressed?.addListener(_drive);
+      if (widget.pressed != null) _pressed = widget.pressed!.value;
+    }
+  }
+
+  @override
   void dispose() {
+    widget.pressed?.removeListener(_drive);
     _delay?.cancel();
     _release?.cancel();
     super.dispose();
   }
+
+  void _drive() => _set(widget.pressed?.value ?? false);
 
   void _set(bool value) {
     if (value) _pressedAt = DateTime.now();

@@ -1,9 +1,11 @@
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_providers.dart';
-import 'package:chessever2/screens/learn/learn_gesture.dart';
+import 'package:chessever2/screens/learn/learn_demo.dart';
 import 'package:chessever2/screens/learn/learn_lessons.dart';
 import 'package:chessever2/screens/learn/learn_screen.dart';
+import 'package:chessever2/screens/learn/scenes/learn_scenes.dart';
+import 'package:chessever2/screens/learn/stage/learn_stage.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
@@ -11,13 +13,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../support/board_feature_teaching_store.dart';
+import '../support/learn_stage_harness.dart';
 
 Widget _app(
   Widget home, {
+  List<Override> overrides = const [],
   bool light = true,
   double scale = 1,
   bool reducedMotion = false,
 }) => ProviderScope(
+  overrides: [...learnAppSettingsOverrides(), ...overrides],
   child: MaterialApp(
     theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
     builder: (context, child) {
@@ -35,6 +40,11 @@ Widget _app(
 );
 
 void main() {
+  setUpAll(() async {
+    ResponsiveHelper.initFromSize(const Size(393, 852));
+    await loadLearnAppFonts();
+  });
+
   testWidgets('every lesson demo runs its whole loop without overflow', (
     tester,
   ) async {
@@ -50,10 +60,13 @@ void main() {
           Scaffold(
             body: Padding(
               padding: const EdgeInsets.all(16),
-              child: LearnGestureStage(
-                key: ValueKey(lesson.id),
-                gesture: lesson.gesture,
-                scene: lesson.scene,
+              child: SizedBox(
+                height: 240,
+                child: LearnStage(
+                  key: ValueKey(lesson.id),
+                  id: lesson.id,
+                  scene: learnSceneFor(lesson.id)!,
+                ),
               ),
             ),
           ),
@@ -64,8 +77,6 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(tester.takeException(), isNull, reason: '${lesson.id} ×$scale');
-      // The scene's own words are on screen from the first frame.
-      expect(find.text(lesson.scene.title), findsWidgets, reason: lesson.id);
     }
   });
 
@@ -74,12 +85,16 @@ void main() {
     await tester.pumpWidget(
       _app(
         Scaffold(
-          body: LearnGestureStage(gesture: lesson.gesture, scene: lesson.scene),
+          body: Center(
+            child: SizedBox(width: 360, child: LearnDemo(lesson: lesson)),
+          ),
         ),
         reducedMotion: true,
       ),
     );
     await tester.pump();
+    // Real widgets inside start their entrance on a zero-length timer.
+    await tester.pump(const Duration(milliseconds: 500));
     expect(tester.hasRunningAnimations, isFalse);
   });
 
@@ -111,7 +126,7 @@ void main() {
     }
   }
 
-  testWidgets('Show me sits on the first line of every row title', (
+  testWidgets('cards in a row line up, and Show me sits on one line', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 780);
@@ -119,30 +134,27 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_app(const LearnScreen()));
     await tester.pump(const Duration(milliseconds: 300));
-    final rows = find.byType(LearnLessonRow);
-    expect(rows, findsWidgets);
-    for (final row in rows.evaluate().take(4)) {
-      final lesson = (row.widget as LearnLessonRow).lesson;
-      final title = find.descendant(
-        of: find.byWidget(row.widget),
-        matching: find.text(lesson.title),
-      );
+    final cards = find.byType(LearnLessonCard);
+    expect(cards, findsWidgets);
+    final shown = cards.evaluate().take(4).toList();
+    final tops = <double, List<double>>{};
+    for (final card in shown) {
+      final box = tester.getRect(find.byWidget(card.widget));
       final showMe = find.descendant(
-        of: find.byWidget(row.widget),
+        of: find.byWidget(card.widget),
         matching: find.text('Show me'),
       );
-      final titleTop = tester.getTopLeft(title).dy;
-      final firstLine = LearnLessonRow.titleLine(row);
-      final showMeCentre = tester.getCenter(showMe).dy;
-      expect(
-        (showMeCentre - (titleTop + firstLine / 2)).abs(),
-        lessThan(1.5),
-        reason: lesson.id,
-      );
+      tops
+          .putIfAbsent(box.top, () => [])
+          .add(tester.getCenter(showMe).dy - box.top);
+    }
+    for (final offsets in tops.values) {
+      // Every card in a row puts Show me at the same height.
+      expect(offsets.toSet().length, 1);
     }
   });
 
-  testWidgets('a row opens its lesson, with Show me and its neighbours', (
+  testWidgets('a card opens its lesson, which pages to the next', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -151,12 +163,12 @@ void main() {
     await tester.pumpWidget(_app(const LearnScreen()));
     await tester.pump(const Duration(milliseconds: 300));
     final lesson = learnLessons[1];
-    await tester.tap(find.text(lesson.title));
+    await tester.tap(find.text(lesson.title).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.byType(LearnLessonScreen), findsOneWidget);
+    expect(find.byType(LearnLessonPager), findsOneWidget);
     expect(tester.takeException(), isNull);
-    final page = find.byType(LearnLessonScreen);
+    final page = find.byKey(ValueKey('learn-page-${lesson.id}'));
     expect(
       find.descendant(of: page, matching: find.text(lesson.title)),
       findsWidgets,
@@ -169,6 +181,14 @@ void main() {
       find.descendant(of: page, matching: find.text(lesson.area.moreLabel)),
       findsOneWidget,
     );
+    await tester.drag(find.byType(PageView).last, const Offset(-300, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(
+      find.byKey(ValueKey('learn-page-${learnLessons[2].id}')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets("Learn's explorer order slides the notation to the explorer", (

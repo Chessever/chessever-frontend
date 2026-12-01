@@ -8,6 +8,7 @@ import 'package:chessever2/screens/my_likes/provider/my_likes_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -23,6 +24,8 @@ class MyLikesGameCard extends ConsumerWidget {
     required this.onRemove,
     required this.beforeContentAction,
     this.tagCounts,
+    this.demoExtent,
+    this.demoRelease,
   });
 
   final SavedAnalysis analysis;
@@ -42,6 +45,12 @@ class MyLikesGameCard extends ConsumerWidget {
 
   /// Unlikes the game (hard-deletes the saved analysis).
   final Future<void> Function() onRemove;
+
+  /// [SwipeActionCard.demoExtent], for the Learn page's live demos only.
+  final ValueListenable<double>? demoExtent;
+
+  /// [SwipeActionCard.demoRelease], for the Learn page's live demos only.
+  final ValueListenable<bool>? demoRelease;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -87,6 +96,8 @@ class MyLikesGameCard extends ConsumerWidget {
       backgroundColor: context.isLightTheme ? context.colors.danger : kRedColor,
       behavior: SwipeActionBehavior.dismiss,
       onAction: onRemove,
+      demoExtent: demoExtent,
+      demoRelease: demoRelease,
       child: content,
     );
   }

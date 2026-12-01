@@ -21,6 +21,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'watch_controller_test.dart' show FakeWatchLink;
 import 'watch_core_test.dart' show fixtureGame;
+import 'watch_live_test_support.dart';
 
 void main() {
   const capture = bool.fromEnvironment('WATCH_REVIEW_CAPTURE');
@@ -70,6 +71,7 @@ void main() {
     WatchLink.backendOverride = link;
     final repository = WatchRepository(
       apiKey: 'key',
+      realtimeFactory: (_) => FakeWatchRealtime(),
       client: MockClient((request) async {
         final path = request.url.path;
         final data = path.endsWith('/group_broadcasts_current')
@@ -524,6 +526,9 @@ void main() {
     expect(controller.hasMore, isFalse);
     await show(tester, find.text('Event 30'));
     expect(find.text('Event 30'), findsOneWidget);
+    // Closing the last channel schedules the socket's delayed disconnect.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 7));
   });
 
   testWidgets(

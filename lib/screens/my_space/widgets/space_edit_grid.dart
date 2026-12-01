@@ -23,6 +23,35 @@ import 'package:motor/motor.dart';
 // lands in its new place. A circle that has not finished growing is already
 // there, only smaller, and nothing ever cuts it.
 
+/// A finger with no pointer, for the Learn page's live demos (their stage
+/// takes no pointer events): it holds the card [key] at [grab] (a point in
+/// that card's cell, its centre when null) and carries it [drag] from there,
+/// in the grid's own units. [SpaceEditGrid.puppet] lifts the card when one
+/// first appears, moves it as [drag] changes, and drops it when the value
+/// turns null, through the same lift, move and drop a hold runs.
+@immutable
+class SpaceEditPuppet {
+  const SpaceEditPuppet({
+    required this.key,
+    this.grab,
+    this.drag = Offset.zero,
+  });
+
+  final String key;
+  final Offset? grab;
+  final Offset drag;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpaceEditPuppet &&
+      other.key == key &&
+      other.grab == grab &&
+      other.drag == drag;
+
+  @override
+  int get hashCode => Object.hash(key, grab, drag);
+}
+
 /// One thing on an Edit page: its key (what is selected, moved and removed),
 /// what a screen reader calls it, and its card at the width it is given.
 @immutable
@@ -327,6 +356,8 @@ class SpaceEditGrid extends StatefulWidget {
     this.emptySlots = false,
     this.footer,
     this.scrollCacheExtent,
+    this.puppet,
+    this.haptics = true,
   });
 
   final List<SpaceEditItem> items;
@@ -368,6 +399,14 @@ class SpaceEditGrid extends StatefulWidget {
   /// Rides after the last row (an empty page's line, a loading plate).
   final Widget? footer;
   final ScrollCacheExtent? scrollCacheExtent;
+
+  /// Drives a lift with no finger ([SpaceEditPuppet]); only the Learn page's
+  /// live demos pass one. It lifts only while [editing] with [onReorder].
+  final ValueListenable<SpaceEditPuppet?>? puppet;
+
+  /// Ticks the haptics on a lift, a slot change and a selection. Off for the
+  /// Learn page's live demos.
+  final bool haptics;
 
   @override
   State<SpaceEditGrid> createState() => _SpaceEditGridState();
@@ -478,6 +517,7 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
     );
     _land.addListener(_onLanding);
     _autoscroll = createTicker(_onAutoscroll);
+    widget.puppet?.addListener(_puppetMoved);
     _marks = widget.editing;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.editing) return;
@@ -493,6 +533,11 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
   @override
   void didUpdateWidget(SpaceEditGrid old) {
     super.didUpdateWidget(old);
+    if (old.puppet != widget.puppet) {
+      old.puppet?.removeListener(_puppetMoved);
+      widget.puppet?.addListener(_puppetMoved);
+      _puppetStart = null;
+    }
     _index();
     final before = [for (final i in old.items) i.key];
     final now = _keys;
@@ -515,6 +560,7 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
 
   @override
   void dispose() {
+    widget.puppet?.removeListener(_puppetMoved);
     _orderExpiry?.cancel();
     _glideOff?.cancel();
     _enterDone?.cancel();
@@ -642,6 +688,43 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
 
   // ------------------------------------------------------------- lifting
 
+  /// Where the puppet's finger came down, in the grid's stack.
+  Offset? _puppetStart;
+
+  /// The [SpaceEditGrid.puppet] changed: lift, carry or drop, as a hold
+  /// would.
+  void _puppetMoved() {
+    if (!mounted) return;
+    final puppet = widget.puppet?.value;
+    if (puppet == null) {
+      _puppetStart = null;
+      if (_lifted != null) _liftEnd();
+      return;
+    }
+    final stack = _stackBox;
+    if (stack == null || !stack.hasSize) return;
+    var start = _puppetStart;
+    if (start == null) {
+      if (widget.onReorder == null || !widget.editing || widget.closing) {
+        return;
+      }
+      if (_lifted != null || _landing) return;
+      final box = _cellBox(puppet.key);
+      if (box == null) return;
+      final global = box.localToGlobal(
+        puppet.grab ?? box.size.center(Offset.zero),
+      );
+      _liftStart(puppet.key, global);
+      if (_lifted != puppet.key) return;
+      start = _puppetStart = stack.globalToLocal(global);
+    }
+    _liftMove(stack.localToGlobal(start + puppet.drag));
+  }
+
+  void _tick(void Function() haptic) {
+    if (widget.haptics) haptic();
+  }
+
   /// A finger came down on [key]'s card: the grid's hold starts counting.
   void _holdDown(PointerDownEvent event, String key) {
     if (widget.onReorder == null ||
@@ -674,7 +757,7 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
     if (_landing || _lifted != null || widget.closing) return;
     final box = _cellBox(key);
     if (box == null) return;
-    HapticFeedbackService.light();
+    _tick(HapticFeedbackService.light);
     _orderExpiry?.cancel();
     _liftedSize = box.size;
     _grab = box.globalToLocal(global);
@@ -743,7 +826,7 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
       to = _nearestFreeHalf(order, key, center, to, centers, hysteresis);
     }
     if (to == from) return;
-    HapticFeedbackService.selection();
+    _tick(HapticFeedbackService.selection);
     setState(() {
       _order = [...order]
         ..removeAt(from)
@@ -907,7 +990,7 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
       final next = [...band]
         ..removeAt(at)
         ..insert(index, key);
-      HapticFeedbackService.selection();
+      _tick(HapticFeedbackService.selection);
       reorder(key, next);
     }
 
@@ -962,7 +1045,7 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
       moves: _moves(k, order),
       onToggle: () {
         if (!item.selectable) return;
-        HapticFeedbackService.selection();
+        _tick(HapticFeedbackService.selection);
         widget.onToggle(k);
       },
       onPointerDown: widget.onReorder == null || !widget.editing

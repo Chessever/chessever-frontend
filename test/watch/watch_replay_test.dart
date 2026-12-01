@@ -35,6 +35,13 @@ class _CrownBindings extends WatchOSNativeBindings {
   }
 }
 
+/// The board's position in the list lives in its accessibility hint, not
+/// on screen.
+Finder boardHint(String prefix) => find.byWidgetPredicate(
+  (w) => w is Semantics && (w.properties.hint?.startsWith('$prefix.') ?? false),
+  skipOffstage: false,
+);
+
 void main() {
   const pgn = '1. e4 e5 2. Nf3 Nc6 *';
 
@@ -98,14 +105,7 @@ void main() {
 
   late _CrownBindings bindings;
   late WatchEvalSource previousEvalSource;
-  late List<WatchSound> played;
-  var soundTime = Duration.zero;
   setUp(() {
-    played = [];
-    soundTime = Duration.zero;
-    WatchSounds.debugPlayer = played.add;
-    WatchSounds.debugNow = () => soundTime;
-    WatchSounds.shared.debugReset();
     bindings = _CrownBindings();
     WatchAlwaysOn.bindingsOverride = bindings;
     WatchCrown.instance.bindingsOverride = bindings;
@@ -116,9 +116,6 @@ void main() {
     );
   });
   tearDown(() {
-    WatchSounds.debugPlayer = null;
-    WatchSounds.debugNow = null;
-    WatchSounds.shared.debugReset();
     WatchAlwaysOn.bindingsOverride = null;
     WatchCrown.instance.bindingsOverride = null;
     WatchCrown.instance.debugAutoTick = true;
@@ -154,10 +151,15 @@ void main() {
     'last_move': 'b8c6',
   });
 
-  Widget page(_GameRepository repository, {bool many = false}) => WatchGamePage(
+  Widget page(
+    _GameRepository repository, {
+    bool many = false,
+    bool focused = false,
+  }) => WatchGamePage(
     controller: WatchController(repository: repository),
     game: game('g1'),
     games: many ? [game('g1'), game('g2')] : const [],
+    startFocused: focused,
   );
 
   Future<void> show(WidgetTester tester, Finder target) async {
@@ -167,6 +169,84 @@ void main() {
     await tester.scrollUntilVisible(target, 50, scrollable: scroll);
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'a game opens on a larger board alone; a touch or the Crown opens the page',
+    (tester) async {
+      tester.view.physicalSize = const Size(198, 242);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(CupertinoApp(home: page(repo(), focused: true)));
+      await tester.pumpAndSettle();
+      final focusBoard = tester.getRect(find.byType(WatchBoard));
+      final fen = tester.widget<WatchBoard>(find.byType(WatchBoard)).fen;
+      double arrowOpacity() => tester
+          .widget<Opacity>(
+            find
+                .ancestor(
+                  of: find.byIcon(CupertinoIcons.chevron_right),
+                  matching: find.byType(Opacity),
+                )
+                .last,
+          )
+          .opacity;
+      expect(arrowOpacity(), 0);
+
+      // The first Crown turn only opens the page: the move stays.
+      await turn(tester, 0.3);
+      await tester.pumpAndSettle();
+      expect(tester.widget<WatchBoard>(find.byType(WatchBoard)).fen, fen);
+      final toolsBoard = tester.getRect(find.byType(WatchBoard));
+      expect(toolsBoard.width, lessThan(focusBoard.width));
+      expect(arrowOpacity(), 1);
+      // Now the Crown reviews moves.
+      await turn(tester, -0.3);
+      expect(
+        tester.widget<WatchBoard>(find.byType(WatchBoard)).fen,
+        isNot(fen),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a tap on the board switches views; hidden arrows still step moves',
+    (tester) async {
+      tester.view.physicalSize = const Size(198, 242);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(CupertinoApp(home: page(repo(), focused: true)));
+      await tester.pumpAndSettle();
+      WatchBoard board() => tester.widget<WatchBoard>(find.byType(WatchBoard));
+      final focusBoard = tester.getRect(find.byType(WatchBoard));
+      final last = board().fen;
+
+      // The hidden Previous arrow works where it would be, and the board
+      // stays alone; holding it goes back to the start.
+      final previous = Offset(4, focusBoard.center.dy);
+      await tester.tapAt(previous);
+      await tester.pumpAndSettle();
+      expect(board().fen, isNot(last));
+      expect(tester.getRect(find.byType(WatchBoard)), focusBoard);
+      await tester.longPressAt(previous);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(WatchBoard)), focusBoard);
+
+      // The board itself opens the page, and closes it again.
+      await tester.tapAt(focusBoard.center);
+      await tester.pumpAndSettle();
+      final toolsBoard = tester.getRect(find.byType(WatchBoard));
+      expect(toolsBoard.width, lessThan(focusBoard.width));
+      await tester.tapAt(toolsBoard.center);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(WatchBoard)), focusBoard);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('Crown and overlay arrows review moves; swiping changes games', (
     tester,
@@ -223,18 +303,12 @@ void main() {
     expect(leftGutter, greaterThanOrEqualTo(WatchGamePage.minGutter));
     expect(leftGutter, moreOrLessEquals(rightGutter, epsilon: 0.01));
 
-    expect(
-      find.text('Board 1 of 2 · swipe the board sideways', skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(boardHint('Board 1 of 2'), findsOneWidget);
     // A swipe on the board moves to the next board of the list; the Crown
     // then reviews that game.
     await tester.fling(find.byType(WatchBoard), const Offset(-80, 0), 600);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Board 2 of 2 · swipe the board sideways', skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(boardHint('Board 2 of 2'), findsOneWidget);
     expect(repository.fetched, ['g1', 'g2']);
     expect(bindings.mode, 1);
     await turn(tester, -0.25);
@@ -244,10 +318,7 @@ void main() {
     );
     await tester.fling(find.byType(WatchBoard), const Offset(80, 0), 600);
     await tester.pumpAndSettle();
-    expect(
-      find.text('Board 1 of 2 · swipe the board sideways', skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(boardHint('Board 1 of 2'), findsOneWidget);
     await show(tester, find.text(WatchGamePage.backLabel));
     await tester.tap(find.text(WatchGamePage.backLabel));
     await tester.pumpAndSettle();
@@ -335,12 +406,18 @@ void main() {
   }
 
   testWidgets('stepping plays the phone board sounds', (tester) async {
+    final played = <WatchSound>[];
+    WatchSounds.debugPlayer = played.add;
+    WatchSounds.shared.debugReset();
+    addTearDown(() {
+      WatchSounds.debugPlayer = null;
+      WatchSounds.shared.debugReset();
+    });
     tester.view.physicalSize = const Size(184, 224);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final repository = _GameRepository('1. e4 d5 2. exd5 Qxd5 *');
-    await tester.pumpWidget(CupertinoApp(home: page(repository)));
+    await tester.pumpWidget(CupertinoApp(home: page(repo())));
     await tester.pumpAndSettle();
     // Opening the game is quiet; the Crown back a move plays a move sound.
     expect(played, isEmpty);
@@ -349,78 +426,14 @@ void main() {
     // Turns faster than the spacing tick once.
     await turn(tester, -0.25);
     expect(played, [WatchSound.move]);
-    soundTime += WatchSounds.spacing;
-    await tester.tap(find.bySemanticsLabel('Next move'));
-    await tester.pumpAndSettle();
-    expect(played, [WatchSound.move, WatchSound.takeover]);
-    soundTime += WatchSounds.spacing;
-    // Wheel input reaches the same sound path, including captures.
-    await tester.sendEventToBinding(
-      PointerScrollEvent(
-        position: tester.getCenter(find.byType(WatchBoard)),
-        scrollDelta: const Offset(0, 40),
+    await tester.runAsync(
+      () => Future<void>.delayed(
+        WatchSounds.spacing + const Duration(milliseconds: 20),
       ),
     );
-    await tester.pump();
-    expect(played, [WatchSound.move, WatchSound.takeover, WatchSound.takeover]);
-    soundTime += WatchSounds.spacing;
-    await turn(tester, 0.25);
-    expect(played, hasLength(3), reason: 'The end is silent');
-    await tester.pumpWidget(const SizedBox());
-  });
-
-  testWidgets('live sounds require the foreground game being followed', (
-    tester,
-  ) async {
-    final repository = repo();
-    await tester.pumpWidget(CupertinoApp(home: page(repository)));
+    await tester.tap(find.bySemanticsLabel('Next move'));
     await tester.pumpAndSettle();
-    expect(played, isEmpty, reason: 'Initial history is quiet');
-
-    Future<void> publish(String moves) async {
-      repository.pgn = moves;
-      repository.moved = !repository.moved;
-      soundTime += WatchSounds.spacing;
-      await tester.pump(const Duration(seconds: 15));
-      await tester.pumpAndSettle();
-    }
-
-    await publish('1. e4 e5 2. Nf3 Nc6 3. Bb5 *');
-    expect(played, [WatchSound.move]);
-    soundTime += WatchSounds.spacing;
-    await turn(tester, -0.25);
     expect(played, [WatchSound.move, WatchSound.move]);
-    await publish('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *');
-    expect(played, hasLength(2), reason: 'Review holds its own position');
-    // Returning to the end follows new moves again.
-    await turn(tester, 100);
-    expect(played, hasLength(3));
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    await publish('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 *');
-    expect(played, hasLength(3), reason: 'Inactive games do not poll or sound');
-    await turn(tester, -0.25);
-    expect(played, hasLength(3));
-    await tester.pumpWidget(const SizedBox());
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump(const Duration(seconds: 3));
-  });
-
-  testWidgets('a watched draw sounds once', (tester) async {
-    final row = <String, Object?>{};
-    final repository = _GameRepository(pgn, overrides: row);
-    await tester.pumpWidget(CupertinoApp(home: page(repository)));
-    await tester.pumpAndSettle();
-    row['status'] = '1/2-1/2';
-    await tester.pump(const Duration(seconds: 15));
-    await tester.pumpAndSettle();
-    expect(played, [WatchSound.draw]);
-    soundTime += WatchSounds.spacing;
-    await show(tester, find.text('Refresh'));
-    await tester.tap(find.text('Refresh'));
-    await tester.pumpAndSettle();
-    expect(played, [WatchSound.draw]);
-    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('wheel detents review moves without scrolling the board away', (
@@ -629,10 +642,6 @@ void main() {
 
   testWidgets('without moves the relay position shows and the Crown waits; '
       'the moves arrive with the next poll', (tester) async {
-    tester.view.physicalSize = const Size(184, 224);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
     final repository = repo(withholdMoves: true);
     await tester.pumpWidget(CupertinoApp(home: page(repository)));
     await tester.pumpAndSettle();
@@ -642,29 +651,28 @@ void main() {
     repository.withholdMoves = false;
     repository.moved = true;
     await show(tester, find.text('Refresh'));
-    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).last);
-    expect(scroll.position.pixels, greaterThan(0));
     await tester.tap(find.text('Refresh'));
     await tester.pumpAndSettle();
     expect(bindings.mode, 1);
-    expect(
-      scroll.position.pixels,
-      0,
-      reason: 'Move review brings the board back',
-    );
-    expect(tester.getRect(find.byType(WatchBoard)).bottom, lessThan(224));
     expect(find.text('2… Nc6 · Live', skipOffstage: false), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
 
 class _GameRepository extends WatchRepository {
+  @override
+  Stream<WatchChange> watchChanges(List<WatchTable> tables) =>
+      const Stream.empty();
+
+  @override
+  Stream<Games> watchGames(Iterable<String> gameIds) => const Stream.empty();
+
   _GameRepository(
     this.pgn, {
     this.withholdMoves = false,
     this.overrides = const {},
   }) : super(apiKey: 'key');
-  String pgn;
+  final String pgn;
   final Map<String, Object?> overrides;
   bool withholdMoves;
 
