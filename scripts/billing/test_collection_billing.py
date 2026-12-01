@@ -87,10 +87,29 @@ class DryRunTest(unittest.TestCase):
         self.assertTrue(all('consumable' in row and 'no entitlement' in row for row in rows))
 
     def test_play_body(self):
-        body = play.product_body('col_39999', 39999)
-        self.assertEqual(body['defaultPrice'], {'priceMicros': '399990000', 'currency': 'USD'})
-        self.assertEqual(body['packageName'], 'com.chessEver.app')
-        self.assertEqual(body['purchaseType'], 'managedUser')
+        converted = {
+            'convertedRegionPrices': {
+                'US': {'regionCode': 'US', 'price': {'currencyCode': 'USD', 'units': '400'}},
+                'TR': {'regionCode': 'TR', 'price': {'currencyCode': 'TRY', 'units': '15999'}},
+            },
+            'convertedOtherRegionsPrice': {
+                'usdPrice': {'currencyCode': 'USD', 'units': '399', 'nanos': 990000000},
+                'eurPrice': {'currencyCode': 'EUR', 'units': '369', 'nanos': 990000000},
+            },
+        }
+        body = play.product_body('col_39999', 39999, converted)
+        self.assertEqual((body['packageName'], body['productId']),
+                         ('com.chessEver.app', 'col_39999'))
+        option = body['purchaseOptions'][0]
+        self.assertEqual(option['purchaseOptionId'], 'buy')
+        self.assertTrue(option['buyOption']['legacyCompatible'])
+        configs = {c['regionCode']: c['price'] for c in option['regionalPricingAndAvailabilityConfigs']}
+        # The US keeps the exact ladder price, never Play's rounding.
+        self.assertEqual(configs['US'], {'currencyCode': 'USD', 'units': '399', 'nanos': 990000000})
+        self.assertEqual(configs['TR'], {'currencyCode': 'TRY', 'units': '15999'})
+        self.assertEqual(option['newRegionsConfig']['availability'], 'AVAILABLE')
+        self.assertEqual(play.us_price_cents(body), 39999)
+        self.assertEqual(play.usd_money(999), {'currencyCode': 'USD', 'units': '9', 'nanos': 990000000})
 
     def test_asc_plan(self):
         rows = asc.plan()
