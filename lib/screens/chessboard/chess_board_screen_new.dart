@@ -10974,6 +10974,8 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     // Game-ending effects only belong to the original mainline, not branches.
     final gameStatus = widget.game.gameStatus;
     final isAtGameEnd =
+        (analysisGame?.hasLocalNotationCut != true ||
+            analysisGame?.metadata['Result'] != '*') &&
         _isAtGameEnd(widget.chessBoardState.analysisState) &&
         activeMovePointer.length == 1;
     final isGameOver =
@@ -13674,16 +13676,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
             );
           },
         ),
-      NotationActionItem(
-        icon: Icons.delete_outline,
-        label: 'Delete',
-        color: context.colors.danger,
-        onSelected: (_) async {
-          await notifier.deleteContinuationFromPointer(
-            List<Number>.of(pointer),
-          );
-        },
-      ),
+      if (_notationDeleteAction(params, pointer) case final delete?) delete,
       // if (canModifyVariant)
       //   NotationActionItem(
       //     icon: Icons.trending_up_rounded,
@@ -13777,27 +13770,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         onSelected: (_) async {},
         triggersCommentEditor: true,
       ),
-      NotationActionItem(
-        icon: Icons.delete_forever,
-        label: 'Delete',
-        color: context.colors.danger,
-        onSelected: (_) async {
-          final snapshot = notifier.navigatorStateSnapshot();
-          await notifier.deleteVariationAtPointer(List<Number>.of(headPointer));
-          if (!context.mounted) return;
-          final currentContext = context;
-          if (snapshot != null) {
-            _showUndoSnackBar(
-              currentContext,
-              params,
-              snapshot,
-              'Variation removed',
-            );
-          } else {
-            _showInfoSnack(currentContext, 'Variation removed');
-          }
-        },
-      ),
+      if (_notationDeleteAction(params, headPointer) case final delete?) delete,
     ];
 
     final hasExpandedOptions = actions.length > 3;
@@ -13897,23 +13870,60 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     );
   }
 
-  void _showUndoSnackBar(
-    BuildContext context,
+  NotationActionItem? _notationDeleteAction(
     ChessBoardProviderParams params,
-    ChessGameNavigatorState snapshot,
-    String message,
+    ChessMovePointer pointer,
   ) {
-    showAppSnack(
-      context,
-      message,
-      tone: AppSnackTone.danger,
-      actionLabel: 'Undo',
-      onAction: () {
-        ref
-            .read(chessBoardScreenProviderNew(params).notifier)
-            .restoreNavigatorState(snapshot);
+    final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
+    final snapshot = notifier.navigatorStateSnapshot();
+    if (snapshot == null) return null;
+    final target = ChessGameNavigatorState(
+      game: snapshot.game,
+      movePointer: List<Number>.unmodifiable(pointer),
+    );
+    final color = context.colors.danger;
+    NotationActionItem option(
+      NotationDeleteScope scope, IconData icon, String label, String message,
+    ) => NotationActionItem(
+      icon: icon,
+      label: label,
+      color: color,
+      enabled: scope.isAvailable(target),
+      showTrailing: false,
+      onSelected: (host) async {
+        final undo = await notifier.deleteNotationMoves(scope, target);
+        if (!host.mounted) return;
+        if (undo == null) {
+          _showInfoSnack(host, 'Moves changed. Open the menu again.');
+          return;
+        }
+        showAppSnack(host, message, tone: AppSnackTone.danger,
+          actionLabel: 'Undo', onAction: () => unawaited(undo()));
       },
     );
+    final children = [
+      option(
+        NotationDeleteScope.variation,
+        Icons.account_tree_outlined,
+        'Delete Variation',
+        'Variation removed',
+      ),
+      option(
+        NotationDeleteScope.remaining,
+        Icons.content_cut_rounded,
+        'Delete Remaining Moves',
+        'Remaining moves removed',
+      ),
+      option(
+        NotationDeleteScope.previous,
+        Icons.keyboard_tab_rounded,
+        'Delete Previous Moves',
+        'Previous moves removed',
+      ),
+    ];
+    if (!children.any((item) => item.enabled)) return null;
+    return NotationActionItem(icon: Icons.delete_outline, label: 'Delete',
+      color: color, onSelected: (_) {}, children: children);
   }
 
   void _showInfoSnack(BuildContext context, String message) {
@@ -15652,7 +15662,27 @@ class _NotationActionListPage extends ConsumerWidget {
     BuildContext context,
     NotationActionItem action,
   ) async {
+    if (!action.enabled) return;
     HapticFeedback.selectionClick();
+
+    if (action.children.isNotEmpty) {
+      const offset = RelativeSheetOffset(1.0);
+      await Navigator.of(context).push(
+        SpringPagedSheetRoute(
+          scrollConfiguration: const SheetScrollConfiguration(),
+          dragConfiguration: ChessSheetConfigs.actionMenu,
+          initialOffset: offset,
+          snapGrid: SheetSnapGrid.single(snap: offset),
+          builder: (pageContext) => NotationActionListPage(
+            title: 'Delete moves',
+            actions: action.children,
+            onBack: () => Navigator.of(pageContext).pop(),
+            onActionTap: _handleActionTap,
+          ),
+        ),
+      );
+      return;
+    }
 
     if (action.triggersCommentEditor && commentConfig != null) {
       // Under the board's lower player row when it has been measured, so the

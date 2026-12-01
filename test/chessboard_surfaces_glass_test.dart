@@ -5,9 +5,14 @@
 // barrier under a glass sheet is the plain scrim its plate is solved over.
 import 'dart:async';
 
+import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_action_menu.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart';
 import 'package:chessever2/screens/chessboard/widgets/share_game_card_overlay.dart';
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
@@ -32,6 +37,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'support/chessboard_surfaces_harness.dart';
 
 const _phone = Size(393, 852);
+
+class _AnnotatedBoardSettings extends BoardSettingsNotifierNew {
+  @override
+  Future<BoardSettingsNew> build() async =>
+      const BoardSettingsNew(rawPgnMode: false);
+}
 
 /// Every backdrop filter on screen, with its size.
 List<Size> _backdropSizes(WidgetTester tester) => [
@@ -261,6 +272,103 @@ void main() {
   group('the board popups', () {
     Future<SurfacesBoard> board(WidgetTester tester, {bool light = false}) =>
         pumpSurfacesBoard(tester, light: light);
+
+    testWidgets('Delete opens a submenu without removing moves', (tester) async {
+      final b = await board(tester);
+      final notifier = b.container.read(
+        chessBoardScreenProviderNew(
+          ChessBoardProviderParams(game: b.games.first, index: 0),
+        ).notifier,
+      );
+      final before = notifier.navigatorStateSnapshot()!;
+      await tester.longPress(_move.first);
+      await b.settle();
+      await tester.tap(find.text('Delete'));
+      await b.settle();
+      final page = find.ancestor(
+        of: find.text('Delete moves'),
+        matching: find.byType(NotationActionListPage),
+      );
+      final rows = find.descendant(of: page, matching: find.byType(NotationActionTile));
+      expect(tester.widgetList<NotationActionTile>(rows).map((row) => row.action.label), [
+        'Delete Variation',
+        'Delete Remaining Moves',
+        'Delete Previous Moves',
+      ]);
+      expect(find.descendant(of: page, matching: find.byIcon(Icons.arrow_forward_ios_rounded)), findsNothing);
+      final unavailable = find.ancestor(of: find.text('Delete Variation'), matching: find.byType(InkWell)).first;
+      expect(tester.widget<InkWell>(unavailable).onTap, isNull);
+      await tester.tap(find.text('Delete Variation'));
+      await b.settle();
+      expect(notifier.navigatorStateSnapshot()!.game, same(before.game));
+      expect(find.text('Delete All Commentary'), findsNothing);
+      await tester.tap(find.descendant(of: page, matching: find.byTooltip('Back')));
+      await b.settle();
+      expect(find.text('Delete'), findsOneWidget);
+      expect(find.text('Comment'), findsWidgets);
+      await tester.tap(find.text('Delete'));
+      await b.settle();
+      await tester.tap(find.text('Delete Remaining Moves'));
+      await tester.pump();
+      await b.settle();
+      final cut = notifier.navigatorStateSnapshot()!;
+      expect(cut.game.mainline.length, lessThan(before.game.mainline.length));
+      expect(cut.game.mainline.last, same(cut.currentMove));
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await b.settle();
+      expect(notifier.navigatorStateSnapshot()!.game, same(before.game));
+      expect(tester.takeException(), isNull);
+      await b.dispose();
+    });
+
+    testWidgets('Delete enables all three on a variation with both neighbors', (
+      tester,
+    ) async {
+      final b = await pumpSurfacesBoard(
+        tester,
+        extraOverrides: [
+          boardSettingsProviderNew.overrideWith(_AnnotatedBoardSettings.new),
+        ],
+      );
+      final notifier = b.container.read(
+        chessBoardScreenProviderNew(
+          ChessBoardProviderParams(game: b.games.first, index: 0),
+        ).notifier,
+      );
+      final tree = ChessGame.fromPgn(
+        b.games.first.gameId,
+        '1. e4 e5 (1... c5 2. Nc3 d6) 2. Nf3 Nc6 *',
+      );
+      final parent = tree.mainline.indexWhere((m) => m.variations?.isNotEmpty == true);
+      await notifier.restoreNavigatorState(
+        ChessGameNavigatorState(game: tree, movePointer: [parent, 0, 0]),
+      );
+      await b.settle();
+      final variationMove = find.byWidgetPredicate(
+        (w) => w is NotationMoveChip &&
+            w.token.node?.move.san == 'c5' &&
+            (w.token.pointer?.length ?? 0) > 1,
+      );
+      expect(
+        variationMove,
+        findsOneWidget,
+        reason: tester.widgetList<NotationMoveChip>(find.byType(NotationMoveChip))
+            .map((chip) => '${chip.token.text} ${chip.token.pointer}').join(', '),
+      );
+      await tester.ensureVisible(variationMove);
+      await b.settle();
+      await tester.longPress(variationMove);
+      await b.settle();
+      await tester.tap(find.text('Delete'));
+      await b.settle();
+      for (final label in ['Delete Variation', 'Delete Remaining Moves', 'Delete Previous Moves']) {
+        final row = find.ancestor(of: find.text(label), matching: find.byType(NotationActionTile));
+        expect(tester.widget<NotationActionTile>(row).action.enabled, isTrue, reason: label);
+      }
+      expect(notifier.navigatorStateSnapshot()!.game, same(tree));
+      await b.dispose();
+    });
 
     for (final light in [false, true]) {
       final theme = light ? 'light' : 'dark';

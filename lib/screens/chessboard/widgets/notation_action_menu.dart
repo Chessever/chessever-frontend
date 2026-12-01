@@ -16,6 +16,9 @@ class NotationActionItem {
     required this.color,
     required this.onSelected,
     this.triggersCommentEditor = false,
+    this.children = const [],
+    this.enabled = true,
+    this.showTrailing = true,
   });
 
   final IconData icon;
@@ -23,6 +26,9 @@ class NotationActionItem {
   final Color color;
   final FutureOr<void> Function(BuildContext hostContext) onSelected;
   final bool triggersCommentEditor;
+  final List<NotationActionItem> children;
+  final bool enabled;
+  final bool showTrailing;
 }
 
 /// The move menu's page: the move as title, an optional subtitle and "Time
@@ -42,6 +48,7 @@ class NotationActionListPage extends StatelessWidget {
     this.onActionTap,
     this.pressedIndex,
     this.tileKeys,
+    this.onBack,
   });
 
   final String title;
@@ -52,6 +59,7 @@ class NotationActionListPage extends StatelessWidget {
   onActionTap;
   final int? pressedIndex;
   final List<Key?>? tileKeys;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +82,12 @@ class NotationActionListPage extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (onBack != null)
+                IconButton(
+                  tooltip: 'Back',
+                  onPressed: onBack,
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -219,6 +233,10 @@ class _NotationActionTileState extends State<NotationActionTile>
 
   @override
   Widget build(BuildContext context) {
+    final enabled = widget.action.enabled;
+    final iconColor = enabled
+        ? widget.action.color
+        : context.colors.textPrimaryMuted;
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
@@ -228,10 +246,10 @@ class _NotationActionTileState extends State<NotationActionTile>
             color: Colors.transparent,
             child: InkWell(
               borderRadius: BorderRadius.circular(14.sp),
-              onTapDown: _onTapDown,
-              onTapUp: _onTapUp,
-              onTapCancel: _onTapCancel,
-              onTap: widget.onTap,
+              onTapDown: enabled ? _onTapDown : null,
+              onTapUp: enabled ? _onTapUp : null,
+              onTapCancel: enabled ? _onTapCancel : null,
+              onTap: enabled ? widget.onTap : null,
               splashColor: widget.action.color.withValues(alpha: 0.1),
               highlightColor: widget.action.color.withValues(alpha: 0.05),
               child: Container(
@@ -254,15 +272,15 @@ class _NotationActionTileState extends State<NotationActionTile>
                   children: [
                     Container(
                       decoration: BoxDecoration(
-                        color: widget.action.color.withValues(
-                          alpha: 0.15 + (_controller.value * 0.05),
+                        color: iconColor.withValues(
+                          alpha: enabled ? 0.15 + (_controller.value * 0.05) : 0.08,
                         ),
                         borderRadius: BorderRadius.circular(10.sp),
                       ),
                       padding: EdgeInsets.all(8.sp),
                       child: Icon(
                         widget.action.icon,
-                        color: widget.action.color,
+                        color: iconColor,
                         size: 18.ic,
                       ),
                     ),
@@ -271,17 +289,20 @@ class _NotationActionTileState extends State<NotationActionTile>
                       child: Text(
                         widget.action.label,
                         style: AppTypography.textMdMedium.copyWith(
-                          color: context.colors.textPrimary,
+                          color: enabled
+                              ? context.colors.textPrimary
+                              : context.colors.textPrimaryMuted,
                         ),
                       ),
                     ),
-                    Icon(
-                      widget.action.triggersCommentEditor
-                          ? Icons.drive_file_rename_outline
-                          : Icons.arrow_forward_ios_rounded,
-                      color: context.textInk(0.35),
-                      size: 14.ic,
-                    ),
+                    if (widget.action.showTrailing)
+                      Icon(
+                        widget.action.triggersCommentEditor
+                            ? Icons.drive_file_rename_outline
+                            : Icons.arrow_forward_ios_rounded,
+                        color: context.textInk(0.35),
+                        size: 14.ic,
+                      ),
                   ],
                 ),
               ),

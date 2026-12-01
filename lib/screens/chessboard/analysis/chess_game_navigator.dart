@@ -7,6 +7,25 @@ import 'chess_game.dart';
 
 typedef ChessMovePointer = List<Number>;
 
+enum NotationDeleteScope {
+  variation,
+  remaining,
+  previous;
+
+  bool isAvailable(ChessGameNavigatorState target) {
+    final pointer = target.movePointer;
+    if (pointer.length.isEven || pointer.any((index) => index < 0)) {
+      return false;
+    }
+    if (target.currentMove == null) return false;
+    return switch (this) {
+      variation => pointer.length > 1,
+      remaining => pointer.last + 1 < target.currentLine!.length,
+      previous => target.fullMovePath.length > 1,
+    };
+  }
+}
+
 class ChessGameNavigatorState {
   final ChessGame game;
   final ChessMovePointer movePointer;
@@ -746,56 +765,66 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
       return;
     }
 
-    final targetPointer = List<Number>.of(pointer);
-    final trimIndex = targetPointer.last.toInt();
-    int? keptLength;
-
-    final updatedMainline = _rebuildLine(
-      state.game.mainline,
-      targetPointer,
+    final game = state.game;
+    final target = ChessGameNavigatorState(game: game, movePointer: pointer);
+    if (!NotationDeleteScope.remaining.isAvailable(target)) return;
+    final updated = _rebuildLine(
+      game.mainline,
+      pointer,
       0,
-      (line, moveIndex) {
-        if (line.isEmpty) {
-          keptLength = 0;
-          return line;
-        }
-        final keepLength = trimIndex.clamp(0, line.length);
-        keptLength = keepLength;
-        if (keepLength == line.length) {
-          return line;
-        }
-        return List<ChessMove>.of(line.take(keepLength));
-      },
+      (line, index) => line.sublist(0, index + 1),
     );
-
-    if (keptLength == null) {
-      debugPrint(
-        '🎯 NAVIGATOR deleteContinuationAfterPointer: invalid pointer $pointer',
-      );
-      return;
-    }
-
-    ChessLine prunedMainline = updatedMainline;
-    ChessMovePointer newPointer = List<Number>.of(targetPointer);
-
-    if (keptLength == 0) {
-      prunedMainline = _removeVariationIfEmpty(prunedMainline, targetPointer);
-      if (newPointer.length >= 2) {
-        newPointer = newPointer.sublist(0, newPointer.length - 2);
-      } else {
-        newPointer = const [];
-      }
-    } else {
-      newPointer[newPointer.length - 1] = keptLength! - 1;
-    }
-
     replaceState(
       ChessGameNavigatorState(
-        game: state.game.copyWith(mainline: prunedMainline),
-        movePointer: newPointer,
+        game: game.copyWith(
+          mainline: updated,
+          metadata: pointer.length == 1
+              ? _notationCutMetadata(game, retainsResult: false)
+              : null,
+          overrideAnalysisBackup: pointer.length == 1,
+        ),
+        movePointer: List<Number>.of(pointer),
       ),
     );
   }
+
+  /// Move the root to the position before the selected move, retaining only
+  /// that move and the continuation of its own line.
+  void deletePreviousMovesAtPointer(ChessMovePointer pointer) {
+    final game = state.game;
+    final target = ChessGameNavigatorState(game: game, movePointer: pointer);
+    if (!NotationDeleteScope.previous.isAvailable(target)) return;
+    final path = target.fullMovePath;
+    final rootFen = path[path.length - 2].fen;
+    final removed = pointer.last;
+    final result = game.metadata['Result'];
+    final retainsResult = pointer.length == 1 && !game.isLiveGame &&
+        const ['1-0', '0-1', '1/2-1/2'].contains(result);
+    final metadata = _notationCutMetadata(game, retainsResult: retainsResult)
+      ..addAll({'FEN': rootFen, 'SetUp': '1'});
+    replaceState(
+      ChessGameNavigatorState(
+        game: game.copyWith(
+          startingFen: rootFen,
+          metadata: metadata,
+          mainline: target.currentLine!.sublist(removed),
+          rootComments: const [],
+          overrideAnalysisBackup: true,
+        ),
+        movePointer: const [0],
+      ),
+    );
+  }
+
+  Map<String, dynamic> _notationCutMetadata(
+    ChessGame game, {
+    required bool retainsResult,
+  }) => <String, dynamic>{...game.metadata}
+    ..[ChessGame.metadataNotationCutKey] = true
+    ..[ChessGame.metadataIsLiveKey] = false
+    ..[ChessGame.metadataAllowMainlineExtensionKey] =
+        !retainsResult || game.allowMainlineExtension
+    ..['Result'] = retainsResult ? game.metadata['Result'] : '*';
 
   void promoteVariationToMainline(ChessMovePointer variationHeadPointer) {
     debugPrint('🎯 NAVIGATOR promoteVariation: $variationHeadPointer');
@@ -939,38 +968,6 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
     );
   }
 
-  ChessLine _removeVariationIfEmpty(
-    ChessLine source,
-    ChessMovePointer pointer,
-  ) {
-    if (pointer.length < 3) {
-      return source;
-    }
-    final variationIndexPosition = pointer.length - 2;
-    if (!variationIndexPosition.isOdd) {
-      return source;
-    }
-    final variationIndex = pointer[variationIndexPosition];
-    final parentPointer = pointer.sublist(0, variationIndexPosition);
-
-    return _rebuildLine(source, parentPointer, 0, (line, moveIndex) {
-      if (line.isEmpty || moveIndex >= line.length) {
-        return line;
-      }
-      final move = line[moveIndex];
-      final variations = move.variations?.toList();
-      if (variations == null || variationIndex >= variations.length) {
-        return line;
-      }
-      variations.removeAt(variationIndex);
-      final updatedMove = move.copyWith(
-        variations: variations.isEmpty ? null : variations,
-      );
-      final newLine = List<ChessMove>.of(line);
-      newLine[moveIndex] = updatedMove;
-      return newLine;
-    });
-  }
 
   /// Appends multiple moves as a variation or to the end of the current line.
   /// If at the end of the current line, appends moves to that line.
@@ -1292,6 +1289,8 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
   /// Merges the broadcast's [latestGame] into the tree. The broadcast owns the
   /// mainline; the reader's branches and position survive it.
   void updateWithLatestGame(ChessGame latestGame, {bool goToTail = false}) {
+    // Re-rooted or shortened mainlines are private working analyses.
+    if (state.game.hasLocalNotationCut) return;
     // Realtime broadcast rows can briefly replay a header-only or otherwise
     // truncated PGN. A live mainline is monotonic: accepting a shorter replay
     // would leave the existing pointer out of range, making currentFen fall

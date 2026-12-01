@@ -14,6 +14,15 @@ ChessMove move(String san, {List<ChessLine>? variations}) {
 }
 
 void main() {
+  test('remaining moves keeps the chosen move and its annotation', () {
+    final game = ChessGame.fromPgn('g', '1. e4 e5 {keep} 2. Nf3 Nc6 *');
+    final navigator = ChessGameNavigator(game);
+    navigator.deleteContinuationAfterPointer([1]);
+    expect(navigator.state.game.mainline.map((m) => m.san), ['e4', 'e5']);
+    expect(navigator.state.game.mainline.last, same(game.mainline[1]));
+    expect(navigator.state.movePointer, [1]);
+  });
+
   test(
     'live game updates never replace a populated mainline with an empty one',
     () {
