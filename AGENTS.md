@@ -407,7 +407,9 @@ the three copies).
   gamebase's own list.
   Empty means nothing is sold.
 - **Mac App Store** (CONTRACT §9): RevenueCat like the phone, channel and
-  provider `mac_app_store`, ids `mac_col_*` from store `MAC_APP_STORE` only
+  provider `mac_app_store`, ids `mac_col_*` from the App Store or Mac App
+  Store label (RevenueCat keeps the Mac edition as an App Store app; only it
+  sells `mac_col_*`, `collectionProviderFor`), never Play
   (migration 20261202130000). Off until `mac_app_store` is in both sales
   lists; Mac credits spend only on Mac intents. Products:
   `create_asc_collection_iaps.py` and `create_revenuecat_collection_products.py`

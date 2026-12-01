@@ -28,7 +28,7 @@ import {
   tierFromProductId,
   tierUsdCents,
 } from "../_shared/collection_price_ladder.ts";
-import { rcStoreToProvider } from "../_shared/revenuecat_subscriber.ts";
+import { collectionProviderFor } from "../_shared/revenuecat_subscriber.ts";
 
 export const REFUND_REASONS = new Set(["REFUND", "CUSTOMER_SUPPORT", "FRAUD"]);
 
@@ -129,7 +129,7 @@ export async function handleCollectionEvent(
   const productId = String(event.product_id);
   const tier = tierFromProductId(productId)!;
   const txn = text(event.transaction_id);
-  const provider = rcStoreToProvider(event.store);
+  const provider = collectionProviderFor(event.store, productId);
   if (!txn || !provider || provider === "stripe") {
     return done("Collection event skipped: no store transaction");
   }

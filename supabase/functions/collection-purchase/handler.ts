@@ -45,8 +45,8 @@ import {
   productFitsProvider,
 } from "../_shared/collection_price_ladder.ts";
 import {
+  collectionProviderFor,
   findNonSubscription,
-  rcStoreToProvider,
   RevenueCatUnavailable,
   type SubscriberClient,
 } from "../_shared/revenuecat_subscriber.ts";
@@ -325,7 +325,7 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       transactionId,
     );
     if (!entry) return { status: 202, body: { pending: true } };
-    const provider = rcStoreToProvider(entry.store);
+    const provider = collectionProviderFor(entry.store, own.product_id);
     if (provider !== own.channel) fail(409, "store_mismatch");
     const purchasedAt = entry.purchase_date
       ? Date.parse(entry.purchase_date)
@@ -410,7 +410,7 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
             entry.id,
           )
         ) continue;
-        const provider = rcStoreToProvider(entry.store);
+        const provider = collectionProviderFor(entry.store, productId);
         // col_ ids from the phone stores, mac_col_ ids from the Mac App Store.
         if (
           provider === null || provider === "stripe" ||

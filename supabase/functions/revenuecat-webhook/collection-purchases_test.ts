@@ -336,8 +336,22 @@ Deno.test("revenuecat branch: a Mac purchase with no Mac intent is a Mac credit"
   assertEquals(h.ledger.intents[0].status, "pending");
 });
 
-Deno.test("revenuecat branch: a mac_ product from another store is skipped", async () => {
-  for (const store of ["APP_STORE", "PLAY_STORE"]) {
+Deno.test("revenuecat branch: a mac_ product labelled APP_STORE is the Mac App Store's", async () => {
+  // RevenueCat keeps the Mac edition as an App Store app.
+  const h = harness();
+  macIntent(h);
+  const res = await h.deliver({
+    product_id: "mac_col_2999",
+    store: "APP_STORE",
+    transaction_id: "mas-label-1",
+  });
+  assertEquals(res.status, 200);
+  assertEquals(h.ledger.purchases.length, 1);
+  assertEquals(h.ledger.purchases[0].provider, "mac_app_store");
+});
+
+Deno.test("revenuecat branch: a mac_ product from Play is skipped", async () => {
+  for (const store of ["PLAY_STORE"]) {
     const h = harness();
     macIntent(h);
     const res = await h.deliver({

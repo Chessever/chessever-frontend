@@ -593,7 +593,9 @@ that edition, as in §2.2.
 - **Edge functions.** `status`, `intent`, `claim` and `reconcile` accept
   channel `mac_app_store`:
   - its product id is `mac_` plus the `col_` id;
-  - the RevenueCat entry's store must be `MAC_APP_STORE`;
+  - the RevenueCat entry's store must be `MAC_APP_STORE`, or `APP_STORE` for a
+    `mac_col_` product: RevenueCat keeps the Mac edition (com.chessever.desktop)
+    as an App Store app, and only that app sells `mac_col_` ids;
   - the ledger provider is `mac_app_store`.
   - A new additive migration lets `collection_purchase_intents.channel` include
     `mac_app_store`. The `revenuecat-webhook` branch also accepts `mac_` ladder

@@ -1,5 +1,6 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1";
 import {
+  collectionProviderFor,
   findNonSubscription,
   parseSubscriber,
   pinnedRevenueCatKey,
@@ -121,4 +122,29 @@ Deno.test("revenuecat: failures and a missing key are unavailable, not empty", a
     () => revenueCatSubscriberClient({ key: null })("u"),
     RevenueCatUnavailable,
   );
+});
+
+Deno.test("a mac_col_ purchase is the Mac App Store's whichever label RevenueCat gives it", () => {
+  // RevenueCat keeps the Mac edition as an App Store app.
+  assertEquals(
+    collectionProviderFor("app_store", "mac_col_2999"),
+    "mac_app_store",
+  );
+  assertEquals(
+    collectionProviderFor("APP_STORE", "mac_col_2999"),
+    "mac_app_store",
+  );
+  assertEquals(
+    collectionProviderFor("mac_app_store", "mac_col_2999"),
+    "mac_app_store",
+  );
+  // Phone products keep their store, byte for byte.
+  assertEquals(collectionProviderFor("app_store", "col_2999"), "app_store");
+  assertEquals(collectionProviderFor("PLAY_STORE", "col_2999"), "play_store");
+  assertEquals(
+    collectionProviderFor("play_store", "mac_col_2999"),
+    "play_store",
+  );
+  assertEquals(collectionProviderFor("stripe", "col_2999"), "stripe");
+  assertEquals(collectionProviderFor("amazon", "col_2999"), null);
 });

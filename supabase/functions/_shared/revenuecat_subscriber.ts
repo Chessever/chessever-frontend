@@ -6,6 +6,8 @@
 // satisfy a production claim. The key is REVENUECAT_SECRET_KEY, else the first
 // entry of REVENUECAT_API_KEYS, else REVENUECAT_API_KEY (CONTRACT §3.2).
 
+import { isMacProductId } from "./collection_price_ladder.ts";
+
 export const REVENUECAT_LOOKUP_TIMEOUT_MS = 8_000;
 
 /** One entry of `subscriber.non_subscriptions[product_id]`. */
@@ -55,6 +57,24 @@ export function rcStoreToProvider(
     default:
       return null;
   }
+}
+
+/**
+ * The ledger provider of a collection purchase. RevenueCat keeps the Mac App
+ * Store edition as an App Store app (com.chessever.desktop), so its purchases
+ * can arrive as `app_store`; a mac_col_ product exists only in that app, so
+ * the product id names the Mac App Store whichever label RevenueCat used.
+ * Every other product keeps rcStoreToProvider's answer.
+ */
+export function collectionProviderFor(
+  store: unknown,
+  productId: unknown,
+): CollectionProvider | null {
+  const provider = rcStoreToProvider(store);
+  if (provider === "app_store" && isMacProductId(productId)) {
+    return "mac_app_store";
+  }
+  return provider;
 }
 
 function entryOf(raw: unknown): RcNonSubscription | null {

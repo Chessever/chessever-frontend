@@ -1368,13 +1368,35 @@ Deno.test("mas claim: a MAC_APP_STORE transaction grants with provider mac_app_s
   assertEquals(await h.ledger.owns(ALICE, "c-najdorf"), true);
 });
 
-Deno.test("mas claim: the entry's store must be MAC_APP_STORE", async () => {
+Deno.test("mas claim: RevenueCat's app_store label on a mac_col_ purchase is the Mac App Store", async () => {
+  // RevenueCat keeps the Mac edition (com.chessever.desktop) as an App
+  // Store app, so its purchases can carry app_store.
+  const h = harness({ env: MAS_ON });
+  const intentId = await openMacIntent(h);
+  h.rc.add(ALICE, "mac_col_2999", {
+    id: "rc_mac_label",
+    store_transaction_id: "mas-tx-label",
+    store: "app_store",
+  });
+  const res = await h.call({
+    action: "claim",
+    intent_id: intentId,
+    transaction_id: "mas-tx-label",
+  });
+  assertEquals([res.status, res.body.granted], [200, true]);
+  assertEquals(
+    [h.ledger.purchases[0].provider, h.ledger.purchases[0].product_id],
+    ["mac_app_store", "mac_col_2999"],
+  );
+});
+
+Deno.test("mas claim: a mac_col_ entry from Play never satisfies a Mac intent", async () => {
   const h = harness({ env: MAS_ON });
   const intentId = await openMacIntent(h);
   h.rc.add(ALICE, "mac_col_2999", {
     id: "rc_mac_2",
     store_transaction_id: "mas-tx-2",
-    store: "app_store",
+    store: "play_store",
   });
   const res = await h.call({
     action: "claim",
@@ -1434,7 +1456,7 @@ Deno.test("mas reconcile: Mac transactions go to Mac intents; mismatched stores 
   h.rc.add(ALICE, "mac_col_0999", {
     id: "rc_wrong_1",
     store_transaction_id: "wrong-1",
-    store: "app_store",
+    store: "play_store",
   });
   h.rc.add(ALICE, "col_0999", {
     id: "rc_wrong_2",
