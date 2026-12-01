@@ -456,14 +456,19 @@ class ChessBoardScreenNotifierNew
     });
 
     ref.listen<bool>(tobyReaderHasPremiumProvider, (previous, next) {
-      final settings = ref.read(engineSettingsProviderNew).valueOrNull;
-      if (_usesToby(settings, previous ?? false) != _usesToby(settings, next)) {
-        _onPrimaryEngineChanged();
-      }
+      // The entitlement projection can be flushing while the Board renders.
+      // Do not modify the Board provider during that provider's build.
+      scheduleMicrotask(() {
+        if (!mounted || ref.read(tobyReaderHasPremiumProvider) != next) return;
+        final settings = ref.read(engineSettingsProviderNew).valueOrNull;
+        if (_usesToby(settings, previous ?? false) != _usesToby(settings, next)) {
+          _onPrimaryEngineChanged();
+        }
+      });
     });
 
     // Listen for engine settings changes and clear cache to force re-evaluation
-    ref.listen<AsyncValue<EngineSettings>>(engineSettingsProviderNew, (
+    ref.listen<AsyncValue<EngineSettings>>(boardEngineSettingsProvider, (
       previous,
       next,
     ) {
@@ -570,7 +575,7 @@ class ChessBoardScreenNotifierNew
   }
 
   int _currentMultiPvSetting() {
-    final engineSettingsAsync = ref.read(engineSettingsProviderNew);
+    final engineSettingsAsync = ref.read(boardEngineSettingsProvider);
     final engineSettings = engineSettingsAsync.value ?? const EngineSettings();
     return engineSettings.resolveBoardSearchProfile().multiPv;
   }
@@ -5977,7 +5982,7 @@ class ChessBoardScreenNotifierNew
 
       // Single source of truth: user engine settings → Stockfish job profile.
       // Never re-derive multiPV / movetime / maxDepth with local caps here.
-      final engineSettingsAsync = ref.read(engineSettingsProviderNew);
+      final engineSettingsAsync = ref.read(boardEngineSettingsProvider);
       final engineSettings = engineSettingsAsync.value;
       final effectiveEngineSettings = engineSettings ?? const EngineSettings();
       final boardProfile = effectiveEngineSettings.resolveBoardSearchProfile();

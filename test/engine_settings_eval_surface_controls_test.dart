@@ -16,7 +16,40 @@ void main() {
     );
   });
 
-  testWidgets('evaluation bar settings expose board and grid controls', (
+  test('device-local edit retains both mode, custom bars, and pinned two lines', () {
+    const legacyCloudDefaults = EngineSettings();
+    final local = <String, dynamic>{
+      'boardEngineSetupCustomized': true,
+      'pinnedDefaultStockfishCount': true,
+      'showBothEngines': true,
+      'showTobyGaugeInBoth': true,
+      'independentGaugeControls': true,
+      'showEngineGaugeOnBoard': false,
+      'tobyLineCountOverride': 3,
+    };
+    final restored = applyDeviceLocalEngineSettings(legacyCloudDefaults, local);
+    expect(restored.matchesLegacyBoardDefaults, isFalse);
+    expect(restored.wantsBothEngines, isTrue);
+    expect(restored.shouldShowEngineGaugeOnBoard, isFalse);
+    expect(restored.showTobyGaugeInBoth, isTrue);
+    expect(restored.multiPvForStockfish(), 2);
+    expect(restored.tobyLineCount, 3);
+    final newerCloudChoice = applyDeviceLocalEngineSettings(
+      const EngineSettings(principalVariationIndex: 4), local,
+    );
+    expect(newerCloudChoice.multiPvForStockfish(), 5);
+  });
+
+  test('explicitly reselected defaults are not treated as untouched', () {
+    final restored = applyDeviceLocalEngineSettings(const EngineSettings(), {
+      'boardEngineSetupCustomized': true,
+    });
+    expect(restored.matchesLegacyBoardDefaults, isFalse);
+    expect(restored.multiPvForStockfish(), 3);
+    expect(restored.wantsBothEngines, isFalse);
+  });
+
+  testWidgets('evaluation bar settings expose board and grid controls' , (
     tester,
   ) async {
     await tester.pumpWidget(
