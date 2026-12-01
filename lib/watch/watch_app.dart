@@ -2,8 +2,8 @@ import 'dart:async';
 import 'package:chessever_watch_bridge/chessever_watch_bridge.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_watchos/flutter_watchos.dart';
-import 'core/watch_models.dart';
 import 'core/watch_notification_route.dart';
+import 'core/watch_eval.dart';
 import 'core/watch_repository.dart';
 import 'ui/watch_event_pages.dart';
 import 'ui/watch_game_page.dart';
@@ -24,7 +24,6 @@ class _ChessEverWatchAppState extends State<ChessEverWatchApp>
   late WatchController _controller;
   ChesseverWatchBridge? _notifications;
   StreamSubscription<Map<String, dynamic>>? _taps;
-  Timer? _timer;
   bool _active = true;
   Map<String, dynamic>? _pendingTap;
   bool _opening = false;
@@ -40,6 +39,9 @@ class _ChessEverWatchAppState extends State<ChessEverWatchApp>
           ),
         );
     _controller.addListener(_openPending);
+    // Evals ask ChessEver's service first, with the same public key the
+    // repository holds (it may arrive from the iPhone after launch).
+    WatchEvalSource.shared.apiKey = () => _controller.repository.apiKey;
     if (widget.controller == null) unawaited(_controller.initialize());
     WidgetsBinding.instance.addObserver(this);
     WatchAlwaysOn.state.addListener(_displayChanged);
@@ -60,22 +62,7 @@ class _ChessEverWatchAppState extends State<ChessEverWatchApp>
   }
 
   void _displayChanged() {
-    _timer?.cancel();
-    if (_active && !WatchAlwaysOn.isActive) {
-      _timer = Timer.periodic(const Duration(seconds: 45), (timer) {
-        if (!watchShouldPoll(
-          timer.tick,
-          constrained: ChesseverWatchBridge.powerConstrained,
-        )) {
-          return;
-        }
-        if (!_controller.loading &&
-            _navigator.currentState?.canPop() == false) {
-          unawaited(_controller.refresh());
-        }
-      });
-      _openPending();
-    }
+    if (_active && !WatchAlwaysOn.isActive) _openPending();
   }
 
   @override
@@ -212,11 +199,7 @@ class _ChessEverWatchAppState extends State<ChessEverWatchApp>
             child: TickerMode(enabled: !dimmed, child: navigator!),
           ),
           if (dimmed)
-            const WatchPage(
-              title: 'ChessEver',
-              root: true,
-              children: [WatchNote('Raise your wrist for current events.')],
-            ),
+            const WatchPage(title: 'ChessEver', root: true, children: []),
         ],
       ),
     ),
@@ -224,7 +207,6 @@ class _ChessEverWatchAppState extends State<ChessEverWatchApp>
 
   @override
   void dispose() {
-    _timer?.cancel();
     WatchAlwaysOn.state.removeListener(_displayChanged);
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_openPending);

@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import '../../repository/supabase/game/games.dart';
+import '../core/watch_event_layout.dart';
 import '../core/watch_models.dart';
 import '../watch_controller.dart';
 import 'watch_game_page.dart';
@@ -42,6 +43,8 @@ Widget _standingsContent(
   VoidCallback toggle,
 ) => WatchDataPage<WatchTour>(
   title: 'Players & scores',
+  sourceKey: initialTour.id,
+  updates: () => controller.repository.watchTour(initialTour.id),
   load: (_) async {
     final tours = await controller.repository.tours(initialTour.eventId);
     return tours.where((t) => t.id == initialTour.id).toList();
@@ -100,6 +103,8 @@ Widget watchScorecardPage(
   WatchStanding player,
 ) => WatchDataPage<_PlayerCard>(
   title: player.name,
+  sourceKey: '${tour.id}/${player.fideId ?? player.name}',
+  updates: () => controller.repository.watchTour(tour.id),
   load: (_) async {
     final tours = await controller.repository.tours(tour.eventId);
     final currentTour = tours.where((t) => t.id == tour.id).firstOrNull ?? tour;
@@ -141,8 +146,7 @@ Widget watchScorecardPage(
           ),
         ),
       ),
-      if (card.player.rank != null)
-        WatchNote('Published rank ${card.player.rank}'),
+      if (card.player.rank != null) WatchNote('Rank ${card.player.rank}'),
       if (card.player.performance != null || card.player.ratingDiff != null)
         WatchNote(
           [
@@ -157,9 +161,15 @@ Widget watchScorecardPage(
       for (final game in card.games)
         WatchRow(
           label: _opponent(game, card.player),
+          leading: WatchResultMark(_playerResult(game, card.player)),
           detail:
-              '${game.roundSlug.replaceAll('-', ' ')} · '
-              '${_playerResult(game, card.player)}',
+              '${watchRoundNameFromSlug(game.roundSlug)} · '
+              '${_playerIsWhite(game, card.player) ? 'White' : 'Black'}',
+          semanticLabel:
+              '${_playerResult(game, card.player).spoken} against '
+              '${_opponent(game, card.player)}, '
+              '${watchRoundNameFromSlug(game.roundSlug)}, '
+              '${_playerIsWhite(game, card.player) ? 'White' : 'Black'}',
           onTap: () => watchPush(
             context,
             WatchGamePage(controller: controller, game: game, tour: card.tour),
@@ -176,14 +186,16 @@ String _opponent(Games game, WatchStanding player) =>
         ?.name ??
     'Opponent unavailable';
 
-String _playerResult(Games game, WatchStanding player) {
-  if (watchGameIsLive(game)) return 'Live';
+bool _playerIsWhite(Games game, WatchStanding player) {
   final white = game.players?.firstOrNull;
-  final isWhite = white != null && watchPlayerMatches(white, player);
-  return switch (game.status) {
-    '1-0' => isWhite ? 'Win · White' : 'Loss · Black',
-    '0-1' => isWhite ? 'Loss · White' : 'Win · Black',
-    '1/2-1/2' => 'Draw · ${isWhite ? 'White' : 'Black'}',
-    _ => 'Scheduled',
-  };
+  return white != null && watchPlayerMatches(white, player);
 }
+
+/// A published pairing nobody has moved in yet carries the unfinished
+/// status too; only a game with moves on it is live.
+WatchOutcome _playerResult(Games game, WatchStanding player) =>
+    watchGameIsFinished(game)
+    ? watchOutcome(game.status, white: _playerIsWhite(game, player))
+    : watchGameIsPlaying(game)
+    ? WatchOutcome.live
+    : WatchOutcome.pending;

@@ -3,6 +3,7 @@ import '../watch_controller.dart';
 import 'watch_event_pages.dart';
 import 'watch_widgets.dart';
 import 'watch_visuals.dart';
+import 'watch_realtime_scope.dart';
 
 class WatchHomePage extends StatelessWidget {
   const WatchHomePage({super.key, required this.controller});
@@ -11,68 +12,65 @@ class WatchHomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: controller,
-    builder: (context, _) => WatchPage(
-      title: 'Current',
-      root: true,
-      onRefresh: () => controller.refresh(),
-      refreshing: controller.loading,
-      children: [
-        if (controller.loading && controller.events.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: Center(child: CupertinoActivityIndicator()),
-          ),
-        if (controller.error != null) WatchNote(controller.error!),
-        if (!controller.loading &&
-            controller.error == null &&
-            controller.visibleEvents.isEmpty)
-          WatchNote(
-            controller.favoritesOnly
-                ? 'No followed events on this page.'
-                : 'No current events. Check back soon.',
-          ),
-        for (final event in controller.visibleEvents)
-          WatchEventCard(
-            repository: controller.repository,
-            event: event,
-            followed: controller.account.followsEvent(event.id, event.name),
-            onTap: () => watchPush(context, watchEventPage(controller, event)),
-          ),
-        if (controller.hasMore &&
-            !controller.loading &&
-            controller.error == null)
+    builder: (context, _) => WatchRealtimeScope(
+      sourceKey: controller.repository.apiKey,
+      subscribe: controller.repository.watchCurrent,
+      onChange: (_) => controller.refresh(),
+      child: WatchPage(
+        title: 'Current',
+        root: true,
+        onRefresh: () => controller.refresh(),
+        refreshing: controller.loading,
+        children: [
+          if (controller.loading && controller.events.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(child: CupertinoActivityIndicator()),
+            ),
+          if (controller.error != null) WatchNote(controller.error!),
+          if (!controller.loading &&
+              controller.error == null &&
+              controller.visibleEvents.isEmpty)
+            WatchNote(
+              controller.favoritesOnly
+                  ? 'No followed events on this page.'
+                  : 'No current events.',
+            ),
+          for (final event in controller.visibleEvents)
+            WatchEventCard(
+              repository: controller.repository,
+              event: event,
+              followed: controller.account.followsEvent(event.id, event.name),
+              onTap: () =>
+                  watchPush(context, watchEventPage(controller, event)),
+            ),
+          if (controller.hasMore &&
+              !controller.loading &&
+              controller.error == null)
+            WatchRow(
+              label: 'More current events',
+              showChevron: false,
+              onTap: () => controller.refresh(more: true),
+            ),
           WatchRow(
-            label: 'More current events',
-            showChevron: false,
-            onTap: () => controller.refresh(more: true),
+            label: 'My iPhone',
+            icon: CupertinoIcons.device_phone_portrait,
+            onTap: () =>
+                watchPush(context, WatchAccountPage(controller: controller)),
           ),
-        WatchRow(
-          label: 'My iPhone',
-          icon: CupertinoIcons.device_phone_portrait,
-          detail: controller.account.signedIn
-              ? 'Account connected'
-              : 'Connect your account',
-          onTap: () =>
-              watchPush(context, WatchAccountPage(controller: controller)),
-        ),
-        if (controller.account.signedIn)
-          WatchRow(
-            label: controller.favoritesOnly
-                ? 'Show all current events'
-                : 'Show followed events',
-            icon: controller.favoritesOnly
-                ? CupertinoIcons.list_bullet
-                : CupertinoIcons.star,
-            onTap: controller.toggleFavorites,
-            showChevron: false,
-          ),
-        if (controller.updatedAt != null)
-          WatchNote(
-            'Updated '
-            '${controller.updatedAt!.hour.toString().padLeft(2, '0')}:'
-            '${controller.updatedAt!.minute.toString().padLeft(2, '0')}',
-          ),
-      ],
+          if (controller.account.signedIn)
+            WatchRow(
+              label: controller.favoritesOnly
+                  ? 'Show all current events'
+                  : 'Show followed events',
+              icon: controller.favoritesOnly
+                  ? CupertinoIcons.list_bullet
+                  : CupertinoIcons.star,
+              onTap: controller.toggleFavorites,
+              showChevron: false,
+            ),
+        ],
+      ),
     ),
   );
 }
@@ -95,8 +93,8 @@ class _WatchAccountPageState extends State<WatchAccountPage> {
       setState(() {
         _busy = false;
         _message = sent
-            ? 'Sync requested. iPhone updates arrive automatically.'
-            : 'Open ChessEver on your paired iPhone, then try again.';
+            ? 'Sync requested'
+            : 'Open ChessEver on your iPhone, then try again.';
       });
     }
   }
@@ -120,17 +118,13 @@ class _WatchAccountPageState extends State<WatchAccountPage> {
                 ? 'iPhone connected'
                 : 'iPhone unavailable',
             detail: (connection.counterpartInstalled || connection.reachable)
-                ? 'ChessEver companion installed'
-                : 'Install ChessEver on your paired iPhone',
+                ? null
+                : 'Install ChessEver on your iPhone',
           ),
           if (account.signedIn) ...[
             WatchRow(
               label: 'Favorites from iPhone',
               detail: '${account.playerNames.length} followed players',
-            ),
-            const WatchNote(
-              'Alerts mirror your iPhone. Manage permissions in '
-              'Watch → Notifications → ChessEver.',
             ),
             for (final entry in const {
               'favorite_event_alerts': 'Event alerts',
@@ -140,15 +134,9 @@ class _WatchAccountPageState extends State<WatchAccountPage> {
               WatchRow(
                 label: entry.value,
                 detail: account.preferences.containsKey(entry.key)
-                    ? (account.preferences[entry.key]!
-                          ? 'On · managed on iPhone'
-                          : 'Off · managed on iPhone')
-                    : 'Managed on iPhone',
+                    ? (account.preferences[entry.key]! ? 'On' : 'Off')
+                    : null,
               ),
-            WatchNote(
-              'Account synced ${DateTime.fromMicrosecondsSinceEpoch(account.revision).toLocal().hour.toString().padLeft(2, '0')}:'
-              '${DateTime.fromMicrosecondsSinceEpoch(account.revision).toLocal().minute.toString().padLeft(2, '0')}',
-            ),
           ],
           WatchRow(
             label: _busy ? 'Requesting…' : 'Sync with iPhone',
