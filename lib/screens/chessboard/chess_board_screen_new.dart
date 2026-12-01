@@ -101,6 +101,7 @@ import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
 import 'package:chessever2/screens/chessboard/widgets/save_analysis_sheet.dart';
 import 'package:chessever2/screens/chessboard/widgets/nag_display.dart';
 import 'package:chessever2/screens/chessboard/utils/chess_board_teaching_eligibility.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/screens/chessboard/utils/board_feature_teaching_tracker.dart';
 import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
 import 'package:chessever2/widgets/glass_dialog_route.dart';
@@ -6345,7 +6346,7 @@ class _TabletPopupMenuWrapperState extends State<_TabletPopupMenuWrapper>
 /// [_GameSwitcherController] at screen level (see [_GameSwitcherScope]), which
 /// is what lets a selection switch pages without the panel — or its scroll
 /// position — being torn down along with this app bar.
-class _GameSelectionDropdown extends StatelessWidget {
+class _GameSelectionDropdown extends ConsumerWidget {
   final List<GamesTourModel> games;
   final int currentGameIndex;
   final bool isLoading;
@@ -6370,9 +6371,10 @@ class _GameSelectionDropdown extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (games.isEmpty) return const SizedBox.shrink();
 
+    ref.watch(consultationPairsRevisionProvider);
     final switcher = _GameSwitcherScope.maybeOf(context);
     final currentGame = games[currentGameIndex.clamp(0, games.length - 1)];
     final displayText = boardGameTitleLabel(currentGame);

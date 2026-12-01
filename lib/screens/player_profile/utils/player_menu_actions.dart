@@ -4,6 +4,7 @@ import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:flutter/material.dart';
@@ -122,6 +123,46 @@ List<LibraryMenuAction> playerStandingMenuActions(
     playerAddLabel: playerAddLabel,
     playerRemoveLabel: playerRemoveLabel,
     extra: extra,
+  );
+}
+
+/// One `Open <member>'s profile` row per member of a pair side
+/// (`tours.info.consultationPairs`) that has a FIDE id, opening that member's
+/// own profile by id. Members without one get no row: a pair string or a
+/// member name is never looked up by name.
+List<LibraryMenuAction> consultationMemberProfileActions(
+  BuildContext context,
+  ConsultationPair pair,
+) {
+  return [
+    for (final member in pair.members)
+      if (member.fideId != null)
+        LibraryMenuAction(
+          icon: Icons.person_outline_rounded,
+          label: "Open ${member.name}'s profile",
+          onSelected: () => openConsultationMemberProfile(context, member),
+        ),
+  ];
+}
+
+/// Pushes a pair member's own profile, by the member's FIDE id.
+void openConsultationMemberProfile(
+  BuildContext context,
+  ConsultationPairMember member,
+) {
+  final fideId = member.fideId;
+  if (fideId == null || !context.mounted) return;
+  unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlayerProfileScreen(
+          fideId: fideId,
+          playerName: member.name,
+          title: member.title,
+          federation: member.fed,
+        ),
+      ),
+    ),
   );
 }
 

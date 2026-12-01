@@ -10,6 +10,9 @@ import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_pr
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_player_nav.dart';
 import 'package:chessever2/screens/group_event/widget/empty_widget.dart';
+import 'package:chessever2/screens/tour_detail/combined/standings_category_scope.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/figma_player_card.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
@@ -250,6 +253,7 @@ class StandingsPlayerRow extends ConsumerWidget {
           countryCode: player.countryCode,
         ) !=
         null;
+    final pair = _standingConsultationPair(context, ref, player.name);
 
     // Builder so the long-press menu anchors to this row's own box rather
     // than the list's sliver.
@@ -264,6 +268,7 @@ class StandingsPlayerRow extends ConsumerWidget {
           rank: player.overallRank,
           isFavorite: isFav,
           showFavoriteButton: false,
+          consultationPair: pair,
           onTap: openScorecard,
           onLongPress: (_) => _showStandingMenu(
             rowContext,
@@ -271,11 +276,31 @@ class StandingsPlayerRow extends ConsumerWidget {
             player: player,
             isFavorite: isFav,
             onOpen: openScorecard,
+            pair: pair,
           ),
         );
       },
     );
   }
+}
+
+/// The pair a standings row's side stands for (`tours.info.consultationPairs`
+/// of the row's category, the selected tour or a sibling tour of the event),
+/// or null for every 1v1 row, which then renders exactly as before.
+ConsultationPair? _standingConsultationPair(
+  BuildContext context,
+  WidgetRef ref,
+  String sideName,
+) {
+  ref.watch(consultationPairsRevisionProvider);
+  final registry = ConsultationPairRegistry.instance;
+  if (!registry.isPairSide(sideName)) return null;
+  final detail = ref.read(tourDetailScreenProvider).valueOrNull;
+  return registry.lookupInTours([
+    StandingsCategoryScope.tourIdOf(context),
+    detail?.aboutTourModel.id,
+    ...?detail?.tours.map((tour) => tour.tour.id),
+  ], sideName);
 }
 
 /// Long-press menu for a standings row: open the row, or pin the player (or
@@ -286,6 +311,7 @@ void _showStandingMenu(
   required PlayerStandingModel player,
   required bool isFavorite,
   required VoidCallback onOpen,
+  ConsultationPair? pair,
 }) {
   final playerDraft = spacePlayerDraft(
     playerName: player.name,
@@ -314,6 +340,7 @@ void _showStandingMenu(
       rank: player.overallRank,
       isFavorite: isFavorite,
       showFavoriteButton: false,
+      consultationPair: pair,
       onTap: () {},
     ),
     onPreviewTap: onOpen,

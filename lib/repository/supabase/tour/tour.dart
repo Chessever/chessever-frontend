@@ -1,6 +1,8 @@
 import 'package:chessever2/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever2/repository/supabase/tour/info64_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter/foundation.dart';
 
@@ -517,6 +519,11 @@ class TourInfo {
   /// Confirmed match finals and organizer seed order for shared-round knockouts.
   final Map<String, dynamic>? matchPlayBracket;
 
+  /// Sides played by two or more people together (`info.consultationPairs`),
+  /// keyed by the exact side string. Empty for every other tour. See
+  /// `lib/utils/consultation_pairs.dart`.
+  final ConsultationPairs consultationPairs;
+
   List<OfficialPlayerSection> get playerStandingSections =>
       OfficialPlayerSection.parse(officialPlayerStandingsSections, standings);
 
@@ -538,6 +545,7 @@ class TourInfo {
     this.officialPlayerStandingsSections,
     this.matchSchedule = const [],
     this.matchPlayBracket,
+    this.consultationPairs = ConsultationPairs.none,
   });
 
   /// Every field is read leniently: `tours.info` is free-form JSON written by
@@ -571,6 +579,7 @@ class TourInfo {
                 if (row is Map<String, dynamic>) row,
             ]
           : const [],
+      consultationPairs: ConsultationPairs.parse(json['consultationPairs']),
     );
   }
 
@@ -621,6 +630,8 @@ class TourInfo {
         'officialPlayerStandingsSections': officialPlayerStandingsSections,
       if (matchSchedule.isNotEmpty) 'matchSchedule': matchSchedule,
       if (matchPlayBracket != null) 'matchPlayBracket': matchPlayBracket,
+      if (consultationPairs.isNotEmpty)
+        'consultationPairs': consultationPairs.toJson(),
     };
   }
 
@@ -715,7 +726,7 @@ class Tour {
     final playersRaw = json['players'];
     final playersList = playersRaw is List ? playersRaw : const <dynamic>[];
 
-    return Tour(
+    final tour = Tour(
       id: json['id'] as String,
       name: json['name'] as String,
       slug: json['slug'] as String,
@@ -745,6 +756,13 @@ class Tour {
       avgElo: _parseInt(json['avg_elo']),
       isMirror: json['is_mirror'] == true,
     );
+    // Lets any surface holding one of this tour's games find a side's pair.
+    // A tour without pairs records nothing (or drops pairs it used to have).
+    ConsultationPairRegistry.instance.record(
+      tour.id,
+      tour.info.consultationPairs,
+    );
+    return tour;
   }
 
   /// Parses a PostgREST row list, skipping (and logging) any row that still

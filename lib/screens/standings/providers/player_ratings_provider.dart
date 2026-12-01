@@ -1,6 +1,7 @@
 import 'package:chessever2/repository/lichess/fide/fide_player.dart';
 import 'package:chessever2/repository/lichess/fide/lichess_fide_repository.dart';
 import 'package:chessever2/repository/supabase/supabase.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const List<String> _chessTitlePrefixes = [
@@ -25,6 +26,15 @@ String _stripTitlePrefix(String playerName) {
   }
   return trimmed;
 }
+
+/// The name the rating sources may search by. Empty, so every by-name source
+/// is skipped, when [searchByName] is false: the caller's side is a pair of
+/// its own tour (`tours.info.consultationPairs`), and a string like
+/// "GM Nihal Sarin & Etan IIfeld" names no one player. Its members are looked
+/// up only by FIDE id.
+@visibleForTesting
+String ratingLookupName(String playerName, {bool searchByName = true}) =>
+    searchByName ? _stripTitlePrefix(playerName) : '';
 
 String _normalizeNameForMatch(String name) {
   final normalized =
@@ -56,7 +66,10 @@ final unifiedRatingProvider = FutureProvider.family.autoDispose<
   UnifiedRatingRequest
 >((ref, request) async {
   final supabase = ref.read(supabaseProvider);
-  final normalizedName = _stripTitlePrefix(request.playerName);
+  final normalizedName = ratingLookupName(
+    request.playerName,
+    searchByName: request.searchByName,
+  );
 
   // Debug logging (uncomment to troubleshoot rating lookups)
   // print('🔍 UnifiedRating: Starting lookup for ${request.playerName} (fideId: ${request.fideId}, tc: ${request.timeControlType})');
@@ -243,10 +256,15 @@ class UnifiedRatingRequest {
   final String playerName;
   final String timeControlType;
 
+  /// False for a pair side of the caller's tour
+  /// (`tours.info.consultationPairs`): no source searches by its name.
+  final bool searchByName;
+
   const UnifiedRatingRequest({
     this.fideId,
     required this.playerName,
     required this.timeControlType,
+    this.searchByName = true,
   });
 
   @override
@@ -256,11 +274,15 @@ class UnifiedRatingRequest {
           runtimeType == other.runtimeType &&
           fideId == other.fideId &&
           playerName == other.playerName &&
-          timeControlType == other.timeControlType;
+          timeControlType == other.timeControlType &&
+          searchByName == other.searchByName;
 
   @override
   int get hashCode =>
-      fideId.hashCode ^ playerName.hashCode ^ timeControlType.hashCode;
+      fideId.hashCode ^
+      playerName.hashCode ^
+      timeControlType.hashCode ^
+      searchByName.hashCode;
 }
 
 /// Request for all player ratings at once (avoids 3 separate API calls)
@@ -268,7 +290,15 @@ class AllRatingsRequest {
   final int? fideId;
   final String playerName;
 
-  const AllRatingsRequest({this.fideId, required this.playerName});
+  /// False for a pair side of the caller's tour
+  /// (`tours.info.consultationPairs`): no source searches by its name.
+  final bool searchByName;
+
+  const AllRatingsRequest({
+    this.fideId,
+    required this.playerName,
+    this.searchByName = true,
+  });
 
   @override
   bool operator ==(Object other) =>
@@ -276,10 +306,12 @@ class AllRatingsRequest {
       other is AllRatingsRequest &&
           runtimeType == other.runtimeType &&
           fideId == other.fideId &&
-          playerName == other.playerName;
+          playerName == other.playerName &&
+          searchByName == other.searchByName;
 
   @override
-  int get hashCode => fideId.hashCode ^ playerName.hashCode;
+  int get hashCode =>
+      fideId.hashCode ^ playerName.hashCode ^ searchByName.hashCode;
 }
 
 /// Result containing all three rating types and their FIDE-published K-factors.
@@ -341,7 +373,10 @@ final allRatingsProvider = FutureProvider.family.autoDispose<
   AllRatingsRequest
 >((ref, request) async {
   final supabase = ref.read(supabaseProvider);
-  final normalizedName = _stripTitlePrefix(request.playerName);
+  final normalizedName = ratingLookupName(
+    request.playerName,
+    searchByName: request.searchByName,
+  );
 
   // Source 1: Try Supabase chess_players table by fideId (most reliable)
   if (request.fideId != null && request.fideId! > 0) {

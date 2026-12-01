@@ -1,5 +1,7 @@
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +31,11 @@ class ScoreboardCardWidget extends ConsumerWidget {
   final VoidCallback? onPlayerTap;
   final VoidCallback onTap;
 
+  /// Set when the opponent side is a pair (`tours.info.consultationPairs`):
+  /// the flag slot then holds the first member's flag and the name lists
+  /// every member with their own title and flag. [name] stays the side.
+  final ConsultationPair? consultationPair;
+
   const ScoreboardCardWidget({
     super.key,
     required this.countryCode,
@@ -44,10 +51,15 @@ class ScoreboardCardWidget extends ConsumerWidget {
     required this.isLast,
     this.onPlayerTap,
     required this.onTap,
+    this.consultationPair,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pair = consultationPair;
+    final flag = pair != null
+        ? (consultationMemberFlag(pair.members.first) ?? '')
+        : countryCode;
     final Color backgroundColor = context.colors.surface;
     BorderRadius? borderRadius;
     if (isFirst) {
@@ -87,12 +99,12 @@ class ScoreboardCardWidget extends ConsumerWidget {
               style: AppTypography.textMdBold.copyWith(color: context.colors.textPrimary),
             ),
             SizedBox(width: 10.w),
-            if (countryCode.trim().isNotEmpty) ...[
+            if (flag.trim().isNotEmpty) ...[
               SizedBox(
                 width: 20.w,
                 height: 14.h,
                 child: FederationFlag(
-                  federation: countryCode,
+                  federation: flag,
                   height: 14.h,
                   width: 20.w,
                   borderRadius: BorderRadius.circular(2.br),
@@ -115,7 +127,26 @@ class ScoreboardCardWidget extends ConsumerWidget {
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: onPlayerTap,
-                    child: RichText(
+                    child: pair != null
+                        ? ConsultationPairLine(
+                            pair: pair,
+                            titleStyle: AppTypography.textMdBold.copyWith(
+                              color: context.colors.titleAccent,
+                            ),
+                            nameStyle: AppTypography.textMdBold.copyWith(
+                              color: context.colors.textPrimary,
+                            ),
+                            separatorStyle: AppTypography.textMdBold.copyWith(
+                              color: context.colors.textSecondary,
+                            ),
+                            inlineFlagsFrom: 1,
+                            flagWidth: 20.w,
+                            flagHeight: 14.h,
+                            flagGap: 10.w,
+                            flagRadius: BorderRadius.circular(2.br),
+                            overflow: TextOverflow.ellipsis,
+                          )
+                        : RichText(
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,
                       text: TextSpan(

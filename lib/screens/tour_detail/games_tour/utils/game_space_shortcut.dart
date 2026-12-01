@@ -1,6 +1,7 @@
 import 'package:chessever2/screens/my_space/models/space_game_card.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/string_utils.dart';
 
 /// The My Space shortcut for one game. Every card and board that offers
@@ -46,7 +47,8 @@ SpaceShortcut? gameSpaceShortcutDraft(
     kind: SpaceShortcutKind.game,
     targetId: targetId,
     title:
-        '${_surname(game.whitePlayer.name)} – ${_surname(game.blackPlayer.name)}',
+        '${_sideTitle(game.whitePlayer, game.tourId)} – '
+        '${_sideTitle(game.blackPlayer, game.tourId)}',
     subtitle: subtitle ?? _defaultSubtitle(game, gamebaseBacked),
     params: merged,
   );
@@ -64,6 +66,13 @@ bool _isDeepLinkable(GamesTourModel game, String id) {
     _ => true,
   };
 }
+
+/// A side's name in the pin title: a pair side
+/// (`tours.info.consultationPairs`) as "Sarin & Ilfeld", anyone else by
+/// [_surname].
+String _sideTitle(PlayerCard player, String tourId) =>
+    resolveConsultationPair(player, tourId)?.shortLabel ??
+    _surname(player.name);
 
 /// "Carlsen, Magnus" and "Magnus Carlsen" both read "Carlsen". A trailing
 /// initial ("Praggnanandhaa R") keeps the name instead of the initial.

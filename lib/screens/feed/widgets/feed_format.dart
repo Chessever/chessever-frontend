@@ -4,6 +4,7 @@ import 'package:chessever2/screens/chessboard/game_review/classification_style.d
 import 'package:chessever2/screens/feed/models/feed_models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/lichess_move_annotations_service.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:flutter/material.dart';
 
 /// Pure formatting for the Feed player: labels, evals and colours derived from
@@ -193,11 +194,14 @@ String feedResultDetail(FeedItem item) {
   switch (status) {
     case GameStatus.whiteWins:
     case GameStatus.blackWins:
-      final winner =
-          status == GameStatus.whiteWins
-              ? item.game.whitePlayer.name
-              : item.game.blackPlayer.name;
-      final wins = '${feedSurname(winner)} wins';
+      final winner = status == GameStatus.whiteWins
+          ? item.game.whitePlayer
+          : item.game.blackPlayer;
+      // A pair side (`tours.info.consultationPairs`) reads "Sarin & Ilfeld".
+      final who =
+          resolveConsultationPair(winner, item.game.tourId)?.shortLabel ??
+          feedSurname(winner.name);
+      final wins = '$who wins';
       return mate ? 'Checkmate · $wins' : wins;
     case GameStatus.draw:
       return 'Draw';

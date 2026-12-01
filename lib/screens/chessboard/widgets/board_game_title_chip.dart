@@ -2,6 +2,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
@@ -48,10 +49,14 @@ String boardGameTitleLastName(String fullName) {
   return parts.last;
 }
 
-/// The title chip's label for [game]: "Surname vs Surname".
-String boardGameTitleLabel(GamesTourModel game) =>
-    '${boardGameTitleLastName(game.whitePlayer.displayName)} vs '
-    '${boardGameTitleLastName(game.blackPlayer.displayName)}';
+/// The title chip's label uses both surnames for a consultation side.
+String boardGameTitleLabel(GamesTourModel game) {
+  String sideLabel(PlayerCard player) =>
+      resolveConsultationPair(player, game.tourId)?.shortLabel ??
+      boardGameTitleLastName(player.displayName);
+
+  return '${sideLabel(game.whitePlayer)} vs ${sideLabel(game.blackPlayer)}';
+}
 
 /// The board app bar's title chip for the game at [currentGameIndex] of
 /// [games], with no game switcher behind it: the board's own chip opens the

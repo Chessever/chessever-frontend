@@ -3,6 +3,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Loads a chess player from Supabase by FIDE ID.
@@ -213,4 +214,20 @@ String _normalizePlayerName(String raw) {
       .where((part) => part.isNotEmpty)
       .join(' ')
       .trim();
+}
+
+/// [backfilledStandingPlayerProvider] for a scorecard side, watched. A side
+/// that is a pair of the scorecard's own tour ([pair], from
+/// `tours.info.consultationPairs`) names no one player: it is never
+/// backfilled, so nothing searches gamebase or `chess_players` by its name,
+/// and it stays as given. Its members open by their own FIDE ids. Every
+/// other side reads the provider exactly as before.
+PlayerStandingModel watchBackfilledStandingPlayer(
+  WidgetRef ref,
+  PlayerStandingModel player, {
+  ConsultationPair? pair,
+}) {
+  if (pair != null) return player;
+  return ref.watch(backfilledStandingPlayerProvider(player)).valueOrNull ??
+      player;
 }

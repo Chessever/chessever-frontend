@@ -21,6 +21,7 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
@@ -28,6 +29,7 @@ import 'package:chessever2/utils/twic_player_enrichment.dart';
 import 'package:chessever2/widgets/atomic_countdown_text.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
+import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
@@ -206,6 +208,13 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
           ? effectiveGameModel.whitePlayer
           : effectiveGameModel.blackPlayer;
     }, [effectiveGameModel, isWhitePlayer]);
+    // A side played by a pair (`tours.info.consultationPairs`). Null for
+    // every 1v1 side, which then renders exactly as before.
+    final pair = watchConsultationPair(
+      ref,
+      playerCard,
+      effectiveGameModel.tourId,
+    );
     // An archive game whose PGN carries title tags already holds the title of
     // the day, and an empty one means untitled then. Today's title from a
     // profile lookup would undo that, so only federation and FIDE id fill.
@@ -218,6 +227,8 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
             ));
     final enrichedPlayerFuture = useMemoized(
       () async {
+        // A pair string names no one player: nothing to look up for it.
+        if (pair != null) return playerCard;
         final fideId = playerCard.fideId;
         final gamebasePlayerId = playerCard.gamebasePlayerId?.trim();
         final needsEnrichment =
@@ -304,11 +315,16 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
         playerCard.gamebasePlayerId,
         playerCard.name,
         playerCard.rating,
+        pair,
       ],
     );
     final enrichedPlayerSnapshot = useFuture(enrichedPlayerFuture);
     final effectivePlayerCard = enrichedPlayerSnapshot.data ?? playerCard;
-    final federationForFlag = effectivePlayerCard.countryCode.trim();
+    // A pair's flag slot holds its first member's flag; the others ride in
+    // the name line beside their own names.
+    final federationForFlag = pair != null
+        ? (consultationMemberFlag(pair.members.first) ?? '')
+        : effectivePlayerCard.countryCode.trim();
     final showFlag = FederationFlag.hasVisibleFlag(federationForFlag);
 
     // Calculate move time from state if available, otherwise use game model's time
@@ -975,20 +991,44 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                 // to fit). The fit above already fell back to initials and then
                 // to the surname alone; a surname still too wide fades out at
                 // its end, and the rating stays beside it while it has room.
-                final nameWidget = playerNameLabel(
-                  titlePrefix: '${effectivePlayerCard.title} ',
-                  surname: fit.surname,
-                  firstName: fit.firstName,
-                  rating: rating,
-                  titleStyle: rankStyle,
-                  nameStyle: nameStyle,
-                  ratingStyle: ratingStyle,
-                  textScaler: textScaler,
-                  fits: fit.width <= maxNameTapWidth,
-                  keepRating:
-                      rating.isNotEmpty &&
-                      fit.ratingWidth < maxNameTapWidth / 2,
-                );
+                // A pair lists every member in the same styles: full names on
+                // the focused board when they fit, "GM Sarin & Ilfeld" on
+                // cards, and only the last member fades when even that is too
+                // wide.
+                final nameWidget = pair != null
+                    ? ConsultationPairLine(
+                        pair: pair,
+                        titleStyle: rankStyle,
+                        nameStyle: nameStyle,
+                        separatorStyle: nameStyle.copyWith(
+                          color: ratingStyle.color,
+                        ),
+                        preferFull:
+                            playerView == PlayerView.boardView && !compactName,
+                        inlineFlagsFrom: 1,
+                        flagWidth: flagWidth,
+                        flagHeight: flagHeight,
+                        flagGap: elementSpacing,
+                        flagRadius: BorderRadius.circular(2.br),
+                        trailing: rating,
+                        trailingStyle: ratingStyle,
+                        textScaler: textScaler,
+                        semanticsSuffix: rating,
+                      )
+                    : playerNameLabel(
+                        titlePrefix: '${effectivePlayerCard.title} ',
+                        surname: fit.surname,
+                        firstName: fit.firstName,
+                        rating: rating,
+                        titleStyle: rankStyle,
+                        nameStyle: nameStyle,
+                        ratingStyle: ratingStyle,
+                        textScaler: textScaler,
+                        fits: fit.width <= maxNameTapWidth,
+                        keepRating:
+                            rating.isNotEmpty &&
+                            fit.ratingWidth < maxNameTapWidth / 2,
+                      );
                 // Board-editor and local-analysis names are typed labels
                 // ("White"), not people: nothing to open or pin.
                 final source = effectiveGameModel.source;
@@ -1038,6 +1078,14 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                               },
                               openLabel: 'Open scorecard',
                               openIcon: Icons.open_in_new_rounded,
+                              // A pair offers each member's own profile, by
+                              // that member's FIDE id.
+                              extra: pair == null
+                                  ? const []
+                                  : consultationMemberProfileActions(
+                                      menuContext,
+                                      pair,
+                                    ),
                             ),
                           ),
                           child: tappableName,

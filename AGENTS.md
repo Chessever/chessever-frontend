@@ -749,6 +749,85 @@ also app.chessever.com) and notifications. Change one, change all.
   "Notifications in match-play knockout rounds" below (`match_play.ts`). A
   0-move board is never announced as live.
 
+## Consultation pairs: four copies, one rule
+
+Written 2026-11-30 for London Chess Classic 2026: Pro Biz Cup (tour
+`y4zMp0Kj`). Each side of each board is a PAIR (a pro and a business partner)
+playing one board together. The feed gives one string per side
+(`GM Nihal Sarin & Etan IIfeld`) with no FIDE id, title, federation or rating;
+`tours.info.consultationPairs` names the members.
+
+- **Additive only.** Every pair behaviour is gated on one thing: the tour's
+  `info.consultationPairs` holds a valid entry whose `side` equals the side's
+  name (trimmed, case-insensitive). No map, no match or a malformed map
+  renders and behaves exactly as before. Never split a name on " & " by
+  itself: team names like `BOSNIA & HERZEGOVINA1` exist.
+- **The side string stays the identity** everywhere: standings rows,
+  scorecard ids and share links, favourites, score lookups, search, My Space
+  pins. `PlayerCard.pair` is optional display data; never put a member's FIDE
+  id on the side's `PlayerCard`/`PlayerStandingModel`.
+- **Parsing** (`lib/utils/consultation_pairs.dart`, pure Dart so desktop
+  carries a byte-identical copy): a list, else no pairs; an entry needs a
+  non-empty `side` and 2+ members with a non-empty `name`; invalid entries are
+  skipped; the first valid entry for a key wins. Member `title` upper-cased
+  (empty is null), `fideId` a positive integer (number or numeric string),
+  `fed` three upper-case letters, `short` an optional short-name override.
+  Short name: `short`, else the last token of `name`. Short label
+  "Sarin & Ilfeld"; full label "GM Nihal Sarin & Etan Ilfeld".
+- **How a game finds its pair.** `Tour.fromJson` records each tour's pairs in
+  `ConsultationPairRegistry` (`lib/utils/consultation_pair_registry.dart`).
+  Game lists build `GamesTourModel`s in a background isolate where that
+  registry is empty, so widgets resolve the pair at render time
+  (`watchConsultationPair` / `resolveConsultationPair`, by the game's
+  `tourId`) and rebuild through `consultationPairsRevisionProvider` when the
+  tour arrives later. A tour without pairs never bumps it.
+- **Display.** Every member is shown with their own title (the surface's
+  title style) and flag: `ConsultationPairLine` / `ConsultationPairAvatar` in
+  `lib/widgets/consultation_pair_label.dart`. Cards and rows: "GM Sarin &
+  Ilfeld", and only the last member gives way (the surface's own fade or
+  ellipsis). Focused board bar and scorecard header: full names when they fit.
+  List card and standings row: one member per line. Avatar: first member's
+  photo by FIDE id, the second set into its corner; initials per member.
+- **Taps.** A member name opens the PAIR's scorecard, exactly as the side's
+  name does today. Profiles are per member, by that member's FIDE id: the
+  name long-press menu and the scorecard's profile buttons. A member without a
+  FIDE id gets no profile action.
+- **No by-name lookups for a pair side**, gated on the side's OWN tour: the
+  scorecard resolves the pair for its tour (`_scorecardConsultationPair`),
+  then skips `backfilledStandingPlayerProvider`
+  (`watchBackfilledStandingPlayer`) and asks `allRatingsProvider` with
+  `searchByName: false`. The providers themselves read no registry, so the
+  same string in a tour without pairs is looked up exactly as before.
+  `ConsultationPairRegistry.isPairSide` is not tour-scoped: a pre-check only,
+  never a gate on its own.
+- **Ratings:** the side's own rating shows where a side rating shows today.
+  Never invent a pair rating from member ratings.
+- **Surname slots that know the game's tour** read the pair short label
+  ("Sarin & Ilfeld"): the game chip and game pin title, the Feed hub caption
+  (`hubFeedCaption`), the Feed result line (`feedResultDetail`), the Feed
+  favourite/streak signal header (full label roomy, short label compact) and
+  the streak game pin title.
+- **Known gaps (contract not met yet):** these run the side string through a
+  last-word surname helper, so a pair side shows only the partner's last
+  word, with the feed's spelling ("IIfeld"), and the pro is hidden:
+  - any surface above for a tour this app has not parsed yet (the registry
+    is filled only by `Tour.fromJson`), e.g. For You / Feed cards of a pair
+    tour that was never opened;
+  - a pair side pinned as a PLAYER (`spaceSurname` in the My Space player
+    strip and Search recents `SearchRecentTile`): a player pin carries no
+    tour id.
+  The My Space streak tile (`space_tile_content._surname`) keeps the stored
+  name whole; a pair side has no FIDE id, so it has no streak row.
+
+Copies of one rule: here `lib/utils/consultation_pairs.dart` (+ tests
+`test/utils/consultation_pairs_test.dart`,
+`test/widgets/consultation_pair_rendering_test.dart`, fixture
+`test/fixtures/consultation_pairs_y4zMp0Kj.json`), desktop and
+app.chessever.com `chessever_frontend_desktop/lib/utils/consultation_pairs.dart`,
+web `chessever_web_frontend/src/broadcast/lib/consultation-pairs.ts`. The data
+hub preserves `consultationPairs` across feed writes and never writes it.
+Change one, change all, each with the Pro Biz Cup fixture.
+
 ## Feed Shorts: warm players, never a web view per page
 
 A Short in Feed plays in one of at most three YouTube players the Feed screen

@@ -20,6 +20,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
     show GameStatus;
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_button.dart';
@@ -709,7 +710,7 @@ SpaceShortcut? streakGameSpaceDraft(
   return SpaceShortcut.draft(
     kind: SpaceShortcutKind.game,
     targetId: id,
-    title: '${_surname(white)} – ${_surname(black)}',
+    title: '${_sideTitle(white, g.tourId)} – ${_sideTitle(black, g.tourId)}',
     subtitle: event.isEmpty ? null : event,
     params: {
       if (g.tourId?.trim().isNotEmpty == true) 'tourId': g.tourId!.trim(),
@@ -728,6 +729,12 @@ SpaceShortcut? streakGameSpaceDraft(
     },
   );
 }
+
+/// A side's name in the pin title: a pair side of [tourId]
+/// (`tours.info.consultationPairs`) as "Sarin & Ilfeld", anyone else by
+/// [_surname].
+String _sideTitle(String name, String? tourId) =>
+    consultationPairShortLabel(tourId, name) ?? _surname(name);
 
 /// "Carlsen, Magnus" and "Magnus Carlsen" both read "Carlsen".
 String _surname(String name) {
