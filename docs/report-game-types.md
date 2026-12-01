@@ -235,9 +235,14 @@ variations count there and not in the story.
 Rollout order, production only with explicit authorization, as for Missed
 Chance:
 
-1. Apply `supabase/migrations/20261202190000_report_game_brilliant.sql`
-   (writer allowlist). A Worker emitting the tag first would have every game
-   with a Brilliant move rejected, losing all its labels.
+1. Apply `supabase/migrations/20261201222701_report_game_brilliant.sql`
+   (writer allowlist), then
+   `supabase/manual/20261201222701_report_game_brilliant_index_concurrently.sql`
+   outside a transaction. A Worker emitting the tag first would have every
+   game with a Brilliant move rejected, losing all its labels. **Done in
+   production, 2026-12-02**: the writer accepts `brilliant` and still
+   `deadlock`, grants unchanged; the partial index took the Brilliant filter
+   from 1,066 ms to 0.05 ms a page, other types keep their plan.
 2. Deploy the analysis Worker at algorithm `43-brilliant-story`.
 3. Run the backfill with `--revisit` (dry run, then `--write --batch-write`).
    `revisitStories` now holds `brilliant`; stored tags, evidence and a set
