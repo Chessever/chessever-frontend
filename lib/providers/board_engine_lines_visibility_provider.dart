@@ -27,11 +27,14 @@ final boardEngineLinesVisibleProvider =
 
 class BoardEngineLinesVisibleNotifier extends AsyncNotifier<bool> {
   Future<void> _pendingWrite = Future<void>.value();
+  bool _hasSavedChoice = false;
+  bool get hasSavedChoice => _hasSavedChoice;
 
   @override
   Future<bool> build() async {
     try {
       final saved = await ref.read(boardEngineLinesVisibilityStoreProvider).load();
+      _hasSavedChoice = saved != null;
       if (saved != null) return saved;
       // An older install could hide lines through the legacy analysis master.
       // Use that intent until the user makes an explicit local Lines choice.
@@ -46,6 +49,7 @@ class BoardEngineLinesVisibleNotifier extends AsyncNotifier<bool> {
     // Do not let a late initial read overwrite a choice made while loading.
     await future;
     final store = ref.read(boardEngineLinesVisibilityStoreProvider);
+    _hasSavedChoice = true;
     state = AsyncData(visible);
     // Serialize writes so rapid Off/Cards/List taps persist the last choice.
     // A failed save must not poison the queue for subsequent choices.

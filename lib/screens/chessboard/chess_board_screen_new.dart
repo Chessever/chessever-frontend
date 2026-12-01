@@ -8363,12 +8363,12 @@ class _AnalysisGameBody extends ConsumerWidget {
     final stockfishLinesVisible = ref.watch(boardEngineLinesVisibleProvider).valueOrNull ?? true;
     final tobySelected = ref.watch(boardUsesTobyProvider);
 
-    final wantsBoth = ref.watch(engineSettingsProviderNew.select(
+    final wantsBoth = ref.watch(boardEngineSettingsProvider.select(
       (value) => value.valueOrNull?.wantsBothEngines ?? false,
     ));
     final entitled = ref.watch(tobyReaderHasPremiumProvider);
     final (stockfishRows, tobyRows, tobyLinesVisible) = ref.watch(
-      engineSettingsProviderNew.select((value) {
+      boardEngineSettingsProvider.select((value) {
         final settings = value.valueOrNull ?? const EngineSettings();
         return (settings.multiPvForLichess(), settings.tobyLineCount, settings.showTobyLines);
       }),
@@ -8397,7 +8397,7 @@ class _AnalysisGameBody extends ConsumerWidget {
             both &&
             !hideEvaluation &&
             state.showEngineAnalysis &&
-            ref.watch(engineSettingsProviderNew.select((value) {
+            ref.watch(boardEngineSettingsProvider.select((value) {
               final settings = value.valueOrNull;
               return settings?.showTobyGaugeInBoth ?? false;
             }));
@@ -9160,7 +9160,7 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // PERF: Use .select() to only rebuild when showEngineGauge changes
     final engineGaugeEnabled = ref.watch(
-      engineSettingsProviderNew.select(
+      boardEngineSettingsProvider.select(
         (s) => s.valueOrNull?.shouldShowEngineGaugeOnBoard ?? true,
       ),
     );
@@ -9336,7 +9336,7 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
     final sharedBoardWidth = _BoardZoomScope.of(context);
     // PERF: Use .select() to only rebuild when showEngineGauge changes
     final engineGaugeEnabled = ref.watch(
-      engineSettingsProviderNew.select(
+      boardEngineSettingsProvider.select(
         (s) => s.valueOrNull?.shouldShowEngineGaugeOnBoard ?? true,
       ),
     );
@@ -10973,7 +10973,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
 
     final supportsBoth = widget.game.source == GameSource.supabase;
     final (showPvArrows, bothArrowSource, arrowCount) = ref.watch(
-      engineSettingsProviderNew.select((value) {
+      boardEngineSettingsProvider.select((value) {
         final settings = value.valueOrNull ?? const EngineSettings();
         return (settings.showPvArrows,
             supportsBoth && settings.wantsBothEngines ? settings.bothEngineArrows : null,
@@ -14263,7 +14263,7 @@ class _PrincipalVariationListState
 
   @override
   Widget build(BuildContext context) {
-    final engineSettings = ref.watch(engineSettingsProviderNew).valueOrNull;
+    final engineSettings = ref.watch(boardEngineSettingsProvider).valueOrNull;
     final tobySelected = !widget.both && ref.watch(boardUsesTobyProvider);
     final realTobyLines = tobySelected && _hasTobyStrip(widget.state);
     final stockfishFallback = !widget.state.isEvaluating &&
@@ -14341,7 +14341,7 @@ class _PrincipalVariationListState
       if (current == null || current.isPvPreviewActive || current.isThreatsMode ||
           current.analysisState.position.fen != position.fen ||
           !ref.read(tobyReaderHasPremiumProvider) || widget.game.source != GameSource.supabase ||
-          !(ref.read(engineSettingsProviderNew).valueOrNull?.wantsBothEngines ?? false)) {
+          !(ref.read(boardEngineSettingsProvider).valueOrNull?.wantsBothEngines ?? false)) {
         return null;
       }
       final move = position.parseSan(token.san) ?? Move.parse(token.uci);

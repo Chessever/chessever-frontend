@@ -667,6 +667,76 @@ void main() {
     }
   });
 
+  for (final (name, paid, otherAccess, legacyIndex, both, sfRows) in [
+    ('paid Premium on old defaults', true, false, 2, true, 2),
+    ('free on old defaults', false, false, 2, false, 2),
+    ('rewarded access alone on old defaults', false, true, 2, false, 2),
+    ('paid Premium with a custom Stockfish count', true, false, 3, false, 4),
+  ]) {
+    testWidgets('Board defaults: $name', (tester) async {
+      final board = await pumpEngineBoard(
+        tester,
+        const Size(411, 914),
+        premium: paid || otherAccess,
+        source: EngineSource.stockfish,
+        lineIndex: legacyIndex,
+        extraOverrides: [
+          subscriptionProvider.overrideWith((ref) => _BoardSubscription(paid)),
+        ],
+      );
+      try {
+        final toby = find.byKey(const ValueKey('board-stacked-toby-lines'));
+        final tobyBar = find.byKey(const ValueKey('board-toby-secondary-gauge'));
+        expect(tobyBar, both ? findsOneWidget : findsNothing);
+        expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsOneWidget);
+        if (both) {
+          expect(tester.widget<TobyPredictsLine>(toby).tokens, hasLength(3));
+        } else {
+          expect(toby, findsNothing);
+        }
+        await openEngineSettings(tester);
+        final sfCount = find.descendant(
+          of: both ? find.byKey(const ValueKey('both-sf-lines')) : find.ancestor(
+            of: find.text('Number of Lines'),
+            matching: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_SettingsControl'),
+          ),
+          matching: find.byType(Slider),
+        );
+        expect(tester.widget<Slider>(sfCount).value, both ? sfRows : sfRows - 1);
+        await closeEngineSettings(tester);
+      } finally {
+        await board.dispose();
+      }
+    });
+  }
+
+  testWidgets('changing a bar keeps the rest of the Premium default setup', (
+    tester,
+  ) async {
+    final board = await pumpEngineBoard(
+      tester,
+      const Size(411, 914),
+      source: EngineSource.stockfish,
+      extraOverrides: [
+        subscriptionProvider.overrideWith((ref) => _BoardSubscription(true)),
+      ],
+    );
+    try {
+      await openEngineSettings(tester);
+      await tester.tap(find.byKey(const ValueKey('evaluation-bar-board-switch')));
+      await closeEngineSettings(tester);
+      expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsNothing);
+      expect(find.byKey(const ValueKey('board-toby-secondary-gauge')), findsOneWidget);
+      final settings = board.container.read(boardEngineSettingsProvider).requireValue;
+      expect(settings.boardEngineSetupCustomized, isTrue);
+      expect(settings.wantsBothEngines, isTrue);
+      expect(settings.multiPvForStockfish(), 2);
+      expect(settings.tobyLineCount, 3);
+    } finally {
+      await board.dispose();
+    }
+  });
+
   testWidgets('Both puts Stockfish above Toby and keeps one board gauge', (
     tester,
   ) async {

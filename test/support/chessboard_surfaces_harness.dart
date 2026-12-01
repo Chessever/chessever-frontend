@@ -410,6 +410,17 @@ class _FakeEngineSettingsNotifier extends AsyncNotifier<EngineSettings>
   }
 
   @override
+  Future<void> applyBoardEngineChoice(
+    EngineSettings? displayed,
+    Future<void> Function() change,
+  ) async {
+    if (displayed != null && !state.requireValue.boardEngineSetupCustomized) {
+      state = AsyncData(displayed.copyWith(boardEngineSetupCustomized: true));
+    }
+    await change();
+  }
+
+  @override
   Future<void> toggleTobyGaugeInBoth(bool value) async {
     state = AsyncData(state.requireValue.copyWith(showTobyGaugeInBoth: value));
   }

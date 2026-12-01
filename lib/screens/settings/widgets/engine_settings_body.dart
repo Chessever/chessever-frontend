@@ -33,7 +33,7 @@ class EngineSettingsBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settingsAsync = ref.watch(engineSettingsProviderNew);
+    final settingsAsync = ref.watch(boardEngineSettingsProvider);
 
     return settingsAsync.when(
       data: (settings) => _buildContent(context, ref, settings),
@@ -71,11 +71,26 @@ class EngineSettingsBody extends ConsumerWidget {
     final linesVisible = ref.watch(boardEngineLinesVisibleProvider);
     final linesVisibility = ref.read(boardEngineLinesVisibleProvider.notifier);
 
+    void trackBoardChoice(Future<void> Function() change) {
+      final displayed = ref.read(boardEngineSettingsProvider).valueOrNull;
+      trackPersist(notifier.applyBoardEngineChoice(displayed, change));
+    }
+
+    void trackLineVisibility(bool visible) {
+      final saved = ref.read(engineSettingsProviderNew).valueOrNull;
+      if (saved?.matchesLegacyBoardDefaults == true) {
+        trackBoardChoice(() => linesVisibility.setVisible(visible));
+      } else {
+        // Already customized: the line visibility store is the only change.
+        trackPersist(linesVisibility.setVisible(visible));
+      }
+    }
+
     Future<void> selectToby({required bool both}) async {
       void select() {
         if (!context.mounted) return;
-        trackPersist(
-          both
+        trackBoardChoice(
+          () => both
               ? notifier.selectBothEngines()
               : notifier.setEngineSource(EngineSource.toby),
         );
@@ -110,7 +125,7 @@ class EngineSettingsBody extends ConsumerWidget {
         subtitle: boardOnly ? null : 'Board View',
         value: settings.shouldShowEngineGaugeOnBoard,
         onChanged: (value) =>
-            trackPersist(notifier.toggleEngineGaugeOnBoard(value)),
+            trackBoardChoice(() => notifier.toggleEngineGaugeOnBoard(value)),
       ),
       if (both)
         _EvaluationSurfaceSwitch(
@@ -118,7 +133,7 @@ class EngineSettingsBody extends ConsumerWidget {
           label: 'Toby Evaluation Bar',
           value: settings.showTobyGaugeInBoth,
           onChanged: (value) =>
-              trackPersist(notifier.toggleTobyGaugeInBoth(value)),
+              trackBoardChoice(() => notifier.toggleTobyGaugeInBoth(value)),
         ),
       if (!boardOnly)
         _EvaluationSurfaceSwitch(
@@ -140,8 +155,8 @@ class EngineSettingsBody extends ConsumerWidget {
                 key: const ValueKey('engine-source-stockfish'),
                 label: stockfishShortLabel(version),
                 selected: !both && effectiveSource == EngineSource.stockfish,
-                onTap: () => trackPersist(
-                  notifier.setEngineSource(EngineSource.stockfish),
+                onTap: () => trackBoardChoice(
+                  () => notifier.setEngineSource(EngineSource.stockfish),
                 ),
               ),
             ),
@@ -167,10 +182,10 @@ class EngineSettingsBody extends ConsumerWidget {
           child: _EngineLinesToggle(
             value: settings.engineLinesView,
             visible: showLines,
-            onOff: () => trackPersist(linesVisibility.setVisible(false)),
+            onOff: () => trackLineVisibility(false),
             onChanged: (view) {
-              trackPersist(notifier.setEngineLinesView(view));
-              trackPersist(linesVisibility.setVisible(true));
+              trackBoardChoice(() => notifier.setEngineLinesView(view));
+              trackLineVisibility(true);
             },
           ),
         )
@@ -179,8 +194,8 @@ class EngineSettingsBody extends ConsumerWidget {
           switchKey: const ValueKey('toby-lines-visible-switch'),
           label: 'Show Engine Lines',
           value: settings.showTobyLines,
-          onChanged: (value) => trackPersist(
-            notifier.setTobyLineCount(value ? settings.tobyLineCount : 0),
+          onChanged: (value) => trackBoardChoice(
+            () => notifier.setTobyLineCount(value ? settings.tobyLineCount : 0),
           ),
         ),
       if (both)
@@ -197,7 +212,7 @@ class EngineSettingsBody extends ConsumerWidget {
                     BothEngineArrows.off => 'Off',
                   },
                   selected: settings.bothEngineArrows == source,
-                  onTap: () => trackPersist(notifier.setBothEngineArrows(source)),
+                  onTap: () => trackBoardChoice(() => notifier.setBothEngineArrows(source)),
                 ),
             ],
           ),
@@ -207,7 +222,7 @@ class EngineSettingsBody extends ConsumerWidget {
           switchKey: const ValueKey('engine-arrows-switch'),
           label: 'Show Arrows',
           value: settings.showPvArrows,
-          onChanged: (value) => trackPersist(notifier.togglePvArrows(value)),
+          onChanged: (value) => trackBoardChoice(() => notifier.togglePvArrows(value)),
         ),
       if (showArrows)
         _SettingsControl(
@@ -218,7 +233,7 @@ class EngineSettingsBody extends ConsumerWidget {
             divisions: EngineSettings.maxArrowsLabels.length - 1,
             labels: EngineSettings.maxArrowsLabels,
             onChanged: (value) =>
-                trackPersist(notifier.setMaxArrowsOnBoard(value.toInt())),
+                trackBoardChoice(() => notifier.setMaxArrowsOnBoard(value.toInt())),
           ),
         ),
       if (both)
@@ -233,10 +248,10 @@ class EngineSettingsBody extends ConsumerWidget {
             onChanged: (value) {
               final count = value.round();
               if (count > 0 && count != settings.multiPvForStockfish()) {
-                trackPersist(notifier.setPrincipalVariationIndex(count - 1));
+                trackBoardChoice(() => notifier.setPrincipalVariationIndex(count - 1));
               }
               if (showLines != (count > 0)) {
-                trackPersist(linesVisibility.setVisible(count > 0));
+                trackLineVisibility(count > 0);
               }
             },
           ),
@@ -250,7 +265,7 @@ class EngineSettingsBody extends ConsumerWidget {
             divisions: EngineSettings.principalVariationLabels.length - 1,
             labels: EngineSettings.principalVariationLabels,
             onChanged: (value) =>
-                trackPersist(notifier.setPrincipalVariationIndex(value.toInt())),
+                trackBoardChoice(() => notifier.setPrincipalVariationIndex(value.toInt())),
           ),
         ),
       if (both || (!usesStockfish && settings.showTobyLines))
@@ -262,7 +277,7 @@ class EngineSettingsBody extends ConsumerWidget {
             value: both ? visibleTobyLines.toDouble() : (settings.tobyLineCount - 1).toDouble(),
             divisions: both ? lineCountLabels.length - 1 : EngineSettings.principalVariationLabels.length - 1,
             labels: both ? lineCountLabels : EngineSettings.principalVariationLabels,
-            onChanged: (value) => trackPersist(notifier.setTobyLineCount(value.round() + (both ? 0 : 1))),
+            onChanged: (value) => trackBoardChoice(() => notifier.setTobyLineCount(value.round() + (both ? 0 : 1))),
           ),
         ),
       if (!both && usesStockfish) ...[
@@ -275,7 +290,7 @@ class EngineSettingsBody extends ConsumerWidget {
             divisions: EngineSettings.searchTimeLabels.length - 1,
             labels: EngineSettings.searchTimeLabels,
             onChanged: (value) =>
-                trackPersist(notifier.setSearchTimeIndex(value.toInt())),
+                trackBoardChoice(() => notifier.setSearchTimeIndex(value.toInt())),
           ),
         ),
         _EvaluationSurfaceSwitch(
@@ -283,7 +298,7 @@ class EngineSettingsBody extends ConsumerWidget {
           label: 'Analysis Depth Indicator',
           value: settings.showDepthOverlay,
           onChanged: (value) =>
-              trackPersist(notifier.toggleDepthOverlay(value)),
+              trackBoardChoice(() => notifier.toggleDepthOverlay(value)),
         ),
       ],
     ];
