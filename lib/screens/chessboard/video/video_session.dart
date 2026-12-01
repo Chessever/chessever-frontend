@@ -164,13 +164,16 @@ class EventVideoSession extends ChangeNotifier {
   }
 
   void _orderSources() {
+    // The reader's own videos waiting for review lead: they just sent them.
     final analysis = [..._analysisStreams]
       ..sort(
-        (a, b) => compareAnalysisVideoRanks(
-          a.analysisRank,
-          b.analysisRank,
-          rememberedLanguage,
-        ),
+        (a, b) => a.pending != b.pending
+            ? (a.pending ? -1 : 1)
+            : compareAnalysisVideoRanks(
+                a.analysisRank,
+                b.analysisRank,
+                rememberedLanguage,
+              ),
       );
     streams = preferAnalysis
         ? [...analysis, ..._broadcastStreams]
@@ -233,7 +236,10 @@ class EventVideoSession extends ChangeNotifier {
 
   void setAnalysisStreams(List<EventVideoStream> values) {
     String signature(Iterable<EventVideoStream> list) => list
-        .map((s) => '${s.identity}:${s.authorAvatarUrl}:${s.analysisRank}')
+        .map(
+          (s) =>
+              '${s.identity}:${s.authorAvatarUrl}:${s.analysisRank}:${s.pending}',
+        )
         .join('|');
     if (signature(values) == signature(_analysisStreams)) return;
     _analysisStreams = values;

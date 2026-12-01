@@ -1199,7 +1199,11 @@ class GamebaseRepository {
   /// values in [queryParameters] repeat their key (`?tour=a&tour=b`).
   /// [fresh] sends `Cache-Control: no-cache` (and `Pragma` for proxies that
   /// only read that), which gamebase takes as "check my Premium again".
-  Future<void> submitGameAnalysisVideo({
+  /// Sends a video for review (Gamebase 1.20.0+: any signed-in account with a
+  /// verified email). Answers the row as stored; [existing] when the reader
+  /// had already sent this video for the game. A refusal throws a
+  /// [CollectionsRequestException] carrying Gamebase's own message.
+  Future<({String id, String status, bool existing})> submitGameAnalysisVideo({
     required String gameId,
     required String pgn,
     required String url,
@@ -1221,17 +1225,40 @@ class GamebaseRepository {
     final options = Options(
       headers: {..._headers, 'Authorization': 'Bearer $token'},
     );
-    final response = submissionId == null
-        ? await _dio.post(path, data: data, options: options)
-        : await _dio.put(path, data: data, options: options);
-    unwrapCollectionsEnvelope(response.data, statusCode: response.statusCode);
+    final Response<dynamic> response;
+    try {
+      response = submissionId == null
+          ? await _dio.post(path, data: data, options: options)
+          : await _dio.put(path, data: data, options: options);
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      if (body is Map && body['status'] == 'error') {
+        unwrapCollectionsEnvelope(body, statusCode: e.response?.statusCode);
+      }
+      rethrow;
+    }
+    final result = unwrapCollectionsEnvelope(
+      response.data,
+      statusCode: response.statusCode,
+    );
+    final row = result is Map ? result : const {};
+    return (
+      id: row['id'] is String ? row['id'] as String : (submissionId ?? ''),
+      status: row['status'] is String ? row['status'] as String : 'pending',
+      existing: row['existing'] == true,
+    );
   }
 
-  /// Who may attach analysis: superadmins anywhere, collection owners on
-  /// games in their own collections. Gamebase enforces the same rule on submit.
-  Future<({bool superadmin, bool ownsCollections, bool canAttach})>
-  getGameVideoRights({String gameId = '', String? pgn}) async {
-    const none = (superadmin: false, ownsCollections: false, canAttach: false);
+  /// Who may attach analysis. [canAttach]: superadmins anywhere, collection
+  /// owners on games in their own collections. [canSubmit] (Gamebase
+  /// 1.20.0+): every signed-in account may send a video for review;
+  /// [verifiedEmail] says whether the submit will be taken yet. An older
+  /// Gamebase sends neither, which reads as false.
+  Future<GameVideoRights> getGameVideoRights({
+    String gameId = '',
+    String? pgn,
+  }) async {
+    const none = noGameVideoRights;
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null) return none;
     final response = await _dio.post(
@@ -1253,6 +1280,8 @@ class GamebaseRepository {
       superadmin: data['superadmin'] == true,
       ownsCollections: data['ownsCollections'] == true,
       canAttach: data['canAttach'] == true,
+      canSubmit: data['canSubmit'] == true,
+      verifiedEmail: data['verifiedEmail'] == true,
     );
   }
 
@@ -2554,3 +2583,19 @@ final gamebaseRepositoryProvider = Provider<GamebaseRepository>((ref) {
   dio.interceptors.add(RewardedSafeLogInterceptor(logarte));
   return GamebaseRepository(dio);
 });
+
+typedef GameVideoRights = ({
+  bool superadmin,
+  bool ownsCollections,
+  bool canAttach,
+  bool canSubmit,
+  bool verifiedEmail,
+});
+
+const GameVideoRights noGameVideoRights = (
+  superadmin: false,
+  ownsCollections: false,
+  canAttach: false,
+  canSubmit: false,
+  verifiedEmail: false,
+);

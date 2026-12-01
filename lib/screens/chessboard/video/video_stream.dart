@@ -162,8 +162,14 @@ class EventVideoStream {
     this.preferred = false,
     this.platforms,
     this.audience,
+    this.pending = false,
   });
   final String id, label, title, description;
+
+  /// The reader's own analysis video, still waiting for ChessEver's review.
+  /// Gamebase sends it to its author only; everyone else sees it once it is
+  /// approved.
+  final bool pending;
   final VideoSource source;
   final String? countryCode, language;
   final String? authorName, authorAvatarUrl, authorId, publishedAt;
@@ -247,6 +253,7 @@ class EventVideoStream {
     preferred: previous.preferred,
     platforms: platforms,
     audience: previous.audience,
+    pending: pending,
   );
 
   static List<EventVideoStream> readList(dynamic input) {
@@ -334,6 +341,7 @@ class EventVideoStream {
           description: publication['description'] as String? ?? '',
           preferred: preferred == true,
           audience: VideoAudience.read(raw['audience'], source.platform),
+          pending: raw['kind'] == 'analysis' && raw['pending'] == true,
         );
         if (ids.contains(id) ||
             (!stream.isAnalysis && sources.contains(source.url.toString()))) {

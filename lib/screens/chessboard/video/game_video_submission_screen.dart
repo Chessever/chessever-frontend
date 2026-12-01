@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../providers/game_video_sources_provider.dart';
+import '../../../repository/gamebase/collections/collections_models.dart';
 import '../../../repository/gamebase/gamebase_repository.dart';
 import '../../../widgets/youtube_video_fields.dart';
 import '../../../widgets/app_snack.dart';
@@ -57,7 +59,7 @@ class _GameVideoSubmissionScreenState
       _error = null;
     });
     try {
-      await ref
+      final sent = await ref
           .read(gamebaseRepositoryProvider)
           .submitGameAnalysisVideo(
             gameId: widget.gameId,
@@ -68,21 +70,26 @@ class _GameVideoSubmissionScreenState
             submissionId: _editing,
           );
       if (!mounted) return;
-      setState(() => _editing = null);
-      showAppSnack(
-        context,
-        'Video submitted for review',
+      // The board asks again, so the reader's video is there when they land.
+      ref.invalidate(gameVideoSourcesProvider);
+      final messenger = ScaffoldMessenger.of(context);
+      showAppSnackOn(
+        messenger,
+        sent.existing
+            ? 'You already sent this video for this game.'
+            : 'Sent for review. You can watch it on this game now.',
         tone: AppSnackTone.success,
       );
-      await _load();
+      Navigator.of(context).pop();
+    } on CollectionsRequestException catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } catch (_) {
-      if (mounted)
-        {
+      if (mounted) {
         setState(
           () => _error =
-              'Could not submit the video. Your edits are kept. Please try again.',
+              'Could not send the video. Your edits are kept. Please try again.',
         );
-        }
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -99,7 +106,8 @@ class _GameVideoSubmissionScreenState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
-              'Attach an analysis video to this game. It becomes public after a ChessEver superadmin approves it.',
+              'Add a YouTube analysis of this game. You can watch it here '
+              'right away; everyone else sees it once ChessEver approves it.',
             ),
             const SizedBox(height: 20),
             TextFormField(
@@ -146,7 +154,7 @@ class _GameVideoSubmissionScreenState
             const SizedBox(height: 20),
             FilledButton(
               onPressed: _busy ? null : _submit,
-              child: Text(_busy ? 'Submitting…' : 'Submit for review'),
+              child: Text(_busy ? 'Sending…' : 'Send for review'),
             ),
             if (_submissions.isNotEmpty) ...[
               const SizedBox(height: 28),
@@ -161,7 +169,8 @@ class _GameVideoSubmissionScreenState
                     item['authorName'] as String? ?? 'Video analysis',
                   ),
                   subtitle: Text(
-                    '${item['status']}${item['note'] == null ? '' : ' · ${item['note']}'}',
+                    '${_statusLabel(item['status'])}'
+                    '${item['note'] == null ? '' : ' · ${item['note']}'}',
                   ),
                   trailing: TextButton(
                     onPressed: _busy
@@ -181,6 +190,14 @@ class _GameVideoSubmissionScreenState
       ),
     ),
   );
+  static String _statusLabel(Object? status) => switch (status) {
+    'pending' => 'Waiting for review',
+    'published' => 'Approved',
+    'rejected' => 'Needs changes',
+    'archived' => 'Removed',
+    _ => 'Sent',
+  };
+
   @override
   void dispose() {
     _name.dispose();

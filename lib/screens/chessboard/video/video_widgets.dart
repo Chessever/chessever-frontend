@@ -404,11 +404,17 @@ class EventVideoFlags extends StatelessWidget {
           final stream = entries[index];
           if (stream == null) return _BroadcastStack(session: session);
           final selected = session.selected?.id == stream.id;
-          final label = '${stream.displayName} · ${stream.source.providerName}';
+          // A video the reader sent that ChessEver has not reviewed yet:
+          // only they see it, so its chip says so.
+          final label = stream.pending
+              ? 'In review · ${stream.displayName}'
+              : '${stream.displayName} · ${stream.source.providerName}';
           return Semantics(
             selected: selected,
             button: true,
-            label: '${stream.languageLabel}: $label',
+            label: stream.pending
+                ? 'Your video, waiting for review: ${stream.displayName}'
+                : '${stream.languageLabel}: $label',
             hint: selected ? 'Hide video' : 'Switch stream',
             child: Tooltip(
               message: label,

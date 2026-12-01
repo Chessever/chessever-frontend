@@ -22,28 +22,32 @@ final gameVideoSourcesProvider = FutureProvider.autoDispose
           );
     });
 
-/// One check per signed-in account: most viewers are neither staff nor
-/// collection owners, so no board asks again for them.
-final gameVideoViewerRightsProvider =
-    FutureProvider<({bool superadmin, bool ownsCollections, bool canAttach})>((
-      ref,
-    ) async {
-      final user = ref.watch(currentUserProvider);
-      if (user == null || user.isAnonymous) {
-        return (superadmin: false, ownsCollections: false, canAttach: false);
-      }
-      return ref.read(gamebaseRepositoryProvider).getGameVideoRights();
-    });
+/// One check per signed-in account: whether the reader may send a video for
+/// review, and whether they are staff or a collection owner.
+final gameVideoViewerRightsProvider = FutureProvider<GameVideoRights>((
+  ref,
+) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || user.isAnonymous) return noGameVideoRights;
+  return ref.read(gamebaseRepositoryProvider).getGameVideoRights();
+});
 
-/// Whether to offer "Attach analysis video" for this game: superadmins on
-/// every game, collection owners only on games in their own collections.
+/// Whether to offer "Attach analysis video" for this game. A game is offered
+/// once it has a finished PGN (live broadcasts pass none: their streams come
+/// first). Every reader is offered it: signed-out readers sign in from the
+/// entry, and any account may send a video for review (Gamebase 1.20.0+).
+/// Against an older Gamebase, which only lets staff and collection owners
+/// submit, the old rule applies.
 final gameVideoAttachRightProvider = FutureProvider.autoDispose
     .family<bool, ({String gameId, String? pgn})>((ref, key) async {
+      final hasGame = key.pgn != null && key.pgn!.isNotEmpty;
+      final user = ref.watch(currentUserProvider);
+      if (user == null || user.isAnonymous) return hasGame;
       final viewer = await ref.watch(gameVideoViewerRightsProvider.future);
       if (viewer.superadmin) return true;
-      if (!viewer.ownsCollections || key.pgn == null || key.pgn!.isEmpty) {
-        return false;
-      }
+      if (!hasGame) return false;
+      if (viewer.canSubmit) return true;
+      if (!viewer.ownsCollections) return false;
       final rights = await ref
           .read(gamebaseRepositoryProvider)
           .getGameVideoRights(gameId: key.gameId, pgn: key.pgn);
