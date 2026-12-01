@@ -8648,24 +8648,21 @@ class _AnalysisGameBody extends ConsumerWidget {
     final engineDisplayEnabled = ref.watch(
       _boardEngineDisplayOnProvider(game.source == GameSource.supabase),
     );
-    final showPv =
-        engineDisplayEnabled &&
-        state.isAnalysisMode &&
-        state.showEngineAnalysis &&
-        state.showPrincipalVariations &&
-        ref.watch(
-          boardEngineLinesVisibleProvider.select(
-            (value) => value.valueOrNull ?? true,
-          ),
-        );
+    final canShowPv = engineDisplayEnabled && state.isAnalysisMode &&
+        state.showEngineAnalysis && state.showPrincipalVariations;
+    final stockfishLinesVisible = ref.watch(boardEngineLinesVisibleProvider).valueOrNull ?? true;
+    final tobySelected = ref.watch(boardUsesTobyProvider);
 
     final wantsBoth = ref.watch(engineSettingsProviderNew.select(
       (value) => value.valueOrNull?.wantsBothEngines ?? false,
     ));
     final entitled = ref.watch(tobyReaderHasPremiumProvider);
-    final stockfishRows = ref.watch(engineSettingsProviderNew.select(
-      (settings) => settings.valueOrNull?.multiPvForLichess() ?? 3,
-    ));
+    final (stockfishRows, tobyRows, tobyLinesVisible) = ref.watch(
+      engineSettingsProviderNew.select((value) {
+        final settings = value.valueOrNull ?? const EngineSettings();
+        return (settings.multiPvForLichess(), settings.tobyLineCount, settings.showTobyLines);
+      }),
+    );
     final hideEvaluation = game.source == GameSource.supabase && ref.watch(
       eventNoSpoilersProvider(game.tourId).select((value) => shouldHideEventEvaluation(
         isBroadcastGame: true, spoilerState: value,
@@ -8692,13 +8689,15 @@ class _AnalysisGameBody extends ConsumerWidget {
             state.showEngineAnalysis &&
             ref.watch(engineSettingsProviderNew.select((value) {
               final settings = value.valueOrNull;
-              return settings != null &&
-                  settings.shouldShowEngineGaugeOnBoard &&
-                  settings.showTobyGaugeInBoth;
+              return settings?.showTobyGaugeInBoth ?? false;
             }));
-        final scrollEngine = showPv && supportsBoth && (both || stockfishRows > 3);
-        final showBothLines = both && isVisiblePage && !hideEvaluation &&
-            !expandGamesOverPv && !state.isPvPreviewActive && !state.isThreatsMode;
+        final showBothLines = both && tobyLinesVisible && isVisiblePage &&
+            !hideEvaluation && !expandGamesOverPv && !state.isPvPreviewActive &&
+            !state.isThreatsMode;
+        final showPrimaryLines = !both && tobySelected ? tobyLinesVisible : stockfishLinesVisible;
+        final showPv = canShowPv && (showPrimaryLines || showBothLines);
+        final scrollEngine = showPv && supportsBoth &&
+            (both || (tobySelected ? tobyRows : stockfishRows) > 3);
         final compactThreshold = 620.h;
         final useCompactLayout =
             availableHeight < compactThreshold && !isTabletLandscape;
@@ -8740,6 +8739,7 @@ class _AnalysisGameBody extends ConsumerWidget {
                       state: state,
                       game: game,
                       both: both,
+                      showPrimaryLines: showPrimaryLines,
                       showBothLines: showBothLines,
                     ),
                   ],
@@ -8934,6 +8934,7 @@ class _AnalysisGameBody extends ConsumerWidget {
                       state: state,
                       game: game,
                       both: both,
+                      showPrimaryLines: showPrimaryLines,
                       showBothLines: showBothLines,
                     )
                   : const SizedBox.shrink(),
@@ -9514,7 +9515,7 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
           index: index,
           game: state.game,
         ),
-        if (showRightTobyGauge && showEngineGauge)
+        if (showRightTobyGauge)
           _SecondaryTobyGauge(state: state, game: game, index: index,
             active: index == currentPageIndex, height: boardSize, width: evalBarWidth),
       ],
@@ -9658,6 +9659,7 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
       builder: (context, constraints) {
         // Use consistent .sp units for all sizing
         final sideBarWidth = showEngineGauge ? 20.sp : 0.0;
+        final tobyBarWidth = widget.showRightTobyGauge ? 20.sp : 0.0;
         final horizontalMargin = 16.sp * 2;
         // Respect the available column on tablets while filling the phone
         // width at maximum zoom.
@@ -9665,7 +9667,7 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
         final maxBoardWidth = math.max(
           1.0,
           math.min(
-            screenWidth - sideBarWidth * (widget.showRightTobyGauge ? 2 : 1),
+            screenWidth - sideBarWidth - tobyBarWidth,
             widget.maxSize ?? double.infinity,
           ),
         );
@@ -9802,10 +9804,10 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
                     //   ),
                   ],
                 ),
-                if (widget.showRightTobyGauge && showEngineGauge)
+                if (widget.showRightTobyGauge)
                   _SecondaryTobyGauge(state: widget.state, game: widget.game,
                     index: widget.index, active: widget.index == widget.currentPageIndex,
-                    height: boardSize, width: sideBarWidth),
+                    height: boardSize, width: tobyBarWidth),
               ],
             ),
           ),
@@ -11283,11 +11285,14 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       isPvPreviewActive: widget.chessBoardState.isPvPreviewActive,
     );
 
-    // PERF: Use .select() to only rebuild when showPvArrows changes
-    final showPvArrows = ref.watch(
-      engineSettingsProviderNew.select(
-        (s) => s.valueOrNull?.showPvArrows ?? true,
-      ),
+    final supportsBoth = widget.game.source == GameSource.supabase;
+    final (showPvArrows, bothArrowSource, arrowCount) = ref.watch(
+      engineSettingsProviderNew.select((value) {
+        final settings = value.valueOrNull ?? const EngineSettings();
+        return (settings.showPvArrows,
+            supportsBoth && settings.wantsBothEngines ? settings.bothEngineArrows : null,
+            settings.maxArrowsOnBoard + 1);
+      }),
     );
 
     // Game-ending effects only belong to the original mainline, not branches.
@@ -11407,21 +11412,34 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     // PERF: RepaintBoundary isolates chessboard repaints from propagating
     // to parent widgets during piece animations and drag operations
 
-    final pvShapes =
-        shouldDrawEnginePvArrows(
-          showEngineAnalysis:
-              widget.chessBoardState.showEngineAnalysis &&
-              widget.chessBoardState.showPrincipalVariations &&
-              !ref.watch(
-                boardTobyLockedProvider(
-                  widget.game.source == GameSource.supabase,
-                ),
-              ),
-          showPvArrows: showPvArrows,
-          isPvPreviewActive: widget.chessBoardState.isPvPreviewActive,
-        )
-        ? (widget.chessBoardState.shapes ?? const ISet<Shape>.empty())
-        : const ISet<Shape>.empty();
+    final boardState = widget.chessBoardState;
+    final canDrawArrows = shouldDrawEnginePvArrows(
+      showEngineAnalysis: boardState.showEngineAnalysis &&
+          boardState.showPrincipalVariations &&
+          ref.watch(_boardEngineDisplayOnProvider(supportsBoth)) &&
+          (!supportsBoth || !shouldHideEventEvaluation(isBroadcastGame: true, spoilerState: spoilerState)),
+      showPvArrows: bothArrowSource == null ? showPvArrows : bothArrowSource != BothEngineArrows.off,
+      isPvPreviewActive: boardState.isPvPreviewActive,
+    );
+    Iterable<Shape> pvShapes = const [];
+    if (canDrawArrows) {
+      if (bothArrowSource != BothEngineArrows.toby) {
+        pvShapes = boardState.shapes ?? const ISet<Shape>.empty();
+      } else if (ref.watch(currentlyVisiblePageIndexProvider) == widget.index) {
+        // Use the same session + position reader as the Toby bar and lines.
+        final query = _stackedTobyQuery(ref, boardState, params);
+        final reading = query == null ? null : ref.watch(tobyReadingProvider(query)).reading;
+        final position = boardState.isAnalysisMode ? boardState.analysisState.position : boardState.position;
+        if (reading != null && position != null) {
+          final fen = position.fen;
+          pvShapes = [
+            for (final token in tobyPredictionTokens(reading, fen, count: arrowCount))
+              if (tobyArrowShape((fen: fen, uci: token.uci, color: token.hue), fen) case final arrow?)
+                arrow,
+          ];
+        }
+      }
+    }
 
     final annotationShapes = !showLocalAnnotations
         ? const <Shape>[]
@@ -14764,6 +14782,7 @@ class _PrincipalVariationList extends ConsumerStatefulWidget {
   final ChessBoardStateNew state;
   final GamesTourModel game;
   final bool both;
+  final bool showPrimaryLines;
   final bool showBothLines;
 
   const _PrincipalVariationList({
@@ -14772,6 +14791,7 @@ class _PrincipalVariationList extends ConsumerStatefulWidget {
     required this.state,
     required this.game,
     required this.both,
+    required this.showPrimaryLines,
     required this.showBothLines,
   });
 
@@ -15013,6 +15033,11 @@ class _PrincipalVariationListState
         widget.state.principalVariations.any((line) => line.evalLabel == null);
     final useTobyTable = realTobyLines || (!stockfishFallback &&
         widget.game.source == GameSource.supabase && _showPhoneTobyStrip(widget.state, tobySelected));
+    if (!widget.showPrimaryLines) {
+      return widget.showBothLines
+          ? _buildStackedToby(context, ref, engineSettings)
+          : const SizedBox.shrink();
+    }
     final body = _buildEngineLines(
       context,
       engineSettings: engineSettings,
@@ -15060,7 +15085,7 @@ class _PrincipalVariationListState
   Widget _buildStackedToby(BuildContext context, WidgetRef ref, EngineSettings? settings) {
     final state = widget.state;
     final position = state.analysisState.position;
-    final count = settings?.multiPvForLichess() ?? 3;
+    final count = settings?.tobyLineCount ?? 3;
     final params = ChessBoardProviderParams(game: widget.game, index: widget.index);
     final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
     final query = _stackedTobyQuery(ref, state, params);
@@ -15138,14 +15163,15 @@ class _PrincipalVariationListState
     );
 
     if (useTobyTable) {
+      final tobyCount = engineSettings?.tobyLineCount ?? 3;
       final lines = realTobyLines
-          ? widget.state.principalVariations.take(multiPV).toList()
+          ? widget.state.principalVariations.take(tobyCount).toList()
           : const <AnalysisLine>[];
       return Padding(
         padding: EdgeInsets.fromLTRB(12.sp, 0, 12.sp, 4.h),
         child: TobyPredictsLine(
           compactEngineStrip: true,
-          engineRowCount: multiPV,
+          engineRowCount: tobyCount,
           waiting: widget.state.isEvaluating,
           note: lines.isNotEmpty
               ? null

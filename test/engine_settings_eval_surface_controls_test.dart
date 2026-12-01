@@ -98,6 +98,36 @@ void main() {
     );
   });
 
+  testWidgets('Both has independent bar and line controls and one arrow source', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          boardEngineLinesVisibleProvider.overrideWith(_VisibleBoardLines.new),
+          engineSettingsProviderNew.overrideWith(() => _FakeEngineSettingsNotifier(
+            const EngineSettings(showBothEngines: true, showEngineGauge: false),
+          )),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.dark().copyWith(extensions: const [AppColors.dark]),
+          home: Builder(builder: (context) {
+            ResponsiveHelper.init(context);
+            return Scaffold(body: SingleChildScrollView(
+              child: EngineSettingsBody(boardOnly: true, trackPersist: (_) {}),
+            ));
+          }),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('SF Evaluation Bar'), findsOneWidget);
+    expect(find.text('Toby Evaluation Bar'), findsOneWidget);
+    expect(find.text('SF Lines'), findsOneWidget);
+    expect(find.text('Toby Lines'), findsOneWidget);
+    expect(find.text('Board Arrows'), findsOneWidget);
+    expect(find.text('Thinking Time'), findsNothing);
+    expect(find.text('Analysis Depth Indicator'), findsNothing);
+  });
+
   testWidgets('legacy master off keeps both surfaces effectively off', (
     tester,
   ) async {
@@ -183,7 +213,29 @@ void main() {
     },
   );
 
-  testWidgets('board and grid switches update independently', (tester) async {
+  test('Both inherits legacy values then restores its separate preferences', () {
+    const legacy = EngineSettings(principalVariationIndex: 4, searchTimeIndex: 3,
+      showDepthOverlay: false);
+    final changed = legacy.copyWith(principalVariationIndex: 1);
+    expect(changed.tobyLineCount, 5);
+    expect(changed.multiPvForStockfish(), 2);
+    final restored = applyDeviceLocalEngineSettings(changed, {
+      'showBothEngines': true,
+      'showTobyGaugeInBoth': true,
+      'showTobyLines': false,
+      'tobyLineCountOverride': 4,
+      'bothEngineArrows': 'toby',
+    });
+    expect(restored.tobyLineCount, 4);
+    expect(restored.showTobyLines, isFalse);
+    expect(restored.showTobyGaugeInBoth, isTrue);
+    expect(restored.multiPvForStockfish(), 2);
+    expect(restored.bothEngineArrows, BothEngineArrows.toby);
+    expect(restored.searchTimeIndex, 3);
+    expect(restored.showDepthOverlay, isFalse);
+  });
+
+  testWidgets('board and grid switches update independently' , (tester) async {
     late _FakeEngineSettingsNotifier notifier;
     await tester.pumpWidget(
       ProviderScope(

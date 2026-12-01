@@ -97,16 +97,22 @@ class EngineSettingsBody extends ConsumerWidget {
 
     final usesStockfish = both || effectiveSource == EngineSource.stockfish;
     final showLines = linesVisible.valueOrNull ?? true;
+    final showArrows = both
+        ? settings.bothEngineArrows != BothEngineArrows.off
+        : settings.showPvArrows;
+    const lineCountLabels = ['Off', ...EngineSettings.principalVariationLabels];
+    final stockfishLineCount = showLines ? settings.multiPvForStockfish() : 0;
+    final visibleTobyLines = settings.showTobyLines ? settings.tobyLineCount : 0;
     final options = <Widget>[
       _EvaluationSurfaceSwitch(
         switchKey: const ValueKey('evaluation-bar-board-switch'),
-        label: 'Evaluation Bar',
+        label: both ? 'SF Evaluation Bar' : 'Evaluation Bar',
         subtitle: boardOnly ? null : 'Board View',
         value: settings.shouldShowEngineGaugeOnBoard,
         onChanged: (value) =>
             trackPersist(notifier.toggleEngineGaugeOnBoard(value)),
       ),
-      if (both && settings.shouldShowEngineGaugeOnBoard)
+      if (both)
         _EvaluationSurfaceSwitch(
           switchKey: const ValueKey('evaluation-bar-toby-both-switch'),
           label: 'Toby Evaluation Bar',
@@ -155,7 +161,7 @@ class EngineSettingsBody extends ConsumerWidget {
           ],
         ),
       ),
-      if (usesStockfish)
+      if (!both && usesStockfish)
         _SettingsControl(
           label: 'Engine Lines',
           child: _EngineLinesToggle(
@@ -168,20 +174,42 @@ class EngineSettingsBody extends ConsumerWidget {
             },
           ),
         )
-      else
+      else if (!both)
         _EvaluationSurfaceSwitch(
           switchKey: const ValueKey('toby-lines-visible-switch'),
           label: 'Show Engine Lines',
-          value: showLines,
-          onChanged: (value) => trackPersist(linesVisibility.setVisible(value)),
+          value: settings.showTobyLines,
+          onChanged: (value) => trackPersist(
+            notifier.setTobyLineCount(value ? settings.tobyLineCount : 0),
+          ),
         ),
-      _EvaluationSurfaceSwitch(
-        switchKey: const ValueKey('engine-arrows-switch'),
-        label: 'Show Arrows',
-        value: settings.showPvArrows,
-        onChanged: (value) => trackPersist(notifier.togglePvArrows(value)),
-      ),
-      if (settings.showPvArrows)
+      if (both)
+        _SettingsControl(
+          label: 'Board Arrows',
+          child: _SegmentTrack(
+            children: [
+              for (final source in BothEngineArrows.values)
+                _ToggleSegment(
+                  key: ValueKey('both-arrows-${source.name}'),
+                  label: switch (source) {
+                    BothEngineArrows.stockfish => 'Stockfish',
+                    BothEngineArrows.toby => 'Toby',
+                    BothEngineArrows.off => 'Off',
+                  },
+                  selected: settings.bothEngineArrows == source,
+                  onTap: () => trackPersist(notifier.setBothEngineArrows(source)),
+                ),
+            ],
+          ),
+        )
+      else
+        _EvaluationSurfaceSwitch(
+          switchKey: const ValueKey('engine-arrows-switch'),
+          label: 'Show Arrows',
+          value: settings.showPvArrows,
+          onChanged: (value) => trackPersist(notifier.togglePvArrows(value)),
+        ),
+      if (showArrows)
         _SettingsControl(
           label: 'Arrow Count',
           value: settings.maxArrowsLabel(),
@@ -193,18 +221,51 @@ class EngineSettingsBody extends ConsumerWidget {
                 trackPersist(notifier.setMaxArrowsOnBoard(value.toInt())),
           ),
         ),
-      _SettingsControl(
-        label: 'Number of Lines',
-        value: settings.principalVariationLabel(),
-        child: _DiscreteSlider(
-          value: settings.principalVariationIndex.toDouble(),
-          divisions: EngineSettings.principalVariationLabels.length - 1,
-          labels: EngineSettings.principalVariationLabels,
-          onChanged: (value) =>
-              trackPersist(notifier.setPrincipalVariationIndex(value.toInt())),
+      if (both)
+        _SettingsControl(
+          label: 'SF Lines',
+          value: lineCountLabels[stockfishLineCount],
+          child: _DiscreteSlider(
+            key: const ValueKey('both-sf-lines'),
+            value: stockfishLineCount.toDouble(),
+            divisions: lineCountLabels.length - 1,
+            labels: lineCountLabels,
+            onChanged: (value) {
+              final count = value.round();
+              if (count > 0 && count != settings.multiPvForStockfish()) {
+                trackPersist(notifier.setPrincipalVariationIndex(count - 1));
+              }
+              if (showLines != (count > 0)) {
+                trackPersist(linesVisibility.setVisible(count > 0));
+              }
+            },
+          ),
+        )
+      else if (usesStockfish)
+        _SettingsControl(
+          label: 'Number of Lines',
+          value: settings.principalVariationLabel(),
+          child: _DiscreteSlider(
+            value: settings.principalVariationIndex.toDouble(),
+            divisions: EngineSettings.principalVariationLabels.length - 1,
+            labels: EngineSettings.principalVariationLabels,
+            onChanged: (value) =>
+                trackPersist(notifier.setPrincipalVariationIndex(value.toInt())),
+          ),
         ),
-      ),
-      if (usesStockfish) ...[
+      if (both || (!usesStockfish && settings.showTobyLines))
+        _SettingsControl(
+          label: both ? 'Toby Lines' : 'Number of Lines',
+          value: both ? lineCountLabels[visibleTobyLines] : '${settings.tobyLineCount}',
+          child: _DiscreteSlider(
+            key: const ValueKey('toby-line-count'),
+            value: both ? visibleTobyLines.toDouble() : (settings.tobyLineCount - 1).toDouble(),
+            divisions: both ? lineCountLabels.length - 1 : EngineSettings.principalVariationLabels.length - 1,
+            labels: both ? lineCountLabels : EngineSettings.principalVariationLabels,
+            onChanged: (value) => trackPersist(notifier.setTobyLineCount(value.round() + (both ? 0 : 1))),
+          ),
+        ),
+      if (!both && usesStockfish) ...[
         _SettingsControl(
           label: 'Thinking Time',
           value: settings.searchTimeLabel(),

@@ -7333,7 +7333,6 @@ class ChessBoardScreenNotifierNew
                 currentRequestId: currentRequestId,
                 fen: fen,
                 position: position,
-                configuredMultiPV: configuredMultiPV,
                 skipPv: skipPv,
               ),
             );
@@ -7374,7 +7373,6 @@ class ChessBoardScreenNotifierNew
       currentRequestId: currentRequestId,
       fen: fen,
       position: position,
-      configuredMultiPV: configuredMultiPV,
       skipPv: skipPv,
     );
     if (_evalApplyStillValid(
@@ -7397,11 +7395,12 @@ class ChessBoardScreenNotifierNew
     required int currentRequestId,
     required String fen,
     required Position position,
-    required int configuredMultiPV,
     required bool skipPv,
   }) async {
     final generation = ++_tobyApplyGeneration;
-    final lines = tobyEngineLines(reading, configuredMultiPV);
+    // A change in visible Toby rows does not require another network reading.
+    // Keep all supported picks for the renderer and the arrow-count setting.
+    final lines = tobyEngineLines(reading, EngineSettings.principalVariationLabels.length);
     final pvs = <Pv>[
       for (final line in lines)
         Pv(moves: line.uci, cp: line.whiteCp, whitePerspective: true),

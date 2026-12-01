@@ -391,6 +391,25 @@ class _FakeEngineSettingsNotifier extends AsyncNotifier<EngineSettings>
   }
 
   @override
+  Future<void> setPrincipalVariationIndex(int index) async {
+    state = AsyncData(state.requireValue.copyWith(principalVariationIndex: index));
+  }
+
+  @override
+  Future<void> setTobyLineCount(int count) async {
+    final current = state.requireValue;
+    state = AsyncData(current.copyWith(
+      showTobyLines: count > 0,
+      tobyLineCountOverride: count > 0 ? count : current.tobyLineCount,
+    ));
+  }
+
+  @override
+  Future<void> setBothEngineArrows(BothEngineArrows source) async {
+    state = AsyncData(state.requireValue.copyWith(bothEngineArrowsOverride: source));
+  }
+
+  @override
   Future<void> toggleTobyGaugeInBoth(bool value) async {
     state = AsyncData(state.requireValue.copyWith(showTobyGaugeInBoth: value));
   }
