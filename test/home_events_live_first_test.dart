@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:chessever2/e2e/e2e_ids.dart';
+import 'package:chessever2/screens/for_you/for_you_screen.dart'
+    show ForYouPageTabs;
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
@@ -25,8 +27,7 @@ import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:chessever2/widgets/search/enhanced_rounded_search_bar.dart';
 import 'package:chessever2/widgets/search/recent_searches_provider.dart';
-import 'package:chessever2/widgets/search_mode/search_mode_filter_button.dart';
-import 'package:chessever2/widgets/segmented_switcher.dart';
+import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -58,10 +59,8 @@ void main() {
       'screen on its segments', (tester) async {
     await _pumpEvents(tester, liveIds: const []);
     expect(find.byKey(const ValueKey('events_back')), findsOneWidget);
-    final segments = tester.widget<SegmentedSwitcher>(
-      find.byType(SegmentedSwitcher),
-    );
-    expect(segments.longPressFor, isNull);
+    final segments = tester.widget<ForYouPageTabs>(find.byType(ForYouPageTabs));
+    expect(segments.onHold, isNull);
     await _unmount(tester);
   });
 
@@ -624,84 +623,66 @@ void main() {
     });
   });
 
-  // No field at rest: the bar holds the page's name and Filters, and the
-  // Search button in the thumb's reach opens the page's search, X's row:
-  // the field, Filters after it, then Cancel.
-  group('the Events filter glyph, and the search it rides into', () {
+  group('the Events search field and its filter', () {
     final filter = find.byKey(e2eKey(E2eIds.eventsFilterButton));
-    final searchFilter = find.byKey(const ValueKey('events_search_filters'));
     final field = find.byKey(e2eKey(E2eIds.eventsSearchField));
     final cancel = find.byKey(const ValueKey(kEventsSearchCloseKey));
-    Finder glyph(Finder of) =>
-        find.descendant(of: of, matching: find.byIcon(Icons.tune_rounded));
+    final fab = find.byKey(e2eKey(E2eIds.eventsSearchButton));
+    final tabs = find.byType(ForYouPageTabs);
 
-    testWidgets('no field at rest: the title, and Filters as a bare glyph on '
-        'the far gutter, on the title\'s centre line, no tile behind it', (
+    testWidgets('Events opens directly on the Home-style tabs', (tester) async {
+      await _pumpEvents(tester, liveIds: const [], root: true);
+
+      expect(tester.widget<ForYouPageTabs>(tabs).labels, [
+        'Past',
+        'Current',
+        'Upcoming',
+      ]);
+      expect(field, findsNothing);
+      expect(find.text('Events'), findsNothing);
+      expect(filter, findsNothing);
+      expect(fab.hitTestable(), findsOneWidget);
+      await _unmount(tester);
+    });
+
+    testWidgets('the search button puts Filters inside the focused field', (
       tester,
     ) async {
       await _pumpEvents(tester, liveIds: const [], root: true);
       final gutter = HomeTopBarMetrics.horizontalPadding;
+      final rest = tester.getCenter(tabs);
 
-      expect(field, findsNothing);
-      expect(find.byType(EnhancedRoundedSearchBar), findsNothing);
-      expect(find.text('Events'), findsOneWidget);
-      expect(filter, findsOneWidget);
-      final mark = tester.getRect(glyph(filter));
-      expect(mark.right, closeTo(393 - gutter, 0.5));
-      expect(
-        mark.center.dy,
-        closeTo(tester.getCenter(find.text('Events')).dy, 0.5),
-      );
-      expect(
-        find.byKey(e2eKey(E2eIds.eventsSearchButton)).hitTestable(),
-        findsOneWidget,
-      );
-
-      final filled = find.descendant(
-        of: filter,
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is DecoratedBox &&
-              widget.decoration is BoxDecoration &&
-              (widget.decoration as BoxDecoration).color != null,
-        ),
-      );
-      expect(filled, findsNothing);
-      expect(find.bySemanticsLabel('Filters'), findsOneWidget);
-      await _unmount(tester);
-    });
-
-    testWidgets('the Search button opens the field on the bar\'s line, '
-        'Filters holding its spot and Cancel after it, ending on the gutter; '
-        'Cancel puts it all back', (tester) async {
-      await _pumpEvents(tester, liveIds: const [], root: true);
-      final gutter = HomeTopBarMetrics.horizontalPadding;
-      final rest = tester.getRect(glyph(filter));
-
-      await tester.tap(find.byKey(e2eKey(E2eIds.eventsSearchButton)));
+      await tester.tap(fab);
       await _frames(tester);
       expect(field, findsOneWidget);
-      expect(searchFilter.hitTestable(), findsOneWidget);
+      expect(filter.hitTestable(), findsOneWidget);
       expect(cancel, findsOneWidget);
-      // The segments step aside with the title row.
-      expect(find.byType(SegmentedSwitcher).hitTestable(), findsNothing);
-      final fieldRect = tester.getRect(field);
-      final mark = tester.getRect(glyph(searchFilter));
+      expect(tabs.hitTestable(), findsNothing);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      final frame = tester.getRect(find.byType(SearchFieldFill));
+      final button = tester.getRect(filter);
       final word = tester.getRect(
         find.descendant(of: cancel, matching: find.text('Cancel')),
       );
-      // Field, Filters, Cancel: left to right, none inside another.
-      expect(fieldRect.right, lessThanOrEqualTo(mark.left + 0.01));
-      expect(mark.right, lessThanOrEqualTo(word.left + 0.01));
+      expect(frame.contains(button.topLeft), isTrue);
+      expect(button.right, lessThan(frame.right));
+      expect(button.bottom, lessThanOrEqualTo(frame.bottom));
+      expect(frame.right, lessThan(word.left));
       expect(word.right, closeTo(393 - gutter, 0.5));
-      // On the bar's centre line, where the title row stood.
-      expect(mark.center.dy, closeTo(rest.center.dy, 0.5));
+      expect(button.center.dy, closeTo(rest.dy, 0.5));
+
+      await tester.tap(filter);
+      await _frames(tester);
+      expect(find.text('Apply Filters'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Apply Filters'))).pop();
+      await _frames(tester);
 
       await tester.tap(cancel);
       await _frames(tester);
       expect(field, findsNothing);
+      expect(filter, findsNothing);
       expect(cancel, findsNothing);
-      expect(tester.getRect(glyph(filter)), rest);
+      expect(tester.getCenter(tabs), rest);
       await _unmount(tester);
     });
 
@@ -718,6 +699,8 @@ void main() {
         root: true,
         filters: filters,
       );
+      await tester.tap(fab);
+      await _frames(tester);
 
       expect(
         find.descendant(of: filter, matching: find.text('2')),

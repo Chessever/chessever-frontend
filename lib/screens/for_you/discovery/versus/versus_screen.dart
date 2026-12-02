@@ -13,11 +13,11 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
-import 'package:chessever2/theme/app_theme.dart' show kLightYellowColor;
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/hub_tile.dart' show hubGutter;
 import 'package:chessever2/widgets/quick_list_toggles.dart';
@@ -79,6 +79,7 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(versusFilterProvider);
+    ref.watch(versusPickerPlayersProvider);
     return EventViewShell(
       dotScope: 'versus.tab',
       title: 'Head to Head',
@@ -245,9 +246,8 @@ class _VersusPageState extends ConsumerState<_VersusPage>
                 key: ValueKey('versus_games_${pair.a.id}_${pair.b.id}'),
                 sliver: true,
                 games: shown.games,
-                labelFor: (i) =>
-                    versusGameMeta(shown.games[i], withEvent: !grid),
-                rowLabelFor: (i) => versusGameMeta(shown.games[i]),
+                labelFor: grid ? null : (i) => _gameEvent(shown.games[i]),
+                rowLabelFor: (i) => _gameEvent(shown.games[i]),
                 liveBatchKeyFor: (i) => batches[shown.games[i].gameId],
               ),
             );
@@ -303,23 +303,13 @@ class _VersusPageState extends ConsumerState<_VersusPage>
   }
 }
 
-/// The line over a Versus card: the time-control glyph, the event and the
-/// day it was played ("Norway Chess 2026 · 3 Jun 2026").
-@visibleForTesting
-///
-/// [withEvent] false leaves the event out: a two-column grid card has room
-/// for the glyph and the day only.
-Widget versusGameMeta(GamesTourModel game, {bool withEvent = true}) {
-  final event = withEvent ? discoveryShortEventName(game.sectionName) : null;
-  final day = game.dateStart ?? game.gameDay ?? game.lastMoveTime;
-  final date = day == null ? null : DateFormat('d MMM y').format(day.toLocal());
+/// Wide cards show the event. The two-column grid starts at the players.
+Widget _gameEvent(GamesTourModel game) {
+  final event = discoveryShortEventName(game.sectionName);
   return DiscoveryCardMeta(
     timeControlAsset: TimeControlGlyph.assetForLabel(game.timeControl),
-    parts: [
-      if (event != null) DiscoveryMetaPart.text(event),
-      if (date != null) DiscoveryMetaPart.text(date),
-    ],
-    semanticsLabel: [?event, ?date].join(', '),
+    parts: [if (event != null) DiscoveryMetaPart.text(event)],
+    semanticsLabel: event ?? '',
   );
 }
 
@@ -453,7 +443,6 @@ class _MatchupCardState extends State<_MatchupCard> {
                       key: const ValueKey('versus_slot_a'),
                       kind: widget.kind,
                       side: a,
-                      end: false,
                       onTap: () => widget.onPick(0),
                     ),
                   ),
@@ -472,7 +461,6 @@ class _MatchupCardState extends State<_MatchupCard> {
                       key: const ValueKey('versus_slot_b'),
                       kind: widget.kind,
                       side: b,
-                      end: true,
                       onTap: () => widget.onPick(1),
                     ),
                   ),
@@ -648,24 +636,17 @@ class _FooterAction extends StatelessWidget {
   );
 }
 
-/// One side of the card, a tile the whole of which changes it. Filled, the
-/// player's photo fills it (their flag until the photo arrives, or when
-/// there is none), a country's flag fills it, and the name, title and
-/// rating sit on a shade along its foot. Empty, a plus and "Add player".
+/// A side's full portrait or flag, with its label below the artwork.
 class _Side extends ConsumerWidget {
   const _Side({
     super.key,
     required this.kind,
     required this.side,
-    required this.end,
     required this.onTap,
   });
 
   final VersusKind kind;
   final VersusSide? side;
-
-  /// Side B: laid toward the right edge.
-  final bool end;
   final VoidCallback onTap;
 
   static const _height = 112.0;
@@ -679,149 +660,84 @@ class _Side extends ConsumerWidget {
 
     final Widget content;
     if (side == null) {
-      content = ColoredBox(
-        color: colors.surfaceRecessed,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.brand.withValues(alpha: 0.16),
-              ),
-              child: Icon(
-                Icons.add_rounded,
-                size: 20,
-                color: colors.accentText,
-              ),
+      content = Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.add_rounded, size: 24, color: colors.accentText),
+          SizedBox(height: 8.h),
+          Text(
+            placeholder,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: discoveryType(
+              context,
+              DiscoveryType.label,
+              color: colors.accentText,
+              weight: FontWeight.w600,
             ),
-            SizedBox(height: 8.h),
-            Text(
-              placeholder,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: discoveryType(
-                context,
-                DiscoveryType.label,
-                color: colors.accentText,
-                weight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       );
     } else {
       final photo = players
           ? ref.watch(playerPhotoProvider(side.fideId)).valueOrNull
           : null;
-      final hasFlag = FederationFlag.hasVisibleFlag(side.federation);
       final name = players ? side.name.split(',').first.trim() : side.name;
       final title = players ? side.title?.trim() : null;
       final rating = players && side.rating != null && side.rating! > 0
           ? '${side.rating}'
           : null;
-      final hasTitle = title != null && title.isNotEmpty;
-      final align = end ? CrossAxisAlignment.end : CrossAxisAlignment.start;
-      final textAlign = end ? TextAlign.right : TextAlign.left;
-      // White on the shade in both themes; the title keeps the board row's
-      // title ink of the dark theme, the one that reads on a dark shade.
-      const ink = Colors.white;
-
-      final flagFill = hasFlag
-          ? LayoutBuilder(
-              builder: (context, box) => FederationFlag(
-                federation: side.federation,
-                width: box.maxWidth,
-                height: box.maxHeight,
-                borderRadius: BorderRadius.zero,
-              ),
-            )
-          : ColoredBox(color: colors.surfaceRecessed);
-
-      content = Stack(
-        fit: StackFit.expand,
-        children: [
-          flagFill,
-          if (photo != null && photo.isNotEmpty)
-            CachedNetworkImage(
+      final details = [
+        if (title != null && title.isNotEmpty) title,
+        ?rating,
+      ].join(' ');
+      final flag = FederationFlag.contained(federation: side.federation);
+      final art = photo == null || photo.isEmpty
+          ? flag
+          : CachedNetworkImage(
               imageUrl: photo,
-              fit: BoxFit.cover,
-              alignment: Alignment.topCenter,
+              fit: BoxFit.contain,
               fadeInDuration: const Duration(milliseconds: 180),
-              placeholder: (_, _) => const SizedBox.shrink(),
-              errorWidget: (_, _, _) => const SizedBox.shrink(),
+              placeholder: (_, _) => flag,
+              errorWidget: (_, _, _) => flag,
+            );
+
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6.w),
+              child: art,
             ),
-          // The shade the words sit on, darker toward the foot.
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.45, 1.0],
-                colors: [
-                  Color(0x14000000),
-                  Color(0x40000000),
-                  Color(0xD9000000),
-                ],
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: discoveryType(
+              context,
+              DiscoveryType.body,
+              weight: FontWeight.w700,
+            ),
+          ),
+          if (details.isNotEmpty)
+            Text(
+              details,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: discoveryType(
+                context,
+                DiscoveryType.meta,
+                color: colors.textSecondary,
+                weight: FontWeight.w600,
+                tabular: true,
               ),
             ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(10.w, 8.h, 10.w, 8.h),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              crossAxisAlignment: align,
-              children: [
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: textAlign,
-                  style: discoveryType(
-                    context,
-                    DiscoveryType.body,
-                    color: ink,
-                    weight: FontWeight.w700,
-                  ),
-                ),
-                if (hasTitle || rating != null)
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        if (hasTitle)
-                          TextSpan(
-                            text: title,
-                            style: discoveryType(
-                              context,
-                              DiscoveryType.meta,
-                              color: kLightYellowColor,
-                              weight: FontWeight.w700,
-                            ),
-                          ),
-                        if (hasTitle && rating != null)
-                          const TextSpan(text: ' '),
-                        if (rating != null)
-                          TextSpan(
-                            text: rating,
-                            style: discoveryType(
-                              context,
-                              DiscoveryType.meta,
-                              color: ink.withValues(alpha: 0.78),
-                              weight: FontWeight.w600,
-                              tabular: true,
-                            ),
-                          ),
-                      ],
-                    ),
-                    maxLines: 1,
-                    textAlign: textAlign,
-                  ),
-              ],
-            ),
-          ),
         ],
       );
     }
@@ -830,18 +746,18 @@ class _Side extends ConsumerWidget {
       button: true,
       label: side == null ? placeholder : 'Change ${side.label}',
       excludeSemantics: true,
+      onTap: onTap,
       child: SizedBox(
-        height: _height,
-        child: ClipRRect(
+        height: context.textExtent(_height),
+        child: Material(
+          color: colors.surfaceRecessed,
           borderRadius: BorderRadius.circular(12),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                content,
-                Positioned.fill(child: InkWell(onTap: onTap)),
-              ],
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
+              child: content,
             ),
           ),
         ),

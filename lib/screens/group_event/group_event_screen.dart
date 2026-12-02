@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:math';
+
+import 'package:chessever2/screens/for_you/for_you_screen.dart'
+    show ForYouPageTabs;
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/event_favorite_players_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
@@ -20,7 +23,6 @@ import 'package:chessever2/screens/group_event/providers/sorting_all_event_provi
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup.dart';
 import 'package:chessever2/providers/for_you_games_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
@@ -37,7 +39,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:chessever2/widgets/segmented_switcher.dart';
 
 /// The Events section's lists: Past | Current | Upcoming
 /// ([eventsHomeCategories]), plus [search] while a query is active. The
@@ -358,9 +359,6 @@ class GroupEventScreen extends HookConsumerWidget {
       return () => pastScrollController.removeListener(onScroll);
     }, [pastScrollController, activeCategory]);
 
-    // The segments share the top bar's gutter.
-    final horizontalPadding = HomeTopBarMetrics.horizontalPadding;
-
     // Live first floats over the search button while an event is in play,
     // while its count is not known yet, or while it is on; the lists' ends
     // clear both then.
@@ -401,72 +399,59 @@ class GroupEventScreen extends HookConsumerWidget {
       ref.read(searchTabQueryProvider.notifier).state = query;
     }
 
-    // The bar: the page's name on the roots' centre line, its way back when
-    // pushed, and Filters on the far gutter, reachable without opening the
-    // search. The search header carries the same Filters at the same spot
-    // ([SearchModeShared]), so the glyph holds still through the morph.
-    final header = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _EventsBar(
-          root: root,
-          child: HomeTopBarTitleRow(
-            // The dock's section has no way back; the dock holds Profile,
-            // so no avatar either.
-            leading: root
-                ? null
-                : const PageBackButton(key: ValueKey('events_back')),
-            title: const HomeTopBarTitle('Events'),
-            trailing: [
-              SearchModeShared(
-                id: SearchModeFilterButton,
-                child: SearchModeFilterButton.bare(
-                  key: e2eKey(E2eIds.eventsFilterButton),
-                  count: filterBadgeCount,
-                  onTap: openFilters,
-                ),
-              ),
-            ],
-          ),
-        ),
-        // As a root the page starts under the band, and the segments open
-        // it on the roots' one lead-in, where every root's first content
-        // starts.
-        SizedBox(
-          key: root ? const ValueKey(kEventsRootPageTopKey) : null,
-          height: root ? HomeTopBarMetrics.contentGap : 16.h,
-        ),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: _SegmentedSwitcher(
-            root: root,
-            selectedTourEvent: activeCategory,
-            visibleCategories: visibleCategories,
-            onSelectedChanged: (index) {
-              final newCategory = visibleCategories[index];
-              // The segment in view tapped again: its list to the top.
-              if (newCategory == activeCategory) {
-                final controller = scrollControllerFor(newCategory);
-                if (controller.hasClients) {
-                  controller.animateTo(
-                    0,
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                  );
-                }
-                return;
-              }
-              ref.read(selectedGroupCategoryProvider.notifier).state =
-                  newCategory;
-            },
-          ),
-        ),
-        SizedBox(height: 12.h),
+    final tabs = ForYouPageTabs(
+      dotScope: 'events.tab',
+      pageController: pageController,
+      selectedIndex: visibleCategories.indexOf(activeCategory),
+      labels: [
+        for (final category in visibleCategories) _mappedName[category]!,
       ],
+      onSelected: (index) {
+        final category = visibleCategories[index];
+        if (category == activeCategory) {
+          final controller = scrollControllerFor(category);
+          if (controller.hasClients) {
+            controller.animateTo(
+              0,
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+            );
+          }
+          return;
+        }
+        ref.read(selectedGroupCategoryProvider.notifier).state = category;
+      },
+      onHold: root
+          ? (index) => unawaited(
+              makeStartScreenDefault(
+                context,
+                ref,
+                section: BottomNavBarItem.tournaments,
+                page: eventsStartPage(visibleCategories[index]),
+              ),
+            )
+          : null,
+      holdHint: (index) => startScreenHint(
+        BottomNavBarItem.tournaments,
+        eventsStartPage(visibleCategories[index]),
+      ),
+    );
+    final header = MediaQuery.removeViewPadding(
+      context: context,
+      removeTop: true,
+      child: HomeTopBarFrame(
+        child: root
+            ? tabs
+            : Row(
+                children: [
+                  const PageBackButton(key: ValueKey('events_back')),
+                  Expanded(child: tabs),
+                ],
+              ),
+      ),
     );
 
-    // The search row on the bar's centre line, so the field lands where the
-    // title row stood and the shared Filters glyph holds its height.
+    // The search field lands on the same centre line as the tabs.
     final searchHeader = Padding(
       padding: EdgeInsets.only(top: _searchRowTop(context)),
       child: SearchModeHeader(
@@ -474,16 +459,11 @@ class GroupEventScreen extends HookConsumerWidget {
         rotatingHints: const ['player', 'tournament', 'FIDE country'],
         textFieldKey: e2eKey(E2eIds.eventsSearchField),
         closeKey: const ValueKey(kEventsSearchCloseKey),
-        trailing: [
-          SearchModeShared(
-            id: SearchModeFilterButton,
-            child: SearchModeFilterButton(
-              key: const ValueKey('events_search_filters'),
-              count: filterBadgeCount,
-              onTap: openFilters,
-            ),
-          ),
-        ],
+        fieldAction: SearchModeFilterButton(
+          key: e2eKey(E2eIds.eventsFilterButton),
+          count: filterBadgeCount,
+          onTap: openFilters,
+        ),
       ),
     );
 
@@ -619,6 +599,7 @@ class GroupEventScreen extends HookConsumerWidget {
                             )
                           : AllEventsTabWidget(
                               filteredEvents: finalEvents,
+                              topPadding: HomeTopBarMetrics.contentGap,
                               onSelect: (tourEventCardModel) => ref
                                   .read(groupEventScreenProvider.notifier)
                                   .onSelectTournament(
@@ -636,6 +617,7 @@ class GroupEventScreen extends HookConsumerWidget {
                   loading: () => SkeletonWidget(
                     child: AllEventsTabWidget(
                       onSelect: (_) {},
+                      topPadding: HomeTopBarMetrics.contentGap,
                       filteredEvents: List.generate(
                         10,
                         (index) => GroupEventCardModel(
@@ -745,9 +727,8 @@ class GroupEventScreen extends HookConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 // The status bar's inset stays put; the bar under it scrolls
-                // away with the list and back (X-style), the title row and
-                // the segments together. Searching, the search header takes
-                // their place.
+                // away with the list and back. The search header takes the
+                // tabs' place while searching.
                 SizedBox(height: MediaQuery.viewPaddingOf(context).top),
                 CollapsingChrome(
                   controller: chrome,
@@ -758,6 +739,7 @@ class GroupEventScreen extends HookConsumerWidget {
                 ),
                 Expanded(
                   child: _OwnChromeRegion(
+                    key: root ? const ValueKey(kEventsRootPageTopKey) : null,
                     controller: chrome,
                     owned: ownsChrome,
                     child: ListenableBuilder(
@@ -845,32 +827,12 @@ double _searchRowTop(BuildContext context) {
 /// The key of the line the dock's Events page starts on, under the bar.
 const String kEventsRootPageTopKey = 'events_root_page_top';
 
-/// The Events bar: the title row on the row every root shares. As the
-/// dock's section it is the root's band ([HomeTopBarFrame]: the row as tall
-/// as every root's, the gap under it), its status bar strip left outside the
-/// part that folds; pushed, the older form, the row as tall as its content.
-class _EventsBar extends StatelessWidget {
-  const _EventsBar({required this.root, required this.child});
-
-  final bool root;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!root) return HomeTopBarFrame(statusBar: false, child: child);
-    return MediaQuery.removeViewPadding(
-      context: context,
-      removeTop: true,
-      child: HomeTopBarFrame(child: child),
-    );
-  }
-}
-
 /// The lists' scroll region when the page folds its own bar. The dock's
 /// section needs none: the shell's region already holds the whole page,
 /// and a second one would move the bars twice for every scroll.
 class _OwnChromeRegion extends StatelessWidget {
   const _OwnChromeRegion({
+    super.key,
     required this.controller,
     required this.owned,
     required this.child,
@@ -883,77 +845,6 @@ class _OwnChromeRegion extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       owned ? ScrollChromeRegion(controller: controller, child: child) : child;
-}
-
-class _SegmentedSwitcher extends ConsumerWidget {
-  const _SegmentedSwitcher({
-    required this.root,
-    required this.selectedTourEvent,
-    required this.visibleCategories,
-    required this.onSelectedChanged,
-  });
-
-  /// The dock's section: holding a segment makes it the start screen.
-  final bool root;
-  final GroupEventCategory selectedTourEvent;
-  final List<GroupEventCategory> visibleCategories;
-  final ValueChanged<int> onSelectedChanged;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final options = [
-      for (final category in visibleCategories) _mappedName[category]!,
-    ];
-    final optionLabels = [
-      for (final label in options)
-        // Above the default size a label scales down rather than wrap
-        // into a second line the strip would clip.
-        if (context.textGrowth > 1)
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(label, maxLines: 1, softWrap: false),
-          )
-        else
-          Text(label),
-    ];
-
-    return SegmentedSwitcher(
-      dotScope: 'events.tab',
-      height: context.textExtent(40.h),
-      backgroundColor: context.colors.popup,
-      selectedBackgroundColor: context.colors.popup,
-      options: options,
-      optionLabels: optionLabels,
-      currentSelection: visibleCategories
-          .indexOf(selectedTourEvent)
-          .clamp(0, visibleCategories.length - 1),
-      onSelectionChanged: onSelectedChanged,
-      notifyOnReselect: true,
-      // As the dock's section a held segment makes it the start screen, as
-      // the Events tab's did before 38.18. Search is a transient segment
-      // and never a start page.
-      longPressFor: root
-          ? (index) {
-              final category = visibleCategories[index];
-              if (category == GroupEventCategory.search) return null;
-              return () => unawaited(
-                makeStartScreenDefault(
-                  context,
-                  ref,
-                  section: BottomNavBarItem.tournaments,
-                  page: eventsStartPage(category),
-                ),
-              );
-            }
-          : null,
-      longPressHint: root
-          ? (index) => startScreenHint(
-              BottomNavBarItem.tournaments,
-              eventsStartPage(visibleCategories[index]),
-            )
-          : null,
-    );
-  }
 }
 
 /// The key of the Events lists' Live first button.

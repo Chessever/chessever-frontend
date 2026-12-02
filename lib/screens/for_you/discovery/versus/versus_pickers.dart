@@ -12,6 +12,48 @@ import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+/// Warmed when Head to Head opens and shared by both player pickers.
+final versusPickerPlayersProvider =
+    FutureProvider.autoDispose<List<ChessPlayer>>(
+      (ref) =>
+          ref.watch(chessPlayerRepositoryProvider).getTopPlayers(limit: 40),
+    );
+
+// Recognizable FIDE players to pick on the first frame or when offline.
+// Their ratings come from the live list.
+const _starterPlayers = [
+  ChessPlayer(
+    fideid: 4100018,
+    name: 'Kasparov, Garry',
+    title: 'GM',
+    country: 'RUS',
+  ),
+  ChessPlayer(
+    fideid: 1503014,
+    name: 'Carlsen, Magnus',
+    title: 'GM',
+    country: 'NOR',
+  ),
+  ChessPlayer(
+    fideid: 2016192,
+    name: 'Nakamura, Hikaru',
+    title: 'GM',
+    country: 'USA',
+  ),
+  ChessPlayer(
+    fideid: 2020009,
+    name: 'Caruana, Fabiano',
+    title: 'GM',
+    country: 'USA',
+  ),
+  ChessPlayer(
+    fideid: 14205483,
+    name: 'Sindarov, Javokhir',
+    title: 'GM',
+    country: 'UZB',
+  ),
+];
+
 /// Asks for one side of a [kind] matchup: a player found by name, or a
 /// federation from the FIDE list. Null when the reader closes the sheet.
 /// [exclude] is the other side, which cannot be picked again.
@@ -57,12 +99,6 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
   bool get _isPlayers => widget.kind == VersusKind.players;
 
   @override
-  void initState() {
-    super.initState();
-    if (_isPlayers) _searchPlayers('');
-  }
-
-  @override
   void dispose() {
     _debounce?.cancel();
     _field.dispose();
@@ -75,27 +111,30 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
       setState(() => _query = query);
       return;
     }
+    if (query == _query) return;
     _debounce?.cancel();
-    _debounce = Timer(
-      const Duration(milliseconds: 300),
-      () => _searchPlayers(query),
-    );
-  }
-
-  Future<void> _searchPlayers(String query) async {
     final id = ++_searchId;
     setState(() {
       _query = query;
+      _players = null;
       _failed = false;
     });
+    if (query.isNotEmpty) {
+      _debounce = Timer(
+        const Duration(milliseconds: 300),
+        () => _searchPlayers(query, id),
+      );
+    }
+  }
+
+  Future<void> _searchPlayers(String query, int id) async {
     final repo = ref.read(chessPlayerRepositoryProvider);
     try {
-      var found = query.isEmpty
-          ? await repo.getTopPlayers(limit: 40)
-          : await repo.searchPlayersByNameWords(query: query, limit: 40);
+      var found = await repo.searchPlayersByNameWords(query: query, limit: 40);
       // A title or a federation typed alone ("GM", "NOR") finds nobody by
       // name words; the general search reads those too.
-      if (found.isEmpty && query.isNotEmpty) {
+      if (!mounted || id != _searchId) return;
+      if (found.isEmpty) {
         found = await repo.searchAllPlayers(query: query, limit: 40);
       }
       if (!mounted || id != _searchId) return;
@@ -181,7 +220,9 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
   }
 
   Widget _playerList() {
-    final players = _players;
+    final top = ref.watch(versusPickerPlayersProvider).valueOrNull;
+    final suggestions = top == null || top.isEmpty ? _starterPlayers : top;
+    final players = _query.isEmpty ? suggestions : _players;
     if (players == null) {
       return const Center(child: CircularProgressIndicator.adaptive());
     }

@@ -453,7 +453,7 @@ class ForYouPageTabs extends StatelessWidget {
     required this.selectedIndex,
     required this.labels,
     required this.onSelected,
-    required this.onHold,
+    this.onHold,
     this.holdHint,
     this.dotScope,
   });
@@ -462,7 +462,7 @@ class ForYouPageTabs extends StatelessWidget {
   final int selectedIndex;
   final List<String> labels;
   final ValueChanged<int> onSelected;
-  final ValueChanged<int> onHold;
+  final ValueChanged<int>? onHold;
 
   /// What assistive technology announces for holding tab `index`; null for
   /// Home's ("Make Home → Today the start screen").
@@ -593,12 +593,13 @@ class ForYouPageTabs extends StatelessWidget {
                           button: true,
                           selected: i == selectedIndex,
                           label: labels[i],
-                          onLongPressHint:
-                              holdHint?.call(i) ??
-                              startScreenHint(
-                                BottomNavBarItem.forYou,
-                                forYouStartPage(ForYouTab.values[i]),
-                              ),
+                          onLongPressHint: onHold == null
+                              ? null
+                              : holdHint?.call(i) ??
+                                    startScreenHint(
+                                      BottomNavBarItem.forYou,
+                                      forYouStartPage(ForYouTab.values[i]),
+                                    ),
                           excludeSemantics: true,
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
@@ -606,7 +607,9 @@ class ForYouPageTabs extends StatelessWidget {
                               HapticFeedbackService.selection();
                               onSelected(i);
                             },
-                            onLongPress: () => onHold(i),
+                            onLongPress: onHold == null
+                                ? null
+                                : () => onHold!(i),
                             child: _dot(
                               scope,
                               i,

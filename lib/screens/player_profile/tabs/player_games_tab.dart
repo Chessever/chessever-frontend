@@ -36,7 +36,6 @@ import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/game_filter.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
-import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show SearchModeFilterButton, SearchModeListEnd, SearchModeScope;
@@ -56,10 +55,8 @@ const Key playerGamesSkeletonKey = ValueKey<String>('player_games_skeleton');
 @visibleForTesting
 const Key playerGamesStaleRowsKey = ValueKey<String>('player_games_rows');
 
-/// Games tab showing all games of a player with comprehensive filters
-/// Opens the Games list's filter sheet for [playerKey]: the list toolbar's
-/// Filters and the search header's open the same one.
-Future<void> openPlayerGamesFilters(
+/// Opens the Games list's filter sheet for [playerKey].
+Future<void> _openPlayerGamesFilters(
   BuildContext context,
   WidgetRef ref,
   PlayerProfileKey playerKey,
@@ -91,12 +88,9 @@ GameFilter _storedFilter(GameFilter filter) {
   );
 }
 
-/// The Games list's controls in its search header, as every Games search
-/// header ends: the board view, then Filters (counted) on the gutter. While
-/// the search is open they stand here, and the list's toolbar keeps only
-/// its count line.
-class PlayerGamesSearchControls extends ConsumerWidget {
-  const PlayerGamesSearchControls({super.key, required this.playerKey});
+/// Filters for the active Games search field.
+class PlayerGamesSearchFilterButton extends ConsumerWidget {
+  const PlayerGamesSearchFilterButton({super.key, required this.playerKey});
 
   final PlayerProfileKey playerKey;
 
@@ -107,19 +101,10 @@ class PlayerGamesSearchControls extends ConsumerWidget {
         playerKey,
       ).select((state) => state.filterSheetCount),
     );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // The switcher gives the tap feedback.
-        BoardViewToggleButton(
-          onTap: () => ref.read(gamesListViewModeSwitcher).toggleViewMode(),
-        ),
-        SearchModeFilterButton(
-          key: const ValueKey('player_games_search_filters'),
-          count: count,
-          onTap: () => openPlayerGamesFilters(context, ref, playerKey),
-        ),
-      ],
+    return SearchModeFilterButton(
+      key: e2eKey(E2eIds.playerGamesFilterButton),
+      count: count,
+      onTap: () => _openPlayerGamesFilters(context, ref, playerKey),
     );
   }
 }
@@ -645,16 +630,6 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
       phone: 16.w,
       tablet: 24.w,
     );
-    // The search row left the list for the profile's own search page
-    // (Trello #1420). At the head of the list sits its toolbar (count, what
-    // narrows it, layout, filters), one height whatever it says, and the
-    // picking panel while games are being picked.
-    final headerHeight =
-        PlayerGamesListToolbar.heightOf(context) +
-        (isSelectionMode
-            ? PlayerGamesSelectionToolbar.heightOf(context) + 4.h
-            : 0);
-
     final eventsAsync = ref.watch(playerEventsKeyProvider(_playerKey));
 
     Widget content = RefreshIndicator(
@@ -682,29 +657,18 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
             parent: BouncingScrollPhysics(),
           ),
           slivers: [
-            // The list's toolbar heads the list and scrolls with it. It does
-            // not float back on its own: the profile's header above already
-            // comes back with the reader's direction, and a second, snapping
-            // header followed the gesture's start instead and disagreed with
-            // it on every short peek.
-            SliverAppBar(
-              primary: false,
-              pinned: false,
-              elevation: 0,
-              backgroundColor: Colors.transparent,
-              automaticallyImplyLeading: false,
-              toolbarHeight: headerHeight,
-              flexibleSpace: FlexibleSpaceBar(
-                background: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: _buildStickyHeader(
-                    state,
+            if (isSelectionMode)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
                     horizontalPadding,
-                    isSelectionMode,
+                    0,
+                    horizontalPadding,
+                    4.h,
                   ),
+                  child: _buildSelectionToolbar(state),
                 ),
               ),
-            ),
 
             // Content. While a typed query is asked and not answered, the
             // rows it will replace step back (still there, still in reach):
@@ -757,41 +721,10 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
     );
   }
 
-  Widget _buildStickyHeader(
-    PlayerProfileGamesState state,
-    double horizontalPadding,
-    bool isSelectionMode,
-  ) {
+  Widget _buildSelectionToolbar(PlayerProfileGamesState state) {
     final selectedVisibleCount = state.filteredGames
         .where((g) => _selectedGameIds.contains(g.gameId))
         .length;
-
-    return Container(
-      color: context.colors.background,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (isSelectionMode)
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                horizontalPadding,
-                0,
-                horizontalPadding,
-                4.h,
-              ),
-              child: _buildSelectionToolbar(state, selectedVisibleCount),
-            ),
-          _buildListToolbar(state, horizontalPadding),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSelectionToolbar(
-    PlayerProfileGamesState state,
-    int selectedVisibleCount,
-  ) {
     return PlayerGamesSelectionToolbar(
       selectedCount: selectedVisibleCount,
       subtitle: _isLoadingAllPagesForSelection
@@ -819,55 +752,6 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
       },
     );
   }
-
-  Widget _buildListToolbar(PlayerProfileGamesState state, double inset) {
-    final total = state.totalCount;
-    // TWIC counts on the server, except for the in-play filter, which the
-    // app applies to what is loaded.
-    final serverCounted =
-        widget.dataSource != PlayerProfileDataSource.twic ||
-        state.filter.live == GameLiveFilter.all;
-    final int? count;
-    var morePending = false;
-    final empty = state.allGames.isEmpty;
-    if (empty && state.error != null) {
-      // The error state under it says what happened.
-      count = null;
-    } else if (empty && state.isLoading) {
-      // Before the first answer there is nothing to count. After a search
-      // that found nothing, its count (TWIC keeps it through the next load)
-      // stays until the next answer lands, so the line never goes blank.
-      count = serverCounted ? total : null;
-    } else if (total != null && serverCounted) {
-      count = total;
-    } else {
-      count = state.filteredGames.length;
-      morePending = state.hasMorePages;
-    }
-    return PlayerGamesListToolbar(
-      inset: inset,
-      // The search header carries the board view and Filters while open.
-      controlsInSearchHeader: true,
-      gameCount: count,
-      morePending: morePending,
-      filterCount: state.filterSheetCount,
-      filterButtonKey: e2eKey(E2eIds.playerGamesFilterButton),
-      onClearFilters: () {
-        HapticFeedback.lightImpact();
-        // Only what the filter sheet set: an open search keeps its words.
-        ref
-            .read(playerProfileGamesKeyProvider(_playerKey).notifier)
-            .clearFilter(keepSearchQuery: true);
-      },
-      onOpenFilters: _openFilters,
-      // The switcher gives the tap feedback.
-      onToggleLayout: () =>
-          ref.read(gamesListViewModeSwitcher).toggleViewMode(),
-    );
-  }
-
-  Future<void> _openFilters() =>
-      openPlayerGamesFilters(context, ref, _playerKey);
 
   Widget _buildContentSliver(
     PlayerProfileGamesState state,

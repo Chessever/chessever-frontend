@@ -18,6 +18,7 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
     this.isLoadingMore = false,
     this.paged = false,
     this.scrollController,
+    this.topPadding = 0,
     this.clearsFloatingButtons = false,
     this.regularButtonsAbove = 0,
   });
@@ -35,6 +36,7 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
   /// under it.
   static double get pageSlot => 36 + 8.sp;
   final ScrollController? scrollController;
+  final double topPadding;
 
   /// The list floats under the page's buttons (the Events lists' Live
   /// first): its end stays clear of their reach ([InkFabStack.reach]), so
@@ -153,6 +155,7 @@ class _AllEventsTabWidgetState extends ConsumerState<AllEventsTabWidget> {
       slivers: [
         SliverPadding(
           padding: EdgeInsets.only(
+            top: widget.topPadding,
             left: horizontalPadding,
             right: horizontalPadding,
             // With the page slot below, it carries the list's end.

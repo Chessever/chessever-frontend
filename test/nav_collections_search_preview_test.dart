@@ -42,7 +42,6 @@ import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show PageBackButton;
-import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/search/enhanced_group_broadcast_local_storage.dart';
 import 'package:chessever2/widgets/search/recent_searches_provider.dart';
 import 'package:dio/dio.dart';
@@ -496,8 +495,7 @@ void main() {
       );
       final dock = tester.widget<HomeNavDock>(find.byType(HomeNavDock));
       final chrome = dock.chrome! as ScrollChromeController;
-      // The bar's Filters glyph stands for the bar.
-      final field = find.byKey(e2eKey(E2eIds.eventsFilterButton));
+      final field = find.byType(ForYouPageTabs);
       final shown = tester.getRect(field);
       expect(chrome.value, 1);
 
@@ -548,15 +546,13 @@ void main() {
           body: GroupEventScreen(root: true, pageBuilder: _eventsPage),
         ),
       );
-      final segments = tester.widget<SegmentedSwitcher>(
-        find.byType(SegmentedSwitcher),
-      );
-      expect(segments.options, ['Past', 'Current', 'Upcoming']);
-      for (var i = 0; i < segments.options.length; i++) {
-        expect(segments.longPressFor!(i), isNotNull);
+      final tabs = tester.widget<ForYouPageTabs>(find.byType(ForYouPageTabs));
+      expect(tabs.labels, ['Past', 'Current', 'Upcoming']);
+      expect(tabs.onHold, isNotNull);
+      for (var i = 0; i < tabs.labels.length; i++) {
         expect(
-          segments.longPressHint!(i),
-          'Make Events → ${segments.options[i]} the start screen',
+          tabs.holdHint!(i),
+          'Make Events → ${tabs.labels[i]} the start screen',
         );
       }
     });
