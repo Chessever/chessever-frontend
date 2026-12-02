@@ -302,6 +302,9 @@ class _PublishedCollectionGamesViewState
     if (index < 0 || index >= _games.length) return;
     HapticFeedbackService.cardTap();
     final games = [for (final game in _games) game.game];
+    final copyLevels = collectionGameCopyLevels([
+      for (final game in _games) game.card,
+    ]);
     if (!await ensurePastGameAccess(
           context,
           game: games[index],
@@ -326,6 +329,8 @@ class _PublishedCollectionGamesViewState
           viewSource: ChessboardView.tour,
           showGamebaseButton: false,
           disableGamebaseOverlayByDefault: true,
+          // Each game's copy level from its card (contract section 10).
+          gameCopyLevels: copyLevels,
         ),
       ),
     );

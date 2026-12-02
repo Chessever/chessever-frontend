@@ -156,6 +156,8 @@ Future<bool> ensureStoryCollectionAccess(
 /// reader (Collection.canCopy, Collection.canSave), given only for a
 /// collection's games. Left null (a PGN or broadcast story), the board keeps
 /// the PGN in and has no save button, as before, and keeps its likes.
+/// `copyLevels` is each collection game's copy level by game id (contract
+/// section 10); null keeps every game at full.
 /// Tests hand in their own.
 typedef StoryBoardOpener =
     Future<void> Function(
@@ -166,6 +168,7 @@ typedef StoryBoardOpener =
       required Map<String, int> moves,
       bool? allowCopy,
       bool? allowSave,
+      Map<String, CollectionCopyLevel>? copyLevels,
     });
 
 final storyBoardOpenerProvider = Provider<StoryBoardOpener>(
@@ -180,6 +183,7 @@ Future<void> _openStoryBoard(
   required Map<String, int> moves,
   bool? allowCopy,
   bool? allowSave,
+  Map<String, CollectionCopyLevel>? copyLevels,
 }) async {
   ref.read(chessboardViewFromProviderNew.notifier).state = ChessboardView.tour;
   await Navigator.of(context).push(
@@ -193,6 +197,7 @@ Future<void> _openStoryBoard(
         allowGameExport: false,
         allowGameCopy: allowCopy,
         allowGameSave: allowSave,
+        gameCopyLevels: copyLevels,
         initialMoveIndexByGameId: moves,
       ),
     ),
@@ -250,6 +255,7 @@ Future<void> openStoryGame(
       context.mounted && ref.read(currentUserProvider)?.id == owner;
   try {
     Collection? resolved;
+    Map<String, CollectionCopyLevel>? copyLevels;
     final games = await resolvePlayableCollectionGames(
       repository: ref.read(collectionsRepositoryProvider),
       slug:
@@ -258,6 +264,7 @@ Future<void> openStoryGame(
           collection.slug,
       visibleIds: [for (final game in previews) game.gameId],
       onResolved: (detail) => resolved = detail,
+      onCopyLevels: (levels) => copyLevels = levels,
       requestAccess: (detail) =>
           ref.read(storyPremiumChooserProvider)(context, detail),
       stillCurrent: current,
@@ -293,6 +300,7 @@ Future<void> openStoryGame(
       // does not say.
       allowCopy: verdict?.canCopy ?? false,
       allowSave: verdict?.canSave ?? false,
+      copyLevels: copyLevels,
     );
   } catch (error) {
     if (!context.mounted || !current()) return;

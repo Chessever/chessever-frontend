@@ -127,6 +127,9 @@ import 'package:chessever2/providers/pip_mode_provider.dart';
 // import 'package:chessever2/providers/keyboard_total_height_provider.dart'; // UNUSED: Removed with old dialog
 import 'package:chessever2/utils/figurine_notation.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart';
+import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart';
+import 'package:chessever2/repository/gamebase/collections/collections_models.dart'
+    show CollectionCopyLevel;
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/screens/chessboard/utils/board_workspace_layout.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -310,9 +313,22 @@ class _BoardShareBoundaryScopeState extends State<_BoardShareBoundaryScope> {
 /// that like it: the board's double tap, its like nudge and the Like under
 /// the notation. With no scope a board likes as it always did.
 class _BoardLikeScope extends InheritedWidget {
-  const _BoardLikeScope({required this.allowLike, required super.child});
+  const _BoardLikeScope({
+    required this.allowLike,
+    this.movesOnly = false,
+    required super.child,
+  });
 
   final bool allowLike;
+
+  /// The game's copy level is `moves`: a like saves its moves-only PGN
+  /// ([movesOnlyPgn]).
+  final bool movesOnly;
+
+  /// For a tap: whether a like saves the moves-only PGN.
+  static bool readMovesOnly(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_BoardLikeScope>()?.movesOnly ??
+      false;
 
   /// For a build: rebuilds when the answer changes.
   static bool watch(BuildContext context) =>
@@ -328,7 +344,7 @@ class _BoardLikeScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_BoardLikeScope oldWidget) =>
-      oldWidget.allowLike != allowLike;
+      oldWidget.allowLike != allowLike || oldWidget.movesOnly != movesOnly;
 }
 
 /// Shares one pinch size across the game pages in this board route. Keeping
@@ -1281,6 +1297,36 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// board that only turns that off (a broadcast story) keeps its likes.
   final bool allowGameLike;
 
+  /// Per game id, what a copy of that game holds (contract section 10): a
+  /// collection's board passes each game's level, and every swipe reads
+  /// the visible game's own. A game with no entry, and every game of a
+  /// board given no map, is [CollectionCopyLevel.full]: today's behaviour.
+  final Map<String, CollectionCopyLevel>? gameCopyLevels;
+
+  /// The copy level of the game [gameId] ([gameCopyLevels]).
+  CollectionCopyLevel copyLevelFor(String gameId) =>
+      gameCopyLevels?[gameId] ?? CollectionCopyLevel.full;
+
+  /// Copy PGN for [gameId]: [allowGameCopy], and the game's level is not
+  /// [CollectionCopyLevel.none].
+  bool allowCopyFor(String gameId) =>
+      allowGameCopy && copyLevelFor(gameId) != CollectionCopyLevel.none;
+
+  /// Save to Library for [gameId]: [allowGameSave], and the game's level is
+  /// not [CollectionCopyLevel.none].
+  bool allowSaveFor(String gameId) =>
+      allowGameSave && copyLevelFor(gameId) != CollectionCopyLevel.none;
+
+  /// A like of [gameId]: [allowGameLike], and the game's level is not
+  /// [CollectionCopyLevel.none].
+  bool allowLikeFor(String gameId) =>
+      allowGameLike && copyLevelFor(gameId) != CollectionCopyLevel.none;
+
+  /// Whether what leaves the board for [gameId] is its moves-only PGN
+  /// ([movesOnlyPgn]). The board itself still shows the full analysis.
+  bool movesOnlyExportFor(String gameId) =>
+      copyLevelFor(gameId) == CollectionCopyLevel.moves;
+
   /// Reports a user-selected PageView game to the deferred navigation host.
   /// If background event expansion omits that game, the host keeps the
   /// immediate list instead of replacing it and jumping the visible page.
@@ -1315,6 +1361,7 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
     this.allowGameExport = true,
     bool? allowGameCopy,
     bool? allowGameSave,
+    this.gameCopyLevels,
     super.key,
   }) : allowGameCopy = allowGameCopy ?? allowGameExport,
        allowGameSave = allowGameSave ?? allowGameExport,
@@ -2254,6 +2301,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     required ChessBoardStateNew state,
   }) {
     if (!widget.showSaveAnalysisOnLoad ||
+        !widget.allowSaveFor(state.game.gameId) ||
         _didScheduleSaveAnalysisOnLoad ||
         pageIndex != _currentPageIndex ||
         state.isLoadingMoves ||
@@ -2278,6 +2326,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
         context: context,
         state: latestState,
         params: params,
+        movesOnly: widget.movesOnlyExportFor(latestState.game.gameId),
       );
     });
   }
@@ -4101,12 +4150,24 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                                                   showGamebaseButton:
                                                       widget.showGamebaseButton,
                                                   showClock: widget.showClock,
-                                                  allowGameCopy:
-                                                      widget.allowGameCopy,
-                                                  allowGameSave:
-                                                      widget.allowGameSave,
-                                                  allowGameLike:
-                                                      widget.allowGameLike,
+                                                  // Each page reads its own
+                                                  // game's copy level.
+                                                  allowGameCopy: widget
+                                                      .allowCopyFor(
+                                                        game.gameId,
+                                                      ),
+                                                  allowGameSave: widget
+                                                      .allowSaveFor(
+                                                        game.gameId,
+                                                      ),
+                                                  allowGameLike: widget
+                                                      .allowLikeFor(
+                                                        game.gameId,
+                                                      ),
+                                                  movesOnlyExport: widget
+                                                      .movesOnlyExportFor(
+                                                        game.gameId,
+                                                      ),
                                                   savedAnalysisData:
                                                       _getSavedAnalysisDataForIndex(
                                                         index,
@@ -4831,7 +4892,8 @@ bool _sameAppBar(_AppBar a, _AppBar b) =>
     a.isActivePage == b.isActivePage &&
     a.allowGameCopy == b.allowGameCopy &&
     a.allowGameSave == b.allowGameSave &&
-    a.allowGameLike == b.allowGameLike;
+    a.allowGameLike == b.allowGameLike &&
+    a.movesOnlyExport == b.movesOnlyExport;
 
 /// Exactly the board state fields [_MovesDisplay] reads. The notation reads
 /// none of the engine's, and rebuilding it on an engine line re-ran its
@@ -4874,6 +4936,7 @@ class _GamePage extends ConsumerWidget {
   final bool allowGameCopy;
   final bool allowGameSave;
   final bool allowGameLike;
+  final bool movesOnlyExport;
 
   const _GamePage({
     required this.game,
@@ -4892,6 +4955,7 @@ class _GamePage extends ConsumerWidget {
     this.allowGameCopy = true,
     this.allowGameSave = true,
     this.allowGameLike = true,
+    this.movesOnlyExport = false,
   });
 
   @override
@@ -4937,6 +5001,7 @@ class _GamePage extends ConsumerWidget {
           allowGameCopy: allowGameCopy,
           allowGameSave: allowGameSave,
           allowGameLike: allowGameLike,
+          movesOnlyExport: movesOnlyExport,
         ),
       ),
       bottomNavigationBar: _BottomNavBar(
@@ -4963,6 +5028,7 @@ class _GamePage extends ConsumerWidget {
       child: _BoardShareBoundaryScope(
         child: _BoardLikeScope(
           allowLike: allowGameLike,
+          movesOnly: movesOnlyExport,
           child: MediaQuery.removeViewInsets(
             context: context,
             removeBottom: true,
@@ -5261,6 +5327,10 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
   /// offers no Like when off.
   final bool allowGameLike;
 
+  /// [ChessBoardScreenNew.movesOnlyExportFor] this page's game: Copy PGN,
+  /// share, Watch and Save to Library carry its moves-only PGN.
+  final bool movesOnlyExport;
+
   const _AppBar({
     required this.game,
     required this.games,
@@ -5273,6 +5343,7 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
     this.allowGameCopy = true,
     this.allowGameSave = true,
     this.allowGameLike = true,
+    this.movesOnlyExport = false,
   });
 
   @override
@@ -5571,6 +5642,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
       context: context,
       state: boardState.value!,
       params: params,
+      movesOnly: widget.movesOnlyExport,
     );
   }
 
@@ -5640,7 +5712,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
             userMoveNags: state?.moveNags ?? const <String, List<int>>{},
           );
 
-    final pgn = await resolveGameSharePgn(
+    final sharePgn = await resolveGameSharePgn(
       game: widget.game,
       analysisGame: exportAnalysisGame,
       savedAnalysisData: widget.savedAnalysisData,
@@ -5653,6 +5725,9 @@ class _AppBarState extends ConsumerState<_AppBar> {
       },
       fetchGamebasePgn: _fetchGamebaseSharePgn,
     );
+    // Copy level `moves` (contract section 10): Copy PGN, share and Watch
+    // carry the headers and the main line only.
+    final pgn = widget.movesOnlyExport ? movesOnlyPgn(sharePgn) : sharePgn;
 
     final snapshot = buildGameShareSnapshot(
       game: widget.game,
@@ -5735,9 +5810,13 @@ class _AppBarState extends ConsumerState<_AppBar> {
       final extendable =
           game.source == GameSource.boardEditor ||
           game.roundId == 'board_editor';
+      final watched = extendable
+          ? feedRecordedPgn(game.pgn, resolved.pgn)
+          : resolved.pgn;
       final lead = feedWatchItem(
         game,
-        extendable ? feedRecordedPgn(game.pgn, resolved.pgn) : resolved.pgn,
+        // The recorded PGN may be the full one: strip it again.
+        widget.movesOnlyExport ? movesOnlyPgn(watched) : watched,
         likeable: likeable,
         exportable: exportable,
         hideEvaluation: hideEvaluation,
@@ -10573,9 +10652,13 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       );
     }
 
+    // At copy level `moves`, the liked copy is the moves-only PGN.
+    final likedCopy = _BoardLikeScope.readMovesOnly(context)
+        ? movesOnlyGameModel(game)
+        : game;
     final toggleFuture = ref
         .read(likedGamesProvider.notifier)
-        .toggle(game)
+        .toggle(likedCopy)
         .then<void>(
           (nowLiked) {
             // The notifier answers with the state it left; the same as

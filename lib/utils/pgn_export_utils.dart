@@ -1,4 +1,5 @@
 import 'package:chessever2/utils/pgn_time_control.dart';
+import 'package:dartchess/dartchess.dart';
 
 const pgnHeaderOrder = <String>[
   'Event',
@@ -105,10 +106,9 @@ String canonicalizePgnForExport(String rawPgn) {
 
   if (!sawHeader && normalized.trim().isEmpty) return '';
 
-  final movetext =
-      movetextStart < lines.length
-          ? lines.sublist(movetextStart).join('\n').trim()
-          : '';
+  final movetext = movetextStart < lines.length
+      ? lines.sublist(movetextStart).join('\n').trim()
+      : '';
   final output = StringBuffer();
   for (final entry in canonicalPgnHeaders(headers).entries) {
     output.writeln('[${entry.key} "${entry.value}"]');
@@ -118,4 +118,53 @@ String canonicalizePgnForExport(String rawPgn) {
     output.write(movetext);
   }
   return output.toString().trimRight();
+}
+
+/// Headers that carry ChessEver's own analysis of a game (its Game Report
+/// and the move classes it gave), not facts about the game. A moves-only
+/// copy leaves them out with the rest of the analysis.
+const _analysisHeaderKeys = <String>{
+  'chesseverreport',
+  'chesseverclassification',
+};
+
+/// Whether the PGN header [key] carries ChessEver's analysis of the game
+/// ([_analysisHeaderKeys]), which a moves-only copy leaves out.
+bool isPgnAnalysisHeader(String key) =>
+    _analysisHeaderKeys.contains(key.trim().toLowerCase());
+
+final RegExp _sanAnnotationSuffix = RegExp(r'[!?]+$');
+
+/// [pgn] with its headers and main line only (contract section 10, copy
+/// level `moves`): no comments (`[%clk]`, `[%eval]` and other command
+/// comments included), no variations, no NAGs (`$1` or `!?` alike). The
+/// result is kept, in the Result header and at the end of the movetext; a
+/// set-up position keeps its FEN header. ChessEver's report headers
+/// ([_analysisHeaderKeys]) go too: they are analysis written as a header.
+///
+/// Every path that takes a collection game at level `moves` off the board
+/// (Copy PGN, share, export, save to Library, like) runs it through this.
+String movesOnlyPgn(String pgn) {
+  if (pgn.trim().isEmpty) return pgn;
+  final game = PgnGame.parsePgn(pgn, initHeaders: PgnGame.emptyHeaders);
+  final headers = <String, String>{
+    for (final entry in game.headers.entries)
+      if (!isPgnAnalysisHeader(entry.key)) entry.key: entry.value,
+  };
+  final result = headers['Result']?.trim();
+  if (result == '½-½') headers['Result'] = '1/2-1/2';
+  final root = PgnNode<PgnNodeData>();
+  PgnNode<PgnNodeData> tail = root;
+  for (final move in game.moves.mainline()) {
+    final san = move.san.replaceAll(_sanAnnotationSuffix, '');
+    if (san.isEmpty) continue;
+    final next = PgnChildNode<PgnNodeData>(PgnNodeData(san: san));
+    tail.children.add(next);
+    tail = next;
+  }
+  return PgnGame<PgnNodeData>(
+    headers: headers,
+    moves: root,
+    comments: const [],
+  ).makePgn().trimRight();
 }
