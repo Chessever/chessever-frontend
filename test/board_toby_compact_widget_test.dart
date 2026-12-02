@@ -772,6 +772,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('45%'), findsOneWidget);
+      final stockfishBadge = find.descendant(
+        of: stockfish,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Container && widget.child is Text,
+        ),
+      ).first;
+      final firstPrediction = tester.widget<TobyPredictsLine>(toby).tokens.first;
+      final tobyMove = find.descendant(
+        of: toby,
+        matching: find.text(firstPrediction.move),
+      );
+      expect(
+        tester.getTopLeft(tobyMove).dx,
+        closeTo(tester.getTopLeft(stockfishBadge).dx, 0.01),
+      );
       expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsOneWidget);
       expect(
         find.byKey(const ValueKey('toby-position-outcomes')),

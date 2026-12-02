@@ -14358,9 +14358,13 @@ class _PrincipalVariationListState
       hideTobyLines: !tobySelected,
     );
     if (!widget.showBothLines) return body;
-    Widget toby() => Consumer(
-      builder: (context, ref, _) =>
-          _buildStackedToby(context, ref, engineSettings),
+    Widget toby({double? moveLeftInset}) => Consumer(
+      builder: (context, ref, _) => _buildStackedToby(
+        context,
+        ref,
+        engineSettings,
+        moveLeftInset: moveLeftInset,
+      ),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -14370,7 +14374,14 @@ class _PrincipalVariationListState
         if (constraints.maxWidth >= _bothSideBySideMinWidth) {
           return _BothEnginesSplit(toby: toby(), stockfish: body);
         }
-        return _stackedBoth(body, toby());
+        final stockfishIsList =
+            (engineSettings?.engineLinesView ?? EngineLinesView.list) ==
+            EngineLinesView.list;
+        // Toby's 12.sp outer inset plus 14.sp matches the Stockfish badges.
+        return _stackedBoth(
+          body,
+          toby(moveLeftInset: stockfishIsList ? 14.sp : null),
+        );
       },
     );
   }
@@ -14394,7 +14405,12 @@ class _PrincipalVariationListState
     );
   }
 
-  Widget _buildStackedToby(BuildContext context, WidgetRef ref, EngineSettings? settings) {
+  Widget _buildStackedToby(
+    BuildContext context,
+    WidgetRef ref,
+    EngineSettings? settings, {
+    double? moveLeftInset,
+  }) {
     final state = widget.state;
     final position = state.analysisState.position;
     final count = settings?.tobyLineCount ?? 3;
@@ -14426,6 +14442,7 @@ class _PrincipalVariationListState
       child: TobyPredictsLine(
         key: const ValueKey('board-stacked-toby-lines'),
         compactEngineStrip: true,
+        moveLeftInset: moveLeftInset,
         engineRowCount: count,
         tokens: [for (final token in candidates) token.withQuality(grades[token.uci])],
         waiting: result?.status == TobyStatus.thinking || result?.status == TobyStatus.network,

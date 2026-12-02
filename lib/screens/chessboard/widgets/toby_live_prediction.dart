@@ -408,6 +408,7 @@ class TobyPredictsLine extends StatelessWidget {
     this.onMoveLongPress,
     this.playOnMoveTap = false,
     this.compactEngineStrip = false,
+    this.moveLeftInset,
     this.engineRowCount,
     this.onSettingsTap,
   });
@@ -431,6 +432,7 @@ class TobyPredictsLine extends StatelessWidget {
   final ValueChanged<TobyPredictionToken>? onMoveLongPress;
   final bool playOnMoveTap;
   final bool compactEngineStrip;
+  final double? moveLeftInset;
   final int? engineRowCount;
   final VoidCallback? onSettingsTap;
 
@@ -454,6 +456,7 @@ class TobyPredictsLine extends StatelessWidget {
         final moveWidth = math.min(compactEngineStrip ? 136.0 : 104.sp,
           constraints.maxWidth * (compactEngineStrip ? .43 : .33));
         final chanceWidth = math.min(68.sp, constraints.maxWidth * .25);
+        final leftInset = moveLeftInset ?? 6.0;
         const chanceInset = 0.0;
         final rowHeight = compactEngineStrip ? engineRowHeight(context) : _rowHeight(context);
 
@@ -490,7 +493,7 @@ class TobyPredictsLine extends StatelessWidget {
                       message: tobyChanceExplanation(wdl?.percentages),
                       label: 'About Toby. $kTobyAttribution',
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 6),
+                        padding: EdgeInsets.only(left: leftInset),
                         child: cellText('Toby', value.copyWith(fontSize: 14.sp)),
                       ),
                     ),
@@ -566,12 +569,15 @@ class TobyPredictsLine extends StatelessWidget {
                                           CrossAxisAlignment.stretch,
                                       children: [
                                         Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 6,
+                                          padding: EdgeInsets.only(
+                                            left: leftInset,
                                             right: 7,
                                           ),
                                           child: SizedBox(
-                                            width: math.max(0, moveWidth - 13),
+                                            width: math.max(
+                                              0,
+                                              moveWidth - leftInset - 7,
+                                            ),
                                             child: Align(
                                               alignment: Alignment.centerLeft,
                                               child: FittedBox(
@@ -642,7 +648,7 @@ class TobyPredictsLine extends StatelessWidget {
                       )
                     : i == 0
                     ? Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        padding: EdgeInsets.only(left: leftInset, right: 6),
                         child: Row(
                           children: [
                             Expanded(
