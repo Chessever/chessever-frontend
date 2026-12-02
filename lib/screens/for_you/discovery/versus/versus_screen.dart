@@ -28,8 +28,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
-/// Head to Head (Versus in code): the score of two players, or of two countries, over
-/// every broadcast game between them, with those games under it. Laid out
+/// Head to Head (Versus in code): the score of two players, or of two countries, with
+/// the games behind that score listed below it. Laid out
 /// as the other Discovery destinations: one tab per kind of
 /// matchup, each a picker over its score and its games.
 class VersusScreen extends ConsumerStatefulWidget {
@@ -215,7 +215,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
           slivers.add(
             SliverToBoxAdapter(
               child: DiscoveryNotice(
-                text: 'No broadcast games match.',
+                text: 'No games match.',
                 actionLabel: 'Clear search and filters',
                 onAction: _clearNarrowing,
               ),
@@ -227,7 +227,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
               SliverToBoxAdapter(
                 child: DiscoveryNotice(
                   text: players
-                      ? 'These players have no broadcast games against each other yet.'
+                      ? 'No games found between these players.'
                       : 'No broadcast games between these countries yet.',
                 ),
               ),
@@ -305,7 +305,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
 
 /// Wide cards show the event. The two-column grid starts at the players.
 Widget _gameEvent(GamesTourModel game) {
-  final event = discoveryShortEventName(game.sectionName);
+  final event = discoveryShortEventName(game.sectionName ?? game.tourSlug);
   return DiscoveryCardMeta(
     timeControlAsset: TimeControlGlyph.assetForLabel(game.timeControl),
     parts: [if (event != null) DiscoveryMetaPart.text(event)],

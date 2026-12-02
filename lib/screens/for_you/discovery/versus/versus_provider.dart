@@ -5,7 +5,6 @@ import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
-import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Side A and side B of each Versus tab, kept while Head to Head is open
@@ -25,73 +24,47 @@ final versusSideProvider = StateProvider.autoDispose
           : null;
     });
 
-/// Where a Versus score comes from.
-enum VersusSource {
-  /// The game archive (gamebase: TWIC since 1994 plus every broadcast):
-  /// two players' whole history.
-  archive,
-
-  /// ChessEver's broadcasts (since 2022): two countries, or two players the
-  /// archive does not know.
-  broadcast,
-}
-
-/// What one Versus matchup holds: its broadcast games, newest first, and
-/// its score.
+/// A matchup's cards and score always come from the same source.
 class VersusResult {
-  const VersusResult({
-    required this.games,
-    required this.score,
-    required this.capped,
-    this.source = VersusSource.broadcast,
-    this.archive,
-  });
+  VersusResult.broadcast(VersusPair pair, List<GamesTourModel> broadcasts)
+    : games = List.unmodifiable(broadcasts),
+      score = VersusScore.of(pair, broadcasts),
+      _archive = null;
 
-  /// The broadcast games, the ones with a board to open.
+  VersusResult.archive(List<VersusArchiveGame> archive)
+    : games = List.unmodifiable(archive.map((game) => game.card)),
+      score = versusScoreOfArchive(archive),
+      _archive = archive;
+
   final List<GamesTourModel> games;
   final VersusScore score;
-  final VersusSource source;
+  final List<VersusArchiveGame>? _archive;
 
-  /// The archive's games, when [source] is the archive.
-  final List<VersusArchiveGame>? archive;
-
-  /// The score and games [narrowing] leaves: the search and filters narrow
-  /// both alike.
   ({VersusScore score, List<GamesTourModel> games}) narrowed(
     VersusPair pair,
     VersusNarrowing narrowing,
   ) {
     if (narrowing.isNone) return (score: score, games: games);
-    final shown = [
-      for (final game in games)
-        if (narrowing.broadcast(pair, game)) game,
-    ];
-    final archive = this.archive;
-    return (
-      score: archive == null
-          ? VersusScore.of(pair, shown)
-          : versusScoreOfArchive(archive.where(narrowing.archive)),
-      games: shown,
-    );
+    final archive = _archive;
+    if (archive != null) {
+      final matches = archive.where(narrowing.archive).toList();
+      return (
+        score: versusScoreOfArchive(matches),
+        games: [for (final match in matches) match.card],
+      );
+    }
+    final shown = games
+        .where((game) => narrowing.broadcast(pair, game))
+        .toList();
+    return (score: VersusScore.of(pair, shown), games: shown);
   }
-
-  /// Whether more games exist than were read ([versusGameCap]): the score
-  /// then covers the newest [games] only.
-  final bool capped;
 }
 
-/// How many games a matchup reads at most. Two players rarely meet more
-/// than a few dozen times on broadcast; two federations can meet thousands
-/// of times, so their score is over the newest games.
-@visibleForTesting
-int versusGameCap(VersusKind kind) => kind == VersusKind.players ? 1000 : 3000;
-
 const _pageSize = 500;
+const _countryGameCap = 3000;
 
-/// Two players' score over every game the archive holds between them, or
-/// null when the archive does not know one of them (or does not answer):
-/// the score then falls back to the broadcasts.
-Future<List<VersusArchiveGame>?> _archiveGames(Ref ref, VersusPair pair) async {
+/// Finished archive games in both colour orders for this exact player pair.
+Future<VersusResult> _archiveGames(Ref ref, VersusPair pair) async {
   final repo = ref.read(gamebaseRepositoryProvider);
   Future<String?> resolve(int fideId) async {
     final players = await repo.getPlayers(fideId: '$fideId', pageSize: 100);
@@ -103,102 +76,87 @@ Future<List<VersusArchiveGame>?> _archiveGames(Ref ref, VersusPair pair) async {
     return null;
   }
 
-  try {
-    final ids = await Future.wait([
-      resolve(pair.a.fideId!),
-      resolve(pair.b.fideId!),
-    ]);
-    final a = ids[0];
-    final b = ids[1];
-    if (a == null || b == null) return null;
-    final rows = <Map<String, dynamic>>[];
-    for (var page = 0; page < _archiveMaxPages; page++) {
-      final response = await repo.getPlayerGames(
-        playerId: a,
-        opponentId: b,
-        pageNumber: page,
-        pageSize: _archivePageSize,
-      );
-      final data = response['data'];
-      if (data is! List || data.isEmpty) break;
-      rows.addAll(data.whereType<Map>().map(Map<String, dynamic>.from));
-      final metadata = response['metadata'];
-      if (metadata is! Map || metadata['hasMore'] != true) break;
+  final ids = await Future.wait([
+    resolve(pair.a.fideId!),
+    resolve(pair.b.fideId!),
+  ]);
+  final a = ids[0];
+  final b = ids[1];
+  if (a == null || b == null) return VersusResult.archive(const []);
+
+  final games = <VersusArchiveGame>[];
+  final seen = <String>{};
+  for (var page = 0; ; page++) {
+    final response = await repo.getPlayerGames(
+      playerId: a,
+      opponentId: b,
+      pageNumber: page,
+      pageSize: _pageSize,
+    );
+    final rows = response['data'] as List;
+    for (final row in rows.whereType<Map<String, dynamic>>()) {
+      final game = VersusArchiveGame.fromRow(row);
+      if (game != null && seen.add(game.id)) games.add(game);
     }
-    final games = versusArchiveGames(rows);
-    return games.isEmpty ? null : games;
-  } catch (error) {
-    debugPrint('[Versus] archive score failed: $error');
-    return null;
+    if (rows.isEmpty || response['metadata']?['hasMore'] != true) break;
   }
+  return VersusResult.archive(games);
 }
 
 final _uuid = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   caseSensitive: false,
 );
-const _archivePageSize = 500;
-const _archiveMaxPages = 10;
 
-/// Every broadcast game between the two sides of [pair], with the score:
-/// two players' from the archive when it knows both, else the broadcasts'.
+Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
+  final repo = ref.read(gameRepositoryProvider);
+  final players = pair.a.kind == VersusKind.players;
+  final games = <GamesTourModel>[];
+  final seen = <String>{};
+  var offset = 0;
+  do {
+    final page = await repo.getHeadToHeadGamesPage(
+      fideIds: players ? [pair.a.fideId!, pair.b.fideId!] : null,
+      federations: players ? null : [pair.a.id, pair.b.id],
+      limit: _pageSize,
+      offset: offset,
+    );
+    for (final row in page.games) {
+      if (!seen.add(row.id)) continue;
+      try {
+        final game = GamesTourModel.fromGameIndex(row);
+        if (pair.a.holds(game.whitePlayer) && pair.b.holds(game.blackPlayer) ||
+            pair.b.holds(game.whitePlayer) && pair.a.holds(game.blackPlayer)) {
+          games.add(game);
+        }
+      } catch (_) {
+        // A row with no readable players is no head-to-head game.
+      }
+    }
+    offset += page.rawFetched;
+    if (page.rawFetched < _pageSize) break;
+  } while (players || offset < _countryGameCap);
+  return VersusResult.broadcast(pair, games);
+}
+
 final versusResultProvider = FutureProvider.autoDispose
     .family<VersusResult, VersusPair>((ref, pair) async {
-      final archive = pair.a.kind == VersusKind.players
-          ? _archiveGames(ref, pair)
-          : Future<List<VersusArchiveGame>?>.value();
-      final repo = ref.read(gameRepositoryProvider);
-      final cap = versusGameCap(pair.a.kind);
-      final players = pair.a.kind == VersusKind.players;
-      final ids = players ? [pair.a.fideId!, pair.b.fideId!] : null;
-      final feds = players ? null : [pair.a.id, pair.b.id];
-      final games = <GamesTourModel>[];
-      final seen = <String>{};
-      var offset = 0;
-      var capped = false;
-      while (true) {
-        final page = await repo.getHeadToHeadGamesPage(
-          fideIds: ids,
-          federations: feds,
-          limit: _pageSize,
-          offset: offset,
-        );
-        for (final row in page.games) {
-          if (!seen.add(row.id)) continue;
-          try {
-            final game = GamesTourModel.fromGameIndex(row);
-            // Both sides on the board: a federation pair can also match a
-            // board whose `player_feds` holds a third flag.
-            final a =
-                pair.a.holds(game.whitePlayer) ||
-                pair.a.holds(game.blackPlayer);
-            final b =
-                pair.b.holds(game.whitePlayer) ||
-                pair.b.holds(game.blackPlayer);
-            if (a && b) games.add(game);
-          } catch (_) {
-            // A row with no readable players is no head-to-head game.
-          }
-        }
-        offset += page.rawFetched;
-        if (page.rawFetched < _pageSize) break;
-        if (offset >= cap) {
-          capped = true;
-          break;
-        }
+      if (pair.a.kind == VersusKind.countries) {
+        return _broadcastGames(ref, pair);
       }
-      final archived = await archive;
-      return VersusResult(
-        games: List.unmodifiable(games),
-        score: archived == null
-            ? VersusScore.of(pair, games)
-            : versusScoreOfArchive(archived),
-        archive: archived,
-        capped: archived == null && capped,
-        source: archived == null
-            ? VersusSource.broadcast
-            : VersusSource.archive,
-      );
+
+      final (archive, broadcast) = await (
+        AsyncValue.guard(() => _archiveGames(ref, pair)),
+        AsyncValue.guard(() => _broadcastGames(ref, pair)),
+      ).wait;
+      final archiveCount = archive.valueOrNull?.games.length ?? 0;
+      final broadcastCount = broadcast.valueOrNull?.games.length ?? 0;
+      if (archiveCount > broadcastCount) return archive.requireValue;
+      // Keep the live boards when coverage is equal.
+      if (broadcastCount > 0) return broadcast.requireValue;
+      // Only report an empty matchup once both sources answered successfully.
+      if (archive.hasError) return archive.requireValue;
+      return broadcast.requireValue;
     });
 
 /// The Head to Head search's words, while the search is open.

@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/player_profile/utils/gamebase_player_game_preview.dart';
 import 'package:chessever2/screens/standings/utils/fide_rating_change.dart'
     show isUnplayedGame, ratingPoolForGame;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -249,71 +250,46 @@ class VersusScore {
 /// `color` and `outcome`.
 class VersusArchiveGame {
   const VersusArchiveGame({
-    required this.id,
+    required this.card,
     required this.format,
     required this.aWon,
     required this.drawn,
     required this.aWhite,
-    required this.date,
-    required this.isOnline,
-    this.eco,
-    this.opening,
-    this.event,
     this.site,
-    this.white,
-    this.black,
   });
 
-  /// The row, or null when it holds no finished game.
   static VersusArchiveGame? fromRow(Map<String, dynamic> row) {
-    final id = row['id']?.toString();
-    final outcome = row['outcome']?.toString();
-    if (id == null || !const {'win', 'draw', 'loss'}.contains(outcome)) {
-      return null;
-    }
-    final color = row['color']?.toString();
-    final event = row['event']?.toString();
-    final canonical = row['canonicalEvent']?.toString();
-    final isOnline = row['isOnline'] == true;
+    if (twicRowText(row, 'id') == null) return null;
+    final outcome = row['outcome'];
+    if (!const {'win', 'draw', 'loss'}.contains(outcome)) return null;
+    final card = gamebasePlayerGamePreview(row, source: GameSource.gamebase);
     return VersusArchiveGame(
-      id: id,
+      card: card,
       format: versusArchiveFormat(
-        timeControl: row['timeControl']?.toString(),
-        isOnline: isOnline,
-        event: event,
-        canonicalEvent: canonical,
+        timeControl: card.timeControl,
+        isOnline: card.isOnline,
+        event: row['event']?.toString(),
+        canonicalEvent: card.tourSlug,
       ),
       aWon: outcome == 'win',
       drawn: outcome == 'draw',
-      aWhite: color == 'white' ? true : (color == 'black' ? false : null),
-      date: DateTime.tryParse(row['date']?.toString() ?? ''),
-      isOnline: isOnline,
-      eco: row['eco']?.toString(),
-      opening: row['opening']?.toString(),
-      event: canonical == null || canonical.isEmpty ? event : canonical,
+      aWhite: switch (row['color']) {
+        'white' => true,
+        'black' => false,
+        _ => null,
+      },
       site: row['site']?.toString(),
-      white: row['white']?.toString(),
-      black: row['black']?.toString(),
     );
   }
 
-  final String id;
-
-  /// `standard`, `rapid`, `blitz` or `freestyle` ([versusArchiveFormat]).
+  /// The lightweight preview carries the archive ID used to fetch the full PGN.
+  final GamesTourModel card;
+  String get id => card.gameId;
   final String format;
   final bool aWon;
   final bool drawn;
-
-  /// Side A's colour, null when the row does not say.
   final bool? aWhite;
-  final DateTime? date;
-  final bool isOnline;
-  final String? eco;
-  final String? opening;
-  final String? event;
   final String? site;
-  final String? white;
-  final String? black;
 
   bool get bWon => !aWon && !drawn;
 }
@@ -427,23 +403,25 @@ class VersusNarrowing {
   }
 
   bool archive(VersusArchiveGame game) {
+    final card = game.card;
+    final date = card.lastMoveTime;
     final aWhite = game.aWhite;
     final whiteWon = aWhite == null ? false : (aWhite ? game.aWon : game.bWon);
     return _format(game.format) &&
-        _year(game.date) &&
-        _online(game.isOnline) &&
+        _year(date) &&
+        _online(card.isOnline) &&
         _color(aWhite) &&
-        filter.eco.matches(game.eco) &&
+        filter.eco.matches(card.eco) &&
         (filter.result == GameResultFilter.all ||
             aWhite != null && _result(whiteWon: whiteWon, drawn: game.drawn)) &&
         _hasWords([
-          game.event,
+          card.tourSlug,
           game.site,
-          game.opening,
-          game.eco,
-          game.white,
-          game.black,
-          if (game.date != null) '${game.date!.year}',
+          card.openingName,
+          card.eco,
+          card.whitePlayer.name,
+          card.blackPlayer.name,
+          if (date != null) '${date.year}',
         ]);
   }
 
