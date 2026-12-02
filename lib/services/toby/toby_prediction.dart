@@ -147,6 +147,7 @@ class TobyRequest {
     String? category,
     String? site,
     String? event,
+    this.clocks,
     this.ratingOverride,
     this.cadenceOverride,
   }) : assert(
@@ -185,6 +186,9 @@ class TobyRequest {
   final String? site;
   final String? event;
 
+  /// Both players' remaining milliseconds at the published position.
+  final ({int whiteMs, int blackMs})? clocks;
+
   /// What-if: read the position as if both players were rated this.
   final int? ratingOverride;
 
@@ -213,6 +217,7 @@ class TobyRequest {
     category: category,
     site: site,
     event: event,
+    clocks: clocks,
     ratingOverride: identical(ratingOverride, _keep)
         ? this.ratingOverride
         : ratingOverride as int?,
@@ -238,6 +243,11 @@ class TobyRequest {
   Map<String, Object?> _positionBody() => <String, Object?>{
     if (startFen != null) 'fen': startFen,
     'moves': moves,
+    if (clocks case final snapshot?)
+      'clocks': <String, int>{
+        'whiteMs': snapshot.whiteMs,
+        'blackMs': snapshot.blackMs,
+      },
     'game': <String, Object?>{
       'whiteRating': whiteRating,
       'blackRating': blackRating,

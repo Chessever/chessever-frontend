@@ -12,6 +12,7 @@ import 'dart:math' as math;
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_move_line.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
+import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:dartchess/dartchess.dart';
 
 final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
@@ -60,9 +61,11 @@ class _TobyRequestKey {
   _TobyRequestKey(ChessBoardStateNew state, this.targetFen)
     : threats = state.isThreatsMode,
       analysisMode = state.isAnalysisMode,
+      analysisVariation = state.analysisState.isInAnalysisVariation,
       game = state.game,
       analysisGame = state.analysisState.game,
       allMoves = state.allMoves,
+      moveTimes = state.moveTimes,
       startingPosition = state.startingPosition,
       analysisStartingPosition = state.analysisState.startingPosition,
       currentMoveIndex = state.currentMoveIndex,
@@ -71,8 +74,8 @@ class _TobyRequestKey {
       pointer = state.analysisState.movePointer.join(',');
 
   final String? targetFen, analysisFen, boardFen;
-  final bool threats, analysisMode;
-  final Object? game, analysisGame, allMoves;
+  final bool threats, analysisMode, analysisVariation;
+  final Object? game, analysisGame, allMoves, moveTimes;
   final Object? startingPosition, analysisStartingPosition;
   final int currentMoveIndex;
   final String pointer;
@@ -85,11 +88,13 @@ class _TobyRequestKey {
       other.boardFen == boardFen &&
       other.threats == threats &&
       other.analysisMode == analysisMode &&
+      other.analysisVariation == analysisVariation &&
       other.currentMoveIndex == currentMoveIndex &&
       other.pointer == pointer &&
       identical(other.game, game) &&
       identical(other.analysisGame, analysisGame) &&
       identical(other.allMoves, allMoves) &&
+      identical(other.moveTimes, moveTimes) &&
       identical(other.startingPosition, startingPosition) &&
       identical(other.analysisStartingPosition, analysisStartingPosition);
 
@@ -100,18 +105,17 @@ class _TobyRequestKey {
     boardFen,
     threats,
     analysisMode,
+    analysisVariation,
     currentMoveIndex,
     pointer,
     identityHashCode(game),
     identityHashCode(analysisGame),
     identityHashCode(allMoves),
+    identityHashCode(moveTimes),
   );
 }
 
-TobyRequest? _buildTobyRequest(
-  ChessBoardStateNew state, {
-  String? targetFen,
-}) {
+TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
   if (state.isThreatsMode) return null;
   final analysis = state.analysisState;
   final headers = analysis.game?.metadata ?? const <String, dynamic>{};
@@ -141,8 +145,77 @@ TobyRequest? _buildTobyRequest(
     category: state.game.timeControl,
     site: header('Site'),
     event: header('Event'),
+    clocks: _clocksAtPosition(state, boardFen, line.moves.length),
   );
 }
+
+({int whiteMs, int blackMs})? _clocksAtPosition(
+  ChessBoardStateNew state,
+  String fen,
+  int ply,
+) {
+  if (ply == 0) return null;
+  final analysis = state.analysisState;
+  if (state.isAnalysisMode &&
+      (analysis.isInAnalysisVariation || analysis.movePointer.length > 1)) {
+    return null;
+  }
+
+  final mainline = analysis.game?.mainline;
+  final matchesPublishedMove =
+      mainline != null &&
+      ply <= mainline.length &&
+      _samePosition(mainline[ply - 1].fen, fen);
+  final matchesBoardMove =
+      !state.isAnalysisMode &&
+      ply <= state.allMoves.length &&
+      state.currentMoveIndex == ply - 1 &&
+      _samePosition(state.position?.fen ?? '', fen);
+  if (!matchesPublishedMove && !matchesBoardMove) return null;
+
+  // The most recent move by each side gives the clocks at this position.
+  // An absent sample stays unknown, even when the display can fill it in.
+  int? recorded(int index) {
+    if (index < 0) return null;
+    final display = index < state.moveTimes.length
+        ? parsePgnClockToSeconds(state.moveTimes[index])
+        : null;
+    return display ??
+        (matchesPublishedMove
+            ? parsePgnClockToSeconds(mainline[index].clockTime)
+            : null);
+  }
+
+  final whiteMovedLast = _fenKey(fen).split(' ')[1] == 'b';
+  final last = recorded(ply - 1);
+  final previous = recorded(ply - 2);
+  var white = whiteMovedLast ? last : previous;
+  var black = whiteMovedLast ? previous : last;
+  final liveFen = state.game.fen;
+  if (!state.isAnalysisMode &&
+      ply == state.allMoves.length &&
+      !state.game.gameStatus.isFinished &&
+      liveFen != null &&
+      _samePosition(liveFen, fen)) {
+    white = _preferLiveClock(state.game.whiteClockSeconds, white);
+    black = _preferLiveClock(state.game.blackClockSeconds, black);
+  }
+  if (white == null ||
+      black == null ||
+      white < 0 ||
+      black < 0 ||
+      white > 86400 ||
+      black > 86400) {
+    return null;
+  }
+  return (whiteMs: white * 1000, blackMs: black * 1000);
+}
+
+// Keep the corrected PGN clock when the live relay missed a period bonus.
+int? _preferLiveClock(int? snapshot, int? recorded) =>
+    snapshot == null || (recorded != null && recorded > snapshot + 60)
+    ? recorded
+    : snapshot;
 
 int? _rating(int? gameRating, String? pgnElo) =>
     tobyRating(gameRating) ?? tobyRating(int.tryParse(pgnElo ?? ''));
