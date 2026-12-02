@@ -329,6 +329,12 @@ class _PublishedCollectionGamesViewState
           viewSource: ChessboardView.tour,
           showGamebaseButton: false,
           disableGamebaseOverlayByDefault: true,
+          // Games of many collections, and no reader's canCopy or canSave
+          // for any of them: copy and save stay off, as contract section 8
+          // reads a missing answer. A reader opens the collection to copy.
+          allowGameExport: false,
+          allowGameCopy: false,
+          allowGameSave: false,
           // Each game's copy level from its card (contract section 10).
           gameCopyLevels: copyLevels,
         ),
