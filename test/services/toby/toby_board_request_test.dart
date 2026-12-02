@@ -179,11 +179,14 @@ void main() {
     test('live clocks are used only at the matching published position', () {
       final ucis = ['e2e4', 'e7e5', 'g1f3'];
       final tip = _after(ucis);
+      final roundDate = DateTime.utc(2026, 12, 2, 14);
       final state = ChessBoardStateNew(
         game: _game().copyWith(
           fen: tip.fen,
           whiteClockSeconds: 0,
           blackClockSeconds: 28,
+          gameDay: roundDate,
+          lastMoveTime: roundDate,
           gameStatus: GameStatus.ongoing,
         ),
         allMoves: [for (final uci in ucis) NormalMove.fromUci(uci)],
@@ -192,6 +195,15 @@ void main() {
       );
       final request = buildTobyRequestFromBoardState(state)!;
       expect(request.clocks, (whiteMs: 0, blackMs: 28000));
+      expect(request.liveClock, isNull);
+      final moveTime = roundDate.add(const Duration(minutes: 1));
+      final timestamped = buildTobyRequestFromBoardState(
+        state.copyWith(game: state.game.copyWith(lastMoveTime: moveTime)),
+      )!;
+      expect(timestamped.liveClock, (
+        at: moveTime.millisecondsSinceEpoch,
+        whiteToMove: false,
+      ));
       final earlier = state.copyWith(
         currentMoveIndex: 1,
         position: _after(ucis.take(2).toList()),

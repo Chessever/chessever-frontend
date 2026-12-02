@@ -215,8 +215,15 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
       black > 86400) {
     return null;
   }
-  final at = live && game.source == GameSource.supabase
-      ? game.lastMoveTime?.millisecondsSinceEpoch
+  // Broadcast summaries can fall back to a round or game date. It cannot
+  // anchor the countdown for the position that is on screen.
+  final moveTime = game.lastMoveTime;
+  final at =
+      live &&
+          game.source == GameSource.supabase &&
+          moveTime != game.gameDay &&
+          moveTime != game.dateStart
+      ? moveTime?.millisecondsSinceEpoch
       : null;
   return (
     snapshot: (whiteMs: white * 1000, blackMs: black * 1000),
