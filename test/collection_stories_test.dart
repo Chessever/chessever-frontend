@@ -305,7 +305,10 @@ class _CollectionPage extends StatelessWidget {
 }
 
 class _DailyReports implements DiscoveryRepository {
+  _DailyReports([this.pages]);
+  final List<AnalyzedGamesPage>? pages;
   final requests = <(ReportGameType?, DateTime?)>[];
+  final cursors = <AnalyzedGamesCursor?>[];
 
   @override
   Future<AnalyzedGamesPage> fetchAnalyzedGamesPage({
@@ -316,6 +319,8 @@ class _DailyReports implements DiscoveryRepository {
     ReportGameType? gameType,
   }) async {
     requests.add((gameType, until));
+    cursors.add(after);
+    if (pages case final pages?) return pages[requests.length - 1];
     return AnalyzedGamesPage(
       items: [
         _game('unmarked').game.copyWith(pgn: _puzzlePgn),
@@ -881,6 +886,62 @@ void main() {
       },
     );
 
+    test(
+      'Brilliant fills three slides with genuine moves across Reports pages',
+      () async {
+        const cursor = (lastMoveTime: '2026-11-20T12:00:00Z', gameId: 'g2');
+        final marked = _game('g1').game.copyWith(pgn: _brilliantPgn);
+        final reports = _DailyReports([
+          AnalyzedGamesPage(
+            items: [
+              marked,
+              _game('g2').game.copyWith(pgn: _puzzlePgn),
+            ],
+            nextCursor: cursor,
+          ),
+          AnalyzedGamesPage(
+            items: [
+              marked,
+              _game('g3').game.copyWith(pgn: _brilliantPgn),
+              _game('g4').game.copyWith(pgn: _brilliantPgn),
+              _game('g5').game.copyWith(pgn: _brilliantPgn),
+            ],
+          ),
+        ]);
+        final container = ProviderContainer(
+          overrides: [
+            discoveryRepositoryProvider.overrideWithValue(reports),
+            storyAnalyzerProvider.overrideWithValue(
+              (jobs) async => analyzeStoryJobs(jobs),
+            ),
+            storyClockProvider.overrideWithValue(() => _now),
+            storySeenStorageProvider.overrideWithValue(_MemoryStorage()),
+          ],
+        );
+        addTearDown(container.dispose);
+        final collection = ReportStory.brilliant.collection(_now);
+        final batch = await container.read(
+          storyBatchProvider(collection.slug).future,
+        );
+        expect(reports.cursors, [null, cursor]);
+        expect(batch.storyCount, 3);
+        expect(batch.storyIds.toSet(), hasLength(3));
+        final seen = container.read(storySeenProvider.notifier);
+        for (final (index, frame) in batch.frames.indexed) {
+          expect(seen.resumeIndex(collection, batch), index);
+          expect(frame.position.moveClass, MoveClass.brilliant);
+          expect(frame.position.puzzle!.answerSan, 'Qxf7#');
+          expect(
+            batch.ordered[batch.orderedIndexOf(frame.storyId)].gameId,
+            frame.game.id,
+          );
+          expect(frame.storyId, isNot('g2'));
+          seen.markSeen(collection, batch, frame.storyId);
+          expect(seen.isSeen(collection), index == 2);
+        }
+      },
+    );
+
     test('Missed Chances features one game with a win to find', () {
       final analysis = <String, StoryAnalysis>{};
       final games = <GamesTourModel>[];
@@ -1215,45 +1276,53 @@ void main() {
       }
     });
 
-    testWidgets('Brilliant leads Missed chances and opens its own game', (
-      tester,
-    ) async {
-      final game = _game('brilliant-report').game;
-      final brilliant = StoryBatch(
-        games: [
-          StoryGame(
-            game: game,
-            segments: pickBrilliantSegments(parseStoryPgn(_brilliantPgn)!),
-          ),
-        ],
-        ordered: [game],
-        signature: storySignature(ReportStory.brilliant.collection(_now)),
-      );
-      final harness = await _pumpRow(
-        tester,
-        collections: [_collection('book')],
-        batches: {
-          'book': _batch('book', 1),
-          kBrilliantSlug: brilliant,
-          kMissedChancesSlug: _batch('missed', 1),
-        },
-      );
-      expect(
-        tester.getTopLeft(_circle(kBrilliantSlug)).dx,
-        lessThan(tester.getTopLeft(_circle(kMissedChancesSlug)).dx),
-      );
-      expect(
-        tester.getTopLeft(_circle(kMissedChancesSlug)).dx,
-        lessThan(tester.getTopLeft(_circle('book')).dx),
-      );
-      await _open(tester, kBrilliantSlug);
-      expect(find.byKey(const ValueKey('story_prompt')), findsOneWidget);
-      expect(find.text('Go to event'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('story_open_game')));
-      await tester.pump();
-      // The unsolved question opens the position before 4.Qxf7#.
-      expect(harness.opened.single, (kBrilliantSlug, 'brilliant-report', 5));
-    });
+    testWidgets(
+      'Brilliant leads Missed chances and each of its three slides opens its own game',
+      (tester) async {
+        final games = [for (var n = 1; n <= 3; n++) _game('brilliant-$n').game];
+        final brilliant = StoryBatch(
+          games: [
+            for (final game in games)
+              StoryGame(
+                game: game,
+                segments: pickBrilliantSegments(parseStoryPgn(_brilliantPgn)!),
+              ),
+          ],
+          ordered: games,
+          signature: storySignature(ReportStory.brilliant.collection(_now)),
+        );
+        final harness = await _pumpRow(
+          tester,
+          collections: [_collection('book')],
+          batches: {
+            'book': _batch('book', 1),
+            kBrilliantSlug: brilliant,
+            kMissedChancesSlug: _batch('missed', 1),
+          },
+        );
+        expect(
+          tester.getTopLeft(_circle(kBrilliantSlug)).dx,
+          lessThan(tester.getTopLeft(_circle(kMissedChancesSlug)).dx),
+        );
+        expect(
+          tester.getTopLeft(_circle(kMissedChancesSlug)).dx,
+          lessThan(tester.getTopLeft(_circle('book')).dx),
+        );
+        await _open(tester, kBrilliantSlug);
+        for (final game in games) {
+          expect(find.byKey(const ValueKey('story_prompt')), findsOneWidget);
+          expect(find.text('Go to event'), findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey('story_open_game')));
+          await tester.pump();
+          // Each unsolved question opens its own position before 4.Qxf7#.
+          expect(harness.opened.last, (kBrilliantSlug, game.gameId, 5));
+          if (game != games.last) {
+            await _tapAside(tester, 0.8);
+            await tester.pump(const Duration(milliseconds: 400));
+          }
+        }
+      },
+    );
 
     testWidgets('the Missed chances circle wears its own mark and opens its '
         'day; with no game that day it is not there', (tester) async {

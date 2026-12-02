@@ -8,6 +8,8 @@ import 'package:chessever2/repository/library/library_game_event.dart'
 import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
+import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart'
+    show AnalyzedGamesCursor;
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/stories/story_moments.dart';
 import 'package:chessever2/screens/stories/story_notation.dart';
@@ -232,7 +234,7 @@ enum ReportStory {
     subtitle: subtitle,
     gameCount: 1,
     contentVersion:
-        '${this == missedChances ? 'missed' : topic.key}:${storyDayKey(now)}',
+        '${this == missedChances ? 'missed' : 'brilliant-v2'}:${storyDayKey(now)}',
     updatedAt: DateTime(now.year, now.month, now.day),
     access: CollectionAccess.free,
   );
@@ -817,8 +819,8 @@ final storyBatchProvider = FutureProvider.autoDispose
     });
 
 /// Both circles use the corresponding Discovery topic and the same local-day
-/// cutoff. A Brilliant game already carries its exact move, so a small pool
-/// suffices. Missed Chances searches a wider pool for a playable alternative.
+/// cutoff. Brilliant usually fills three slides from the first six games.
+/// Missed Chances searches a wider pool for a playable alternative.
 Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
   // A row rebuilt just after midnight may still have yesterday's warm batch.
   ref.watch(storyVisitProvider.select((visit) => visit.day));
@@ -826,27 +828,59 @@ Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
   try {
     final now = ref.read(storyClockProvider)();
     final day = storyDayKey(now);
-    final page = await ref
-        .watch(discoveryRepositoryProvider)
-        .fetchAnalyzedGamesPage(
-          pageSize: report == ReportStory.brilliant ? 6 : 24,
-          gameType: report.topic,
-          until: DateTime(now.year, now.month, now.day),
-        );
-    final analysis = await ref.read(storyAnalyzerProvider)([
-      for (final game in page.items)
-        if (game.pgn case final pgn?)
+    final until = DateTime(now.year, now.month, now.day);
+    final repository = ref.watch(discoveryRepositoryProvider);
+    final analyze = ref.read(storyAnalyzerProvider);
+    final candidates = <String, GamesTourModel>{};
+    final analysis = <String, StoryAnalysis>{};
+    Future<AnalyzedGamesCursor?> readPage(
+      int size, {
+      AnalyzedGamesCursor? after,
+    }) async {
+      final page = await repository.fetchAnalyzedGamesPage(
+        pageSize: size,
+        gameType: report.topic,
+        until: until,
+        after: after,
+      );
+      final jobs = <StoryAnalysisJob>[];
+      for (final game in page.items) {
+        final pgn = game.pgn;
+        if (pgn == null || candidates.containsKey(game.gameId)) continue;
+        candidates[game.gameId] = game;
+        jobs.add(
           StoryAnalysisJob(
             id: game.gameId,
             pgn: pgn,
             report: report,
             hint: page.storyPlies[game.gameId],
           ),
-    ]);
+        );
+      }
+      analysis.addAll(await analyze(jobs));
+      return page.nextCursor;
+    }
+
+    final brilliant = report == ReportStory.brilliant;
+    final next = await readPage(brilliant ? 6 : 24);
+    if (brilliant &&
+        next != null &&
+        analysis.values.expand((game) => game.segments).length <
+            kStoryMaxSegments) {
+      // Older or incomplete PGNs can leave a short first page. Spend the
+      // remainder of the same 24-game budget only when more moments are needed.
+      try {
+        await readPage(18, after: next);
+      } catch (error) {
+        if (analysis.values.every((game) => game.segments.isEmpty)) rethrow;
+        debugPrint('[Stories] More Brilliant reports unavailable: $error');
+      }
+    }
     final games = chooseReportStories(
-      page.items,
+      candidates.values,
       analysis,
       day: day,
+      report: report,
       watched: ref.read(storySeenProvider.notifier).watchedGames(report.slug),
     );
     return StoryBatch(
@@ -861,11 +895,13 @@ Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
   }
 }
 
-/// Select one daily report, preferring unwatched games with playable questions.
+/// Prefer unwatched games with playable questions. After the featured game,
+/// Brilliant can draw on other reports to fill its three genuine move slides.
 List<StoryGame> chooseReportStories(
-  List<GamesTourModel> games,
+  Iterable<GamesTourModel> games,
   Map<String, StoryAnalysis> analysis, {
   required String day,
+  ReportStory report = ReportStory.missedChances,
   Set<String> watched = const {},
 }) {
   int asks(StoryAnalysis a) => a.segments.where((s) => s.puzzle != null).length;
@@ -876,7 +912,13 @@ List<StoryGame> chooseReportStories(
   usable.sort((a, b) {
     final left = analysis[a.gameId]!;
     final right = analysis[b.gameId]!;
-    final byAsks = asks(right).compareTo(asks(left));
+    final leftAsks = asks(left);
+    final rightAsks = asks(right);
+    if ((leftAsks > 0) != (rightAsks > 0)) return leftAsks > 0 ? -1 : 1;
+    if (watched.contains(a.gameId) != watched.contains(b.gameId)) {
+      return watched.contains(a.gameId) ? 1 : -1;
+    }
+    final byAsks = rightAsks.compareTo(leftAsks);
     if (byAsks != 0) return byAsks;
     final bySize = right.segments.length.compareTo(left.segments.length);
     if (bySize != 0) return bySize;
@@ -895,26 +937,25 @@ List<StoryGame> chooseReportStories(
       '$day|${a.gameId}',
     ).compareTo(storySeed('$day|${b.gameId}'));
   });
-  final best = usable.firstOrNull;
-  if (best == null) return const [];
-  final needsPuzzle = asks(analysis[best.gameId]!) > 0;
-  final picked =
-      usable
-          .where(
-            (g) =>
-                !watched.contains(g.gameId) &&
-                (!needsPuzzle || asks(analysis[g.gameId]!) > 0),
-          )
-          .firstOrNull ??
-      best;
-  return [
-    StoryGame(
-      game: picked,
-      segments: List.unmodifiable(analysis[picked.gameId]!.segments),
-      caption: analysis[picked.gameId]!.event,
-      notation: analysis[picked.gameId]!.notation,
-    ),
-  ];
+  final picked = <StoryGame>[];
+  var remaining = kStoryMaxSegments;
+  for (final game in usable) {
+    final story = analysis[game.gameId]!;
+    final segments = List<StorySegment>.unmodifiable(
+      story.segments.take(remaining),
+    );
+    picked.add(
+      StoryGame(
+        game: game,
+        segments: segments,
+        caption: story.event,
+        notation: story.notation,
+      ),
+    );
+    remaining -= segments.length;
+    if (report == ReportStory.missedChances || remaining == 0) break;
+  }
+  return picked;
 }
 
 /// Keeps [ref]'s provider alive for [hold] after its last listener leaves.

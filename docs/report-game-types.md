@@ -224,9 +224,11 @@ the last Brilliant ply, and a Brilliant card opens the board on the first
 Brilliant move. Primary precedence puts it right after Upside Down; the app
 lists it third, after All and Missed Chance.
 
-Today features one Brilliant game from this same filter. Its circle comes first,
-followed by Missed chances when available. Both use games finished before local
-midnight. Brilliant asks for the move from the position before it was played.
+Today shows up to three verified Brilliant moves from this same filter. When
+the featured game has fewer than three, more games supply the remaining moves.
+The Brilliant circle comes first, followed by Missed chances when available.
+Both use games finished before local midnight. Brilliant asks for the move
+from the position before it was played.
 Opening Reports from the story selects Brilliant, and opening the game uses
 the Reports access gate.
 
