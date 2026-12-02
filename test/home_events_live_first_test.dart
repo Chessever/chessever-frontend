@@ -25,7 +25,6 @@ import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:chessever2/widgets/search/enhanced_rounded_search_bar.dart';
 import 'package:chessever2/widgets/search/recent_searches_provider.dart';
-import 'package:chessever2/widgets/search/search_cancel_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode_filter_button.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/material.dart';
@@ -259,13 +258,10 @@ void main() {
       expect(find.byType(LiveFirstCapsule), findsNothing);
       expect(find.bySemanticsLabel(RegExp('live events? first')), findsNothing);
       expect(container.read(homeEventsLiveFirstProvider), isFalse);
-      // Nothing left inside the search field but the search.
+      // The search button alone, the page's main button.
       expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('simple-search-field-surface')),
-          matching: find.byType(LiveFirstCapsule),
-        ),
-        findsNothing,
+        find.byKey(e2eKey(E2eIds.eventsSearchButton)).hitTestable(),
+        findsOneWidget,
       );
       await _unmount(tester);
     });
@@ -286,10 +282,16 @@ void main() {
       );
       final rect = tester.getRect(toggle);
       expect(rect.center.dy, greaterThan(852 / 2));
-      // Its only floating action uses the regular disc and the page gutter.
+      // A regular disc on the page gutter, one step over the search button,
+      // the page's main button at the foot.
+      final search = tester.getRect(
+        find.byKey(e2eKey(E2eIds.eventsSearchButton)),
+      );
       expect(rect.height, InkFabSize.regular.side);
       expect(rect.right, 393 - 16);
-      expect(rect.bottom, 852 - kFloatingActionButtonMargin);
+      expect(search.right, 393 - 16);
+      expect(search.bottom, 852 - kFloatingActionButtonMargin);
+      expect(rect.bottom, search.top - InkFabStack.step);
       await _unmount(tester);
     });
 
@@ -622,36 +624,38 @@ void main() {
     });
   });
 
-  // As X sets its search row: the field (magnifier, words, the circled x
-  // while it holds any), then Filters outside it, then Cancel while the
-  // field has the cursor or holds text.
-  group('the Events filter glyph, outside the field', () {
+  // No field at rest: the bar holds the page's name and Filters, and the
+  // Search button in the thumb's reach opens the page's search, X's row:
+  // the field, Filters after it, then Cancel.
+  group('the Events filter glyph, and the search it rides into', () {
     final filter = find.byKey(e2eKey(E2eIds.eventsFilterButton));
-    final frame = find.byKey(const ValueKey('simple-search-field-surface'));
-    final cancel = find.byKey(const ValueKey('search_field_cancel'));
-    Finder glyph() =>
-        find.descendant(of: filter, matching: find.byIcon(Icons.tune_rounded));
+    final searchFilter = find.byKey(const ValueKey('events_search_filters'));
+    final field = find.byKey(e2eKey(E2eIds.eventsSearchField));
+    final cancel = find.byKey(const ValueKey(kEventsSearchCloseKey));
+    Finder glyph(Finder of) =>
+        find.descendant(of: of, matching: find.byIcon(Icons.tune_rounded));
 
-    testWidgets('stands after the field, never in it, as a bare glyph: no '
-        'tile behind it, the bar still gutter to gutter', (tester) async {
+    testWidgets('no field at rest: the title, and Filters as a bare glyph on '
+        'the far gutter, on the title\'s centre line, no tile behind it', (
+      tester,
+    ) async {
       await _pumpEvents(tester, liveIds: const [], root: true);
       final gutter = HomeTopBarMetrics.horizontalPadding;
 
+      expect(field, findsNothing);
+      expect(find.byType(EnhancedRoundedSearchBar), findsNothing);
+      expect(find.text('Events'), findsOneWidget);
       expect(filter, findsOneWidget);
-      expect(find.descendant(of: frame, matching: filter), findsNothing);
-      final field = tester.getRect(frame);
-      final box = tester.getRect(filter);
-      final mark = tester.getRect(glyph());
-      // The field from the gutter, the glyph's edge on the far gutter, and
-      // the whole of the glyph's lead-in between them.
-      expect(field.left, closeTo(gutter, 0.5));
-      expect(field.right, lessThanOrEqualTo(box.left + 0.01));
+      final mark = tester.getRect(glyph(filter));
       expect(mark.right, closeTo(393 - gutter, 0.5));
       expect(
-        mark.left - field.right,
-        closeTo(SearchModeFilterButton.bareGap, 0.5),
+        mark.center.dy,
+        closeTo(tester.getCenter(find.text('Events')).dy, 0.5),
       );
-      expect(mark.center.dy, closeTo(field.center.dy, 0.5));
+      expect(
+        find.byKey(e2eKey(E2eIds.eventsSearchButton)).hitTestable(),
+        findsOneWidget,
+      );
 
       final filled = find.descendant(
         of: filter,
@@ -667,38 +671,37 @@ void main() {
       await _unmount(tester);
     });
 
-    testWidgets('with the cursor in the field it stays, and Cancel follows '
-        'it, ending on the gutter; Cancel puts it all back', (tester) async {
+    testWidgets('the Search button opens the field on the bar\'s line, '
+        'Filters holding its spot and Cancel after it, ending on the gutter; '
+        'Cancel puts it all back', (tester) async {
       await _pumpEvents(tester, liveIds: const [], root: true);
       final gutter = HomeTopBarMetrics.horizontalPadding;
-      final rest = tester.getRect(glyph());
-      expect(cancel, findsNothing);
+      final rest = tester.getRect(glyph(filter));
 
-      await tester.tap(find.byKey(e2eKey(E2eIds.eventsSearchField)));
+      await tester.tap(find.byKey(e2eKey(E2eIds.eventsSearchButton)));
       await _frames(tester);
-      expect(filter.hitTestable(), findsOneWidget);
+      expect(field, findsOneWidget);
+      expect(searchFilter.hitTestable(), findsOneWidget);
       expect(cancel, findsOneWidget);
-      final field = tester.getRect(frame);
-      final mark = tester.getRect(glyph());
-      final word = tester.getRect(cancel);
-      // Field, Filters, Cancel: left to right, none inside another.
-      expect(
-        field.right,
-        lessThanOrEqualTo(tester.getRect(filter).left + 0.01),
-      );
-      expect(mark.right, lessThanOrEqualTo(word.left + 0.01));
-      expect(word.right, closeTo(393 - gutter, 0.5));
-      // The word sits as far from the glyph as the glyph from the field.
-      final text = tester.getRect(
+      // The segments step aside with the title row.
+      expect(find.byType(SegmentedSwitcher).hitTestable(), findsNothing);
+      final fieldRect = tester.getRect(field);
+      final mark = tester.getRect(glyph(searchFilter));
+      final word = tester.getRect(
         find.descendant(of: cancel, matching: find.text('Cancel')),
       );
-      expect(text.left - mark.right, closeTo(SearchCancelWord.afterGlyph, 0.5));
-      expect(text.center.dy, closeTo(mark.center.dy, 0.5));
+      // Field, Filters, Cancel: left to right, none inside another.
+      expect(fieldRect.right, lessThanOrEqualTo(mark.left + 0.01));
+      expect(mark.right, lessThanOrEqualTo(word.left + 0.01));
+      expect(word.right, closeTo(393 - gutter, 0.5));
+      // On the bar's centre line, where the title row stood.
+      expect(mark.center.dy, closeTo(rest.center.dy, 0.5));
 
       await tester.tap(cancel);
       await _frames(tester);
+      expect(field, findsNothing);
       expect(cancel, findsNothing);
-      expect(tester.getRect(glyph()), rest);
+      expect(tester.getRect(glyph(filter)), rest);
       await _unmount(tester);
     });
 
@@ -721,11 +724,6 @@ void main() {
         findsOneWidget,
       );
       expect(find.bySemanticsLabel('Filters, 2 active'), findsOneWidget);
-      // Still outside the field.
-      expect(
-        tester.getRect(frame).right,
-        lessThanOrEqualTo(tester.getRect(filter).left + 0.01),
-      );
       await _unmount(tester);
     });
   });

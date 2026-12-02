@@ -19,6 +19,7 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
     this.paged = false,
     this.scrollController,
     this.clearsFloatingButtons = false,
+    this.regularButtonsAbove = 0,
   });
   final List<GroupEventCardModel> filteredEvents;
   final ValueChanged<GroupEventCardModel> onSelect;
@@ -40,6 +41,10 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
   /// no button ever covers the last card.
   final bool clearsFloatingButtons;
 
+  /// Full-size buttons stacked over the main one (Live first over the
+  /// search), which the list's end also clears ([InkFabStack.reach]).
+  final int regularButtonsAbove;
+
   /// How far the list's last card stays above the bottom edge.
   ///
   /// Clear of the buttons, it is their reach, plus whatever a bar the page
@@ -48,6 +53,7 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
   static double endClearance(
     BuildContext context, {
     required bool clearsFloatingButtons,
+    int regularButtonsAbove = 0,
   }) {
     final viewInset = MediaQuery.viewPaddingOf(context).bottom;
     if (!clearsFloatingButtons) return viewInset + 12.sp;
@@ -55,7 +61,8 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
       0.0,
       MediaQuery.paddingOf(context).bottom - viewInset,
     );
-    return InkFabStack.reach(context) + barShare;
+    return InkFabStack.reach(context, regularAbove: regularButtonsAbove) +
+        barShare;
   }
 
   @override
@@ -95,6 +102,7 @@ class _AllEventsTabWidgetState extends ConsumerState<AllEventsTabWidget> {
     final endClearance = AllEventsTabWidget.endClearance(
       context,
       clearsFloatingButtons: widget.clearsFloatingButtons,
+      regularButtonsAbove: widget.regularButtonsAbove,
     );
     return LayoutBuilder(
       builder: (context, constraints) {

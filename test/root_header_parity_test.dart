@@ -11,9 +11,9 @@
 // Search and Collections are no roots: they open as pushed pages with the
 // pushed pages' back row.
 //
-// Events wears its search field on the bar's row, and its segments open the
-// page on the roots' one lead-in. The field and the segments fold away
-// together, so the status bar's strip is laid outside the band that folds
+// Events wears its title and Filters on the bar's row (its search opens from
+// a floating button), and its segments open the page on the roots' one
+// lead-in. The title row and the segments fold away together, so the status bar's strip is laid outside the band that folds
 // rather than inside the frame: it is measured from the screen's top all
 // the same, and its band is held to start exactly at the status bar. It is
 // the real page (GroupEventScreen as the dock's section holds it), with its
@@ -26,6 +26,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/chat/botvinnik_icon.dart';
 import 'package:chessever2/chat/botvinnik_inbox_section.dart';
 import 'package:chessever2/chat/chat_api.dart';
@@ -65,7 +66,6 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
-import 'package:chessever2/widgets/search/enhanced_rounded_search_bar.dart';
 import 'package:chessever2/widgets/search/recent_searches_provider.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/material.dart';
@@ -555,13 +555,13 @@ Future<List<_Measure>> _measureRoots(
     light: light,
     phone: phone,
   );
-  // The field on the bar's row; the page starts under the band, its
+  // The title on the bar's row; the page starts under the band, its
   // segments first.
   out.add(
     await _measure(
       tester,
       'Events',
-      label: find.byType(EnhancedRoundedSearchBar),
+      label: find.byType(HomeTopBarTitle),
       page: find.byKey(const ValueKey(kEventsRootPageTopKey)),
       firstContent: find.byType(SegmentedSwitcher),
       statusBarOutside: phone.statusBar,
@@ -836,8 +836,8 @@ void main() {
     );
     await _tearDown(tester);
 
-    // Events' field and its segments run the bar's width on the same gutter
-    // as Home's tabs.
+    // Events' title row and its segments run the bar's width on the same
+    // gutter as Home's tabs, its Filters glyph ending on the far one.
     await _pumpRoot(
       tester,
       root: const GroupEventScreen(root: true, pageBuilder: _eventsPage),
@@ -845,12 +845,23 @@ void main() {
       light: false,
     );
     for (final finder in [
-      find.byType(EnhancedRoundedSearchBar),
+      find.byType(HomeTopBarTitleRow),
       find.byType(SegmentedSwitcher),
     ]) {
       expect(tester.getTopLeft(finder).dx, closeTo(gutter, 0.5));
       expect(tester.getTopRight(finder).dx, closeTo(width - gutter, 0.5));
     }
+    expect(
+      tester
+          .getTopRight(
+            find.descendant(
+              of: find.byKey(e2eKey(E2eIds.eventsFilterButton)),
+              matching: find.byIcon(Icons.tune_rounded),
+            ),
+          )
+          .dx,
+      closeTo(width - gutter, 0.5),
+    );
     // No way back on a root.
     expect(find.byKey(const ValueKey('events_back')), findsNothing);
     await _tearDown(tester);
@@ -891,6 +902,14 @@ void main() {
       light: true,
     );
     want['Profile'] = styleOf('Profile');
+    await _tearDown(tester);
+    await _pumpRoot(
+      tester,
+      root: const GroupEventScreen(root: true, pageBuilder: _eventsPage),
+      overrides: _eventsOverrides(),
+      light: true,
+    );
+    want['Events'] = styleOf('Events');
     await _tearDown(tester);
 
     final today = want['Today']!;

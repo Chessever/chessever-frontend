@@ -209,6 +209,7 @@ void main() {
       // 1. Events (from Profile): search carlsen, then back.
       app.page.value = _Page.events;
       await tester.pump();
+      await _openEventsSearch(tester);
       await _type(tester, e2eKey(E2eIds.eventsSearchField), 'carlsen');
       expect(app.read(searchTabQueryProvider), 'carlsen');
       app.page.value = _Page.search;
@@ -231,12 +232,13 @@ void main() {
   );
 
   testWidgets(
-    'one letter on Events keeps the dropdown off "No results found"',
+    'one letter on Events keeps its search off "No results found"',
     (tester) async {
       final app = await _pump(tester);
       app.page.value = _Page.events;
       await tester.pump();
 
+      await _openEventsSearch(tester);
       await _type(tester, e2eKey(E2eIds.eventsSearchField), 'k');
 
       expect(find.text('No results found'), findsNothing);
@@ -3056,6 +3058,15 @@ bool _fieldHasFocus(WidgetTester tester) => tester
 Future<void> _showMorePlayers(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('search-players-more')));
   await tester.pump();
+}
+
+/// Opens the Events page's search from its floating button: the field
+/// arrives with the morph.
+Future<void> _openEventsSearch(WidgetTester tester) async {
+  await tester.tap(find.byKey(e2eKey(E2eIds.eventsSearchButton)));
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
 }
 
 /// Types into the search field, then waits out every debounce on the path

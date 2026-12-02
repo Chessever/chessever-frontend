@@ -59,6 +59,9 @@ class E2eIds {
 
   static const eventsSearchField = 'e2e_events_search_field';
   static const eventsFilterButton = 'e2e_events_filter_button';
+
+  /// The Events lists' main floating button: it opens the page's search.
+  static const eventsSearchButton = 'e2e_events_search_button';
   static const forYouSearchField = 'e2e_for_you_search_field';
 
   /// Today's main floating button: it opens Search over Home.

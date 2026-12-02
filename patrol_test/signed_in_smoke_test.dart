@@ -204,7 +204,8 @@ void main() {
           navId: E2eIds.navEvents,
           expectedRoot: E2eIds.eventsRoot,
         );
-        await expectVisible($, E2eIds.eventsSearchField);
+        // No field at rest: the search opens from its floating button.
+        await expectVisible($, E2eIds.eventsSearchButton);
         await byId($, E2eIds.eventsFilterButton).tap();
         await expectTextVisible($, 'Filters');
         await $('Rapid').tap();
@@ -229,6 +230,7 @@ void main() {
                   .isEmpty,
           reason: 'events filter reset',
         );
+        await byId($, E2eIds.eventsSearchButton).tap();
         await searchFor($, fieldId: E2eIds.eventsSearchField, query: query);
         await pumpUntil(
           $,
