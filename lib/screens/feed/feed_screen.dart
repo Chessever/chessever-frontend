@@ -176,11 +176,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
   /// The warm players every Short on this screen plays in.
   late final FeedShortPlayers _shorts;
 
-  /// What [_shorts] was last told to hold, the Short in view, and whether
-  /// Feed was seen: they are told again only when one of these changes.
+  /// Latest media window. Native playback and prefetch follow the settled
+  /// page, while the outgoing player pauses as soon as its page is passed.
   List<String> _shortsNear = const [];
   String? _shortInView;
-  bool? _shortsSeen;
+  bool _shortsPending = false;
+  bool _shortsScheduled = false;
+  Set<String> _warmedShortCovers = {};
 
   /// The page of the post Watch opened Feed on ([FeedScreen.lead]), until a
   /// refresh draws a new first page. Told apart from Feed's own pages by
@@ -494,15 +496,22 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     _seen.value = seen;
     // A Short stops with the route change, not at the next frame (in the
     // background there is none).
-    _shortsSeen = seen;
-    _shorts.seen = seen;
-    if (!seen) feedSfxSafely(_sfx.hush);
+    if (seen) {
+      _shortsPending = true;
+      _scheduleShorts();
+    } else {
+      _shorts.seen = false;
+      feedSfxSafely(_sfx.hush);
+    }
   }
 
   /// The system is short of memory: only the Short playing keeps its web
   /// view. The others come back as their pages are reached.
   @override
-  void didHaveMemoryPressure() => _shorts.trim();
+  void didHaveMemoryPressure() {
+    _warmedShortCovers.clear();
+    _shorts.trim();
+  }
 
   /// setState, or right after the frame when a route change lands mid-build.
   void _rebuildSoon() {
@@ -609,7 +618,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
   /// changes are normally reported mid-swipe; this catches the one a swipe
   /// that interrupted the ride home could leave unreported.
   bool _onScrollEnd(ScrollEndNotification end, List<FeedEntry> entries) {
-    if (end.depth != 0 || _homing || !_pages.hasClients) return false;
+    if (end.depth != 0) return false;
+    _scheduleShorts();
+    if (_homing || !_pages.hasClients) return false;
     final page = _pages.page;
     if (page == null) return false;
     final settled = page.round();
@@ -873,7 +884,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
   /// Keeps the Shorts players with the pages around the viewer: the Short
   /// in view plays, the ones next to it are cued, and their covers are
   /// read ahead. Told after the frame, never while the pages build.
-  void _holdShorts(List<FeedEntry> entries, {required bool seen}) {
+  void _holdShorts(List<FeedEntry> entries) {
     final near = feedShortsNear(entries, _index);
     final inView = _index < entries.length
         ? switch (entries[_index]) {
@@ -881,25 +892,43 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
             _ => null,
           }
         : null;
-    if (seen == _shortsSeen &&
-        inView == _shortInView &&
-        listEquals(near, _shortsNear)) {
-      return;
-    }
+    if (inView == _shortInView && listEquals(near, _shortsNear)) return;
     _shortsNear = near;
     _shortInView = inView;
-    _shortsSeen = seen;
+    _shortsPending = true;
+    _scheduleShorts();
+  }
+
+  void _scheduleShorts() {
+    if (!_shortsPending || _shortsScheduled) return;
+    _shortsScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      _shortsScheduled = false;
+      if (!mounted || !_isSeen) return;
+      // A touch can hold a ballistic scroll between two reels. Flutter
+      // reports that hold as idle until the snap resumes.
+      final page = _pages.hasClients ? _pages.page : null;
+      if (page != null &&
+          (_pages.position.isScrollingNotifier.value ||
+              (page - page.round()).abs() >= 0.01)) {
+        final current = _shortInView;
+        if (current == null || _shorts.playerFor(current)?.active != true) {
+          _shorts.seen = false;
+        }
+        return;
+      }
+      _shortsPending = false;
       _shorts
-        ..seen = _shortsSeen ?? true
-        ..hold(_shortsNear, current: _shortInView);
+        ..hold(_shortsNear, current: _shortInView)
+        ..seen = true;
       if (!_shorts.supported) return;
-      for (final id in _shortsNear) {
+      final covers = _shortsNear.take(_shorts.capacity).toSet();
+      for (final id in covers.difference(_warmedShortCovers)) {
         unawaited(
           precacheImage(_shorts.coverOf(id), context, onError: (_, _) {}),
         );
       }
+      _warmedShortCovers = covers;
     });
   }
 
@@ -986,7 +1015,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     final feedPages = ref.watch(feedPagesProvider);
     final entries = _pagesOf(feedPages);
     final visible = _isSeen;
-    _holdShorts(entries, seen: visible);
+    _holdShorts(entries);
     var more = ref.read(feedProvider.notifier).more;
     // Under Watch's lead there is always a page, so the tail stands in for
     // Feed's own first-page states: its skeleton while the first page loads,

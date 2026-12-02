@@ -12,7 +12,6 @@ import 'package:chessever2/screens/collections/collections_screen.dart'
 import 'package:chessever2/screens/collections/open_collection_game.dart'
     show resolvePlayableCollectionGames;
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
-import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart'
     show reportsGameTypeProvider;
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
@@ -68,21 +67,19 @@ Future<void> openCollectionStories(
 }
 
 /// The page a story's collection opens on: the collection's own screen, as
-/// its card opens it; for Missed chances, Reports on its Missed Chance
-/// topic. Tests hand in a page of their own.
+/// its card opens it; for a daily report, Reports on its own topic. Tests hand in a page of their own.
 final storyCollectionPageProvider =
     Provider<Widget Function(Collection collection)>(
-      (ref) =>
-          (collection) => isMissedChances(collection)
-          ? ProviderScope(
-              overrides: [
-                reportsGameTypeProvider.overrideWith(
-                  (ref) => ReportGameType.missedChance,
-                ),
-              ],
-              child: const ReportsScreen(),
-            )
-          : CollectionScreen(collection: collection),
+      (ref) => (collection) {
+        final report = ReportStory.fromSlug(collection.slug);
+        if (report == null) return CollectionScreen(collection: collection);
+        return ProviderScope(
+          overrides: [
+            reportsGameTypeProvider.overrideWith((ref) => report.topic),
+          ],
+          child: const ReportsScreen(),
+        );
+      },
     );
 
 /// Opens a story's game on the board at a move ([moveIndex], the board's
@@ -103,9 +100,7 @@ final storyGameOpenerProvider = Provider<StoryGameOpener>(
   (ref) => openStoryGame,
 );
 
-/// Opens a story game's event over the stories (Missed chances' second
-/// action) through the app's own links; true once it is on its way. Tests
-/// hand in their own.
+/// Opens a daily report's event through the app's own links.
 typedef StoryEventOpener =
     Future<bool> Function({String? tourId, String? roundId});
 
@@ -132,14 +127,14 @@ final storyPremiumChooserProvider = Provider<StoryPremiumChooser>(
 /// is what asks a reader without Premium for it, with the same chooser its
 /// games open with. A collection sold separately opens on its page, the
 /// storefront everyone may read (its cover, About and contents); its games
-/// ask for the purchase. Missed chances opens Reports, which anyone may
+/// ask for the purchase. The daily topics open Reports, which anyone may
 /// browse.
 Future<bool> ensureStoryCollectionAccess(
   BuildContext context,
   WidgetRef ref,
   Collection collection,
 ) async {
-  if (isMissedChances(collection)) return true;
+  if (ReportStory.fromSlug(collection.slug) != null) return true;
   switch (collectionGateFor(collection)) {
     case CollectionGate.open:
     case CollectionGate.purchase:
@@ -231,7 +226,7 @@ Future<void> openStoryGame(
     );
     return;
   }
-  if (isMissedChances(collection)) {
+  if (ReportStory.fromSlug(collection.slug) != null) {
     // As Reports: the stories are for everyone, the game behind the gate.
     if (!await ensureGameReportAccess(context) || !context.mounted) return;
     final index = batch.orderedIndexOf(story.id);
@@ -1538,8 +1533,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     }
   }
 
-  /// The game's event, from a Missed chances story: the event page over the
-  /// stories, which wait until it is popped.
+  /// Opens the report game's event above the paused story.
   Future<void> _openEvent() async {
     final batch = _activeBatch;
     final index = _story[_activeSlug] ?? 0;
@@ -1792,7 +1786,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
                   ),
                 ),
                 onOpenCollection: () => unawaited(_openCollection()),
-                onOpenEvent: isMissedChances(collection)
+                onOpenEvent: ReportStory.fromSlug(collection.slug) != null
                     ? () => unawaited(_openEvent())
                     : null,
                 onRetry: () => _retry(collection.slug),

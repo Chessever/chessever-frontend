@@ -9,7 +9,10 @@ import 'package:stockfish/stockfish.dart';
 import 'package:dartchess/dartchess.dart' as chess;
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_search_info.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
+
+export 'stockfish_search_info.dart' show StockfishReportIteration;
 
 /// Debug-only kill switch for the local Stockfish engine.
 ///
@@ -94,17 +97,6 @@ Future<void> _rawStockfishStdin(String command) async {
     // Silently ignore FFI errors during teardown
   }
 }
-
-// UCI `info` lines arrive by the thousand per second (MultiPV 5 at depth 30+),
-// and every one of them is parsed on the UI isolate — `package:stockfish` pumps
-// its stdout through a ReceivePort into the main isolate. Building six RegExp
-// objects per line was pure UI-thread garbage; compile them once.
-final RegExp _infoDepthPattern = RegExp(r'depth (\d+)');
-final RegExp _infoNodesPattern = RegExp(r'nodes (\d+)');
-final RegExp _infoPvPattern = RegExp(r'\bpv (.+)');
-final RegExp _infoMultiPvPattern = RegExp(r'multipv (\d+)');
-final RegExp _infoScoreCpPattern = RegExp(r'score cp (-?\d+)');
-final RegExp _infoScoreMatePattern = RegExp(r'score mate (-?\d+)');
 
 @visibleForTesting
 List<Pv> normalizeStockfishPvsToWhitePerspective(List<Pv> pvs, String fen) {
@@ -199,52 +191,11 @@ String stockfishGoCommand({
 /// Report jobs only. A position dartchess rejects keeps the requested width
 /// rather than failing a search Stockfish itself would accept.
 int _reportMultiPvWidthOrRequested(String fen, int requested) {
+  if (requested == 1) return 1;
   try {
     return stockfishReportMultiPvWidth(fen, requested);
   } catch (_) {
     return requested;
-  }
-}
-
-/// Retains only a complete effective-depth MultiPV iteration. A partial next
-/// iteration, bound-only score or depthless info never upgrades this snapshot.
-class StockfishReportIteration {
-  StockfishReportIteration(this.width);
-  final int width;
-  final Map<int, Map<int, Pv>> _iterations = {};
-  int depth = 0;
-  List<Pv> pvs = const [];
-  void add(String info) {
-    final d = _infoDepthPattern.firstMatch(info);
-    final pv = _infoPvPattern.firstMatch(info);
-    if (d == null || pv == null) return;
-    final n = int.parse(d.group(1)!);
-    if (n < depth || n <= 0) return;
-    final rank =
-        int.tryParse(_infoMultiPvPattern.firstMatch(info)?.group(1) ?? '1') ??
-        1;
-    if (rank < 1 || rank > width) return;
-    final batch = _iterations.putIfAbsent(n, () => {});
-    if (rank == 1) batch.clear();
-    if (info.contains('lowerbound') || info.contains('upperbound')) return;
-    final cp = _infoScoreCpPattern.firstMatch(info);
-    final mate = _infoScoreMatePattern.firstMatch(info);
-    if (cp == null && mate == null) return;
-    final m = mate == null ? null : int.parse(mate.group(1)!);
-    batch[rank] = Pv(
-      moves: pv.group(1)!.trim(),
-      cp: cp == null ? (m!.sign * 100000) : int.parse(cp.group(1)!),
-      isMate: mate != null,
-      mate: m,
-      whitePerspective: false,
-    );
-    if (batch.length != width ||
-        !List.generate(width, (i) => i + 1).every(batch.containsKey)) {
-      return;
-    }
-    pvs = List.unmodifiable(List.generate(width, (i) => batch[i + 1]!));
-    depth = n;
-    _iterations.removeWhere((key, _) => key < depth);
   }
 }
 
@@ -305,12 +256,6 @@ class StockfishSingleton {
   Completer<void>? _searchIdleWaiter;
   Stockfish? _monitoredEngine;
   StreamSubscription<String>? _monitorSubscription;
-
-  /// Last `MultiPV` value actually written to the current engine. Cleared on
-  /// engine restart / detach so the next job re-asserts width. Jobs always
-  /// write MultiPV while idle (report multiPv:1 must not sticky-pin the board).
-  // ignore: unused_field — cleared on reset paths; written every job start
-  int? _appliedMultiPv;
 
   /// Depth reached by the board (high-priority) search that is running now.
   /// Reset whenever a board job starts. Drives [hasBlockingBoardWork].
@@ -407,7 +352,8 @@ class StockfishSingleton {
     // A position the engine refuses would close the app (Stockfish 19 exits
     // the process). Answer it as an engine that found no line: not cancelled,
     // so nobody retries, and for the caller's own FEN.
-    if (stockfishEngineFen(fen) == null) {
+    final engineFen = stockfishEngineFen(fen);
+    if (engineFen == null) {
       debugPrint('🛑 STOCKFISH: Not evaluating a position it refuses: $fen');
       return EnhancedCloudEval(
         fen: fen,
@@ -607,6 +553,7 @@ class StockfishSingleton {
       jobKey,
       cacheKey,
       completer,
+      engineFen: engineFen,
       searchDuration: searchDuration,
       maxDepth: maxDepth,
       maxNodes: maxNodes,
@@ -877,7 +824,6 @@ class StockfishSingleton {
     _searchInFlight = false;
     _completeSearchIdleWaiter();
     _searchIdleWaiter = null;
-    _appliedMultiPv = null;
     if (sub != null) {
       try {
         await sub.cancel();
@@ -1112,7 +1058,7 @@ class StockfishSingleton {
       }
 
       // Report jobs only: the board's current-position analysis neither pays
-      // for the root count nor re-parses its info lines into a snapshot.
+      // for the root count nor retains completed report iterations.
       final reportIteration = job.isCurrentPosition
           ? null
           : StockfishReportIteration(
@@ -1125,13 +1071,19 @@ class StockfishSingleton {
       int knodes = 0;
       int finalDepth = 0;
       bool evaluationComplete = false;
-      int lastPvUpdateDepthReported = 0;
-      String lastPvSnapshotSignature = '';
-      // Track whether info lines include an explicit multipv index. Missing
-      // multipv while multiPV>1 means the native option is stuck at 1 — clear
-      // _appliedMultiPv so the next job re-asserts it. Never stop the live
-      // search for this (that froze depth mid-flight).
-      var sawExplicitMultiPvIndex = false;
+      final pvUpdates = job.onPvUpdate == null ? null : StockfishPvUpdates();
+      int? lastProgressDepth;
+      int? lastProgressKnodes;
+      void reportProgress(int depth, int knodes) {
+        if (onDepthUpdate == null ||
+            (depth == lastProgressDepth && knodes == lastProgressKnodes)) {
+          return;
+        }
+        lastProgressDepth = depth;
+        lastProgressKnodes = knodes;
+        onDepthUpdate(depth, knodes);
+      }
+
       DateTime?
       lastInfoReceived; // Track when we last received info from engine
 
@@ -1154,49 +1106,21 @@ class StockfishSingleton {
         // debugPrint('🟢 STOCKFISH STDOUT: $line');
         // Parse info lines for analysis data
         if (line.startsWith('info depth')) {
-          reportIteration?.add(line);
-          final depthMatch = _infoDepthPattern.firstMatch(line);
-          final knodesMatch = _infoNodesPattern.firstMatch(line);
-
-          if (depthMatch != null) {
-            final currentDepth = int.parse(depthMatch.group(1)!);
-            final int currentKnodes = knodesMatch != null
-                ? (int.parse(knodesMatch.group(1)!) / 1000).round()
-                : 0;
-
+          final info = StockfishSearchInfo(line);
+          reportIteration?.addInfo(info);
+          final currentDepth = info.depth;
+          final currentKnodes = info.knodes;
+          if (currentDepth != null) {
             finalDepth = currentDepth;
             if (job.isCurrentPosition) _boardReachedDepth = currentDepth;
-            // Real output for THIS job — any stale bestmove is now behind us.
             _staleBestmovePending = false;
-
-            if (onDepthUpdate != null) {
-              onDepthUpdate(currentDepth, currentKnodes);
-            }
+            // Stockfish repeats depth and total nodes for every MultiPV rank.
+            reportProgress(currentDepth, currentKnodes ?? 0);
           }
+          if (currentKnodes != null) knodes = currentKnodes;
 
-          if (knodesMatch != null) {
-            knodes = (int.parse(knodesMatch.group(1)!) / 1000).round();
-          }
-
-          // Parse score and moves for the principal variation
-          final pvMatch = _infoPvPattern.firstMatch(line);
-          if (pvMatch != null) {
-            final moves = pvMatch.group(1)!.trim();
-
-            var multipvIndex = 1;
-            final multipvMatch = _infoMultiPvPattern.firstMatch(line);
-            if (multipvMatch != null) {
-              multipvIndex = int.parse(multipvMatch.group(1)!);
-              sawExplicitMultiPvIndex = true;
-            } else if (multiPV > 1 &&
-                !sawExplicitMultiPvIndex &&
-                finalDepth >= 6) {
-              // Stockfish omits multipv only when MultiPV is 1. Remember the
-              // mismatch so the *next* job re-asserts MultiPV — do NOT stop
-              // the live search here (that froze depth and left half-move PVs).
-              _appliedMultiPv = null;
-            }
-
+          final multipvIndex = info.rank;
+          if (info.hasMoves && multipvIndex >= 1 && multipvIndex <= multiPV) {
             // Handoff to a waiting low-priority borrower (the whole-game
             // report). `multipv 1` means the PREVIOUS depth emitted its full set
             // of lines, so completing here hands the board a complete result at
@@ -1252,73 +1176,18 @@ class StockfishSingleton {
               }
             }
 
-            // A fail-high/low line carries a bound, not the line's score: the
-            // search is about to re-search it. Taking it made the eval bar and
-            // lines jump to a provisional score and pushed one more board
-            // update per line. The whole-game report already skips them.
-            if (line.contains(' lowerbound') || line.contains(' upperbound')) {
-              return;
-            }
-
+            final variation = info.variation;
+            if (variation == null) return;
             while (pvs.length < multipvIndex) {
               pvs.add(Pv(moves: '', cp: 0));
             }
-
-            // Parse score (either cp or mate)
-            final cpMatch = _infoScoreCpPattern.firstMatch(line);
-            final mateMatch = _infoScoreMatePattern.firstMatch(line);
-
-            if (cpMatch != null) {
-              final cp = int.parse(cpMatch.group(1)!);
-              // Raw Stockfish info lines are from side-to-move perspective.
-              final pv = Pv(
-                moves: moves,
-                cp: cp,
-                isMate: false,
-                whitePerspective: false,
-              );
-              pvs[multipvIndex - 1] = pv;
-            } else if (mateMatch != null) {
-              final mate = int.parse(mateMatch.group(1)!);
-              final cp = mate.sign * 100000; // Convert mate to large cp value
-              // Raw Stockfish info lines are from side-to-move perspective.
-              final pv = Pv(
-                moves: moves,
-                cp: cp,
-                isMate: true,
-                mate: mate,
-                whitePerspective: false,
-              );
-              pvs[multipvIndex - 1] = pv;
-            }
-
-            // Emit PV snapshot after parsing actual PV data.
-            // CRITICAL: This must be inside the pvMatch block so that
-            // non-PV info lines (currmove, stats) don't consume
-            // lastPvUpdateDepthReported — which would prevent the real
-            // PV lines at the same depth from being emitted.
-            if (job.onPvUpdate != null) {
-              final snapshot = pvs
-                  .where((pv) => pv.moves.isNotEmpty)
-                  .toList(growable: false);
-              if (snapshot.isNotEmpty) {
-                final snapshotSignature = snapshot
-                    .map((pv) => '${pv.cp}|${pv.mate}|${pv.moves}')
-                    .join('||');
-                final depthAdvanced = finalDepth > lastPvUpdateDepthReported;
-                final changedAtSameDepth =
-                    finalDepth == lastPvUpdateDepthReported &&
-                    snapshotSignature != lastPvSnapshotSignature;
-                if (!depthAdvanced && !changedAtSameDepth) {
-                  return;
-                }
-                try {
-                  job.onPvUpdate!(snapshot, finalDepth);
-                  lastPvUpdateDepthReported = finalDepth;
-                  lastPvSnapshotSignature = snapshotSignature;
-                } catch (_) {
-                  // Ignore callback errors
-                }
+            pvs[multipvIndex - 1] = variation;
+            final snapshot = pvUpdates?.next(pvs, finalDepth);
+            if (snapshot != null) {
+              try {
+                job.onPvUpdate!(snapshot, finalDepth);
+              } catch (_) {
+                // Consumer callbacks cannot interrupt the engine stream.
               }
             }
           }
@@ -1368,9 +1237,11 @@ class StockfishSingleton {
             }
           }
 
-          debugPrint(
-            '♟️ STOCKFISH RAW PVs (@depth=$finalDepth): ${filteredPvs.map((pv) => pv.moves).join(' | ')}',
-          );
+          if (kDebugMode) {
+            debugPrint(
+              '♟️ STOCKFISH RAW PVs (@depth=$finalDepth): ${filteredPvs.map((pv) => pv.moves).join(' | ')}',
+            );
+          }
           final normalizedPvs = _normalizeToWhitePerspective(filteredPvs, fen);
 
           debugPrint(
@@ -1384,9 +1255,7 @@ class StockfishSingleton {
             );
           }
 
-          if (onDepthUpdate != null && finalDepth > 0) {
-            onDepthUpdate(finalDepth, knodes);
-          }
+          if (finalDepth > 0) reportProgress(finalDepth, knodes);
 
           final result = EnhancedCloudEval(
             fen: fen,
@@ -1423,22 +1292,10 @@ class StockfishSingleton {
         // `setoption` is the one command that can block Stockfish's UCI input
         // thread (it calls wait_for_search_finished). _softResetEngine has
         // already proven the engine idle, so it is safe here. Always re-assert
-        // MultiPV rather than skipping when `_appliedMultiPv == multiPV`: a
-        // prior setoption can be optimistically recorded and then never apply
-        // (stranded search / restart), leaving the native engine at MultiPV 1
-        // while board jobs believe they already requested 3 — depth climbs
-        // with a single engine line forever. Report jobs use multiPv:1, so the
-        // board path must re-pin the width every time it takes the engine.
+        // MultiPV after the idle fence so a previous report cannot strand
+        // the board at one line. Only send the FEN validated at admission.
         _engine!.stdin = 'setoption name MultiPV value $multiPV';
-        _appliedMultiPv = multiPV;
-        // The position as dartchess writes it back (see stockfishEngineFen),
-        // never the caller's raw string. evaluatePosition already refused
-        // the FENs this returns null for.
-        final engineFen = stockfishEngineFen(fen);
-        if (engineFen == null) {
-          throw StateError('Stockfish refuses this position: $fen');
-        }
-        _engine!.stdin = 'position fen $engineFen';
+        _engine!.stdin = 'position fen ${job.engineFen}';
 
         final goCommand = stockfishGoCommand(
           depth: depth,
@@ -1966,9 +1823,6 @@ class StockfishSingleton {
     // ready engine, not only the first time one is configured.
     _ensureEngineMonitor();
     if (identical(_configuredEngine, _engine)) return;
-    // Fresh engine: MultiPV is back at its default, so the next job must write
-    // it rather than assume the previous engine's width carried over.
-    _appliedMultiPv = null;
     _searchInFlight = false;
     // CRITICAL: Configure Stockfish for analysis (not tablebase lookup)
     // Disable tablebase probing to force actual search with depth progression
@@ -1978,7 +1832,6 @@ class StockfishSingleton {
       // and `uciok` that follow are ignored by every listener.
       _engine!.stdin = 'uci';
       _engine!.stdin = 'setoption name SyzygyProbeLimit value 0';
-      _engine!.stdin = 'setoption name UCI_AnalyseMode value true';
       // Castling in PVs must use the king-to-rook (Chess960) encoding. dartchess
       // parses that form natively for BOTH standard and Fischer-random
       // positions, while the default two-square form is unparseable when a 960
@@ -1987,10 +1840,9 @@ class StockfishSingleton {
       // while the depth display kept climbing.
       _engine!.stdin = 'setoption name UCI_Chess960 value true';
       if (_isMobile) {
-        // A single search thread avoids saturating mobile CPUs and the small
-        // hash cap bounds native memory. These are set once per engine because
-        // changing Hash clears Stockfish's transposition table.
-        _engine!.stdin = 'setoption name Threads value 1';
+        // The bundled engine starts with one thread. Even re-setting Threads
+        // to one in SF19 destroys/recreates the workers and resizes the hash.
+        // Configure only the one non-default mobile memory limit.
         _engine!.stdin = 'setoption name Hash value 32';
       }
       _configuredEngine = _engine;
@@ -2094,7 +1946,6 @@ class StockfishSingleton {
     _monitoredEngine = null;
     _searchInFlight = false;
     _searchIdleWaiter = null;
-    _appliedMultiPv = null;
     _boardReachedDepth = 0;
 
     _completeQueuedJobsAsCancelled(reason: 'hotRestart');
@@ -2139,7 +1990,6 @@ class StockfishSingleton {
     _monitoredEngine = null;
     _searchInFlight = false;
     _searchIdleWaiter = null;
-    _appliedMultiPv = null;
     _boardReachedDepth = 0;
 
     _completeQueuedJobsAsCancelled(reason: 'dispose');
@@ -2264,6 +2114,7 @@ class StockfishSingleton {
       key,
       key,
       completer,
+      engineFen: stockfishEngineFen(fen)!,
       multiPV: multiPV,
       isCurrentPosition: isCurrentPosition,
     );
@@ -2286,6 +2137,7 @@ class StockfishSingleton {
       'test_running_$fen',
       'test_running_$fen',
       Completer<EnhancedCloudEval>(),
+      engineFen: stockfishEngineFen(fen)!,
       multiPV: multiPV,
       isCurrentPosition: true,
     );
@@ -2395,6 +2247,7 @@ class _EvalJob {
     this.key,
     this.cacheKey,
     this.completer, {
+    required this.engineFen,
     this.searchDuration,
     this.maxDepth,
     this.maxNodes,
@@ -2408,6 +2261,7 @@ class _EvalJob {
 
   final String fen;
   final int depth;
+  final String engineFen;
   final String key; // Job key (includes ownerId) - for deduplication per owner
   final String cacheKey; // Cache key (FEN-based only) - for shared cache lookup
   final Completer<EnhancedCloudEval> completer;

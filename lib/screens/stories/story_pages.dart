@@ -638,7 +638,9 @@ class StoryCollectionPage extends ConsumerWidget {
       body = const StorySkeleton();
     } else if (frame == null) {
       body = _StoryNotice(
-        text: isMissedChances(collection)
+        text: collection.slug == kBrilliantSlug
+            ? 'No brilliant games today.'
+            : collection.slug == kMissedChancesSlug
             ? 'No missed chances today.'
             : publication == null
             ? 'No games here yet.'
@@ -808,7 +810,6 @@ class StoryCollectionPage extends ConsumerWidget {
 
 /// The second action's words: where it goes.
 String storyCollectionAction(Collection collection) {
-  if (isMissedChances(collection)) return 'Go to event';
   return switch (collection.kind) {
     CollectionKind.event => 'Go to event',
     CollectionKind.book || CollectionKind.analysis => 'View collection',

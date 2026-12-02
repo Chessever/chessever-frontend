@@ -260,7 +260,6 @@ class EventVideoHostState extends State<EventVideoHost>
       oldWidget.pageObserver?.unsubscribe(this);
       if (_route != null) widget.pageObserver?.subscribe(this, _route!);
     }
-    _open();
   }
 
   void setRouteVisible(bool value) {
@@ -829,40 +828,48 @@ class EventVideoGameLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      Widget lower() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          EventVideoFlagSlot(active: active),
-          // Each engine report repaints the lines; without these boundaries
-          // it re-recorded the whole column, video included, every time.
-          RepaintBoundary(child: EventVideoSurface(active: active)),
-          RepaintBoundary(child: engine),
-          // The notation/explorer panel keeps a bounded, independently
-          // usable height under the engine lines on phones and tablets.
-          SizedBox(
+      // Each section stays mounted, preserving playback and notation scroll
+      // position. The viewport paints only sections intersecting the screen.
+      final lower = <Widget>[
+        // Constant slivers also keep a board/engine update from rebuilding
+        // the platform view and stream picker.
+        if (active) ...const [
+          SliverToBoxAdapter(child: EventVideoFlagSlot()),
+          SliverToBoxAdapter(
+            child: RepaintBoundary(child: EventVideoSurface()),
+          ),
+        ] else ...const [
+          SliverToBoxAdapter(child: EventVideoFlagSlot(active: false)),
+          SliverToBoxAdapter(
+            child: RepaintBoundary(child: EventVideoSurface(active: false)),
+          ),
+        ],
+        SliverToBoxAdapter(child: RepaintBoundary(child: engine)),
+        SliverToBoxAdapter(
+          child: SizedBox(
             height: math.max(260, constraints.maxHeight * .55),
             child: analysis,
           ),
-        ],
-      );
+        ),
+      ];
       if (sideBySide) {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(child: SingleChildScrollView(child: board)),
-            Expanded(child: SingleChildScrollView(child: lower())),
+            Expanded(child: CustomScrollView(slivers: lower)),
           ],
         );
       }
       return Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth ?? double.infinity),
-          child: SingleChildScrollView(
+          child: CustomScrollView(
             key: const ValueKey('video_game_scroll'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [board, lower()],
-            ),
+            slivers: [
+              SliverToBoxAdapter(child: board),
+              ...lower,
+            ],
           ),
         ),
       );

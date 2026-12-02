@@ -30,6 +30,7 @@ import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:skeletonizer/skeletonizer.dart' show Bone;
@@ -151,7 +152,7 @@ const double kStoryCoverBedBleed = 1.6;
 /// of its own colours (the same picture, past the box and blurred), so
 /// nothing of the cover is cut by the circle and the circle is still one
 /// picture. A collection with no cover, or one still loading, shows its
-/// pixel plate; Missed chances its own mark.
+/// pixel plate. Daily Reports use their own marks.
 ///
 /// Decoded at the row circle's size, so the row, the viewer's header and
 /// its way in and out all share one decoded picture.
@@ -162,7 +163,10 @@ class StoryCoverImage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (isMissedChances(collection)) return const MissedChancesMark();
+    if (collection.slug == kMissedChancesSlug) return const MissedChancesMark();
+    if (collection.slug == kBrilliantSlug) {
+      return SvgPicture.asset('assets/svgs/brilliant.svg', fit: BoxFit.cover);
+    }
     final plate = CollectionCoverPlate(collection: collection);
     final local = ref.watch(storyCoverOverrideProvider)?.call(collection);
     final url = collection.coverUrl;
@@ -284,7 +288,7 @@ void refreshStoryCatalog(WidgetRef ref) {
   ref.invalidate(storyPublicationLineupProvider);
 }
 
-/// The stories at the top of Today: Missed Chances, recent collections and
+/// The stories at the top of Today: daily Reports, recent collections and
 /// rotating archive picks. Watched circles quieten in place. A skeleton of
 /// the same geometry while the catalog loads.
 ///
@@ -392,6 +396,12 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
         return;
       }
       ref.invalidate(storyPublicationLineupProvider);
+      for (final report in ReportStory.values) {
+        final batch = storyBatchProvider(report.slug);
+        if (ref.exists(batch) && ref.read(batch).hasError) {
+          ref.invalidate(batch);
+        }
+      }
     });
     // The server holds the signed-in reader's choice, perhaps changed on
     // another device since this one last read it.
@@ -433,7 +443,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
     _lifecycle.dispose();
     _publicationRefresh?.cancel();
     _retry?.cancel();
-    _missedWait?.cancel();
+    _reportWait?.cancel();
     _scroll.dispose();
     _presence.dispose();
     _pull.dispose();
@@ -444,6 +454,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
   List<Collection> _ordered(
     ({List<Collection> recent, List<Collection> archive}) lineup,
     StorySeenNotifier seen, {
+    required Collection? brilliant,
     required Collection? missed,
     required StoryVisit visit,
     required bool viewerOpen,
@@ -454,7 +465,8 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
     // now goes quiet where it stands. A circle that gets something new (a
     // game, an update: its signature changes) orders the row again, so it
     // lands leftmost the moment the catalog says so.
-    final all = published ?? [?missed, ...lineup.recent, ...lineup.archive];
+    final all =
+        published ?? [?brilliant, ?missed, ...lineup.recent, ...lineup.archive];
     final slugs = [
       '${visit.rotation}|${published == null ? lineup.recent.length : 'published'}',
       for (final c in all) '${c.slug}|${storySignature(c)}',
@@ -464,6 +476,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       _order =
           published ??
           [
+            ?brilliant,
             ?missed,
             ...orderStoryCollections(lineup.recent, seen.isSeen),
             ...lineup.archive,
@@ -597,8 +610,8 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
   /// The catalog the row last saw arrive, to tell a new read from a rebuild.
   List<Collection>? _arrived;
 
-  /// Back from the background: the day may have turned (a new day of
-  /// Missed chances), and a catalog read long ago is read again, so what
+  /// Returning from the background refreshes daily Reports and a stale
+  /// catalog, so what
   /// arrived meanwhile shows (new circles, lit rings) without a cold
   /// start.
   void _onResume() {
@@ -780,44 +793,50 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
 
   // --------------------------------------------------------------- build
 
-  /// The day the Missed chances circle was last read for: a new day reads
-  /// a new set.
-  String? _missedDay;
+  String? _reportDay;
+  bool _reportWaitOver = false;
+  Timer? _reportWait;
 
-  /// The catalog has been here this long without the Missed chances read:
-  /// the row shows without that circle rather than wait on it.
-  bool _missedWaitOver = false;
-  Timer? _missedWait;
-
-  /// How long the row waits for Missed chances once the catalog is in, so
-  /// the circle does not arrive after the rest and move them.
-  static const Duration _missedPatience = Duration(milliseconds: 2500);
-
-  /// The Missed chances circle for today, when the day's read holds a game;
-  /// null while it is still worth waiting for ([_missedWaitOver]).
-  ({bool waiting, Collection? circle}) _missedCircle(DateTime now) {
+  /// Allow both parallel reads the same short window to settle before
+  /// showing the rest of the row. Either report can appear on its own.
+  ({bool waiting, Collection? brilliant, Collection? missed}) _reportCircles(
+    DateTime now,
+  ) {
     final day = storyDayKey(now);
-    if (_missedDay != day) {
-      if (_missedDay != null) {
+    if (_reportDay != day) {
+      if (_reportDay != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) ref.invalidate(missedChancesBatchProvider);
+          if (!mounted) return;
+          for (final report in ReportStory.values) {
+            ref.invalidate(storyBatchProvider(report.slug));
+          }
         });
       }
-      _missedDay = day;
+      _reportDay = day;
     }
-    final read = ref.watch(storyBatchProvider(kMissedChancesSlug));
-    final batch = read.valueOrNull;
-    if (batch != null) {
-      return (
-        waiting: false,
-        circle: batch.games.isEmpty ? null : missedChancesCollection(now),
-      );
+    bool pending = false;
+    Collection? circle(ReportStory report) {
+      final read = ref.watch(storyBatchProvider(report.slug));
+      final batch = read.valueOrNull;
+      if (batch != null) {
+        return batch.games.isEmpty ? null : report.collection(now);
+      }
+      if (!read.hasError) pending = true;
+      return null;
     }
-    if (read.hasError) return (waiting: false, circle: null);
-    _missedWait ??= Timer(_missedPatience, () {
-      if (mounted) setState(() => _missedWaitOver = true);
-    });
-    return (waiting: !_missedWaitOver, circle: null);
+
+    final brilliant = circle(ReportStory.brilliant);
+    final missed = circle(ReportStory.missedChances);
+    if (pending && !_reportWaitOver) {
+      _reportWait ??= Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _reportWaitOver = true);
+      });
+    }
+    return (
+      waiting: pending && !_reportWaitOver,
+      brilliant: brilliant,
+      missed: missed,
+    );
   }
 
   @override
@@ -836,9 +855,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       final visit = ref.watch(storyVisitProvider);
       final viewerOpen = ref.watch(storyViewerOpenProvider);
       final catalog = collections.valueOrNull;
-      final missed = catalog == null && !collections.hasError
-          ? (waiting: false, circle: null)
-          : _missedCircle(now);
+      final reports = _reportCircles(now);
       if (catalog == null && collections.hasError) {
         _scheduleRetry();
       }
@@ -846,7 +863,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
           catalog ?? (collections.hasError ? const <Collection>[] : null);
       if (list == null ||
           seenRecord == null ||
-          (missed.waiting && _order.isEmpty)) {
+          (reports.waiting && _order.isEmpty)) {
         // Loading: the device's copy says whether the row will be there, so
         // a row that stays away never shows its skeleton.
         if (list == null) _retryDelay = const Duration(seconds: 8);
@@ -864,13 +881,15 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
         final lineup = selectStoryCollections(
           list,
           visit: visit,
-          hasMissedChances: missed.circle != null,
+          hasMissedChances: reports.missed != null,
+          hasBrilliant: reports.brilliant != null,
         );
         final published = ref
             .watch(
               storyPublicationLineupProvider((
                 catalog: list,
-                missedDay: missed.circle?.updatedAt,
+                missedDay: reports.missed?.updatedAt,
+                brilliantDay: reports.brilliant?.updatedAt,
                 rotation: visit.rotation,
               )),
             )
@@ -879,7 +898,8 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
         final circles = _ordered(
           lineup,
           seen,
-          missed: missed.circle,
+          missed: reports.missed,
+          brilliant: reports.brilliant,
           visit: visit,
           viewerOpen: viewerOpen,
           published: published,
@@ -1213,7 +1233,7 @@ class _StoryCircle extends ConsumerWidget {
         ),
       ),
     );
-    if (isMissedChances(collection) ||
+    if (ReportStory.fromSlug(collection.slug) != null ||
         storyPublicationKey(collection.slug) != null) {
       // Not a collection: no collection menu to hold it into.
       return Semantics(

@@ -323,6 +323,38 @@ void main() {
       });
     });
 
+    test('hidden Feed does not open, retry or reassign players', () {
+      fakeAsync((async) {
+        final surfaces = _Surfaces();
+        final pool = _players(surfaces)
+          ..seen = false
+          ..hold([_a], current: _a);
+        async.flushMicrotasks();
+        expect(surfaces.made, isEmpty);
+
+        pool.seen = true;
+        async.flushMicrotasks();
+        surfaces.ready();
+        final first = surfaces.made.single;
+        first.die();
+        pool
+          ..seen = false
+          ..hold([_b, _c], current: _b);
+        async.elapse(const Duration(minutes: 1));
+        expect(surfaces.made, [first]);
+        expect(first.loads, 1);
+
+        pool.seen = true;
+        async.flushMicrotasks();
+        surfaces.ready();
+        first.say('ready');
+        expect(surfaces.made, hasLength(2));
+        expect(first.loads, 2);
+        expect(first.order, '"$_b",true,true');
+        pool.dispose();
+      });
+    });
+
     test('an order is given once: said again it would start a Short the '
         'viewer paused', () {
       fakeAsync((async) {
@@ -596,8 +628,8 @@ void main() {
       expect(opacityOf(tester, surface), 1);
       expect(ignores(tester, surface), isTrue);
       await tester.pump(const Duration(milliseconds: 500));
-      expect(opacityOf(tester, surface), closeTo(0.01, 0.001));
-
+      expect(find.byKey(ValueKey<_Surface>(surface)), findsNothing);
+      expect(surface.closed, isFalse);
       pool.hold([_a], current: _a);
       await tester.pump();
       expect(opacityOf(tester, surface), closeTo(0.01, 0.001));
@@ -767,6 +799,12 @@ void main() {
       surface.say('ready');
       expect(surface.order, '"$_a",false,true');
       expect(feed.shortsSeen, isEmpty);
+      // The next page is laid out, but its warm web view is not composited.
+      expect(find.byType(FeedShortCover, skipOffstage: false), findsOneWidget);
+      expect(
+        find.byKey(ValueKey<_Surface>(surface), skipOffstage: false),
+        findsNothing,
+      );
 
       final pages = find.byKey(const ValueKey('feed_pages'));
       Future<void> turn(double dy) async {
@@ -777,7 +815,37 @@ void main() {
       }
 
       // Reached: it plays, and is reported as seen.
-      await turn(-320);
+      final gesture = await tester.startGesture(tester.getCenter(pages));
+      await gesture.moveBy(const Offset(0, -40));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, -470));
+      await tester.pump();
+      await tester.pump();
+      expect(feed.shortsSeen, [_a]);
+      expect(surface.order, '"$_a",false,true');
+      expect(
+        find.byKey(ValueKey<_Surface>(surface), skipOffstage: false),
+        findsNothing,
+      );
+      await gesture.up();
+      // Touch down during the snap. A held scroll is idle at a fractional
+      // page, but the half-visible Short must keep its cover.
+      await tester.pump(const Duration(milliseconds: 16));
+      final controller = tester.widget<PageView>(pages).controller!;
+      final hold = controller.position.hold(() {});
+      expect(controller.page, inExclusiveRange(0.5, 0.99));
+      expect(controller.position.isScrollingNotifier.value, isFalse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(surface.order, '"$_a",false,true');
+      expect(
+        find.byKey(ValueKey<_Surface>(surface), skipOffstage: false),
+        findsNothing,
+      );
+      hold.cancel();
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(surface.order, '"$_a",true,true');
       expect(feed.shortsSeen, [_a]);
       surface.say('playing', {'id': _a});

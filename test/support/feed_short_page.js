@@ -61,7 +61,7 @@ function world(policy = {}) {
   }
   const sandbox = {
     ChessShort: { postMessage: (m) => messages.push(JSON.parse(m)) },
-    setTimeout: setT, clearTimeout: clear, setInterval: setI,
+    setTimeout: setT, clearTimeout: clear, setInterval: setI, clearInterval: clear,
     Date: { now: () => now }, JSON, Object, YT: { Player },
   };
   sandbox.window = sandbox;
@@ -72,6 +72,7 @@ function world(policy = {}) {
   env.types = () => messages.map((m) => m.type);
   env.last = (type) => [...messages].reverse().find((m) => m.type === type);
   env.plays = () => env.player.calls.filter((c) => c === 'play').length;
+  env.intervals = () => [...timers.values()].filter((t) => t.every).length;
   return env;
 }
 const results = [];
@@ -183,5 +184,15 @@ scene('a YouTube error names its Short', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
   w.player.opts.events.onError({ data: 150 });
   assert.deepStrictEqual(w.last('error'), { type: 'error', id: 'a', code: 150 });
+});
+scene('only a playing Short polls for the viewer changing sound', () => {
+  const w = world(); w.apiReady(); w.order('a', false, true); w.advance(3000);
+  assert.strictEqual(w.intervals(), 0);
+  w.order('a', true, true); w.advance(1000);
+  assert.strictEqual(w.intervals(), 1);
+  w.player.set(2);
+  assert.strictEqual(w.intervals(), 0);
+  w.player.set(1); w.order('a', false, true);
+  assert.strictEqual(w.intervals(), 0);
 });
 console.log(results.join('\n'));

@@ -25,7 +25,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 export 'package:chessever2/screens/stories/story_moments.dart';
 
-/// Missed Chances and the featured collection games share a six-story visit.
+/// Daily Reports and featured collection games share a six-story visit.
 const int kStoryLineupSize = 6;
 const int kStoryRecentSlots = 3;
 const Duration kStoryRecentWindow = Duration(days: 7);
@@ -136,7 +136,7 @@ class StoryBatch {
   final List<StoryGame> games;
 
   /// Every game the board steps through from Open game: the collection's
-  /// own list, or a Missed chances day's games.
+  /// own list, or the day's featured report.
   final List<GamesTourModel> ordered;
 
   /// How many games the collection holds.
@@ -193,31 +193,53 @@ final storyViewerOpenProvider = StateProvider<bool>((ref) => false);
 /// viewer is gone ([storyViewerOpenProvider] turning false).
 final storyViewerCoversProvider = StateProvider<bool>((ref) => false);
 
-// ------------------------------------------------------------ Missed chances
+// -------------------------------------------------------------- daily Reports
 
-/// The slug of the Missed chances circle: never a collection's.
 const String kMissedChancesSlug = '\u0000missed_chances';
+const String kBrilliantSlug = '\u0000brilliant';
 
-/// Whether [collection] is the Missed chances circle.
-bool isMissedChances(Collection collection) =>
-    collection.slug == kMissedChancesSlug;
+enum ReportStory {
+  brilliant(
+    kBrilliantSlug,
+    ReportGameType.brilliant,
+    'Brilliant',
+    'Brilliant moves',
+  ),
+  missedChances(
+    kMissedChancesSlug,
+    ReportGameType.missedChance,
+    'Missed chances',
+    'Wins that got away',
+  );
 
-/// The Missed chances circle for the local day of [now]: a new set of games
-/// each day, so its signature is the day.
-Collection missedChancesCollection(DateTime now) {
-  final day = storyDayKey(now);
-  return Collection(
-    id: kMissedChancesSlug,
-    slug: kMissedChancesSlug,
+  const ReportStory(this.slug, this.topic, this.title, this.subtitle);
+  final String slug;
+  final ReportGameType topic;
+  final String title;
+  final String subtitle;
+
+  static ReportStory? fromSlug(String slug) => switch (slug) {
+    kBrilliantSlug => brilliant,
+    kMissedChancesSlug => missedChances,
+    _ => null,
+  };
+
+  Collection collection(DateTime now) => Collection(
+    id: slug,
+    slug: slug,
     kind: CollectionKind.event,
-    title: 'Missed chances',
-    subtitle: 'Wins that got away',
+    title: title,
+    subtitle: subtitle,
     gameCount: 1,
-    contentVersion: 'missed:$day',
+    contentVersion:
+        '${this == missedChances ? 'missed' : topic.key}:${storyDayKey(now)}',
     updatedAt: DateTime(now.year, now.month, now.day),
     access: CollectionAccess.free,
   );
 }
+
+Collection missedChancesCollection(DateTime now) =>
+    ReportStory.missedChances.collection(now);
 
 // ------------------------------------------------------------------ the row
 
@@ -252,12 +274,16 @@ int _byRecency(Collection a, Collection b) {
   List<Collection> catalog, {
   required StoryVisit visit,
   required bool hasMissedChances,
+  bool hasBrilliant = false,
 }) {
   final unique = <String>{};
   final ordered =
       [
         for (final c in catalog)
-          if (!isMissedChances(c) && c.gameCount > 0 && unique.add(c.slug)) c,
+          if (ReportStory.fromSlug(c.slug) == null &&
+              c.gameCount > 0 &&
+              unique.add(c.slug))
+            c,
       ]..sort((a, b) {
         final byRecency = _byRecency(a, b);
         return byRecency == 0 ? a.slug.compareTo(b.slug) : byRecency;
@@ -275,7 +301,11 @@ int _byRecency(Collection a, Collection b) {
     for (final c in ordered)
       if (!slugs.contains(c.slug)) c,
   ];
-  final count = kStoryLineupSize - (hasMissedChances ? 1 : 0) - recent.length;
+  final count =
+      kStoryLineupSize -
+      (hasMissedChances ? 1 : 0) -
+      (hasBrilliant ? 1 : 0) -
+      recent.length;
   if (pool.length <= count) return (recent: recent, archive: pool);
   final offset = (visit.rotation * count) % pool.length;
   return (
@@ -307,7 +337,7 @@ List<Collection> orderStoryCollections(
 /// The viewer header's second line: who wrote it, or where and when it was
 /// played.
 String? storyByline(Collection c) {
-  if (isMissedChances(c)) return c.subtitle;
+  if (ReportStory.fromSlug(c.slug) != null) return c.subtitle;
   final byline = (c.author ?? c.annotator)?.trim();
   if (c.kind != CollectionKind.event) {
     return byline == null || byline.isEmpty ? c.subtitle : 'by $byline';
@@ -606,7 +636,7 @@ class StoryAnalysisJob {
   const StoryAnalysisJob({
     required this.id,
     required this.pgn,
-    this.missed = false,
+    this.report,
     this.hint,
     this.plies = const [],
     this.editorialPuzzle = false,
@@ -616,10 +646,10 @@ class StoryAnalysisJob {
   final String id;
   final String pgn;
 
-  /// Read for its missed wins ([pickMissedChanceSegments]).
-  final bool missed;
+  /// A daily Reports circle reads only positions belonging to its topic.
+  final ReportStory? report;
 
-  /// The Missed Chance topic's own ply, for a missed game.
+  /// One-based position selected by Reports.
   final int? hint;
   final List<int> plies;
   final bool editorialPuzzle;
@@ -645,32 +675,38 @@ StoryAnalysis _analyze(StoryAnalysisJob job) {
   try {
     final story = parseStoryPgn(job.pgn);
     if (story == null) return const StoryAnalysis(segments: []);
+    final notation = story.notation;
     final selected = job.plies.isEmpty && job.editorialPuzzle ? [1] : job.plies;
     final requested = [
       for (final ply in selected)
-        if (ply > 0 && ply <= story.notation.mainline.length)
+        if (ply > 0 && ply <= notation.mainline.length)
           storyInspectedSegment(
-            story.notation.mainline[ply - 1],
-            finalPly: ply == story.notation.mainline.length,
+            notation.mainline[ply - 1],
+            finalPly: ply == notation.mainline.length,
             findMove: job.editorialPuzzle,
             leadComments: ply == 1 ? story.game.comments : const [],
           ),
     ];
     return StoryAnalysis(
       segments: [
-        for (final segment
-            in job.missed
-                ? pickMissedChanceSegments(story, hint: job.hint)
-                : selected.isNotEmpty
+        for (final segment in switch (job.report) {
+          ReportStory.brilliant => pickBrilliantSegments(story, hint: job.hint),
+          ReportStory.missedChances => pickMissedChanceSegments(
+            story,
+            hint: job.hint,
+          ),
+          null =>
+            selected.isNotEmpty
                 ? requested
-                : completeCollectionStory(story, pickStorySegments(story)))
+                : completeCollectionStory(story, pickStorySegments(story)),
+        })
           if (job.note case final note?)
             segment.withEditorialNote(note)
           else
             segment,
       ],
       event: eventTitleFromPgnHeaders(story.game.headers),
-      notation: story.notation,
+      notation: notation,
     );
   } catch (e) {
     debugPrint('[Stories] ${job.id} unreadable: $e');
@@ -702,8 +738,8 @@ const Duration kStoryReplayWait = Duration(seconds: 6);
 /// across account tiers ([readStoryGames]).
 final storyBatchProvider = FutureProvider.autoDispose
     .family<StoryBatch, String>((ref, slug) async {
-      if (slug == kMissedChancesSlug) {
-        return ref.watch(missedChancesBatchProvider.future);
+      if (ReportStory.fromSlug(slug) case final report?) {
+        return _dailyReportBatch(ref, report);
       }
       if (storyPublicationKey(slug) case final publication?) {
         final hold = _holdAfterLastListener(ref, const Duration(minutes: 5));
@@ -780,12 +816,12 @@ final storyBatchProvider = FutureProvider.autoDispose
       }
     });
 
-/// One Missed Chances game from Reports, kept for the day. It prefers an
-/// unwatched game with a win to find. Opening it uses the Reports access
-/// rules.
-final missedChancesBatchProvider = FutureProvider.autoDispose<StoryBatch>((
-  ref,
-) async {
+/// Both circles use the corresponding Discovery topic and the same local-day
+/// cutoff. A Brilliant game already carries its exact move, so a small pool
+/// suffices. Missed Chances searches a wider pool for a playable alternative.
+Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
+  // A row rebuilt just after midnight may still have yesterday's warm batch.
+  ref.watch(storyVisitProvider.select((visit) => visit.day));
   final link = _holdAfterLastListener(ref, const Duration(minutes: 30));
   try {
     final now = ref.read(storyClockProvider)();
@@ -793,8 +829,8 @@ final missedChancesBatchProvider = FutureProvider.autoDispose<StoryBatch>((
     final page = await ref
         .watch(discoveryRepositoryProvider)
         .fetchAnalyzedGamesPage(
-          pageSize: 24,
-          gameType: ReportGameType.missedChance,
+          pageSize: report == ReportStory.brilliant ? 6 : 24,
+          gameType: report.topic,
           until: DateTime(now.year, now.month, now.day),
         );
     final analysis = await ref.read(storyAnalyzerProvider)([
@@ -803,34 +839,30 @@ final missedChancesBatchProvider = FutureProvider.autoDispose<StoryBatch>((
           StoryAnalysisJob(
             id: game.gameId,
             pgn: pgn,
-            missed: true,
+            report: report,
             hint: page.storyPlies[game.gameId],
           ),
     ]);
-    final games = chooseMissedChanceStories(
+    final games = chooseReportStories(
       page.items,
       analysis,
       day: day,
-      watched: ref
-          .read(storySeenProvider.notifier)
-          .watchedGames(kMissedChancesSlug),
+      watched: ref.read(storySeenProvider.notifier).watchedGames(report.slug),
     );
     return StoryBatch(
       games: games,
       ordered: List.unmodifiable([for (final g in games) g.game]),
       gameCount: games.length,
-      signature: 'v:missed:$day',
+      signature: storySignature(report.collection(now)),
     );
   } catch (_) {
     link.close();
     rethrow;
   }
-});
+}
 
-/// A Missed chances day from [games] and what reading them gave: the games
-/// with the most missed wins to find (a game asking for none comes last),
-/// stronger games first between equals.
-List<StoryGame> chooseMissedChanceStories(
+/// Select one daily report, preferring unwatched games with playable questions.
+List<StoryGame> chooseReportStories(
   List<GamesTourModel> games,
   Map<String, StoryAnalysis> analysis, {
   required String day,

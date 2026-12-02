@@ -73,13 +73,14 @@ const _playerPage = '''
 var site=__SITE__;
 var player=null,api=false,ready=false;
 var want=null,held=null,active=false,sound=true;
-var quiet=false,asked=false,tries=0,turn=0,watch=0,ear=0,settle=0,heard=null;
+var quiet=false,asked=false,tries=0,turn=0,watch=0,ear=0,poll=0,settle=0,heard=null;
 function send(type,data){try{ChessShort.postMessage(JSON.stringify(Object.assign({type:type,id:held},data||{})));}catch(e){}}
 function state(){try{return player.getPlayerState();}catch(e){return -1;}}
 function muted(){try{return !!player.isMuted();}catch(e){return false;}}
 function voice(on){settle=Date.now()+1500;heard=null;try{if(on){player.unMute();}else{player.mute();}}catch(e){}}
 function later(ms,fn){var t=turn;return setTimeout(function(){if(t===turn)fn();},ms);}
-function rest(){active=false;turn++;clearTimeout(watch);clearTimeout(ear);try{if(ready)player.pauseVideo();}catch(e){}}
+function stopPolling(){clearInterval(poll);poll=0;}
+function rest(){active=false;turn++;clearTimeout(watch);clearTimeout(ear);stopPolling();try{if(ready)player.pauseVideo();}catch(e){}}
 function play(){
   clearTimeout(watch);
   if(!active||!ready||!held)return;
@@ -99,6 +100,7 @@ function check(){
 }
 function playing(){
   clearTimeout(watch);
+  if(!poll)poll=setInterval(checkSound,1000);
   send('playing');
   if(sound&&!quiet&&muted())quiet=true;
   if(!sound||!quiet||asked)return;
@@ -120,6 +122,7 @@ function onState(e){
     playing();
     return;
   }
+  stopPolling();
   send('idle',{state:s});
   if(s===0&&active){try{player.seekTo(0,true);player.playVideo();}catch(x){}}
 }
@@ -162,7 +165,7 @@ window.chessShort=function(id,on,snd){
   if(on){active=true;turn++;quiet=false;asked=false;tries=0;}
   apply();
 };
-setInterval(function(){
+function checkSound(){
   if(!active||!ready||state()!==1||Date.now()<settle)return;
   var m=muted();
   if(heard===null){heard=m;return;}
@@ -170,7 +173,7 @@ setInterval(function(){
   heard=m;
   if(!m)quiet=false;
   send('sound',{on:!m});
-},1000);
+}
 window.onYouTubeIframeAPIReady=function(){api=true;send('ready');apply();};
 </script><script src="https://www.youtube.com/iframe_api" onerror="send('offline')"></script></body></html>''';
 
@@ -216,6 +219,7 @@ class _WebShortSurface implements FeedShortSurface {
   /// the player goes from one Short's page to another's.
   final GlobalKey _viewKey = GlobalKey(debugLabel: 'feed_short_view');
   WebViewController? _controller;
+  Widget? _view;
   Future<WebViewController>? _opening;
   bool _disposed = false;
 
@@ -291,7 +295,7 @@ class _WebShortSurface implements FeedShortSurface {
   Widget? get view {
     final controller = _controller;
     if (controller == null) return null;
-    return WebViewWidget(
+    return _view ??= WebViewWidget(
       key: _viewKey,
       controller: controller,
       // The vertical Feed swipe keeps ownership of vertical drags.
@@ -431,6 +435,9 @@ class FeedShortPlayer {
   /// Tells the page what it should be doing now.
   void _sync() {
     if (_disposed) return;
+    // While hidden only an already-playing page needs a pause order. A page
+    // that first becomes ready in the background can wait for the return.
+    if (!_owner._seen && (!_ready || _order == null)) return;
     if (_down) {
       // A new Short, or the viewer back on this one, is another try.
       if (_shortId == null) return;
@@ -483,7 +490,12 @@ class FeedShortPlayer {
     } else {
       _reloads++;
       _reload = Timer(Duration(seconds: 2 * _reloads), () {
-        if (!_disposed) unawaited(_load());
+        if (_disposed) return;
+        if (_owner._seen && _shortId != null) {
+          unawaited(_load());
+        } else {
+          _asked = false;
+        }
       });
     }
     _owner._changed();
@@ -618,7 +630,7 @@ class FeedShortPlayers extends ChangeNotifier {
   void hold(List<String> shorts, {String? current}) {
     _wanted = List.of(shorts);
     _current = current;
-    _apply();
+    if (_seen) _apply();
   }
 
   /// Whether the Feed is seen: its route on top, the app in front. A Short
@@ -626,7 +638,16 @@ class FeedShortPlayers extends ChangeNotifier {
   set seen(bool value) {
     if (_seen == value) return;
     _seen = value;
-    _apply();
+    if (value) {
+      _apply();
+    } else {
+      for (final player in _players.where((p) => p.active)) {
+        player
+          .._setActive(false)
+          .._sync();
+      }
+      _changed();
+    }
   }
 
   /// The system is short of memory: every player but the one playing goes.
@@ -646,7 +667,7 @@ class FeedShortPlayers extends ChangeNotifier {
 
   void _apply() {
     final origin = this.origin;
-    if (_disposed || origin == null || !_supported) return;
+    if (_disposed || !_seen || origin == null || !_supported) return;
     final current = _current;
     final keep = <String>[
       if (current != null && !_cannotPlayIds.contains(current)) current,
@@ -684,7 +705,7 @@ class FeedShortPlayers extends ChangeNotifier {
     }
     for (final player in _players) {
       player
-        .._setActive(_seen && current != null && player._shortId == current)
+        .._setActive(current != null && player._shortId == current)
         .._sync();
     }
     notifyListeners();

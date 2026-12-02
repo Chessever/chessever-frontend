@@ -130,9 +130,12 @@ class _FeedShortPageState extends State<FeedShortPage> {
               constraints.maxWidth < _minPlayerSide) {
             return const _ShortUnavailable();
           }
-          final view = player?.view;
           final active = player?.active ?? false;
           final showing = player?.showing ?? false;
+          // A neighbour can cue in its existing controller without putting a
+          // second platform view into the scrolling scene. Keep the outgoing
+          // picture until its page has slid away.
+          final view = active || showing ? player?.view : null;
           return Center(
             child: AspectRatio(
               // A short landscape window still gives the player its minimum

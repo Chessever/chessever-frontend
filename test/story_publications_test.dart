@@ -28,6 +28,7 @@ void main() {
     final missed = missedChancesCollection(DateTime(2026, 11, 24));
     final lineup = readStoryLineup(
       [
+        {'kind': 'brilliant'},
         {'kind': 'missed_chances'},
         {
           'kind': 'editorial',
@@ -47,13 +48,15 @@ void main() {
       ],
       [_collection],
       missed,
+      brilliant: ReportStory.brilliant.collection(DateTime(2026, 11, 24)),
     );
     expect(lineup.map((circle) => circle.title), [
+      'Brilliant',
       'Missed chances',
       'Study book',
       'Weekend',
     ]);
-    final attached = lineup[1];
+    final attached = lineup[2];
     expect(attached.coverUrl, _collection.coverUrl);
     expect(attached.access, CollectionAccess.premium);
     expect(storyPublicationKey(attached.slug), (
@@ -61,7 +64,7 @@ void main() {
       revision: 4,
       sourceSlug: 'book',
     ));
-    expect(storyPublicationKey(lineup[2].slug)?.sourceSlug, isNull);
+    expect(storyPublicationKey(lineup[3].slug)?.sourceSlug, isNull);
   });
 
   test(

@@ -8389,6 +8389,80 @@ bool _hasTobyStrip(ChessBoardStateNew state) {
       );
 }
 
+/// The explorer can walk the variation tree or replay the game's moves to
+/// synchronize its position. Only its position/history inputs can change that
+/// result. Searching Stockfish also updates analysisState.suggestionLines.
+bool _sameExplorer(_BoardPositionExplorer a, _BoardPositionExplorer b) {
+  final x = a.analysis;
+  final y = b.analysis;
+  return a.index == b.index &&
+      identical(a.game, b.game) &&
+      identical(x.position, y.position) &&
+      identical(x.startingPosition, y.startingPosition) &&
+      identical(x.game, y.game) &&
+      identical(x.movePointer, y.movePointer) &&
+      identical(x.allMoves, y.allMoves) &&
+      identical(x.analysisMoves, y.analysisMoves) &&
+      x.branchPointMoveIndex == y.branchPointMoveIndex;
+}
+
+class _BoardPositionExplorer extends ConsumerWidget {
+  const _BoardPositionExplorer({
+    required this.analysis,
+    required this.game,
+    required this.index,
+  });
+
+  final AnalysisBoardState analysis;
+  final GamesTourModel game;
+  final int index;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final explorerLineUcis = resolveExplorerMoveLine(analysis);
+    // Always prefer real game start; force initial fen when it is the
+    // standard start so fromInitial stays true for deep line queries.
+    final rawStart =
+        resolveExplorerStartingFen(analysis) ?? Chess.initial.fen;
+    final explorerStartingFen = isInitialExplorerFen(rawStart)
+        ? Chess.initial.fen
+        : rawStart;
+
+    // Position-search boards use this exact same panel too. A custom
+    // FEN does not need a notation tree: the provider accepts an empty
+    // line, queries that FEN directly, and falls back to the shared
+    // exact-position games view when move aggregates are unavailable.
+    return BoardOpeningExplorerPanel(
+      currentFen: analysis.position.fen,
+      startingFen: explorerStartingFen,
+      lineUcis: explorerLineUcis,
+      onMoveSelected: (uci) {
+        final params = ChessBoardProviderParams(game: game, index: index);
+        final notifier = ref.read(
+          chessBoardScreenProviderNew(params).notifier,
+        );
+        try {
+          if (uci.length < 4) return;
+          final from = Square.fromName(uci.substring(0, 2));
+          final to = Square.fromName(uci.substring(2, 4));
+          Role? promotion;
+          if (uci.length > 4) {
+            promotion = Role.fromChar(uci[4]);
+          }
+          final move = NormalMove(
+            from: from,
+            to: to,
+            promotion: promotion,
+          );
+          notifier.onAnalysisMove(move);
+        } catch (e) {
+          debugPrint('Error making move from UCI: $e');
+        }
+      },
+    );
+  }
+}
+
 class _AnalysisGameBody extends ConsumerWidget {
   final int index;
   final int currentPageIndex;
@@ -8615,51 +8689,15 @@ class _AnalysisGameBody extends ConsumerWidget {
             return LikeNudgeOverlay(pageIndex: index, child: movesDisplay);
           }
 
-          // ── Desktop board_pane (WORKING path) ──────────────────────────
-          // lineUcis = pathFromPointer(chessGame, pointer).map((m) => m.uci)
-          // setPositionWithMoves(currentFen, lineUcis, startingFen: game.startingFen)
-          // resolveExplorerMoveLine == that formula (+ fallbacks if tree lag).
-          final analysis = state.analysisState;
-          final explorerLineUcis = resolveExplorerMoveLine(analysis);
-          // Always prefer real game start; force initial fen when it is the
-          // standard start so fromInitial stays true for deep line queries.
-          final rawStart =
-              resolveExplorerStartingFen(analysis) ?? Chess.initial.fen;
-          final explorerStartingFen = isInitialExplorerFen(rawStart)
-              ? Chess.initial.fen
-              : rawStart;
-
-          // Position-search boards use this exact same panel too. A custom
-          // FEN does not need a notation tree: the provider accepts an empty
-          // line, queries that FEN directly, and falls back to the shared
-          // exact-position games view when move aggregates are unavailable.
-          final gamebaseDisplay = BoardOpeningExplorerPanel(
-            currentFen: analysis.position.fen,
-            startingFen: explorerStartingFen,
-            lineUcis: explorerLineUcis,
-            onMoveSelected: (uci) {
-              final params = ChessBoardProviderParams(game: game, index: index);
-              final notifier = ref.read(
-                chessBoardScreenProviderNew(params).notifier,
-              );
-              try {
-                if (uci.length < 4) return;
-                final from = Square.fromName(uci.substring(0, 2));
-                final to = Square.fromName(uci.substring(2, 4));
-                Role? promotion;
-                if (uci.length > 4) {
-                  promotion = Role.fromChar(uci[4]);
-                }
-                final move = NormalMove(
-                  from: from,
-                  to: to,
-                  promotion: promotion,
-                );
-                notifier.onAnalysisMove(move);
-              } catch (e) {
-                debugPrint('Error making move from UCI: $e');
-              }
-            },
+          // PageView builds this child when the explorer is on screen. An
+          // engine line alone leaves its position and move history unchanged.
+          final gamebaseDisplay = _Keep<_BoardPositionExplorer>(
+            same: _sameExplorer,
+            child: _BoardPositionExplorer(
+              analysis: state.analysisState,
+              game: game,
+              index: index,
+            ),
           );
 
           // Notation (page 0) and Opening Explorer / Position Search (page 1)

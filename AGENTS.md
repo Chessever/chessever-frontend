@@ -844,9 +844,11 @@ loaded again on the way back up.
   (`window.chessShort(id, on, sound)`). Never load a page per Short.
 - **An order is given once.** The same order again would start a Short the
   viewer paused; the player and its page both drop a repeat.
-- **The cover stands until the picture moves.** The web view under it is drawn
-  at 0.01 opacity, never 0: an undrawn platform view is taken off the screen
-  and its player does not start.
+- **The cover stands until the picture moves.** While paging, incoming Shorts
+  show their covers. Assign and play the new window when the swipe settles.
+  Cued neighbours keep their controllers without mounting platform views.
+  Draw the active player at 0.01 opacity until it starts: an undrawn player
+  cannot start. The outgoing picture stays mounted briefly as it slides away.
 - **Autoplay is the page's own job.** Its script asks again when a play is not
   taken, plays muted when sound is refused, then asks for the sound back.
   `test/feed_short_page_script_test.dart` runs that script under Node against

@@ -18,6 +18,9 @@ import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart
     show EvaluationBarWidget;
 import 'package:chessever2/screens/feed/providers/feed_eval_provider.dart'
     show FeedEval, feedCachedEvalProvider;
+import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
+import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
+import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/stories/story_models.dart';
 import 'package:chessever2/screens/stories/story_pages.dart';
 import 'package:chessever2/screens/stories/story_publications.dart';
@@ -62,6 +65,12 @@ const _puzzlePgn = '''[Event "Test"]
 [Result "1-0"]
 
 1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7#!! 1-0''';
+
+// Ordinary punctuation and a Brilliant sideline must be ignored.
+const _brilliantPgn = r'''[Event "Report"]
+[Result "1-0"]
+
+1. e4!! (1. d4 $240) e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# $240 1-0''';
 
 /// The Opera game as a book annotates it: words, arrows, glyphs, and the
 /// mate at the end.
@@ -293,6 +302,31 @@ class _CollectionPage extends StatelessWidget {
     key: const ValueKey('collection_page'),
     body: Center(child: Text('Page ${collection.slug}')),
   );
+}
+
+class _DailyReports implements DiscoveryRepository {
+  final requests = <(ReportGameType?, DateTime?)>[];
+
+  @override
+  Future<AnalyzedGamesPage> fetchAnalyzedGamesPage({
+    int pageSize = 30,
+    AnalyzedGamesCursor? after,
+    DateTime? since,
+    DateTime? until,
+    ReportGameType? gameType,
+  }) async {
+    requests.add((gameType, until));
+    return AnalyzedGamesPage(
+      items: [
+        _game('unmarked').game.copyWith(pgn: _puzzlePgn),
+        _game('marked').game.copyWith(pgn: _brilliantPgn),
+      ],
+      storyPlies: const {'marked': 7, 'unmarked': 7},
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _StorySubscription extends StateNotifier<SubscriptionState>
@@ -794,6 +828,59 @@ void main() {
       expect(seen.watchedGames('a'), {'g9', next.games.single.id});
     });
 
+    test(
+      'Brilliant reads its own Reports topic and asks for the played move',
+      () async {
+        final reports = _DailyReports();
+        final container = ProviderContainer(
+          overrides: [
+            discoveryRepositoryProvider.overrideWithValue(reports),
+            storyAnalyzerProvider.overrideWithValue(
+              (jobs) async => analyzeStoryJobs(jobs),
+            ),
+            storyClockProvider.overrideWithValue(() => _now),
+            storySeenStorageProvider.overrideWithValue(_MemoryStorage()),
+          ],
+        );
+        addTearDown(container.dispose);
+        final batch = await container.read(
+          storyBatchProvider(kBrilliantSlug).future,
+        );
+        expect(reports.requests, [
+          (ReportGameType.brilliant, DateTime(2026, 11, 21)),
+        ]);
+        expect(batch.ordered.single.gameId, 'marked');
+        final move = batch.games.single.segments.single;
+        expect(move.ply, 7);
+        expect(move.moveClass, MoveClass.brilliant);
+        expect(move.puzzle!.answerSan, 'Qxf7#');
+        expect(move.puzzle!.answerFen, move.fenAfter);
+        expect(move.puzzle!.solver, Side.white);
+        expect(move.boardMoveIndex(before: false), 6);
+        expect(
+          batch.signature,
+          storySignature(ReportStory.brilliant.collection(_now)),
+        );
+
+        final noMainlineMark = _brilliantPgn.replaceFirst(
+          r'Qxf7# $240',
+          'Qxf7#!!',
+        );
+        expect(
+          pickBrilliantSegments(parseStoryPgn(noMainlineMark)!, hint: 1),
+          isEmpty,
+        );
+        final legacy = _brilliantPgn.replaceFirst(
+          r'Qxf7# $240',
+          'Qxf7# {[%chessever_annotation brilliant]}',
+        );
+        expect(
+          pickBrilliantSegments(parseStoryPgn(legacy)!, hint: 1).single.ply,
+          7,
+        );
+      },
+    );
+
     test('Missed Chances features one game with a win to find', () {
       final analysis = <String, StoryAnalysis>{};
       final games = <GamesTourModel>[];
@@ -807,14 +894,10 @@ void main() {
             : pickMissedChanceSegments(parseStoryPgn(_missedPgn)!);
         analysis[game.gameId] = StoryAnalysis(segments: segments, event: 'E');
       }
-      final stories = chooseMissedChanceStories(
-        games,
-        analysis,
-        day: '2026-11-21',
-      );
+      final stories = chooseReportStories(games, analysis, day: '2026-11-21');
       expect(stories.single.id, isNot('m0'));
       expect(stories.single.caption, 'E');
-      final next = chooseMissedChanceStories(
+      final next = chooseReportStories(
         games,
         analysis,
         day: '2026-11-21',
@@ -1130,6 +1213,46 @@ void main() {
       for (final s in ['a', 'b', 'c']) {
         expect(_ringColor(tester, s), AppColors.dark.dividerStrong);
       }
+    });
+
+    testWidgets('Brilliant leads Missed chances and opens its own game', (
+      tester,
+    ) async {
+      final game = _game('brilliant-report').game;
+      final brilliant = StoryBatch(
+        games: [
+          StoryGame(
+            game: game,
+            segments: pickBrilliantSegments(parseStoryPgn(_brilliantPgn)!),
+          ),
+        ],
+        ordered: [game],
+        signature: storySignature(ReportStory.brilliant.collection(_now)),
+      );
+      final harness = await _pumpRow(
+        tester,
+        collections: [_collection('book')],
+        batches: {
+          'book': _batch('book', 1),
+          kBrilliantSlug: brilliant,
+          kMissedChancesSlug: _batch('missed', 1),
+        },
+      );
+      expect(
+        tester.getTopLeft(_circle(kBrilliantSlug)).dx,
+        lessThan(tester.getTopLeft(_circle(kMissedChancesSlug)).dx),
+      );
+      expect(
+        tester.getTopLeft(_circle(kMissedChancesSlug)).dx,
+        lessThan(tester.getTopLeft(_circle('book')).dx),
+      );
+      await _open(tester, kBrilliantSlug);
+      expect(find.byKey(const ValueKey('story_prompt')), findsOneWidget);
+      expect(find.text('Go to event'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('story_open_game')));
+      await tester.pump();
+      // The unsolved question opens the position before 4.Qxf7#.
+      expect(harness.opened.single, (kBrilliantSlug, 'brilliant-report', 5));
     });
 
     testWidgets('the Missed chances circle wears its own mark and opens its '
