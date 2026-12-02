@@ -29,7 +29,6 @@ import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:chessever2/widgets/hub_context_art.dart';
-import 'package:chessever2/widgets/hub_illustration.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/most_liked_controls.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 import 'package:chessever2/screens/library/miniatures_screen.dart';
@@ -751,6 +750,7 @@ void main() {
           HubScene.feed,
           HubScene.reports,
           HubScene.miniatures,
+          HubScene.versus,
           HubScene.events,
         ]);
         expect(find.byType(DiscoveryMiniBoard), findsNothing);
@@ -813,8 +813,8 @@ void main() {
     );
 
     testWidgets(
-      'seven destinations include News, Collections and Events in reading '
-      'order',
+      'eight destinations include News, Collections, Versus and Events in '
+      'reading order',
       (tester) async {
         final container = await _pump(tester);
         for (final title in [
@@ -824,12 +824,13 @@ void main() {
           'Reports',
           'Miniatures',
           'Collections',
+          'Versus',
           'Events',
         ]) {
           expect(find.text(title), findsOneWidget);
         }
         expect(find.text('Most Liked'), findsNothing);
-        expect(find.byType(HubTile), findsNWidgets(7));
+        expect(find.byType(HubTile), findsNWidgets(8));
         expect(
           tester
               .widgetList<HubTile>(find.byType(HubTile))
@@ -841,6 +842,7 @@ void main() {
             'Feed',
             'Reports',
             'Miniatures',
+            'Versus',
             'Events',
           ],
         );
@@ -955,10 +957,10 @@ void main() {
         expect(tester.widget<HubTile>(tile).dotId, 'discovery.tile.events');
         expect(
           tester
-              .widget<HubRowSceneBackdrop>(
+              .widget<HubSceneBackdrop>(
                 find.descendant(
                   of: tile,
-                  matching: find.byType(HubRowSceneBackdrop),
+                  matching: find.byType(HubSceneBackdrop),
                 ),
               )
               .scene,
@@ -997,7 +999,7 @@ void main() {
           mostLiked: (_) => Future.error(Exception('offline')),
         );
         expect(find.text('Community favorites'), findsOneWidget);
-        expect(find.byType(HubTile), findsNWidgets(7));
+        expect(find.byType(HubTile), findsNWidgets(8));
         await tester
             .widget<RefreshIndicator>(find.byType(RefreshIndicator))
             .onRefresh();
@@ -1068,26 +1070,15 @@ void main() {
         expect(box('likes').left, box('feed').left);
         expect(box('likes').left, box('miniatures').left);
         expect(box('collections').height, box('likes').height);
-        // Events spans the whole last row, on the grid's own edges, and its
-        // picture keeps the right column's width and seat, so the clock sits
-        // under Likes, Feed and Miniatures at their scale.
-        expect(box('events').top, greaterThan(box('reports').bottom));
-        expect(box('events').left, closeTo(box('reports').left, 0.01));
+        // Versus and Events pair the last row, Events in the right column
+        // under Likes, Feed and Miniatures.
+        expect(box('versus').top, greaterThan(box('reports').bottom));
+        expect(box('versus').top, box('events').top);
+        expect(box('versus').left, closeTo(box('reports').left, 0.01));
+        expect(box('events').left, closeTo(box('miniatures').left, 0.01));
         expect(box('events').right, closeTo(box('miniatures').right, 0.01));
         expect(box('events').height, closeTo(box('miniatures').height, 0.01));
-        Rect art(String name) => tester.getRect(
-          find.descendant(
-            of: find.byKey(ValueKey('discovery_${name}_tile')),
-            matching: find.byType(HubIllustration),
-          ),
-        );
-        expect(art('events').left, closeTo(art('miniatures').left, 0.01));
-        expect(art('events').right, closeTo(art('miniatures').right, 0.01));
-        expect(
-          art('events').top - box('events').top,
-          closeTo(art('miniatures').top - box('miniatures').top, 0.01),
-        );
-        expect(art('events').height, closeTo(art('miniatures').height, 0.01));
+        expect(box('versus').height, closeTo(box('reports').height, 0.01));
         expect(tester.takeException(), isNull);
         await _teardownCards(tester, container);
       });

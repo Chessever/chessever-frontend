@@ -119,3 +119,43 @@ Style/medium: restrained flat graphic, crisp clean contours, flat fills, no real
 Color palette: unchanged from the edit target: pale ground #EAF2F2, pale grey-teal planes #C6D6D5 and #B4C6C6, deep slate-teal ink #2A3C42, pale hands #EAF2F2.
 Constraints: one clock only, no text, letters, numbers, tick marks, logos, watermarks or extra objects. A single landscape image, not a montage.
 ```
+
+## versus
+
+Assets: [assets/pngs/hub_versus_simple.webp](../assets/pngs/hub_versus_simple.webp) (dark) and [assets/pngs/hub_versus_simple_light.webp](../assets/pngs/hub_versus_simple_light.webp) (light)
+
+Generated on 2026-12-02 with Codex's built-in image generation tool (`image_gen`, Codex CLI 0.172.0, `codex exec` with the references attached by `-i`), at 1536 × 1024. The chosen candidates are unedited tool output apart from the post-processing below. Discovery shows them on the Versus tile, paired with Events on the last row, through `HubSceneBackdrop`.
+
+Dark references: the Feed, News, Reports, Collections and Events dark backgrounds. Three subjects were generated with one prompt: two knights facing each other, two kings side by side, and a split plaque with a pawn on each half. The knights were chosen: they read as one side against the other at 180 × 108 and keep the bottom-left empty. The kings overlap into one shape at tile size and their crosses crop at the top; the plaque reads as a badge rather than a match.
+
+Light: the chosen dark knights as Image 1 (subject and pose), the Feed, News, Collections and Reports light backgrounds as tone references (Images 2 to 5). Two takes were generated; both kept the dark pose, and the first was chosen.
+
+Post-processing, then 768 × 512 (Lanczos), opaque RGB WebP. Dark, lossy at quality 85: the near-black field (#0a090b as generated) is lifted onto #0c0c0e, fading out by level 28. Light, lossless: a per-channel linear map pins the ink and moves the generated ground (#e6efef) to #eaf2f2; pixels within 3 levels of it are set to it exactly; fill interiors (5 × 5 range under 14 levels) take their 5 × 5 median and snap to their fill within 6 levels. No pixel moves more than 6 levels (0.17 on average).
+
+Exact dark prompt (the Subject variant replaced per candidate):
+
+```text
+Use case: stylized-concept.
+Asset type: bundled full-bleed background for the Versus navigation tile in ChessEver's Discovery tab, landscape 3:2, 1536 by 1024.
+Primary request: create one new Versus (head-to-head) illustration that belongs to the exact same visual family as the five supplied Discovery backgrounds.
+Input images: Image 1 is the Feed background, Image 2 is News, Image 3 is Reports, Image 4 is Collections, Image 5 is Events. All five are style references only, not edit targets. Match their neutral near-black field, charcoal planes, muted silver-grey shapes, simplicity and tonal weight.
+Style/medium: restrained flat graphic, crisp clean contours, very limited tonal shading, no realistic materials, no 3D.
+Composition/framing: the subject fills most of the width and height, centered toward the upper right, with only the outermost top/right edges cropped as in the Feed and News references. Keep the subject's recognizable silhouette visible inside the central crop. Keep the bottom-left quarter quiet and nearly black for the native Versus title and caption, which the app adds separately. Readable at 180 by 108 logical pixels.
+Color palette: neutral near-black #0c0c0e background, dark charcoal planes, quiet silver-grey shapes, no colored accents.
+Constraints: full-card contextual artwork, one subject only, no surrounding icon tile or frame. No text, letters, "VS" lettering, numbers, logos, flags, watermarks, badges, photographs, trophies, swords, boards, extra objects, particles, noise, glow, lightning, sparks, drop shadow or decorative borders. Generate a single landscape image, not a montage.
+Subject: two large flat Staunton chess knight silhouettes facing each other nose to nose across a narrow gap, the left knight muted silver-grey, the right knight dark charcoal with a thin silver-grey rim so it reads on the near-black field. Equal size, mirrored poses, bases at the same height. It should read instantly as a head-to-head match between two sides.
+```
+
+Exact light prompt:
+
+```text
+Use case: stylized-concept.
+Asset type: bundled full-bleed background for the Versus navigation tile in ChessEver's Discovery tab, light theme, landscape 3:2, 1536 by 1024, the light twin of Image 1.
+Primary request: redraw Image 1 for the light theme as the SAME DRAWING in light tones. Keep Image 1's exact composition, pose and geometry and change only the colours: two Staunton knight silhouettes facing each other nose to nose across the same narrow gap, same size, same position, the right knight running off the right edge at the same place, the bases at the same height. Laid over Image 1, every shape would line up.
+Input images: Image 1 is the subject, pose and composition reference. Images 2 to 5 are tone references: match their flat pale mint-grey ground, pale grey-teal planes, mid slate and deep slate-teal ink shapes, and their simplicity. As in those references, Image 1's bright silver shape becomes deep slate-teal ink on paper, and its charcoal shape becomes a pale grey-teal plane.
+Style/medium: restrained flat graphic, crisp clean contours, flat fills, very limited tonal shading, no realistic materials, no 3D.
+Composition/framing: exactly Image 1's framing. The left third and the bottom fifth stay empty flat ground for the native Versus title and caption the app adds separately. Readable at 180 by 108 logical pixels.
+Color palette: one perfectly flat, even ground of exactly #EAF2F2 across the whole canvas, edge to edge, with no gradient, vignette, grain or texture; pale grey-teal planes #C6D6D5 and #B4C6C6; mid slate #5E7274; deep slate-teal ink #2A3C42; no other colors, no white highlights, no colored accents.
+Tones: the left knight is solid deep slate-teal #2A3C42 (the thin line between its collar and base stays as a gap of ground colour); the right knight is a pale grey-teal #C6D6D5 fill with a thin mid slate #5E7274 rim, where Image 1 has a charcoal fill with a silver rim.
+Constraints: full-card contextual artwork, two knights only, no surrounding icon tile or frame. No text, letters, VS lettering, numbers, logos, watermarks, badges, photographs, boards, extra pieces, extra objects, particles, noise, glow, drop shadow, cast shadow or decorative borders. Generate a single landscape image, not a montage.
+```
