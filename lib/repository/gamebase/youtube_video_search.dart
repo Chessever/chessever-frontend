@@ -23,7 +23,7 @@ String youtubeSearchPgnHeaders(String pgn) {
 final _pgnTag = RegExp(r'^\[(\w+)[ \t]+"(?:[^"\\]|\\.)*"[ \t]*\]$');
 const _searchTags = {'White', 'Black', 'Event', 'Date', 'Round'};
 
-/// One YouTube video from Gamebase's search (1.21.0,
+/// One YouTube video from Gamebase's search (1.22.0,
 /// `POST /api/collections/videos/search`). Gamebase has already dropped
 /// streams, premieres, Shorts and videos that cannot be embedded.
 @immutable

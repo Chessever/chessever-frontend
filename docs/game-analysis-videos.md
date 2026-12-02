@@ -31,7 +31,7 @@ Old clients send no new fields. The server preserves video metadata when those f
 
 The standalone-table discovery fallback tolerates an API rollout before SQL. Submissions need the schema; a failed submission retains the form. Rolling back clients/API does not require deleting data or reverting the additive schema.
 
-Mobile search needs Gamebase 1.21.0 with its server-side `YOUTUBE_API_KEY` and the production `gamebase-proxy` allowlist entry for `POST /api/collections/videos/search`. Roll these out before releasing the mobile UI. Search failure and quota limits leave the link form available.
+Mobile search needs Gamebase 1.22.0 with its server-side `YOUTUBE_API_KEY` and the production `gamebase-proxy` allowlist entry for `POST /api/collections/videos/search`. Roll these out before releasing the mobile UI. Search failure and quota limits leave the link form available.
 
 ## Admin controls
 

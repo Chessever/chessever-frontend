@@ -35,7 +35,7 @@ final gameVideoViewerRightsProvider = FutureProvider<GameVideoRights>((
 /// Whether to offer "Attach analysis video" for this game. A game is offered
 /// once it has a finished PGN (live broadcasts pass none: their streams come
 /// first). Every reader is offered it: signed-out readers sign in from the
-/// entry, and any account may send a video for review (Gamebase 1.20.0+).
+/// entry, and any account may send a video for review (Gamebase 1.21.0+).
 /// Against an older Gamebase, which only lets staff and collection owners
 /// submit, the old rule applies.
 final gameVideoAttachRightProvider = FutureProvider.autoDispose

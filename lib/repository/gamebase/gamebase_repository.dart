@@ -1200,7 +1200,7 @@ class GamebaseRepository {
   /// values in [queryParameters] repeat their key (`?tour=a&tour=b`).
   /// [fresh] sends `Cache-Control: no-cache` (and `Pragma` for proxies that
   /// only read that), which gamebase takes as "check my Premium again".
-  /// Sends a video for review (Gamebase 1.20.0+: any signed-in account with a
+  /// Sends a video for review (Gamebase 1.21.0+: any signed-in account with a
   /// verified email). Answers the row as stored; [existing] when the reader
   /// had already sent this video for the game. A refusal throws a
   /// [CollectionsRequestException] carrying Gamebase's own message.
@@ -1250,7 +1250,7 @@ class GamebaseRepository {
     );
   }
 
-  /// Searches YouTube through Gamebase (1.21.0); the key never ships in the
+  /// Searches YouTube through Gamebase (1.22.0); the key never ships in the
   /// app. With no [query] Gamebase searches the game's players and event,
   /// and answers the words it used. Refusals (a search limit, search off,
   /// YouTube down) throw a [CollectionsRequestException] with Gamebase's own
@@ -1296,7 +1296,7 @@ class GamebaseRepository {
 
   /// Who may attach analysis. [canAttach]: superadmins anywhere, collection
   /// owners on games in their own collections. [canSubmit] (Gamebase
-  /// 1.20.0+): every signed-in account may send a video for review;
+  /// 1.21.0+): every signed-in account may send a video for review;
   /// [verifiedEmail] says whether the submit will be taken yet. An older
   /// Gamebase sends neither, which reads as false.
   Future<GameVideoRights> getGameVideoRights({
