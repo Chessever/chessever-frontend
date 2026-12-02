@@ -10,6 +10,10 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
     show liveBatchKeysForGames;
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
+    show playerPhotoProvider;
+import 'package:chessever2/theme/app_theme.dart' show kLightYellowColor;
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -236,17 +240,6 @@ class _VersusPageState extends ConsumerState<_VersusPage>
               games: shown!.games,
               scopePrefix: 'versus:${pair.a.id}:${pair.b.id}',
             );
-            if (value.source == VersusSource.archive) {
-              // The score is the archive's; the boards are the broadcasts'.
-              slivers.add(
-                SliverToBoxAdapter(
-                  child: DiscoverySectionHeader(
-                    title: 'Broadcast games',
-                    count: shown.games.length,
-                  ),
-                ),
-              );
-            }
             slivers.add(
               DiscoveryGameList(
                 key: ValueKey('versus_games_${pair.a.id}_${pair.b.id}'),
@@ -554,15 +547,6 @@ class _MatchupCardState extends State<_MatchupCard> {
                                 ],
                               ],
                             ),
-                            SizedBox(height: 8.h),
-                            Text(
-                              _sourceNote(result),
-                              style: discoveryType(
-                                context,
-                                DiscoveryType.meta,
-                                color: colors.textTertiary,
-                              ),
-                            ),
                           ],
                         ),
                       )
@@ -586,26 +570,6 @@ class _MatchupCardState extends State<_MatchupCard> {
           '${of.games == 1 ? 'game' : 'games'}';
     }
     return '${number.format(scored)} ${scored == 1 ? 'game' : 'games'}';
-  }
-
-  /// Which games the score is over, and what it leaves out, said once,
-  /// inside Details.
-  static String _sourceNote(VersusResult result) {
-    final number = NumberFormat.decimalPattern();
-    if (result.source == VersusSource.archive) {
-      return 'Every finished game in the ChessEver archive, online games '
-          'included. Classical counts over-the-board games only; Freestyle '
-          'is Chess960.';
-    }
-    final left = result.games.length - result.score.total.games;
-    return [
-      'Finished games in ChessEver broadcasts.',
-      if (left > 0)
-        '${number.format(left)} ${left == 1 ? 'game' : 'games'} in play or '
-            'unplayed, not counted.',
-      if (result.capped)
-        'Counted over the latest ${number.format(result.games.length)} games.',
-    ].join(' ');
   }
 
   /// "Carlsen" of "Carlsen, Magnus"; a country's own name.
@@ -662,11 +626,11 @@ class _FooterAction extends StatelessWidget {
   );
 }
 
-/// One side of the card, drawn as a field so it reads as something to tap.
-/// Empty: a plus and "Add player" in action ink. Filled: the flag with
-/// "Change" across from it, then the name, then the title (in the board's
-/// title ink) and rating, laid toward the side's own edge.
-class _Side extends StatelessWidget {
+/// One side of the card, a tile the whole of which changes it. Filled, the
+/// player's photo fills it (their flag until the photo arrives, or when
+/// there is none), a country's flag fills it, and the name, title and
+/// rating sit on a shade along its foot. Empty, a plus and "Add player".
+class _Side extends ConsumerWidget {
   const _Side({
     super.key,
     required this.kind,
@@ -682,8 +646,10 @@ class _Side extends StatelessWidget {
   final bool end;
   final VoidCallback onTap;
 
+  static const _height = 112.0;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final side = this.side;
     final players = kind == VersusKind.players;
@@ -691,114 +657,149 @@ class _Side extends StatelessWidget {
 
     final Widget content;
     if (side == null) {
-      content = Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.brand.withValues(alpha: 0.16),
+      content = ColoredBox(
+        color: colors.surfaceRecessed,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: colors.brand.withValues(alpha: 0.16),
+              ),
+              child: Icon(
+                Icons.add_rounded,
+                size: 20,
+                color: colors.accentText,
+              ),
             ),
-            child: Icon(Icons.add_rounded, size: 20, color: colors.accentText),
-          ),
-          SizedBox(height: 8.h),
-          Text(
-            placeholder,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: discoveryType(
-              context,
-              DiscoveryType.label,
-              color: colors.accentText,
-              weight: FontWeight.w600,
+            SizedBox(height: 8.h),
+            Text(
+              placeholder,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: discoveryType(
+                context,
+                DiscoveryType.label,
+                color: colors.accentText,
+                weight: FontWeight.w600,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     } else {
-      final align = end ? CrossAxisAlignment.end : CrossAxisAlignment.start;
-      final textAlign = end ? TextAlign.right : TextAlign.left;
-      // "Carlsen" over "GM 2804": the surname alone fits beside the score,
-      // the flag says the federation, and the title and rating wear the
-      // inks of the board's player row.
+      final photo = players
+          ? ref.watch(playerPhotoProvider(side.fideId)).valueOrNull
+          : null;
+      final hasFlag = FederationFlag.hasVisibleFlag(side.federation);
       final name = players ? side.name.split(',').first.trim() : side.name;
       final title = players ? side.title?.trim() : null;
       final rating = players && side.rating != null && side.rating! > 0
           ? '${side.rating}'
           : null;
       final hasTitle = title != null && title.isNotEmpty;
-      final flag = FederationFlag(
-        federation: side.federation,
-        width: 24,
-        height: 16,
-        borderRadius: BorderRadius.circular(2),
-      );
-      final change = Text(
-        'Change',
-        maxLines: 1,
-        style: discoveryType(
-          context,
-          DiscoveryType.meta,
-          color: colors.accentText,
-          weight: FontWeight.w600,
-        ),
-      );
-      content = Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: align,
+      final align = end ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+      final textAlign = end ? TextAlign.right : TextAlign.left;
+      // White on the shade in both themes; the title keeps the board row's
+      // title ink of the dark theme, the one that reads on a dark shade.
+      const ink = Colors.white;
+
+      final flagFill = hasFlag
+          ? LayoutBuilder(
+              builder: (context, box) => FederationFlag(
+                federation: side.federation,
+                width: box.maxWidth,
+                height: box.maxHeight,
+                borderRadius: BorderRadius.zero,
+              ),
+            )
+          : ColoredBox(color: colors.surfaceRecessed);
+
+      content = Stack(
+        fit: StackFit.expand,
         children: [
-          Row(
-            children: end
-                ? [change, const Spacer(), flag]
-                : [flag, const Spacer(), change],
-          ),
-          SizedBox(height: 8.h),
-          Text(
-            name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: textAlign,
-            style: discoveryType(
-              context,
-              DiscoveryType.body,
-              color: colors.textPrimary,
-              weight: FontWeight.w600,
+          flagFill,
+          if (photo != null && photo.isNotEmpty)
+            CachedNetworkImage(
+              imageUrl: photo,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              fadeInDuration: const Duration(milliseconds: 180),
+              placeholder: (_, _) => const SizedBox.shrink(),
+              errorWidget: (_, _, _) => const SizedBox.shrink(),
             ),
-          ),
-          if (hasTitle || rating != null)
-            Text.rich(
-              TextSpan(
-                children: [
-                  if (hasTitle)
-                    TextSpan(
-                      text: title,
-                      style: discoveryType(
-                        context,
-                        DiscoveryType.meta,
-                        color: colors.titleAccent,
-                        weight: FontWeight.w700,
-                      ),
-                    ),
-                  if (hasTitle && rating != null) const TextSpan(text: ' '),
-                  if (rating != null)
-                    TextSpan(
-                      text: rating,
-                      style: discoveryType(
-                        context,
-                        DiscoveryType.meta,
-                        color: colors.textPrimaryMuted,
-                        weight: FontWeight.w600,
-                        tabular: true,
-                      ),
-                    ),
+          // The shade the words sit on, darker toward the foot.
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.45, 1.0],
+                colors: [
+                  Color(0x14000000),
+                  Color(0x40000000),
+                  Color(0xD9000000),
                 ],
               ),
-              maxLines: 1,
-              textAlign: textAlign,
             ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(10.w, 8.h, 10.w, 8.h),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: align,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: textAlign,
+                  style: discoveryType(
+                    context,
+                    DiscoveryType.body,
+                    color: ink,
+                    weight: FontWeight.w700,
+                  ),
+                ),
+                if (hasTitle || rating != null)
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (hasTitle)
+                          TextSpan(
+                            text: title,
+                            style: discoveryType(
+                              context,
+                              DiscoveryType.meta,
+                              color: kLightYellowColor,
+                              weight: FontWeight.w700,
+                            ),
+                          ),
+                        if (hasTitle && rating != null)
+                          const TextSpan(text: ' '),
+                        if (rating != null)
+                          TextSpan(
+                            text: rating,
+                            style: discoveryType(
+                              context,
+                              DiscoveryType.meta,
+                              color: ink.withValues(alpha: 0.78),
+                              weight: FontWeight.w600,
+                              tabular: true,
+                            ),
+                          ),
+                      ],
+                    ),
+                    maxLines: 1,
+                    textAlign: textAlign,
+                  ),
+              ],
+            ),
+          ),
         ],
       );
     }
@@ -807,17 +808,18 @@ class _Side extends StatelessWidget {
       button: true,
       label: side == null ? placeholder : 'Change ${side.label}',
       excludeSemantics: true,
-      child: Material(
-        color: colors.surfaceRecessed,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 84),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
-              child: content,
+      child: SizedBox(
+        height: _height,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                content,
+                Positioned.fill(child: InkWell(onTap: onTap)),
+              ],
             ),
           ),
         ),
