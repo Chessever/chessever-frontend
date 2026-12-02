@@ -1,14 +1,18 @@
-import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_pickers.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
+import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart'
+    show discoveryShortEventName;
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
+    show liveBatchKeysForGames;
+import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
@@ -18,7 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
-/// Versus: the head-to-head score of two players, or of two countries, over
+/// Head to Head (Versus in code): the score of two players, or of two countries, over
 /// every broadcast game between them, with those games under it. Laid out
 /// as the other Discovery destinations: About, then one tab per kind of
 /// matchup, each a picker over its score and its games.
@@ -37,7 +41,7 @@ class VersusScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => EventViewShell(
     dotScope: 'versus.tab',
-    title: 'Versus',
+    title: 'Head to Head',
     titleIcon: const Icon(Icons.compare_arrows_rounded),
     tabs: const ['About', 'Players', 'Countries'],
     initialTab: initialKind == VersusKind.players ? 1 : 2,
@@ -87,22 +91,6 @@ class _VersusPageState extends ConsumerState<_VersusPage>
   StateController<VersusSide?> _side(int slot) =>
       ref.read(versusSideProvider((widget.kind, slot)).notifier);
 
-  @override
-  void initState() {
-    super.initState();
-    // Countries opens on the reader's own country, the one Countrymen
-    // shows, so one pick makes a matchup.
-    if (widget.kind == VersusKind.countries && _side(0).state == null) {
-      final iso2 = ref.read(countryDropdownProvider).valueOrNull?.countryCode;
-      if (iso2 != null && iso2.isNotEmpty) {
-        final code = CountryUtils.toFideCode(iso2);
-        if (CountryUtils.fideCodeToCountryName.containsKey(code)) {
-          _side(0).state = VersusSide.country(code);
-        }
-      }
-    }
-  }
-
   Future<void> _pick(int slot) async {
     final other = ref.read(versusSideProvider((widget.kind, 1 - slot)));
     final side = await pickVersusSide(
@@ -130,14 +118,17 @@ class _VersusPageState extends ConsumerState<_VersusPage>
     final result = pair == null ? null : ref.watch(versusResultProvider(pair));
     final players = widget.kind == VersusKind.players;
 
+    final value = result?.valueOrNull;
     final slivers = <Widget>[
       SliverToBoxAdapter(
         child: Padding(
-          padding: EdgeInsets.fromLTRB(hubGutter, 12.h, hubGutter, 16.h),
-          child: _VersusPicker(
+          padding: EdgeInsets.fromLTRB(hubGutter, 8.h, hubGutter, 12.h),
+          child: _MatchupCard(
             kind: widget.kind,
             a: a,
             b: b,
+            result: value,
+            loading: pair != null && result!.isLoading && value == null,
             onPick: _pick,
             onSwap: a != null || b != null ? _swap : null,
           ),
@@ -158,14 +149,6 @@ class _VersusPageState extends ConsumerState<_VersusPage>
     } else {
       switch (result!) {
         case AsyncData(:final value):
-          slivers.add(
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(hubGutter, 0, hubGutter, 20.h),
-                child: _VersusScoreCard(pair: pair, result: value),
-              ),
-            ),
-          );
           if (value.games.isEmpty) {
             slivers.add(
               SliverToBoxAdapter(
@@ -177,11 +160,19 @@ class _VersusPageState extends ConsumerState<_VersusPage>
               ),
             );
           } else {
+            // Games in play stream on one channel for the page.
+            final batches = liveBatchKeysForGames(
+              games: value.games,
+              scopePrefix: 'versus:${pair.a.id}:${pair.b.id}',
+            );
             slivers.add(
               DiscoveryGameList(
                 key: ValueKey('versus_games_${pair.a.id}_${pair.b.id}'),
                 sliver: true,
                 games: value.games,
+                labelFor: (i) => versusGameMeta(value.games[i]),
+                rowLabelFor: (i) => versusGameMeta(value.games[i]),
+                liveBatchKeyFor: (i) => batches[value.games[i].gameId],
               ),
             );
           }
@@ -234,13 +225,35 @@ class _VersusPageState extends ConsumerState<_VersusPage>
   }
 }
 
-/// The two sides, A on the left and B on the right, "vs" between them; a
-/// tap on a side changes it, the middle swaps them.
-class _VersusPicker extends StatelessWidget {
-  const _VersusPicker({
+/// The line over a Versus card: the time-control glyph, the event and the
+/// day it was played ("Norway Chess 2026 · 3 Jun 2026").
+@visibleForTesting
+Widget versusGameMeta(GamesTourModel game) {
+  final event = discoveryShortEventName(game.sectionName);
+  final day = game.dateStart ?? game.gameDay ?? game.lastMoveTime;
+  final date = day == null ? null : DateFormat('d MMM y').format(day.toLocal());
+  return DiscoveryCardMeta(
+    timeControlAsset: TimeControlGlyph.assetForLabel(game.timeControl),
+    parts: [
+      if (event != null) DiscoveryMetaPart.text(event),
+      if (date != null) DiscoveryMetaPart.text(date),
+    ],
+    semanticsLabel: [?event, ?date].join(', '),
+  );
+}
+
+/// The matchup in one card: side A on the left, side B on the right, the
+/// total score between them and the win / draw / loss bar under it. A tap
+/// on a side changes it, the arrows under the score swap them. The split by
+/// FIDE list and by colour stays folded under Details: most readers want the
+/// total only.
+class _MatchupCard extends StatefulWidget {
+  const _MatchupCard({
     required this.kind,
     required this.a,
     required this.b,
+    required this.result,
+    required this.loading,
     required this.onPick,
     required this.onSwap,
   });
@@ -248,157 +261,17 @@ class _VersusPicker extends StatelessWidget {
   final VersusKind kind;
   final VersusSide? a;
   final VersusSide? b;
+  final VersusResult? result;
+  final bool loading;
   final ValueChanged<int> onPick;
   final VoidCallback? onSwap;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Row(
-      children: [
-        Expanded(
-          child: _SideSlot(
-            key: const ValueKey('versus_slot_a'),
-            kind: kind,
-            side: a,
-            onTap: () => onPick(0),
-          ),
-        ),
-        SizedBox(
-          width: 48.w,
-          child: Semantics(
-            button: onSwap != null,
-            label: 'Swap sides',
-            excludeSemantics: true,
-            child: InkWell(
-              key: const ValueKey('versus_swap'),
-              customBorder: const CircleBorder(),
-              onTap: onSwap,
-              child: SizedBox(
-                height: 48,
-                child: Center(
-                  child: Text(
-                    'vs',
-                    style: AppTypography.textMdMedium.copyWith(
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: _SideSlot(
-            key: const ValueKey('versus_slot_b'),
-            kind: kind,
-            side: b,
-            onTap: () => onPick(1),
-          ),
-        ),
-      ],
-    );
-  }
+  State<_MatchupCard> createState() => _MatchupCardState();
 }
 
-class _SideSlot extends StatelessWidget {
-  const _SideSlot({
-    super.key,
-    required this.kind,
-    required this.side,
-    required this.onTap,
-  });
-
-  final VersusKind kind;
-  final VersusSide? side;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final side = this.side;
-    final placeholder = kind == VersusKind.players
-        ? 'Choose player'
-        : 'Choose country';
-    final subtitle = side == null
-        ? null
-        : kind == VersusKind.players
-        ? [
-            if (side.federation != null && side.federation!.isNotEmpty)
-              side.federation!,
-            if (side.rating != null && side.rating! > 0) '${side.rating}',
-          ].join(' · ')
-        : side.id;
-    return Semantics(
-      button: true,
-      label: side == null ? placeholder : 'Change ${side.label}',
-      excludeSemantics: true,
-      child: Material(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: 84.h),
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (side == null)
-                    Icon(
-                      Icons.add_rounded,
-                      size: 22.ic,
-                      color: colors.iconSecondary,
-                    )
-                  else
-                    FederationFlag(
-                      federation: side.federation,
-                      width: 26.w,
-                      height: 18.w,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                  SizedBox(height: 8.h),
-                  Text(
-                    side?.label ?? placeholder,
-                    maxLines: 2,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: side == null
-                          ? colors.textSecondary
-                          : colors.textPrimary,
-                    ),
-                  ),
-                  if (subtitle != null && subtitle.isNotEmpty) ...[
-                    SizedBox(height: 2.h),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      style: AppTypography.textXsRegular.copyWith(
-                        color: colors.textSecondary,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The score: points each, the win / draw / loss bar, then the score split
-/// by FIDE list and by side A's colour.
-class _VersusScoreCard extends StatelessWidget {
-  const _VersusScoreCard({required this.pair, required this.result});
-
-  final VersusPair pair;
-  final VersusResult result;
+class _MatchupCardState extends State<_MatchupCard> {
+  bool _details = false;
 
   static const _poolNames = {
     'standard': 'Classical',
@@ -409,21 +282,49 @@ class _VersusScoreCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final score = result.score;
-    final total = score.total;
-    final number = NumberFormat.decimalPattern();
+    final a = widget.a;
+    final b = widget.b;
+    final result = widget.result;
+    final total = result?.score.total;
     final figures = const [FontFeature.tabularFigures()];
-    final played = result.games.length;
-    final note = [
-      '${number.format(total.games)} ${total.games == 1 ? 'game' : 'games'} scored',
-      if (played > total.games)
-        '${number.format(played - total.games)} not scored',
-      if (result.capped) 'latest ${number.format(played)} games read',
-    ].join(' · ');
+
+    final Widget middle;
+    if (total != null && a != null && b != null) {
+      middle = Semantics(
+        label:
+            '${a.label} ${versusPoints(total.aPoints)}, '
+            '${b.label} ${versusPoints(total.bPoints)}',
+        excludeSemantics: true,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            '${versusPoints(total.aPoints)} – ${versusPoints(total.bPoints)}',
+            key: const ValueKey('versus_total'),
+            maxLines: 1,
+            style: AppTypography.displayXsBold.copyWith(
+              color: colors.textPrimary,
+              fontFeatures: figures,
+            ),
+          ),
+        ),
+      );
+    } else if (widget.loading) {
+      middle = SizedBox.square(
+        dimension: 18,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: colors.textSecondary,
+        ),
+      );
+    } else {
+      middle = Text(
+        'vs',
+        style: AppTypography.textMdMedium.copyWith(color: colors.textSecondary),
+      );
+    }
 
     return Container(
       key: const ValueKey('versus_score_card'),
-      padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 14.h),
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(16),
@@ -431,80 +332,270 @@ class _VersusScoreCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            label:
-                '${pair.a.label} ${versusPoints(total.aPoints)}, '
-                '${pair.b.label} ${versusPoints(total.bPoints)}',
-            excludeSemantics: true,
+          Padding(
+            padding: EdgeInsets.fromLTRB(4.w, 4.h, 4.w, 0),
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    versusPoints(total.aPoints),
-                    textAlign: TextAlign.right,
-                    style: AppTypography.displaySmBold.copyWith(
-                      color: colors.textPrimary,
-                      fontFeatures: figures,
-                    ),
+                  child: _Side(
+                    key: const ValueKey('versus_slot_a'),
+                    kind: widget.kind,
+                    side: a,
+                    end: false,
+                    onTap: () => widget.onPick(0),
                   ),
                 ),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14.w),
-                  child: Text(
-                    '–',
-                    style: AppTypography.displaySmRegular.copyWith(
-                      color: colors.textTertiary,
-                    ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: 132.w, minWidth: 64.w),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      middle,
+                      Semantics(
+                        button: widget.onSwap != null,
+                        label: 'Swap sides',
+                        excludeSemantics: true,
+                        child: IconButton(
+                          key: const ValueKey('versus_swap'),
+                          onPressed: widget.onSwap,
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 20,
+                            color: colors.iconSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Expanded(
-                  child: Text(
-                    versusPoints(total.bPoints),
-                    style: AppTypography.displaySmBold.copyWith(
-                      color: colors.textPrimary,
-                      fontFeatures: figures,
-                    ),
+                  child: _Side(
+                    key: const ValueKey('versus_slot_b'),
+                    kind: widget.kind,
+                    side: b,
+                    end: true,
+                    onTap: () => widget.onPick(1),
                   ),
                 ),
               ],
             ),
           ),
-          SizedBox(height: 12.h),
-          _TallyBar(tally: total),
-          SizedBox(height: 8.h),
-          _TallyLegend(tally: total),
-          if (score.byPool.isNotEmpty || total.games > 0) ...[
-            SizedBox(height: 14.h),
-            Divider(height: 1, color: colors.divider),
-            SizedBox(height: 6.h),
-            for (final pool in versusPools)
-              if (score.byPool[pool] case final tally?)
-                _TallyRow(label: _poolNames[pool]!, tally: tally),
-            _TallyRow(
-              label: '${_short(pair.a)} with White',
-              tally: score.aAsWhite,
+          if (total != null && result != null && a != null) ...[
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 2.h, 16.w, 0),
+              child: _TallyBar(tally: total),
             ),
-            _TallyRow(
-              label: '${_short(pair.a)} with Black',
-              tally: score.aAsBlack,
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 0),
+              child: _TallyLegend(tally: total),
             ),
-          ],
-          SizedBox(height: 10.h),
-          Text(
-            note,
-            style: AppTypography.textXsRegular.copyWith(
-              color: colors.textSecondary,
-            ),
-          ),
+            if (total.games > 0) ...[
+              InkWell(
+                key: const ValueKey('versus_details'),
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(16),
+                ),
+                onTap: () {
+                  HapticFeedbackService.selection();
+                  setState(() => _details = !_details);
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 36),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16.w),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _note(result),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTypography.textXsRegular.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Details',
+                          style: AppTypography.textXsMedium.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                        AnimatedRotation(
+                          turns: _details ? 0.5 : 0,
+                          duration: const Duration(milliseconds: 200),
+                          child: Icon(
+                            Icons.expand_more_rounded,
+                            size: 18.ic,
+                            color: colors.iconSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _details
+                    ? Padding(
+                        padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 10.h),
+                        child: Column(
+                          children: [
+                            Divider(height: 1, color: colors.divider),
+                            SizedBox(height: 4.h),
+                            for (final pool in versusPools)
+                              if (result.score.byPool[pool] case final tally?)
+                                _TallyRow(
+                                  label: _poolNames[pool]!,
+                                  tally: tally,
+                                ),
+                            _TallyRow(
+                              label: '${_short(a)} with White',
+                              tally: result.score.aAsWhite,
+                            ),
+                            _TallyRow(
+                              label: '${_short(a)} with Black',
+                              tally: result.score.aAsBlack,
+                            ),
+                          ],
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+            ] else
+              SizedBox(height: 12.h),
+          ] else
+            SizedBox(height: 4.h),
         ],
       ),
     );
+  }
+
+  /// "98 games" · "2,920 games · 80 not scored · latest 3,000 read".
+  static String _note(VersusResult result) {
+    final number = NumberFormat.decimalPattern();
+    final scored = result.score.total.games;
+    final played = result.games.length;
+    return [
+      '${number.format(scored)} ${scored == 1 ? 'game' : 'games'}',
+      if (played > scored) '${number.format(played - scored)} not scored',
+      if (result.capped) 'latest ${number.format(played)} read',
+    ].join(' · ');
   }
 
   /// "Carlsen" of "Carlsen, Magnus"; a country's own name.
   static String _short(VersusSide side) => side.kind == VersusKind.players
       ? side.name.split(',').first.trim()
       : side.name;
+}
+
+/// One side of the card: flag, name and one quiet line, laid toward its own
+/// edge. A tap changes it.
+class _Side extends StatelessWidget {
+  const _Side({
+    super.key,
+    required this.kind,
+    required this.side,
+    required this.end,
+    required this.onTap,
+  });
+
+  final VersusKind kind;
+  final VersusSide? side;
+
+  /// Side B: laid toward the right edge.
+  final bool end;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final side = this.side;
+    final players = kind == VersusKind.players;
+    final placeholder = players ? 'Choose player' : 'Choose country';
+    final align = end ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    final textAlign = end ? TextAlign.right : TextAlign.left;
+
+    final String name;
+    final String? line;
+    if (side == null) {
+      name = placeholder;
+      line = null;
+    } else if (players) {
+      // "GM Carlsen" over "NOR · 2804": the surname reads at a glance.
+      final surname = side.name.split(',').first.trim();
+      final title = side.title?.trim();
+      name = title == null || title.isEmpty ? surname : '$title $surname';
+      line = [
+        if (side.federation != null && side.federation!.isNotEmpty)
+          side.federation!,
+        if (side.rating != null && side.rating! > 0) '${side.rating}',
+      ].join(' · ');
+    } else {
+      name = side.name;
+      line = side.id;
+    }
+
+    final mark = side == null
+        ? Icon(Icons.add_rounded, size: 20, color: colors.iconSecondary)
+        // Fixed, as the game cards' flags: width-scaled, a landscape flag
+        // outgrew the name under it.
+        : FederationFlag(
+            federation: side.federation,
+            width: 24,
+            height: 16,
+            borderRadius: BorderRadius.circular(2),
+          );
+
+    return Semantics(
+      button: true,
+      label: side == null ? placeholder : 'Change ${side.label}',
+      excludeSemantics: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: align,
+              children: [
+                mark,
+                SizedBox(height: 6.h),
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: textAlign,
+                  style: AppTypography.textSmMedium.copyWith(
+                    color: side == null
+                        ? colors.textSecondary
+                        : colors.textPrimary,
+                  ),
+                ),
+                if (line != null && line.isNotEmpty)
+                  Text(
+                    line,
+                    maxLines: 1,
+                    textAlign: textAlign,
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: colors.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Side A's wins, the draws and side B's wins, as one bar.
@@ -516,28 +607,42 @@ class _TallyBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    // Side A's wins in full ink, side B's a step down, the draws quietest
+    // between them: three tones that stay apart in both themes.
     final parts = [
-      (tally.aWins, colors.textPrimary),
-      (tally.draws, colors.textTertiary),
-      (tally.bWins, colors.surfaceInverse.withValues(alpha: 0.45)),
+      for (final (count, color) in [
+        (tally.aWins, colors.textPrimary),
+        (tally.draws, colors.textPrimary.withValues(alpha: 0.22)),
+        (tally.bWins, colors.textPrimary.withValues(alpha: 0.55)),
+      ])
+        if (count > 0) (count, color),
     ];
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
-      child: SizedBox(
-        height: 8,
-        child: tally.games == 0
-            ? ColoredBox(color: colors.surfaceRecessed)
-            : Row(
-                children: [
-                  for (final (count, color) in parts)
-                    if (count > 0)
-                      Expanded(
-                        flex: count,
-                        child: ColoredBox(color: color),
-                      ),
-                ],
+    return SizedBox(
+      height: 8,
+      child: tally.games == 0
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceRecessed,
+                borderRadius: BorderRadius.circular(4),
               ),
-      ),
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < parts.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 2),
+                  Expanded(
+                    flex: parts[i].$1,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: parts[i].$2,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
     );
   }
 }
@@ -628,7 +733,7 @@ class _VersusAbout extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(hubGutter, 20.h, hubGutter, 32.h),
       children: [
         Text(
-          'Head to head',
+          'How it works',
           style: AppTypography.textLgMedium.copyWith(color: colors.textPrimary),
         ),
         SizedBox(height: 12.h),
@@ -640,9 +745,9 @@ class _VersusAbout extends StatelessWidget {
         ),
         SizedBox(height: 20.h),
         Text(
-          'The score splits by FIDE list (classical, rapid, blitz) and by the '
-          "colour the left side had. Swap the sides with the 'vs' between "
-          'them.',
+          'Details splits the score by FIDE list (classical, rapid, blitz) '
+          'and by the colour the left side had. Swap the sides with the '
+          'arrows under the score.',
           style: body,
         ),
         SizedBox(height: 20.h),

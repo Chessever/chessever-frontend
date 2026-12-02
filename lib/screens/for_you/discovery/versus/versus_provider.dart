@@ -1,13 +1,26 @@
+import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/utils/country_utils.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Side A and side B of each Versus tab, kept while the app runs so a
-/// reader who steps into a game comes back to the same matchup.
+/// reader who steps into a game comes back to the same matchup. Countries
+/// starts with the reader's own country (the one Countrymen shows) on the
+/// left, so one pick makes a matchup. It is the provider's first value,
+/// never written from a widget's lifecycle.
 final versusSideProvider = StateProvider.family<VersusSide?, (VersusKind, int)>(
-  (ref, key) => null,
+  (ref, key) {
+    if (key != (VersusKind.countries, 0)) return null;
+    final iso2 = ref.read(countryDropdownProvider).valueOrNull?.countryCode;
+    if (iso2 == null || iso2.isEmpty) return null;
+    final code = CountryUtils.toFideCode(iso2);
+    return CountryUtils.fideCodeToCountryName.containsKey(code)
+        ? VersusSide.country(code)
+        : null;
+  },
 );
 
 /// What one Versus matchup holds: its games, newest first, and its score.

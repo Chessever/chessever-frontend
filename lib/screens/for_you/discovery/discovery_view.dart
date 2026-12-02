@@ -186,8 +186,8 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                       left: HubTile(
                         key: const ValueKey('discovery_versus_tile'),
                         dotId: 'discovery.tile.versus',
-                        title: 'Versus',
-                        caption: 'Head-to-head scores',
+                        title: 'Head to Head',
+                        caption: 'Players and countries',
                         artwork: const HubSceneBackdrop(scene: HubScene.versus),
                         onTap: () => VersusScreen.open(context),
                       ),

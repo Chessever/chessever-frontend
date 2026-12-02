@@ -813,7 +813,7 @@ void main() {
     );
 
     testWidgets(
-      'eight destinations include News, Collections, Versus and Events in '
+      'eight destinations include News, Collections, Head to Head and Events in '
       'reading order',
       (tester) async {
         final container = await _pump(tester);
@@ -824,7 +824,7 @@ void main() {
           'Reports',
           'Miniatures',
           'Collections',
-          'Versus',
+          'Head to Head',
           'Events',
         ]) {
           expect(find.text(title), findsOneWidget);
@@ -842,7 +842,7 @@ void main() {
             'Feed',
             'Reports',
             'Miniatures',
-            'Versus',
+            'Head to Head',
             'Events',
           ],
         );
@@ -1070,7 +1070,7 @@ void main() {
         expect(box('likes').left, box('feed').left);
         expect(box('likes').left, box('miniatures').left);
         expect(box('collections').height, box('likes').height);
-        // Versus and Events pair the last row, Events in the right column
+        // Head to Head and Events pair the last row, Events in the right column
         // under Likes, Feed and Miniatures.
         expect(box('versus').top, greaterThan(box('reports').bottom));
         expect(box('versus').top, box('events').top);
