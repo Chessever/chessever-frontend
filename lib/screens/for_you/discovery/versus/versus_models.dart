@@ -2,6 +2,7 @@ import 'package:chessever2/screens/standings/utils/fide_rating_change.dart'
     show isUnplayedGame, ratingPoolForGame;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 
 /// What Versus compares: two players, or two federations.
 enum VersusKind { players, countries }
@@ -97,8 +98,72 @@ class VersusTally {
 
 enum _Outcome { a, draw, b }
 
-/// The FIDE lists Versus splits a score by, in the order it shows them.
-const versusPools = ['standard', 'rapid', 'blitz'];
+/// The formats Versus splits a score by, in the order it shows them: the
+/// three FIDE lists, then Chess960 (Freestyle), which is no FIDE list and
+/// never counts as classical.
+const versusPools = ['standard', 'rapid', 'blitz', 'freestyle'];
+
+final _chess960Event = RegExp(
+  r'freestyle|fischer\s*random|fischerandom|chess\s*960|\b960\b|\b9lx\b',
+  caseSensitive: false,
+);
+
+/// Whether an event name says Chess960: Freestyle Chess, Fischer Random,
+/// Saint Louis's 9LX. Every Chess960 game Carlsen and Caruana have in the
+/// archive (36 of 245, December 2026) carries one of these in its event.
+bool versusIsChess960Event(String? name) =>
+    name != null && _chess960Event.hasMatch(name);
+
+// Rapid series whose archive (TWIC) event names carry no "Rapid": the
+// Champions Chess Tour finals ("CCT Final KO 2023") and Clutch Chess, both
+// played at rapid controls over the board.
+final _rapidEvent = RegExp(
+  r'\brapid|\bcct\b|champions chess tour|\bclutch\b',
+  caseSensitive: false,
+);
+final _blitzEvent = RegExp(r'blitz|armageddon|bullet', caseSensitive: false);
+
+/// The format of one archive game (gamebase `/api/player/{id}/games`):
+/// `standard`, `rapid`, `blitz` or `freestyle`.
+///
+/// The archive's own bucket is a first guess and wrong in two known ways:
+/// it calls Chess960 classical, and with no TimeControl tag it calls every
+/// game classical, online rapid events and the CCT finals included. So a
+/// Chess960 event is `freestyle` whatever its bucket, and a classical
+/// bucket stands only for a game over the board whose event names no
+/// faster control. Online classical is the online rapid events of 2020-21
+/// (Clutch Chess, Chessable Masters, Carlsen Invitational, FTX Crypto Cup).
+String versusArchiveFormat({
+  required String? timeControl,
+  required bool isOnline,
+  String? event,
+  String? canonicalEvent,
+}) {
+  if (versusIsChess960Event(event) || versusIsChess960Event(canonicalEvent)) {
+    return 'freestyle';
+  }
+  switch (timeControl?.trim().toUpperCase()) {
+    case 'RAPID':
+      return 'rapid';
+    case 'BLITZ':
+    case 'BULLET':
+      return 'blitz';
+  }
+  final names = '${event ?? ''} | ${canonicalEvent ?? ''}';
+  if (_blitzEvent.hasMatch(names)) return 'blitz';
+  if (isOnline || _rapidEvent.hasMatch(names)) return 'rapid';
+  return 'standard';
+}
+
+/// The format of one broadcast game: Chess960 by its event's name, else its
+/// FIDE list by [ratingPoolForGame], the rule every rating surface uses.
+/// An Armageddon decider (Norway Chess files them as "Round 5 Armageddon")
+/// is blitz whatever its event's control.
+String versusBroadcastFormat(GamesTourModel game) {
+  if (versusIsChess960Event(game.sectionName)) return 'freestyle';
+  if (_blitzEvent.hasMatch(game.roundSlug ?? '')) return 'blitz';
+  return ratingPoolForGame(game);
+}
 
 /// The head-to-head score between [VersusPair.a] and [VersusPair.b] over a
 /// list of games.
@@ -113,8 +178,7 @@ class VersusScore {
 
   final VersusTally total;
 
-  /// [total] split by FIDE list (`standard`, `rapid`, `blitz`), from
-  /// [ratingPoolForGame]: the one rule every rating surface uses.
+  /// [total] split by format ([versusPools]).
   final Map<String, VersusTally> byPool;
 
   /// [total] split by the colour side A had.
@@ -167,7 +231,7 @@ class VersusScore {
       } else {
         black = black._add(outcome);
       }
-      final pool = ratingPoolForGame(game);
+      final pool = versusBroadcastFormat(game);
       pools[pool] = (pools[pool] ?? const VersusTally())._add(outcome);
     }
     return VersusScore(
@@ -177,6 +241,231 @@ class VersusScore {
       aAsBlack: black,
       counted: counted,
     );
+  }
+}
+
+/// One archive game between side A and side B, read from a row of
+/// gamebase `/api/player/{a}/games?opponentId={b}`, which carries side A's
+/// `color` and `outcome`.
+class VersusArchiveGame {
+  const VersusArchiveGame({
+    required this.id,
+    required this.format,
+    required this.aWon,
+    required this.drawn,
+    required this.aWhite,
+    required this.date,
+    required this.isOnline,
+    this.eco,
+    this.opening,
+    this.event,
+    this.site,
+    this.white,
+    this.black,
+  });
+
+  /// The row, or null when it holds no finished game.
+  static VersusArchiveGame? fromRow(Map<String, dynamic> row) {
+    final id = row['id']?.toString();
+    final outcome = row['outcome']?.toString();
+    if (id == null || !const {'win', 'draw', 'loss'}.contains(outcome)) {
+      return null;
+    }
+    final color = row['color']?.toString();
+    final event = row['event']?.toString();
+    final canonical = row['canonicalEvent']?.toString();
+    final isOnline = row['isOnline'] == true;
+    return VersusArchiveGame(
+      id: id,
+      format: versusArchiveFormat(
+        timeControl: row['timeControl']?.toString(),
+        isOnline: isOnline,
+        event: event,
+        canonicalEvent: canonical,
+      ),
+      aWon: outcome == 'win',
+      drawn: outcome == 'draw',
+      aWhite: color == 'white' ? true : (color == 'black' ? false : null),
+      date: DateTime.tryParse(row['date']?.toString() ?? ''),
+      isOnline: isOnline,
+      eco: row['eco']?.toString(),
+      opening: row['opening']?.toString(),
+      event: canonical == null || canonical.isEmpty ? event : canonical,
+      site: row['site']?.toString(),
+      white: row['white']?.toString(),
+      black: row['black']?.toString(),
+    );
+  }
+
+  final String id;
+
+  /// `standard`, `rapid`, `blitz` or `freestyle` ([versusArchiveFormat]).
+  final String format;
+  final bool aWon;
+  final bool drawn;
+
+  /// Side A's colour, null when the row does not say.
+  final bool? aWhite;
+  final DateTime? date;
+  final bool isOnline;
+  final String? eco;
+  final String? opening;
+  final String? event;
+  final String? site;
+  final String? white;
+  final String? black;
+
+  bool get bWon => !aWon && !drawn;
+}
+
+/// The finished games of archive [rows], one per id.
+List<VersusArchiveGame> versusArchiveGames(
+  Iterable<Map<String, dynamic>> rows,
+) {
+  final seen = <String>{};
+  return [
+    for (final row in rows)
+      if (VersusArchiveGame.fromRow(row) case final game?)
+        if (seen.add(game.id)) game,
+  ];
+}
+
+/// The score of archive [games], from side A.
+VersusScore versusScoreOfArchive(Iterable<VersusArchiveGame> games) {
+  var total = const VersusTally();
+  var white = const VersusTally();
+  var black = const VersusTally();
+  final pools = <String, VersusTally>{};
+  final counted = <String>{};
+  for (final game in games) {
+    if (!counted.add(game.id)) continue;
+    final outcome = game.aWon
+        ? _Outcome.a
+        : game.drawn
+        ? _Outcome.draw
+        : _Outcome.b;
+    total = total._add(outcome);
+    if (game.aWhite == true) white = white._add(outcome);
+    if (game.aWhite == false) black = black._add(outcome);
+    pools[game.format] = (pools[game.format] ?? const VersusTally())._add(
+      outcome,
+    );
+  }
+  return VersusScore(
+    total: total,
+    byPool: pools,
+    aAsWhite: white,
+    aAsBlack: black,
+    counted: counted,
+  );
+}
+
+/// Scores archive rows of side A's games against side B: each row carries
+/// side A's `color` and `outcome`; a row with no outcome is left out.
+VersusScore versusScoreFromArchive(Iterable<Map<String, dynamic>> rows) =>
+    versusScoreOfArchive(versusArchiveGames(rows));
+
+/// What narrows a matchup: the search's words and the filter sheet. Both
+/// narrow the score and the games under it alike, so the card always
+/// scores what the list shows.
+class VersusNarrowing {
+  const VersusNarrowing({required this.filter, this.query = ''});
+
+  final GameFilter filter;
+  final String query;
+
+  bool get isNone => !filter.hasActiveFilters && query.trim().isEmpty;
+
+  List<String> get _words => query
+      .toLowerCase()
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty)
+      .toList(growable: false);
+
+  bool _format(String format) => switch (filter.timeControl) {
+    GameTimeControlFilter.all => true,
+    GameTimeControlFilter.classical => format == 'standard',
+    GameTimeControlFilter.rapid => format == 'rapid',
+    GameTimeControlFilter.blitz => format == 'blitz',
+  };
+
+  bool _year(DateTime? date) {
+    final narrowed =
+        filter.minYear != GameFilter.defaultMinYear ||
+        filter.maxYear != DateTime.now().year;
+    if (!narrowed) return true;
+    if (date == null) return false;
+    return date.year >= filter.minYear && date.year <= filter.maxYear;
+  }
+
+  bool _online(bool isOnline) => switch (filter.online) {
+    GameOnlineFilter.all => true,
+    GameOnlineFilter.online => isOnline,
+    GameOnlineFilter.otb => !isOnline,
+  };
+
+  /// Side A's colour: the sheet's Color reads as the left side's.
+  bool _color(bool? aWhite) => switch (filter.color) {
+    GameColorFilter.all => true,
+    GameColorFilter.white => aWhite == true,
+    GameColorFilter.black => aWhite == false,
+  };
+
+  bool _result({required bool whiteWon, required bool drawn}) =>
+      switch (filter.result) {
+        GameResultFilter.all => true,
+        GameResultFilter.draw => drawn,
+        GameResultFilter.whiteWins => whiteWon,
+        GameResultFilter.blackWins => !drawn && !whiteWon,
+      };
+
+  bool _hasWords(Iterable<String?> fields) {
+    final words = _words;
+    if (words.isEmpty) return true;
+    final text = fields.whereType<String>().join(' ').toLowerCase();
+    return words.every(text.contains);
+  }
+
+  bool archive(VersusArchiveGame game) {
+    final aWhite = game.aWhite;
+    final whiteWon = aWhite == null ? false : (aWhite ? game.aWon : game.bWon);
+    return _format(game.format) &&
+        _year(game.date) &&
+        _online(game.isOnline) &&
+        _color(aWhite) &&
+        filter.eco.matches(game.eco) &&
+        (filter.result == GameResultFilter.all ||
+            aWhite != null && _result(whiteWon: whiteWon, drawn: game.drawn)) &&
+        _hasWords([
+          game.event,
+          game.site,
+          game.opening,
+          game.eco,
+          game.white,
+          game.black,
+          if (game.date != null) '${game.date!.year}',
+        ]);
+  }
+
+  bool broadcast(VersusPair pair, GamesTourModel game) {
+    final aWhite = pair.a.holds(game.whitePlayer)
+        ? true
+        : (pair.a.holds(game.blackPlayer) ? false : null);
+    final day = game.dateStart ?? game.gameDay ?? game.lastMoveTime;
+    return _format(versusBroadcastFormat(game)) &&
+        _year(day) &&
+        _online(game.isOnline) &&
+        _color(aWhite) &&
+        filter.eco.matches(game.eco) &&
+        filter.result.matches(game.gameStatus) &&
+        _hasWords([
+          game.sectionName,
+          game.openingName,
+          game.eco,
+          game.whitePlayer.name,
+          game.blackPlayer.name,
+          if (day != null) '${day.year}',
+        ]);
   }
 }
 
@@ -192,10 +481,8 @@ bool _isStartFen(String fen) =>
     fen.trim().split(' ').first ==
     'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 
-/// A score as chess writes it: 5½, ½, 0.
+/// A score with a half point as a decimal: 53.5, 0.5, 40.
 String versusPoints(double points) {
   final whole = points.floor();
-  final half = points - whole >= 0.5;
-  if (!half) return '$whole';
-  return whole == 0 ? '½' : '$whole½';
+  return points - whole >= 0.5 ? '$whole.5' : '$whole';
 }
