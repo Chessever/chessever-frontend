@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
@@ -294,6 +295,7 @@ Future<_Feed> _pump(
         feedNewsProvider.overrideWith((ref) async => const <FeedNews>[]),
         feedSfxProvider.overrideWithValue(sfx),
         feedMoveSoundProvider.overrideWithValue(_QuietMoveSound(sfx)),
+        boardEngineLinesVisibleProvider.overrideWith(_VisibleBoardLines.new),
         boardSettingsProviderNew.overrideWith(_TestBoardSettings.new),
         likedGamesProvider.overrideWith(_NoLikes.new),
         spaceShortcutsProvider.overrideWith(_NoShortcuts.new),
@@ -512,6 +514,11 @@ class _NoEngine extends FeedEngine {
 
   @override
   Future<void> cancel() async {}
+}
+
+class _VisibleBoardLines extends BoardEngineLinesVisibleNotifier {
+  @override
+  Future<bool> build() async => true;
 }
 
 class _TestBoardSettings extends BoardSettingsNotifierNew {

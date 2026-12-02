@@ -32,6 +32,7 @@ import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
@@ -474,6 +475,7 @@ void main() {
     }) async {
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.lightTheme,
           home: Scaffold(
             body: FeedShortPage(
               short: _short(_a),
@@ -519,18 +521,23 @@ void main() {
       await pumpPage(tester, pool);
       // No player yet: the cover alone, never a black page.
       expect(find.byType(FeedShortCover), findsOneWidget);
-      final cover = tester.getSize(
-        find.descendant(
-          of: find.byType(FeedShortCover),
-          matching: find.byType(AspectRatio),
-        ),
+      final page = find.byType(FeedShortPage);
+      final cover = tester.getRect(find.byType(FeedShortCover));
+      final art = tester.getRect(
+        find.descendant(of: page, matching: find.byType(AspectRatio)),
       );
-      expect(cover.width / cover.height, closeTo(9 / 16, 0.001));
-      expect(cover.height, tester.getSize(find.byType(FeedShortPage)).height);
+      expect(art.width / art.height, closeTo(9 / 16, 0.001));
+      expect(art.height, tester.getSize(page).height);
+      final surround = tester.widget<ColoredBox>(
+        find.descendant(of: page, matching: find.byType(ColoredBox)).first,
+      );
+      expect(surround.color, tester.element(page).colors.background);
 
       pool.hold([_a], current: _a);
       await tester.pump();
       final surface = surfaces.made.single;
+      expect(tester.getRect(find.byKey(ValueKey<_Surface>(surface))), art);
+      expect(cover, art);
       // The web view is in the tree, drawn but unseen, and takes no touch.
       expect(opacityOf(tester, surface), closeTo(0.01, 0.001));
       expect(opacityOf(tester, surface), greaterThan(0));
@@ -548,6 +555,25 @@ void main() {
       expect(opacityOf(tester, surface), 1);
       expect(ignores(tester, surface), isFalse);
       expect(waiting, findsNothing);
+      await close(tester, pool);
+    });
+
+    testWidgets('a short landscape window keeps the player wide enough', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(500, 250)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final surfaces = _Surfaces();
+      final pool = _players(surfaces)..hold([_a], current: _a);
+      await pumpPage(tester, pool);
+      await tester.pump();
+      final cover = tester.getRect(find.byType(FeedShortCover));
+      final view = find.byKey(ValueKey<_Surface>(surfaces.made.single));
+      expect(cover.size, const Size(200, 250));
+      expect(tester.getRect(view), cover);
       await close(tester, pool);
     });
 

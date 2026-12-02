@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever2/screens/feed/models/feed_short.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -41,6 +43,8 @@ class _FeedShortPageState extends State<FeedShortPage> {
   /// that is not drawn at all is taken off the screen, and a player off the
   /// screen does not start.
   static const double _unseen = 0.01;
+
+  static const double _minPlayerSide = 200;
 
   bool _reported = false;
   Timer? _watch;
@@ -115,42 +119,54 @@ class _FeedShortPageState extends State<FeedShortPage> {
     final players = widget.players;
     final short = widget.short;
     return ColoredBox(
-      color: Colors.black,
+      color: context.colors.background,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final player = players.playerFor(short.id);
           if (!players.supported ||
               players.cannotPlay(short.id) ||
               (player?.down ?? false) ||
-              constraints.maxHeight < 200 ||
-              constraints.maxWidth < 200) {
+              constraints.maxHeight < _minPlayerSide ||
+              constraints.maxWidth < _minPlayerSide) {
             return const _ShortUnavailable();
           }
           final view = player?.view;
           final active = player?.active ?? false;
           final showing = player?.showing ?? false;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              FeedShortCover(
-                image: players.coverOf(short.id),
-                fallback: players.fallbackCoverOf(short.id),
+          return Center(
+            child: AspectRatio(
+              // A short landscape window still gives the player its minimum
+              // width. The theme fills the room outside the frame.
+              aspectRatio: math.max(
+                9 / 16,
+                _minPlayerSide / constraints.maxHeight,
               ),
-              if (view != null)
-                // Only the Short in view takes a touch, and only once its
-                // player is seen: a tap on the cover must not reach a play
-                // button nobody can see.
-                IgnorePointer(
-                  ignoring: !active || !showing,
-                  child: AnimatedOpacity(
-                    opacity: showing ? 1 : _unseen,
-                    duration: _fadeIn,
-                    curve: Curves.easeOut,
-                    child: view,
-                  ),
+              child: ColoredBox(
+                color: Colors.black,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    FeedShortCover(
+                      image: players.coverOf(short.id),
+                      fallback: players.fallbackCoverOf(short.id),
+                    ),
+                    if (view != null)
+                      // Only the visible Short takes touches, once its player
+                      // is visible over the cover.
+                      IgnorePointer(
+                        ignoring: !active || !showing,
+                        child: AnimatedOpacity(
+                          opacity: showing ? 1 : _unseen,
+                          duration: _fadeIn,
+                          curve: Curves.easeOut,
+                          child: view,
+                        ),
+                      ),
+                    if (active && !showing) const _ShortWaiting(),
+                  ],
                 ),
-              if (active && !showing) const _ShortWaiting(),
-            ],
+              ),
+            ),
           );
         },
       ),
@@ -158,9 +174,7 @@ class _FeedShortPageState extends State<FeedShortPage> {
   }
 }
 
-/// A Short's cover, upright (9:16) and as large as the page allows: where
-/// its video plays, so the first frame takes the cover's place without a
-/// jump.
+/// A Short's cover, drawn in the same frame as the player.
 class FeedShortCover extends StatelessWidget {
   const FeedShortCover({
     super.key,
@@ -192,24 +206,19 @@ class FeedShortCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: AspectRatio(
-        aspectRatio: 9 / 16,
-        child: Image(
-          image: image,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          excludeFromSemantics: true,
-          frameBuilder: _arrive,
-          errorBuilder: (context, _, _) => Image(
-            image: fallback,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            excludeFromSemantics: true,
-            frameBuilder: _arrive,
-            errorBuilder: (context, _, _) => const SizedBox.expand(),
-          ),
-        ),
+    return Image(
+      image: image,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
+      frameBuilder: _arrive,
+      errorBuilder: (context, _, _) => Image(
+        image: fallback,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+        frameBuilder: _arrive,
+        errorBuilder: (context, _, _) => const SizedBox.expand(),
       ),
     );
   }
@@ -272,10 +281,10 @@ class _ShortUnavailable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Icon(
         Icons.videocam_off_outlined,
-        color: Colors.white70,
+        color: context.colors.textSecondary,
         semanticLabel: 'Short unavailable',
       ),
     );

@@ -43,7 +43,7 @@ void main() {
     testWidgets('every post is a page of its own: nothing of the next one '
         'shows under it', (tester) async {
       await _pump(tester, games: 2);
-      final pages = tester.getRect(_pages);
+      final pages = _postArea(tester);
       final post = tester.getRect(_post('g0'));
       expect(post.top, closeTo(pages.top, 0.5));
       expect(post.bottom, closeTo(pages.bottom, 0.5));
@@ -59,7 +59,7 @@ void main() {
     testWidgets('after the last post, the next post as a skeleton, on the '
         "post's own geometry", (tester) async {
       await _pump(tester, games: 1);
-      final pages = tester.getRect(_pages);
+      final pages = _postArea(tester);
       final board = tester.getRect(find.byType(FeedLiveBoard));
       await _fling(tester);
 
@@ -86,7 +86,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, games: 3);
-      final top = tester.getRect(_pages).top;
+      final top = _postArea(tester).top;
       await _fling(tester);
       await _fling(tester);
 
@@ -101,7 +101,7 @@ void main() {
     ) async {
       final arrives = Completer<void>();
       final feed = await _pump(tester, games: 1, adds: arrives.future);
-      final pages = tester.getRect(_pages);
+      final pages = _postArea(tester);
       await _fling(tester);
 
       // On the skeleton: more is asked for; the remembered page is still
@@ -137,7 +137,7 @@ void main() {
               find.byKey(const ValueKey('feed:tail'), skipOffstage: false),
             )
             .top,
-        closeTo(pages.bottom, 0.5),
+        greaterThanOrEqualTo(pages.bottom - 0.5),
       );
       await _tearDown(tester);
     });
@@ -145,7 +145,7 @@ void main() {
     testWidgets('at the end of the feed, one line and Refresh, centred on a '
         'page of their own', (tester) async {
       await _pump(tester, games: 2, more: FeedMore.exhausted);
-      final pages = tester.getRect(_pages);
+      final pages = _postArea(tester);
       await _fling(tester);
       // The last post fills its page: no note squeezed under it.
       expect(find.text('No more games for now.'), findsNothing);
@@ -170,7 +170,7 @@ void main() {
       tester,
     ) async {
       final feed = await _pump(tester, games: 2, more: FeedMore.exhausted);
-      final top = tester.getRect(_pages).top;
+      final top = _postArea(tester).top;
       await _fling(tester);
       await _fling(tester);
 
@@ -294,7 +294,7 @@ void main() {
         more: FeedMore.exhausted,
         size: const Size(393, 600),
       );
-      final pages = tester.getRect(_pages);
+      final pages = _postArea(tester);
       expect(
         tester.getRect(find.byType(FeedClip)).bottom,
         closeTo(pages.bottom, 0.5),
@@ -318,7 +318,7 @@ void main() {
         Size(375, 667),
       ]) {
         await _pump(tester, games: 1, more: FeedMore.exhausted, size: size);
-        final pages = tester.getRect(_pages);
+        final pages = _postArea(tester);
         await _fling(tester);
         final note = find.byKey(const ValueKey('feed_end_refresh'));
         expect(pages.contains(tester.getRect(note).center), isTrue);
@@ -411,7 +411,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, games: 2);
-      final top = tester.getRect(_pages).top;
+      final top = _postArea(tester).top;
       final strip = tester.getRect(find.byType(FeedScrubStrip).first);
       await tester.flingFrom(strip.center, const Offset(0, -300), 1500);
       await _settle(tester);
@@ -469,7 +469,7 @@ void main() {
     testWidgets('a finger resting on the thumb takes it, and the thumb moves '
         'with the finger whichever way it then goes', (tester) async {
       await _pump(tester, games: 1);
-      final top = tester.getRect(_pages).top;
+      final top = _postArea(tester).top;
       final strip = tester.getRect(find.byType(FeedScrubStrip).first);
       final counter = tester.getRect(
         find.byKey(const ValueKey('feed_speed_button')).first,
@@ -527,7 +527,7 @@ void main() {
       // (pt/s, rest before moving): the probes that used to be taken.
       for (final (speed, rest) in const [(60, 0), (100, 0), (400, 120)]) {
         final feed = await _pump(tester, games: 2);
-        final top = tester.getRect(_pages).top;
+        final top = _postArea(tester).top;
         final strip = tester.getRect(find.byType(FeedScrubStrip).first);
         final start = Offset(strip.left + strip.width * 0.6, strip.top + 18);
         final heard = feed.sound.played.length;
@@ -591,7 +591,7 @@ void main() {
             addTearDown(tester.view.resetGestureSettings);
             await tester.pump();
           }
-          final top = tester.getRect(_pages).top;
+          final top = _postArea(tester).top;
           final strip = tester.getRect(find.byType(FeedScrubStrip).first);
           final angle = degrees * math.pi / 180;
           // Off vertical by [degrees], upwards, in 4pt steps.
@@ -1019,6 +1019,13 @@ void main() {
 
 final Finder _pages = find.byKey(const ValueKey('feed_pages'));
 final Finder _tail = find.byKey(const ValueKey('feed:tail'));
+
+/// Board posts clear the floating Back while the pager fills the route.
+Rect _postArea(WidgetTester tester) {
+  final pager = tester.getRect(_pages);
+  final back = tester.getRect(find.byKey(const ValueKey('feed_back')));
+  return Rect.fromLTRB(pager.left, back.bottom, pager.right, pager.bottom);
+}
 
 Finder _post(String id) => find.byKey(ValueKey('game:$id'));
 
