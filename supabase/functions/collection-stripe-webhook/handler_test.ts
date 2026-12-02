@@ -3,13 +3,13 @@ import { FakeLedger } from "../_shared/collection_ledger_fake.ts";
 import {
   ALICE,
   book,
-  TESTER,
   env,
   FakeCatalog,
   FakeStripe,
   NOW,
   session,
   stripeSignature,
+  TESTER,
 } from "../_shared/collection_test_fakes.ts";
 import { stripeClient, stripeGateway } from "../_shared/stripe_client.ts";
 import { createCollectionStripeWebhookHandler } from "./handler.ts";

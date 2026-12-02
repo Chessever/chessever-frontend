@@ -158,6 +158,24 @@ export function buildCheckoutParams(input: {
   return params;
 }
 
+/** Whether the open session [sessionId] returns to [returnTo]'s success URL. */
+async function returnsTo(
+  stripe: {
+    retrieveCheckoutSession(
+      id: string,
+    ): Promise<
+      { success_url: string | null; metadata: Record<string, string> } | null
+    >;
+  },
+  sessionId: string,
+  returnTo: ReturnTo,
+): Promise<boolean> {
+  const session = await stripe.retrieveCheckoutSession(sessionId);
+  const slug = session?.metadata.collection_slug ?? "";
+  return !!session && session.success_url ===
+      checkoutReturnUrls(returnTo, slug).success_url;
+}
+
 class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -478,13 +496,18 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       price.tier,
       new Date(now.getTime() + CHECKOUT_REUSE_MARGIN_MS),
     );
-    if (reuse) {
+    const stripe = deps.stripe();
+    // Reuse an open session only when it returns where this one would: a
+    // session opened on the web sends a desktop reader to the web after
+    // paying (seen in the 2026-12-02 purchase test).
+    if (
+      reuse && await returnsTo(stripe, reuse.session_id, returnTo as ReturnTo)
+    ) {
       return {
         status: 200,
-        body: { url: reuse.url, session_id: reuse.session_id },
+        body: { url: reuse!.url, session_id: reuse!.session_id },
       };
     }
-    const stripe = deps.stripe();
     const priceId = await stripe.priceIdForLookupKey(price.productId);
     if (!priceId) fail(503, "price_unavailable");
     let customerId = await deps.ledger.stripeCustomerId(user.id);

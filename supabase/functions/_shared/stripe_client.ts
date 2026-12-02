@@ -23,6 +23,8 @@ export function stripeClient(
 export type StripeSessionView = {
   id: string;
   url: string | null;
+  /** Where Stripe sends the reader after paying (the session's return target). */
+  success_url: string | null;
   client_reference_id: string | null;
   livemode: boolean;
   status: string | null;
@@ -115,6 +117,7 @@ export function sessionView(raw: any): StripeSessionView {
   return {
     id: String(raw.id),
     url: raw.url ?? null,
+    success_url: typeof raw.success_url === "string" ? raw.success_url : null,
     client_reference_id: raw.client_reference_id ?? null,
     livemode: raw.livemode === true,
     status: raw.status ?? null,

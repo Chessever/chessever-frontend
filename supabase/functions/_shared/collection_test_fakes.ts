@@ -106,6 +106,7 @@ export function session(
   return {
     id: "cs_live_1",
     url: "https://checkout.stripe.com/c/pay/cs_live_1",
+    success_url: null,
     client_reference_id: ALICE,
     livemode: true,
     status: "complete",
@@ -159,6 +160,17 @@ export class FakeStripe implements StripeGateway {
     this.seq += 1;
     this.created.push(params);
     const id = `cs_live_new${this.seq}`;
+    this.sessions.set(
+      id,
+      session({
+        id,
+        status: "open",
+        payment_status: "unpaid",
+        success_url: (params.success_url as string) ?? null,
+        metadata: (params.metadata as Record<string, string>) ??
+          session().metadata,
+      }),
+    );
     return Promise.resolve({
       id,
       url: `https://checkout.stripe.com/c/pay/${id}`,
