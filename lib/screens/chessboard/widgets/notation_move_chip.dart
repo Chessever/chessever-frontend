@@ -157,6 +157,12 @@ LichessMoveAnnotation? notationTokenLichessAnnotation(
   return null;
 }
 
+/// Side of a notation chip's classification badge, before `.sp` scaling.
+const double kNotationBadgeSize = 17;
+
+/// Gap between a move's text and its classification badge, before `.sp`.
+const double kNotationBadgeGap = 4;
+
 /// One move of the board's notation, drawn as the board draws it: the move
 /// number and SAN (figurines when [useFigurine] and [pieceAssets]), NAG
 /// glyphs, a Lichess or report badge, the current-move plate when
@@ -169,6 +175,12 @@ LichessMoveAnnotation? notationTokenLichessAnnotation(
 /// passes `token.node?.move.nags ?? const []` and nothing else.
 ///
 /// A [key] (a GlobalKey) on the chip finds the move on screen.
+///
+/// [reserveBadgeSlot] keeps the classification badge's box in the chip's
+/// layout whether or not a badge is drawn in it, so a badge arriving, changing
+/// or leaving never changes the chip's size or the wrapping of the notation
+/// after it. A live game's report reaches its moves one write at a time; its
+/// mainline chips reserve the slot ([kNotationBadgeSlotWidth]).
 class NotationMoveChip extends StatelessWidget {
   const NotationMoveChip({
     super.key,
@@ -181,6 +193,7 @@ class NotationMoveChip extends StatelessWidget {
     this.lichessAnnotation,
     this.useFigurine = true,
     this.pieceAssets,
+    this.reserveBadgeSlot = false,
     this.onTap,
     this.onLongPress,
   });
@@ -194,6 +207,7 @@ class NotationMoveChip extends StatelessWidget {
   final LichessMoveAnnotation? lichessAnnotation;
   final bool useFigurine;
   final PieceAssets? pieceAssets;
+  final bool reserveBadgeSlot;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -411,17 +425,24 @@ class NotationMoveChip extends StatelessWidget {
             ),
           )
         : null;
-    final Widget? classificationBadge = classificationAnnotation != null
+    // One box for the badge, empty or not: with [reserveBadgeSlot] it is laid
+    // out either way, so the chip is the same size before the report reaches
+    // the move, after it, and when a later report changes or drops the class.
+    final Widget? classificationBadge =
+        classificationAnnotation != null || reserveBadgeSlot
         ? Container(
-            width: 17.sp,
-            height: 17.sp,
-            margin: EdgeInsets.only(left: 4.sp),
-            child: RepaintBoundary(
-              child: SvgPicture.asset(
-                classificationAnnotation.type.iconAssetPath,
-                fit: BoxFit.contain,
-              ),
-            ),
+            key: const ValueKey<String>('notation-badge-slot'),
+            width: kNotationBadgeSize.sp,
+            height: kNotationBadgeSize.sp,
+            margin: EdgeInsets.only(left: kNotationBadgeGap.sp),
+            child: classificationAnnotation == null
+                ? null
+                : RepaintBoundary(
+                    child: SvgPicture.asset(
+                      classificationAnnotation.type.iconAssetPath,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
           )
         : null;
 

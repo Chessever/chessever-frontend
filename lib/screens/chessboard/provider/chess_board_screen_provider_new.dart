@@ -1708,6 +1708,14 @@ class ChessBoardScreenNotifierNew
       }
 
       // Create new state (either from scratch or copying existing state)
+      // A write that only re-annotates the moves already on the board (our
+      // report landing on a live game) leaves the position and its engine
+      // read alone: clearing them put the eval bar and lines back to loading
+      // on every report.
+      final sameMoves =
+          currentState != null &&
+          listEquals(currentState.moveSans, moveSans) &&
+          currentState.analysisState.currentMoveIndex == newMoveIndex;
       final newState =
           currentState != null
               ? currentState.copyWith(
@@ -1719,8 +1727,10 @@ class ChessBoardScreenNotifierNew
                 currentMoveIndex: newMoveIndex, // Respects viewing position
                 pgnData: resolvedPgn,
                 isLoadingMoves: false,
-                evaluation: null, // Reset evaluation to trigger new calculation
-                isEvaluating: true, // Show loading indicator while evaluating
+                // Reset evaluation to trigger new calculation, with a loading
+                // indicator while evaluating.
+                evaluation: sameMoves ? currentState.evaluation : null,
+                isEvaluating: sameMoves ? currentState.isEvaluating : true,
                 analysisState: currentState.analysisState.copyWith(
                   startingPosition: startingPos,
                   currentMoveIndex: newMoveIndex,

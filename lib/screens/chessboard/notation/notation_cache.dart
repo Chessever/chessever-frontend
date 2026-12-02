@@ -6,7 +6,15 @@ class CachedNotationTree {
   final String signature;
   final NotationTree tree;
 
-  const CachedNotationTree({required this.signature, required this.tree});
+  /// The game the tree was built from. A tree is only reused for that exact
+  /// game object: [signature] names the moves, not what is written on them.
+  final ChessGame? game;
+
+  const CachedNotationTree({
+    required this.signature,
+    required this.tree,
+    this.game,
+  });
 }
 
 class NotationTreeCacheNotifier
@@ -32,6 +40,15 @@ final notationTreeCacheProvider = StateNotifierProvider<
   Map<String, CachedNotationTree>
 >((ref) => NotationTreeCacheNotifier());
 
+/// The tree is keyed by the game object, not only by its moves.
+///
+/// A live game is written twice per move: the moves, then the same moves with
+/// our report's NAGs and evals on them. Both have the same [signature], so a
+/// moves-only key kept serving the first write's nodes after the second one
+/// landed, and the notation only caught up with the report one move later.
+/// The navigator makes a new [ChessGame] for every change to the tree and
+/// keeps the same one while the reader only moves through it, so identity is
+/// exactly "this tree".
 class NotationTreeParams {
   final ChessGame game;
   final String signature;
@@ -44,18 +61,22 @@ class NotationTreeParams {
   bool operator ==(Object other) {
     return other is NotationTreeParams &&
         other.gameId == gameId &&
-        other.signature == signature;
+        other.signature == signature &&
+        identical(other.game, game);
   }
 
   @override
-  int get hashCode => Object.hash(gameId, signature);
+  int get hashCode => Object.hash(gameId, signature, identityHashCode(game));
 }
 
 final notationTreeProvider = Provider.autoDispose
     .family<NotationTree, NotationTreeParams>((ref, params) {
-      final cache = ref.watch(notationTreeCacheProvider);
-      final cached = cache[params.gameId];
-      if (cached != null && cached.signature == params.signature) {
+      // Read, not watch: the store below writes this map after every build,
+      // and watching it re-ran every open notation's tree once more per write.
+      final cached = ref.read(notationTreeCacheProvider)[params.gameId];
+      if (cached != null &&
+          cached.signature == params.signature &&
+          identical(cached.game, params.game)) {
         return cached.tree;
       }
 
@@ -68,7 +89,11 @@ final notationTreeProvider = Provider.autoDispose
         cacheNotifier
             .store(
               params.gameId,
-              CachedNotationTree(signature: params.signature, tree: tree),
+              CachedNotationTree(
+                signature: params.signature,
+                tree: tree,
+                game: params.game,
+              ),
             );
       });
       return tree;
