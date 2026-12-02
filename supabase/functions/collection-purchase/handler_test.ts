@@ -844,6 +844,19 @@ Deno.test("checkout: the session carries the contract's parameters", async () =>
   assertEquals(h.ledger.customers.get(ALICE), "cus_new_aaaa");
 });
 
+Deno.test("checkout: only an allowlisted tester's session takes promotion codes", async () => {
+  const h = harness();
+  const res = await h.call(
+    { action: "checkout", collection: "najdorf-files", return_to: "web" },
+    TESTER,
+  );
+  assertEquals(res.status, 200);
+  const params = h.stripe.created[0];
+  assertEquals(params.allow_promotion_codes, true);
+  assert(!("discounts" in params));
+  assertEquals(params.client_reference_id, TESTER);
+});
+
 Deno.test("checkout: an open session is reused; a near-expired one is not", async () => {
   const h = harness();
   const first = await h.call({

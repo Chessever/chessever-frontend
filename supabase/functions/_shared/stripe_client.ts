@@ -28,6 +28,8 @@ export type StripeSessionView = {
   status: string | null;
   payment_status: string | null;
   amount_total: number | null;
+  /** total_details.amount_discount: what promotion codes took off. */
+  amount_discount: number;
   currency: string | null;
   metadata: Record<string, string>;
   payment_intent: string | null;
@@ -120,6 +122,9 @@ export function sessionView(raw: any): StripeSessionView {
     amount_total: typeof raw.amount_total === "number"
       ? raw.amount_total
       : null,
+    amount_discount: typeof raw?.total_details?.amount_discount === "number"
+      ? raw.total_details.amount_discount
+      : 0,
     currency: typeof raw.currency === "string"
       ? raw.currency.toLowerCase()
       : null,

@@ -271,6 +271,24 @@ async function expireOtherSessions(
 }
 
 /**
+ * A $0 session a tester paid with a 100% promotion code: the buyer is in
+ * COLLECTION_SANDBOX_USER_IDS (the only readers Checkout offers a code to),
+ * nothing was charged, and the discount covered the whole price. Granted as
+ * a sandbox purchase that expires after SANDBOX_GRANT_MS. Every other $0
+ * session is still refused.
+ */
+export function isStripeTestGrant(
+  env: CollectionEnv,
+  session: StripeSessionView,
+): boolean {
+  const userId = session.metadata.supabase_user_id ?? "";
+  return session.amount_total === 0 &&
+    session.payment_status === "no_payment_required" &&
+    session.amount_discount > 0 &&
+    isUuid(userId) && sandboxAllowed(env, userId);
+}
+
+/**
  * Grants a Checkout Session, with the same checks from the webhook and from
  * confirm's pull-grant (CONTRACT §3.3). Idempotent: a repeat answers from the
  * ledger, a duplicate is refunded with the key refund:<payment_intent>.
@@ -294,12 +312,15 @@ export async function grantStripeSession(
   if (session.status !== "complete") {
     return { state: "refused", reason: "not_complete" };
   }
-  if (session.payment_status === "unpaid") return { state: "processing" };
-  if (session.payment_status !== "paid") {
-    return { state: "refused", reason: "not_paid" };
-  }
-  if (!session.amount_total || session.amount_total <= 0) {
-    return { state: "refused", reason: "zero_amount" };
+  const testGrant = isStripeTestGrant(deps.env, session);
+  if (!testGrant) {
+    if (session.payment_status === "unpaid") return { state: "processing" };
+    if (session.payment_status !== "paid") {
+      return { state: "refused", reason: "not_paid" };
+    }
+    if (!session.amount_total || session.amount_total <= 0) {
+      return { state: "refused", reason: "zero_amount" };
+    }
   }
   const userId = meta.supabase_user_id;
   const tier = Number(meta.price_tier);
@@ -317,17 +338,21 @@ export async function grantStripeSession(
     return { state: "refused", reason: "price_mismatch" };
   }
   const paymentIntent = session.payment_intent;
-  if (!paymentIntent) return { state: "refused", reason: "no_payment_intent" };
+  if (!paymentIntent && !testGrant) {
+    return { state: "refused", reason: "no_payment_intent" };
+  }
 
   const existing = await deps.ledger.purchaseByCheckoutSession(session.id);
   if (existing) {
-    if (existing.status === "duplicate") {
+    if (existing.status === "duplicate" && paymentIntent) {
       await refundDuplicate(deps, paymentIntent);
     }
     return { state: stateOfExisting(existing), purchase: existing };
   }
 
-  const intent = await deps.stripe.retrievePaymentIntent(paymentIntent);
+  const intent = paymentIntent
+    ? await deps.stripe.retrievePaymentIntent(paymentIntent)
+    : null;
   const charge = intent?.latest_charge ?? null;
   if (charge?.refunded || charge?.disputed) {
     return { state: "refunded", reason: "charge_reversed" };
@@ -366,13 +391,23 @@ export async function grantStripeSession(
     stripe_payment_intent_id: paymentIntent,
     stripe_customer_id: session.customer,
     status: "active",
+    // A tester's 100% promotion code: counted like a store sandbox purchase.
+    ...(testGrant
+      ? {
+        is_sandbox: true,
+        expires_at: new Date(deps.now().getTime() + SANDBOX_GRANT_MS)
+          .toISOString(),
+      }
+      : {}),
     raw: {
       session_id: session.id,
       payment_intent: paymentIntent,
       charge: charge?.id ?? null,
       amount_total: session.amount_total,
+      amount_discount: session.amount_discount,
       currency,
       balance,
+      ...(testGrant ? { test_grant: "sandbox_promotion_code" } : {}),
     },
   }, "duplicate");
 
@@ -380,7 +415,7 @@ export async function grantStripeSession(
     case "refused":
       return { state: "refunded", reason: "reversed_before_grant" };
     case "exists":
-      if (result.purchase.status === "duplicate") {
+      if (result.purchase.status === "duplicate" && paymentIntent) {
         await refundDuplicate(deps, paymentIntent);
       }
       return {
@@ -389,7 +424,7 @@ export async function grantStripeSession(
       };
     case "owned":
       // The reader paid twice for one book: give the money back.
-      await refundDuplicate(deps, paymentIntent);
+      if (paymentIntent) await refundDuplicate(deps, paymentIntent);
       await deps.ledger.setCheckoutStatus(session.id, "complete");
       return { state: "granted", purchase: result.purchase };
     default:

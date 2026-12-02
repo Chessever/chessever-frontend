@@ -113,6 +113,8 @@ export function buildCheckoutParams(input: {
   returnTo: ReturnTo;
   tosConsent: boolean;
   nowSeconds: number;
+  /** A tester in COLLECTION_SANDBOX_USER_IDS: Checkout takes promotion codes. */
+  tester?: boolean;
 }): Record<string, unknown> {
   const title = input.offer.title ?? input.offer.slug;
   const metadata = {
@@ -143,7 +145,10 @@ export function buildCheckoutParams(input: {
     custom_text: {
       submit: { message: `${title}. Yours on phone, desktop and the web.` },
     },
-    // Never discounts or allow_promotion_codes: the ladder is the price.
+    // Never discounts or promotion codes for readers: the ladder is the
+    // price. Only an allowlisted tester may enter one (a 100% code tests the
+    // flow without a charge; isStripeTestGrant grants it as sandbox).
+    ...(input.tester ? { allow_promotion_codes: true } : {}),
   };
   if (input.tosConsent) {
     params.consent_collection = { terms_of_service: "required" };
@@ -502,6 +507,7 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       returnTo: returnTo as ReturnTo,
       tosConsent: deps.env.tosConsent,
       nowSeconds,
+      tester: allowSandbox(user.id),
     }));
     if (!session.url) {
       throw new Error("Stripe returned a session without a url");

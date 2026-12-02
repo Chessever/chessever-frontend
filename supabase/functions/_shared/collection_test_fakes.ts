@@ -111,6 +111,7 @@ export function session(
     status: "complete",
     payment_status: "paid",
     amount_total: 2999,
+    amount_discount: 0,
     currency: "usd",
     metadata: {
       purchase_kind: "collection",

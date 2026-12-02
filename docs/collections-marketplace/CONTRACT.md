@@ -379,6 +379,15 @@ when exactly one exists. Otherwise record it as a credit.
   `stripe_payment_intent_id`, with `collection_id` null and status `refunded` or
   `disputed`. A later grant of that payment intent is then refused.
 
+- **Tester promotion codes (2026-12-02).** A Checkout Session for a reader in
+  `COLLECTION_SANDBOX_USER_IDS` sets `allow_promotion_codes`; nobody else's
+  does. A completed session with `amount_total` 0, `payment_status`
+  `no_payment_required` and a discount (`total_details.amount_discount` > 0),
+  for such a reader, is granted as a sandbox purchase (`is_sandbox`, expires
+  after 7 days), with no payment intent (`isStripeTestGrant`). Every other $0
+  session is still refused. Testers use a 100% promotion code restricted to
+  their Stripe customer.
+
 ### 3.4 `revenuecat-webhook`: the collection branch
 
 - **Entry point:** a branch placed before `syncSubscriptionEvent`. When the
