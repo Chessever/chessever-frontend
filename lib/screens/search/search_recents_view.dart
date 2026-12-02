@@ -259,10 +259,12 @@ class _ClearAllButton extends StatelessWidget {
 /// ([SpacePlayerAvatar], photo, flag and title as My Space draws them), or
 /// the plate its card leads with (an event's picture, a smart event's or an
 /// opening's board, a book's cover, a story's picture), its short name
-/// under it. Every tile is as wide, its picture as tall, so the names start
-/// on one line.
+/// under it. Every tile shares the same picture height and two-line
+/// caption space.
 class SearchRecentTile extends StatelessWidget {
   const SearchRecentTile({super.key, required this.pick, required this.onTap});
+
+  static const _captionLines = 2;
 
   final SearchRecentPick pick;
   final VoidCallback onTap;
@@ -303,6 +305,20 @@ class SearchRecentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = shortName(pick);
+    final style = AppTypography.textXsMedium.copyWith(
+      color: context.colors.textPrimary,
+      height: 1.25,
+    );
+    final strut = StrutStyle.fromTextStyle(style, forceStrutHeight: true);
+    final painter = TextPainter(
+      text: TextSpan(style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      strutStyle: strut,
+    );
+    final captionHeight = painter.preferredLineHeight * _captionLines;
+    painter.dispose();
+
     return Semantics(
       container: true,
       button: true,
@@ -317,8 +333,9 @@ class SearchRecentTile extends StatelessWidget {
           }
           onTap();
         },
-        child: SizedBox(
+        child: Container(
           width: width,
+          color: Colors.transparent,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -327,14 +344,18 @@ class SearchRecentTile extends StatelessWidget {
                 child: Center(child: _RecentVisual(pick: pick)),
               ),
               SizedBox(height: 6.h),
-              Text(
-                label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: AppTypography.textXsMedium.copyWith(
-                  color: context.colors.textPrimary,
-                  height: 1.25,
+              SizedBox(
+                height: captionHeight,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Text(
+                    label,
+                    maxLines: _captionLines,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: style,
+                    strutStyle: strut,
+                  ),
                 ),
               ),
             ],
