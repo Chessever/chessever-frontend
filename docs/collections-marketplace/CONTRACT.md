@@ -621,7 +621,7 @@ everything go. One value, the **copy level**, says it:
 | level | What Copy PGN, share, export, save to Library and like carry |
 |---|---|
 | `full` | The game as published: moves, comments, variations, NAGs. Today's behaviour. |
-| `moves` | The headers and the main line only. No comments (command comments such as `[%clk]` and `[%eval]` included), no variations, no NAGs. |
+| `moves` | The headers and the main line only. No comments (command comments such as `[%clk]` and `[%eval]` included), no variations, no NAGs, and no `ChessEverReport` or `ChessEverClassification` header (analysis written as a header). |
 | `none` | Nothing. Copy and save are off for this game for every reader. |
 
 - **Collection level.** `copyRules.analysis`, `"full"` or `"moves"`, default
@@ -655,6 +655,9 @@ everything go. One value, the **copy level**, says it:
   collections; a superadmin on any. This replaces §8's "Only superadmins may
   set it": the product owner wants authors in control of their PGN. Every
   change goes through the audit log. Library publication never writes either.
+- **A copy-only edit keeps the book published.** Any other publisher edit
+  sends a book back to draft; a body holding only `copyRules` and/or
+  `gameCopy` keeps its status and review place (gamebase 1.19.0).
 - **`PATCH /api/superadmin/collections/:id`** (the route publishers already
   use for their own books) accepts:
   - `copyRules`: the §8 whole object, plus optional `analysis`
@@ -692,6 +695,11 @@ everything go. One value, the **copy level**, says it:
     analysis.
 - Swiping to another game of the collection re-reads its level; one game's
   answer never applies to another.
+- Phone and desktop read the level from the cards (`include=pgn`) and never
+  call the PGN route, so they do not read `X-Collection-Copy`. A browser
+  client that does must have the gamebase proxy forward that header.
+- A list mixing games of many collections (the phone's published games list)
+  has no reader's `canCopy` / `canSave`, so copy and save stay off there.
 - These are client affordances, like §8. The board needs the full PGN to show
   the analysis, so a determined reader with network tools can still read it.
   Say so to authors who ask.
