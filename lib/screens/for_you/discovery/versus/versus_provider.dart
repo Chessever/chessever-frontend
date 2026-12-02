@@ -8,22 +8,22 @@ import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Side A and side B of each Versus tab, kept while the app runs so a
-/// reader who steps into a game comes back to the same matchup. Countries
+/// Side A and side B of each Versus tab, kept while Head to Head is open
+/// (a reader who steps into a game comes back to the same matchup) and
+/// reset once it is left. Countries
 /// starts with the reader's own country (the one Countrymen shows) on the
 /// left, so one pick makes a matchup. It is the provider's first value,
 /// never written from a widget's lifecycle.
-final versusSideProvider = StateProvider.family<VersusSide?, (VersusKind, int)>(
-  (ref, key) {
-    if (key != (VersusKind.countries, 0)) return null;
-    final iso2 = ref.read(countryDropdownProvider).valueOrNull?.countryCode;
-    if (iso2 == null || iso2.isEmpty) return null;
-    final code = CountryUtils.toFideCode(iso2);
-    return CountryUtils.fideCodeToCountryName.containsKey(code)
-        ? VersusSide.country(code)
-        : null;
-  },
-);
+final versusSideProvider = StateProvider.autoDispose
+    .family<VersusSide?, (VersusKind, int)>((ref, key) {
+      if (key != (VersusKind.countries, 0)) return null;
+      final iso2 = ref.read(countryDropdownProvider).valueOrNull?.countryCode;
+      if (iso2 == null || iso2.isEmpty) return null;
+      final code = CountryUtils.toFideCode(iso2);
+      return CountryUtils.fideCodeToCountryName.containsKey(code)
+          ? VersusSide.country(code)
+          : null;
+    });
 
 /// Where a Versus score comes from.
 enum VersusSource {
@@ -202,7 +202,10 @@ final versusResultProvider = FutureProvider.autoDispose
     });
 
 /// The Head to Head search's words, while the search is open.
-final versusQueryProvider = StateProvider<String>((ref) => '');
+final versusQueryProvider = StateProvider.autoDispose<String>((ref) => '');
 
-/// The Head to Head filter sheet's choices, for both tabs.
-final versusFilterProvider = StateProvider<GameFilter>((ref) => GameFilter());
+/// The Head to Head filter sheet's choices, for both tabs, reset once the
+/// page is left.
+final versusFilterProvider = StateProvider.autoDispose<GameFilter>(
+  (ref) => GameFilter(),
+);

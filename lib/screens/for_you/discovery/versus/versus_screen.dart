@@ -16,7 +16,6 @@ import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
 import 'package:chessever2/theme/app_theme.dart' show kLightYellowColor;
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
@@ -31,7 +30,7 @@ import 'package:intl/intl.dart';
 
 /// Head to Head (Versus in code): the score of two players, or of two countries, over
 /// every broadcast game between them, with those games under it. Laid out
-/// as the other Discovery destinations: About, then one tab per kind of
+/// as the other Discovery destinations: one tab per kind of
 /// matchup, each a picker over its score and its games.
 class VersusScreen extends ConsumerStatefulWidget {
   const VersusScreen({super.key, this.initialKind = VersusKind.players});
@@ -84,15 +83,14 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
       dotScope: 'versus.tab',
       title: 'Head to Head',
       titleIcon: const Icon(Icons.compare_arrows_rounded),
-      tabs: const ['About', 'Players', 'Countries'],
-      initialTab: widget.initialKind == VersusKind.players ? 1 : 2,
+      tabs: const ['Players', 'Countries'],
+      initialTab: widget.initialKind == VersusKind.players ? 0 : 1,
       search: EventViewSearch(
         controller: _search,
         label: 'Search games',
         hintText: 'Search event, opening or year',
         textFieldKey: const ValueKey('versus_search'),
         filterKey: const ValueKey('versus_filters'),
-        tabs: const {1, 2},
         badgeCount: filter.activeFilterCount,
         debounce: const Duration(milliseconds: 200),
         onChanged: (value) =>
@@ -116,8 +114,7 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
         ),
       ],
       pageBuilder: (context, index) => switch (index) {
-        0 => const _VersusAbout(),
-        1 => const _VersusPage(
+        0 => const _VersusPage(
           key: ValueKey('versus_players_page'),
           kind: VersusKind.players,
         ),
@@ -236,6 +233,9 @@ class _VersusPageState extends ConsumerState<_VersusPage>
             );
           } else {
             // Games in play stream on one channel for the page.
+            final grid =
+                ref.watch(gamesListViewModeProvider) ==
+                GamesListViewMode.chessBoardGrid;
             final batches = liveBatchKeysForGames(
               games: shown!.games,
               scopePrefix: 'versus:${pair.a.id}:${pair.b.id}',
@@ -245,7 +245,8 @@ class _VersusPageState extends ConsumerState<_VersusPage>
                 key: ValueKey('versus_games_${pair.a.id}_${pair.b.id}'),
                 sliver: true,
                 games: shown.games,
-                labelFor: (i) => versusGameMeta(shown.games[i]),
+                labelFor: (i) =>
+                    versusGameMeta(shown.games[i], withEvent: !grid),
                 rowLabelFor: (i) => versusGameMeta(shown.games[i]),
                 liveBatchKeyFor: (i) => batches[shown.games[i].gameId],
               ),
@@ -305,8 +306,11 @@ class _VersusPageState extends ConsumerState<_VersusPage>
 /// The line over a Versus card: the time-control glyph, the event and the
 /// day it was played ("Norway Chess 2026 · 3 Jun 2026").
 @visibleForTesting
-Widget versusGameMeta(GamesTourModel game) {
-  final event = discoveryShortEventName(game.sectionName);
+///
+/// [withEvent] false leaves the event out: a two-column grid card has room
+/// for the glyph and the day only.
+Widget versusGameMeta(GamesTourModel game, {bool withEvent = true}) {
+  final event = withEvent ? discoveryShortEventName(game.sectionName) : null;
   final day = game.dateStart ?? game.gameDay ?? game.lastMoveTime;
   final date = day == null ? null : DateFormat('d MMM y').format(day.toLocal());
   return DiscoveryCardMeta(
@@ -383,12 +387,30 @@ class _MatchupCardState extends State<_MatchupCard> {
         excludeSemantics: true,
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(
-            '${versusPoints(total.aPoints)} – ${versusPoints(total.bPoints)}',
+          // Side A's points in the teal of its wins, side B's in the red
+          // of theirs, as the bar and the legend under them.
+          child: Text.rich(
+            TextSpan(
+              style: discoveryType(
+                context,
+                DiscoveryType.display,
+                tabular: true,
+              ),
+              children: [
+                TextSpan(
+                  text: versusPoints(total.aPoints),
+                  style: TextStyle(color: _tallyInks(context).aWin),
+                ),
+                const TextSpan(text: ' – '),
+                TextSpan(
+                  text: versusPoints(total.bPoints),
+                  style: TextStyle(color: _tallyInks(context).bWin),
+                ),
+              ],
+            ),
             key: const ValueKey('versus_total'),
             maxLines: 1,
             textAlign: TextAlign.center,
-            style: discoveryType(context, DiscoveryType.display, tabular: true),
           ),
         ),
       );
@@ -1026,50 +1048,6 @@ class _TallyTable extends StatelessWidget {
       },
       defaultVerticalAlignment: TableCellVerticalAlignment.middle,
       children: rows,
-    );
-  }
-}
-
-class _VersusAbout extends StatelessWidget {
-  const _VersusAbout();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final body = AppTypography.textSmRegular.copyWith(
-      color: colors.textSecondary,
-    );
-    return ListView(
-      padding: EdgeInsets.fromLTRB(hubGutter, 20.h, hubGutter, 32.h),
-      children: [
-        Text(
-          'How it works',
-          style: AppTypography.textLgMedium.copyWith(color: colors.textPrimary),
-        ),
-        SizedBox(height: 12.h),
-        Text(
-          'Pick two players, or two countries, to see their score against '
-          'each other. Tap a side to change it.',
-          style: body,
-        ),
-        SizedBox(height: 20.h),
-        Text(
-          'Two players are scored over every game in the ChessEver archive, '
-          'back to 1994 and online games included, with their broadcast '
-          'games under the score. Two countries are scored over ChessEver '
-          'broadcasts.',
-          style: body,
-        ),
-        SizedBox(height: 20.h),
-        Text(
-          'Details splits the score by format and by the colour the left '
-          'side had. Classical counts over-the-board games only, and '
-          'Freestyle (Chess960) is its own line. Games still in play are not '
-          'scored yet, and forfeits are left out. Two countries can meet '
-          'thousands of times; their score is over the latest 3,000 games.',
-          style: body,
-        ),
-      ],
     );
   }
 }
