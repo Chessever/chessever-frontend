@@ -69,7 +69,7 @@ MoveClass? _classAt(
   Map<String, List<int>> userMoveNags = const {},
   bool showReport = true,
 }) {
-  final live = isLiveAnnotationGame(game, board: board ?? _board());
+  final serverOnly = isServerVerdictGame(game, board: board ?? _board());
   return resolveBoardMoveBadge(
     analysisGame: game,
     movePointer: [ply],
@@ -78,10 +78,10 @@ MoveClass? _classAt(
     showReportAnnotations: showReport,
     showSourceAnnotations: true,
     showLocalAnnotations: true,
-    liveGame: live,
+    serverVerdictsOnly: serverOnly,
     lichessAnnotationsFor: (_) => lichess,
     reviewStateFor: () {
-      if (live) fail('a live game read the review report');
+      if (serverOnly) fail('a broadcast game read the review report');
       return null;
     },
   ).moveClass;
@@ -169,13 +169,27 @@ void main() {
     });
   });
 
-  test('a finished game still takes Lichess where our report is silent', () {
+  test('a finished broadcast game takes no Lichess verdict either', () {
     final finished = _game(r'1. e4 $242 e5 $247 2. Nf3 $242 Nc6', live: false);
     expect(
       _classAt(
         finished,
         3,
         board: _board(status: '1-0'),
+        lichess: {3: _lichessInaccuracy},
+      ),
+      isNull,
+    );
+  });
+
+  test('a finished game from another source still takes Lichess where our '
+      'report is silent', () {
+    final finished = _game(r'1. e4 $242 e5 $247 2. Nf3 $242 Nc6', live: false);
+    expect(
+      _classAt(
+        finished,
+        3,
+        board: _board(status: '1-0').copyWith(source: GameSource.twic),
         lichess: {3: _lichessInaccuracy},
       ),
       MoveClass.inaccuracy,

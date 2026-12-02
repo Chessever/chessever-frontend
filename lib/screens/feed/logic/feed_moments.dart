@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/library/library_game_event.dart';
+import 'package:chessever2/screens/chessboard/classification_fx/move_class.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart'
     show GameMoveClassification;
 import 'package:chessever2/screens/chessboard/game_review/lichess_judgment.dart';
@@ -92,10 +93,22 @@ class FeedClip {
 
 /// Parses [pgn] and detects its moments. Null when the PGN has no playable
 /// mainline. Pure and synchronous, so it can run inside `Isolate.run`.
-FeedClip? feedClipFromPgn(String pgn, {int maxHeadlines = kFlowMaxHeadlines}) {
+///
+/// [serverVerdictsOnly]: a broadcast game, whose only move verdicts are the
+/// server's report codes (see `isServerVerdictGame`). Its moves are never
+/// judged from a glyph NAG or an eval swing, and a glyph never badges a move.
+FeedClip? feedClipFromPgn(
+  String pgn, {
+  int maxHeadlines = kFlowMaxHeadlines,
+  bool serverVerdictsOnly = false,
+}) {
   final game = parseFlowPgn(pgn);
   if (game == null) return null;
-  final plies = buildFlowPlies(game, maxHeadlines: maxHeadlines);
+  final plies = buildFlowPlies(
+    game,
+    maxHeadlines: maxHeadlines,
+    serverVerdictsOnly: serverVerdictsOnly,
+  );
   return FeedClip(
     plies: plies,
     event: eventTitleFromPgnHeaders(game.headers),
@@ -113,8 +126,13 @@ FeedClip? feedClipFromPgn(String pgn, {int maxHeadlines = kFlowMaxHeadlines}) {
 List<FeedPly> buildFlowPlies(
   FeedPgnGame game, {
   int maxHeadlines = kFlowMaxHeadlines,
+  bool serverVerdictsOnly = false,
 }) {
-  final moments = detectFlowMoments(game, maxHeadlines: maxHeadlines);
+  final moments = detectFlowMoments(
+    game,
+    maxHeadlines: maxHeadlines,
+    serverVerdictsOnly: serverVerdictsOnly,
+  );
   return List.unmodifiable(<FeedPly>[
     FeedPly(fen: game.start.fen),
     for (var i = 0; i < game.moves.length; i++)
@@ -125,21 +143,30 @@ List<FeedPly> buildFlowPlies(
         cp: game.moves[i].cp,
         mate: game.moves[i].mate,
         moment: moments[i],
-        moveClass: game.moves[i].moveClass,
+        moveClass: serverVerdictsOnly
+            ? switch (game.moves[i].classification) {
+                final verdict? => moveClassFromClassification(verdict),
+                null => null,
+              }
+            : game.moves[i].moveClass,
         clock: game.moves[i].clock,
       ),
   ]);
 }
 
 /// One moment (or null) per move of [game], aligned with [FeedPgnGame.moves].
+///
+/// [serverVerdictsOnly] makes the report the only judge even before it has
+/// labelled any move (see [feedClipFromPgn]).
 List<FeedMoment?> detectFlowMoments(
   FeedPgnGame game, {
   int maxHeadlines = kFlowMaxHeadlines,
+  bool serverVerdictsOnly = false,
 }) {
   final moves = game.moves;
   if (moves.isEmpty) return const [];
 
-  final useReport = game.hasReportClassifications;
+  final useReport = serverVerdictsOnly || game.hasReportClassifications;
   final scores = <EngineScore?>[
     for (final move in moves)
       EngineScore.fromLine(centipawns: move.cp, mate: move.mate),

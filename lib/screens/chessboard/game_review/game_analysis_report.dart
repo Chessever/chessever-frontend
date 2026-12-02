@@ -269,6 +269,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     GameAnalysisReportStore? store,
     GameReportBookLookup? bookLookup,
     GameReportRemoteRunner? remoteRunner,
+    this.remoteOnly = false,
   }) : _stockfish = stockfish ?? StockfishSingleton(),
        _evaluator = evaluator,
        // Keep the public injectable seam name consistent with evaluator.
@@ -316,6 +317,21 @@ class GameAnalysisReportController extends ChangeNotifier {
 
   /// Server-side analysis. Null keeps every report on this device's engine.
   final GameReportRemoteRunner? _remoteRunner;
+
+  /// Only the server's verdict may be shown: a broadcast game, whose moves are
+  /// judged by the report our analysis service writes into its PGN.
+  ///
+  /// Such a controller never runs this device's Stockfish (a server that does
+  /// not answer is a failed review, not a shallower one), and it adopts only
+  /// the report the game's own PGN carries, never a session or disk copy: the
+  /// fingerprint is the moves alone, so that copy may be a local run of the
+  /// same moves opened from somewhere else.
+  final bool remoteOnly;
+
+  /// Shown when a [remoteOnly] review cannot reach the server.
+  static const String serverOnlyUnavailableMessage =
+      'Game Analysis for broadcast games runs on our server, which could not '
+      'be reached. Try again in a moment.';
   late final String _ownerId = StockfishSingleton.generateOwnerId(
     'gameReport',
     identityHashCode(this),
@@ -542,7 +558,7 @@ class GameAnalysisReportController extends ChangeNotifier {
   /// Adopts a previously computed report for [fingerprint] from the **session**
   /// memory cache without touching Stockfish. Returns true when applied.
   bool loadCachedReport(String fingerprint) {
-    if (_disposed) return false;
+    if (_disposed || remoteOnly) return false;
     final cached = _reportCache[fingerprint];
     if (cached == null || cached.fingerprint != fingerprint) return false;
     _adoptCompletedReport(cached);
@@ -563,7 +579,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     int? whiteRating,
     int? blackRating,
   }) async {
-    if (_disposed) return false;
+    if (_disposed || remoteOnly) return false;
     if (loadCachedReport(fingerprint)) return true;
     // Controllers with an injected evaluator are unit-test harnesses that
     // should not pull shared disk unless an explicit store was injected.
@@ -708,6 +724,10 @@ class GameAnalysisReportController extends ChangeNotifier {
           whiteRating: whiteRating,
           blackRating: blackRating,
         )) {
+      return;
+    }
+    if (remoteOnly) {
+      _fail(serverOnlyUnavailableMessage);
       return;
     }
 

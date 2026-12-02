@@ -51,6 +51,8 @@ import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.d
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
 import 'package:chessever2/screens/chessboard/utils/engine_pv_arrows.dart';
+import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
+export 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
 import 'package:chessever2/screens/chessboard/utils/pgn_comment_annotations.dart'
     show pgnCommentShapes;
 import 'package:chessever2/providers/gamebase_overlay_settings_provider.dart';
@@ -523,9 +525,8 @@ Map<int, LichessMoveAnnotation> pgnClassificationAnnotations(ChessGame? game) {
 /// a game in progress. A notation cut is the reader's private analysis and is
 /// never live.
 bool isLiveAnnotationGame(ChessGame? game, {GamesTourModel? board}) {
-  if (game == null || board == null || game.hasLocalNotationCut) return false;
-  if (board.source != GameSource.supabase) return false;
-  if (board.gameStatus.isFinished) return false;
+  if (game == null || !isServerVerdictGame(game, board: board)) return false;
+  if (board!.gameStatus.isFinished) return false;
   return game.isLiveGame || board.gameStatus.isOngoing;
 }
 
@@ -796,10 +797,10 @@ MoveClass? moveClassForBoardBadge({
 /// `ref.watch`, a one-off lookup passes a read that never spins a provider up.
 /// A null [reviewStateFor] result means no report covers this game.
 ///
-/// On a [liveGame] ([isLiveAnnotationGame]) the PGN's ChessEver report is the
-/// only verdict: neither provider source is read, and every mainline move
-/// counts as judged, so a bare `$1`–`$6` the broadcast PGN carries yields too.
-/// The reader's own NAGs still win.
+/// On a [serverVerdictsOnly] game ([isServerVerdictGame]) the PGN's ChessEver
+/// report is the only verdict: neither provider source is read, and every
+/// mainline move counts as judged, so a bare `$1`–`$6` the broadcast PGN
+/// carries yields too. The reader's own NAGs still win.
 BoardMoveBadge resolveBoardMoveBadge({
   required ChessGame? analysisGame,
   required ChessMovePointer movePointer,
@@ -811,7 +812,7 @@ BoardMoveBadge resolveBoardMoveBadge({
   required Map<int, LichessMoveAnnotation> Function(ChessGame analysisGame)
   lichessAnnotationsFor,
   required MobileGameReviewState? Function() reviewStateFor,
-  bool liveGame = false,
+  bool serverVerdictsOnly = false,
 }) {
   final activeMove = resolveBoardMoveForAnnotations(
     game: analysisGame,
@@ -826,7 +827,7 @@ BoardMoveBadge resolveBoardMoveBadge({
   // Assigned by the resolver below so the Unicode-glyph fallback (Path B) can
   // tell whether our own report has judged this move — a move we analysed and
   // left unlabelled included.
-  var moveIsReportJudged = liveGame && movePointer.length <= 1;
+  var moveIsReportJudged = serverVerdictsOnly && movePointer.length <= 1;
   final annotation = (() {
     if (analysisGame == null || isPvPreviewActive) {
       return null;
@@ -837,7 +838,7 @@ BoardMoveBadge resolveBoardMoveBadge({
         activeMove,
         annotationMovePointer,
         userMoveNags,
-        reportJudgedMove: liveGame && movePointer.length <= 1,
+        reportJudgedMove: serverVerdictsOnly && movePointer.length <= 1,
       );
       final nag = primaryBoardNag(nags);
       final type = nag == null ? null : annotationTypeForQualityNag(nag);
@@ -845,10 +846,10 @@ BoardMoveBadge resolveBoardMoveBadge({
           ? null
           : LichessMoveAnnotation(type: type, comment: '');
     }
-    final lichessAnnotations = liveGame
+    final lichessAnnotations = serverVerdictsOnly
         ? const <int, LichessMoveAnnotation>{}
         : lichessAnnotationsFor(analysisGame);
-    final reviewState = liveGame ? null : reviewStateFor();
+    final reviewState = serverVerdictsOnly ? null : reviewStateFor();
     final boardFingerprint = gameReportFingerprint(analysisGame);
     final reportClassifications = reviewState == null
         ? const <int, GameMoveClassification>{}
@@ -880,7 +881,7 @@ BoardMoveBadge resolveBoardMoveBadge({
       isMainline: isOnMainline,
       moveIndex: currentMoveIndex >= 0 ? currentMoveIndex : null,
       pointerIndex: null,
-      reportedMoveCount: liveGame
+      reportedMoveCount: serverVerdictsOnly
           ? analysisGame.mainline.length
           : reviewState == null
           ? 0
@@ -2955,7 +2956,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       showReportAnnotations: visibility.report,
       showSourceAnnotations: visibility.source,
       showLocalAnnotations: visibility.local,
-      liveGame: isLiveAnnotationGame(analysis.game, board: state.game),
+      serverVerdictsOnly: isServerVerdictGame(analysis.game, board: state.game),
       lichessAnnotationsFor: (game) {
         final provider = lichessMoveAnnotationsProvider(
           _lichessAnnotationsParamsFor(game),
@@ -5733,7 +5734,12 @@ class _AppBarState extends ConsumerState<_AppBar> {
       rawPgn: false,
       analysisCleared: analysisGame?.analysisCleared ?? false,
     );
-    final completedReport = analysisCleared
+    // A broadcast game's PGN already carries the only report it may show (see
+    // [isServerVerdictGame]); a session or disk report of the same moves is
+    // not hydrated over it.
+    final completedReport =
+        analysisCleared ||
+            isServerVerdictGame(analysisGame, board: state?.game ?? widget.game)
         ? null
         : await resolveCompletedGameAnalysisReport(
             analysisGame: analysisGame,
@@ -11133,7 +11139,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       showReportAnnotations: annotationVisibility.report,
       showSourceAnnotations: annotationVisibility.source,
       showLocalAnnotations: showLocalAnnotations,
-      liveGame: isLiveAnnotationGame(
+      serverVerdictsOnly: isServerVerdictGame(
         analysisGame,
         board: widget.chessBoardState.game,
       ),
@@ -12065,12 +12071,27 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       mobileGameReviewProvider(params).notifier,
     );
     final isActivePage = widget.index == widget.currentPageIndex;
+    // A live game's marks are its PGN report's and the reader's, nothing else
+    // (see [isLiveAnnotationGame]); a finished broadcast game's likewise (see
+    // [isServerVerdictGame]).
+    final liveGame = isLiveAnnotationGame(
+      navigatorState.game,
+      board: widget.state.game,
+    );
+    final serverVerdictsOnly = isServerVerdictGame(
+      navigatorState.game,
+      board: widget.state.game,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       reviewController.configure(
         game: navigatorState.game,
         active: isActivePage,
-        finished: widget.game.effectiveGameStatus.isFinished,
+        // Game Review stays off while the game is live. The clock heuristic
+        // in [GamesTourModel.effectiveGameStatus] reads a broadcast row whose
+        // clocks are missing or at 0:00 as decided, which used to open a
+        // review of the game so far, mid-game.
+        finished: !liveGame && widget.game.effectiveGameStatus.isFinished,
         whiteRating: widget.game.whitePlayer.rating,
         blackRating: widget.game.blackPlayer.rating,
       );
@@ -12085,15 +12106,10 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     // debugPrint(
     //   '🎯 [Notation] Extracted: gameId=$lichessGameId, siteUrl=$lichessSiteUrl, isLive=${navigatorState.game.isLiveGame}, moves=${mainlineSans.length}',
     // );
-    // A live game's marks are its PGN report's and the reader's, nothing else
-    // (see [isLiveAnnotationGame]). Not even watched: each move is a new
-    // Lichess provider key, and its loading frame rebuilt the notation once
-    // more per move for an answer a live game never uses.
-    final liveGame = isLiveAnnotationGame(
-      navigatorState.game,
-      board: widget.state.game,
-    );
-    final lichessAnnotationsAsync = liveGame
+    // Lichess's analysis is not even watched on a broadcast game: on a live
+    // one each move is a new provider key, and its loading frame rebuilt the
+    // notation once more per move for an answer it never uses.
+    final lichessAnnotationsAsync = serverVerdictsOnly
         ? null
         : ref.watch(
             lichessMoveAnnotationsProvider(
@@ -12111,7 +12127,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         const <int, LichessMoveAnnotation>{};
     // Completed report → classification icons on notation chips without sheet.
     final boardFingerprint = gameReportFingerprint(navigatorState.game);
-    final reportClassifications = liveGame
+    final reportClassifications = serverVerdictsOnly
         ? const <int, GameMoveClassification>{}
         : reportClassificationsForNotationAttach(
             reviewState: reviewState,
@@ -12138,9 +12154,9 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     // How many mainline moves our report judged (0 = none). Coverage, not chip
     // count: a move we analysed and left bare is our answer for it, so nothing
     // imported may speak for it either.
-    // On a live game every mainline move is the PGN report's to judge, so a
-    // bare `$1`–`$6` the broadcast PGN carries yields as well.
-    final reportedMoveCount = liveGame
+    // On a broadcast game every mainline move is the PGN report's to judge,
+    // so a bare `$1`–`$6` the broadcast PGN carries yields as well.
+    final reportedMoveCount = serverVerdictsOnly
         ? navigatorState.game.mainline.length
         : reportClassificationCoverage(
             reviewState: reviewState,
@@ -14527,7 +14543,11 @@ class _PrincipalVariationListState
     final grades = reading == null || request == null || !reading.isFinal
         ? const <String, Never>{}
         : gradeTobyMoves(reading: reading, request: request, position: position,
-            visibleUcis: candidates.map((token) => token.uci));
+            visibleUcis: candidates.map((token) => token.uci),
+            serverVerdictsOnly: isServerVerdictGame(
+              state.analysisState.game,
+              board: state.game,
+            ));
     Move? legalMove(TobyPredictionToken token) {
       final current = ref.read(chessBoardScreenProviderNew(params)).valueOrNull;
       if (current == null || current.isPvPreviewActive || current.isThreatsMode ||

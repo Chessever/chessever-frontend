@@ -4,14 +4,21 @@ part of 'game_analysis_report.dart';
 /// White-relative. Grade only the rows being published but compare them with
 /// every evaluated alternative, including ones not shown in the strip.
 /// The response and its board FEN are checked by the caller before publication.
+///
+/// [serverVerdictsOnly] (a broadcast game, see `isServerVerdictGame`) grades
+/// nothing: these grades are Toby's own, and a candidate row reading
+/// "13...Qd7" with an Inaccuracy badge is a verdict on that move the moment it
+/// is played, one the server never gave.
 Map<String, GameMoveClassification> gradeTobyMoves({
   required TobyReading reading,
   required TobyRequest request,
   required Position position,
   required Iterable<String> visibleUcis,
+  bool serverVerdictsOnly = false,
 }) {
   final before = reading.positionWdl;
-  if (!reading.isFinal ||
+  if (serverVerdictsOnly ||
+      !reading.isFinal ||
       before == null ||
       reading.sideToMove != position.turn) {
     return const {};
