@@ -5447,13 +5447,15 @@ class _AppBarState extends ConsumerState<_AppBar> {
         if (widget.allowGameCopy) copyPgnBtnClicked();
       case 'attach_video':
         if (!await requireFullAuthGuard(context) || !mounted) return;
+        final videoLookup = _videoRightKey;
         final videoGame = await _resolveAppBarShareData();
         if (!mounted) return;
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => GameVideoSubmissionScreen(
-              gameId: widget.game.gameId,
+              gameId: videoLookup.gameId,
               pgn: videoGame.pgn,
+              videoSourcesPgn: videoLookup.pgn,
             ),
           ),
         );

@@ -21,6 +21,7 @@ import 'package:chessever2/repository/gamebase/search/gamebase_search_models_ext
 import 'package:chessever2/repository/gamebase/memorial_player.dart';
 
 import 'explorer_query.dart';
+import 'youtube_video_search.dart';
 
 part 'gamebase_repository.mapper.dart';
 
@@ -1246,6 +1247,50 @@ class GamebaseRepository {
       id: row['id'] is String ? row['id'] as String : (submissionId ?? ''),
       status: row['status'] is String ? row['status'] as String : 'pending',
       existing: row['existing'] == true,
+    );
+  }
+
+  /// Searches YouTube through Gamebase (1.21.0); the key never ships in the
+  /// app. With no [query] Gamebase searches the game's players and event,
+  /// and answers the words it used. Refusals (a search limit, search off,
+  /// YouTube down) throw a [CollectionsRequestException] with Gamebase's own
+  /// message; an older Gamebase answers 404.
+  Future<YoutubeSearchAnswer> searchGameAnalysisVideos({
+    String? query,
+    required String pgn,
+  }) async {
+    final token = Supabase.instance.client.auth.currentSession?.accessToken;
+    if (token == null) {
+      throw const CollectionsRequestException(
+        'Sign in to search for videos.',
+        statusCode: 401,
+        code: 'auth_required',
+      );
+    }
+    final asked = query?.trim();
+    final headers = youtubeSearchPgnHeaders(pgn);
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post(
+        '$_baseUrl/api/collections/videos/search',
+        data: {
+          if (asked != null && asked.isNotEmpty) 'q': asked,
+          if (headers.isNotEmpty) 'pgn': headers,
+        },
+        options: Options(
+          headers: {..._headers, 'Authorization': 'Bearer $token'},
+        ),
+      );
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      if (body is Map && body['status'] == 'error') {
+        unwrapCollectionsEnvelope(body, statusCode: e.response?.statusCode);
+      }
+      rethrow;
+    }
+    return readYoutubeSearchAnswer(
+      unwrapCollectionsEnvelope(response.data, statusCode: response.statusCode),
+      asked,
     );
   }
 
