@@ -305,6 +305,13 @@ Deno.test("webhook: dispute suspends, won restores", async () => {
   );
   assertEquals(h.ledger.purchases[0].status, "active");
   assertEquals(h.stripe.refunds.length, 0);
+  // Stripe may also say no_payment_required for the same session.
+  const other = h.opened("cs_live_test2", 3, TESTER);
+  h.stripe.sessions.set(other, {
+    ...freeSession(other, TESTER),
+    payment_status: "no_payment_required",
+  });
+  assertEquals((await h.completed(other)).body.state, "granted");
 });
 
 Deno.test("webhook: dispute lost (or warning_closed) revokes", async () => {
@@ -386,7 +393,7 @@ const freeSession = (id: string, user: string) =>
     id,
     client_reference_id: user,
     payment_intent: null,
-    payment_status: "no_payment_required",
+    payment_status: "paid",
     amount_total: 0,
     amount_discount: 2999,
     metadata: { ...session().metadata, supabase_user_id: user },
@@ -418,13 +425,13 @@ Deno.test("webhook: a $0 session is refused for every reader not on the tester l
   const h = harness();
   const id = h.opened();
   h.stripe.sessions.set(id, freeSession(id, ALICE));
-  assertEquals((await h.completed(id)).body, { refused: "not_paid" });
+  assertEquals((await h.completed(id)).body, { refused: "zero_amount" });
   // A tester's $0 session with no discount (a $0 price) is refused too.
   const other = h.opened("cs_live_nodiscount", 3, TESTER);
   h.stripe.sessions.set(other, {
     ...freeSession(other, TESTER),
     amount_discount: 0,
   });
-  assertEquals((await h.completed(other)).body, { refused: "not_paid" });
+  assertEquals((await h.completed(other)).body, { refused: "zero_amount" });
   assertEquals(h.ledger.purchases.length, 0);
 });

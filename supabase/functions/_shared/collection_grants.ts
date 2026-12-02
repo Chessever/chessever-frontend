@@ -282,8 +282,11 @@ export function isStripeTestGrant(
   session: StripeSessionView,
 ): boolean {
   const userId = session.metadata.supabase_user_id ?? "";
+  // Stripe reports a fully discounted payment session as "paid" (seen live,
+  // 2026-12-02); "no_payment_required" is accepted too.
   return session.amount_total === 0 &&
-    session.payment_status === "no_payment_required" &&
+    (session.payment_status === "paid" ||
+      session.payment_status === "no_payment_required") &&
     session.amount_discount > 0 &&
     isUuid(userId) && sandboxAllowed(env, userId);
 }
