@@ -1359,8 +1359,10 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
 
   /// Merges [live] into [local], two lines that start on the same ply [ply].
   /// Matching moves keep the local node with everything the reader hung off
-  /// it. Where they part, the local continuation becomes a variation beside
-  /// the live move, unless it is only moves the broadcast has since retracted.
+  /// it, taking the live node's report annotations when it has them (see
+  /// [_withLiveAnnotations]). Where they part, the local continuation becomes
+  /// a variation beside the live move, unless it is only moves the broadcast
+  /// has since retracted.
   /// If the reader had demoted the live move earlier (a Promote), that branch
   /// is lifted back so its notes carry on with the game.
   ///
@@ -1378,7 +1380,7 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
     final merged = <ChessMove>[];
     var i = 0;
     while (i < live.length && i < local.length && local[i].uci == live[i].uci) {
-      merged.add(local[i]);
+      merged.add(_withLiveAnnotations(local[i], live[i]));
       i++;
     }
 
@@ -1468,6 +1470,37 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
     }
     return rest;
   }
+
+  /// The local node for a move the broadcast also played, carrying the
+  /// broadcast's PGN annotations when it has a report for the move.
+  ///
+  /// Live games alternate two writes of the same row: the ingester's raw PGN
+  /// (moves and clocks) and, seconds later, our analysis service's annotated
+  /// copy (`$240`–`$247` classification plus `[%eval]` on every move). The
+  /// annotated write takes over the move's nags, eval and comments; a raw
+  /// write never strips them again, so badges do not flicker off each move.
+  /// Everything the reader hung off the node (variations) stays local. A
+  /// cleared analysis stays cleared.
+  ChessMove _withLiveAnnotations(ChessMove local, ChessMove live) {
+    if (state.game.analysisCleared || !_carriesLiveReport(live)) return local;
+    return ChessMove(
+      num: local.num,
+      fen: local.fen,
+      san: local.san,
+      uci: local.uci,
+      turn: local.turn,
+      clockTime: live.clockTime ?? local.clockTime,
+      eval: live.eval,
+      startingComments: live.startingComments,
+      comments: live.comments,
+      nags: live.nags,
+      variations: local.variations,
+    );
+  }
+
+  static bool _carriesLiveReport(ChessMove move) =>
+      move.eval != null ||
+      (move.nags?.any((nag) => nag >= 240 && nag <= 247) ?? false);
 
   /// Whether [line], starting on [ply], holds anything beyond moves the
   /// broadcast published there: a move of the reader's, or a branch they hung
