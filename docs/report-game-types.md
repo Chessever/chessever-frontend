@@ -243,10 +243,17 @@ Chance:
    production, 2026-12-02**: the writer accepts `brilliant` and still
    `deadlock`, grants unchanged; the partial index took the Brilliant filter
    from 1,066 ms to 0.05 ms a page, other types keep their plan.
-2. Deploy the analysis Worker at algorithm `43-brilliant-story`.
-3. Run the backfill with `--revisit` (dry run, then `--write --batch-write`).
-   `revisitStories` now holds `brilliant`; stored tags, evidence and a set
-   primary stay as they are.
+2. Deploy the analysis Worker at algorithm `44-brilliant-story`, which includes
+   the live reporting support from `43-live-reports`. **Done in production,
+   2026-12-02**: Worker version `aa1ed500-eb25-4ff3-b80a-b16b2fc4b0ef`.
+   Cloudflare reported all four container instances healthy after rollout.
+3. Run the guarded backfill with `--revisit --story=brilliant` (dry run, then
+   `--write --batch-write`). It adds Brilliant to matching finished reports.
+   It preserves their PGNs, existing tags and evidence, and any set primary.
+   **Done in production, 2026-12-02**: 62,841 reports checked and all 1,669
+   proposed updates written. Every Brilliant report had current PGN and result
+   metadata and Brilliant move evidence. The app's query returned two full
+   Brilliant pages, and the legacy Deadlock filter returned a full page.
 4. Release the app.
 
 ## Validation
