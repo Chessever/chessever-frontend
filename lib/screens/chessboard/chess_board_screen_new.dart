@@ -352,10 +352,10 @@ final _boardEngineDisplayEnabledProvider = StateProvider<bool>((_) => true);
 
 /// Whether the board shows its engines: the engine icon's choice, unless a
 /// free reader's Toby choice is locked ([boardTobyLockedProvider]).
-final _boardEngineDisplayOnProvider = Provider.family<bool, bool>(
-  (ref, supportsBoth) =>
+final _boardEngineDisplayOnProvider = Provider<bool>(
+  (ref) =>
       ref.watch(_boardEngineDisplayEnabledProvider) &&
-      !ref.watch(boardTobyLockedProvider(supportsBoth)),
+      !ref.watch(boardTobyLockedProvider),
 );
 
 // Board-local command: stored standalone Explorer preferences do not choose
@@ -7943,10 +7943,7 @@ class _BottomNavBar extends ConsumerWidget {
 
     final video = EventVideoLayoutScope.maybeOf(context);
     final hasVideo = video != null && video.isActive(game.gameId);
-    final supportsBoth = game.source == GameSource.supabase;
-    final engineDisplayEnabled = ref.watch(
-      _boardEngineDisplayOnProvider(supportsBoth),
-    );
+    final engineDisplayEnabled = ref.watch(_boardEngineDisplayOnProvider);
 
     // Its own layer: page repaints (the clock, engine lines) skip it.
     return RepaintBoundary(
@@ -7967,7 +7964,7 @@ class _BottomNavBar extends ConsumerWidget {
         onFlip: () => notifier.flipBoard(),
         toggleEngineVisibility: () {
           final display = ref.read(_boardEngineDisplayEnabledProvider.notifier);
-          if (!ref.read(boardTobyLockedProvider(supportsBoth))) {
+          if (!ref.read(boardTobyLockedProvider)) {
             display.update((enabled) => !enabled);
             return;
           }
@@ -7982,10 +7979,7 @@ class _BottomNavBar extends ConsumerWidget {
             ),
           );
         },
-        onEngineSettingsLongPress: () => _openPhoneEngineSettings(
-          context,
-          bothAvailable: game.source == GameSource.supabase,
-        ),
+        onEngineSettingsLongPress: () => _openPhoneEngineSettings(context),
         onRightMove: arrows.onRightMove,
         onLeftMove: arrows.onLeftMove,
         onLongPressBackwardStart: arrows.onLongPressBackwardStart,
@@ -8277,10 +8271,7 @@ bool _isPhoneBroadcast(GamesTourModel game) =>
 bool _showPhoneTobyStrip(ChessBoardStateNew state, bool tobySelected) =>
     tobySelected && !state.isPvPreviewActive && !state.isThreatsMode;
 
-Future<void> _openPhoneEngineSettings(
-  BuildContext context, {
-  required bool bothAvailable,
-}) async {
+Future<void> _openPhoneEngineSettings(BuildContext context) async {
   final pending = <Future<void>>[];
   await showModalBottomSheet<void>(
     context: context,
@@ -8291,7 +8282,7 @@ Future<void> _openPhoneEngineSettings(
     builder: (context) => FractionallySizedBox(
       heightFactor: .85,
       child: PhoneEngineSettingsSheetBody(
-        bothAvailable: bothAvailable,
+        bothAvailable: true,
         trackPersist: pending.add,
       ),
     ),
@@ -8357,9 +8348,7 @@ class _AnalysisGameBody extends ConsumerWidget {
       gamesPinned: gamesPinned,
     );
     // Pause the display, not the engine or its saved per-surface preferences.
-    final engineDisplayEnabled = ref.watch(
-      _boardEngineDisplayOnProvider(game.source == GameSource.supabase),
-    );
+    final engineDisplayEnabled = ref.watch(_boardEngineDisplayOnProvider);
     final canShowPv = engineDisplayEnabled && state.isAnalysisMode &&
         state.showEngineAnalysis && state.showPrincipalVariations;
     final stockfishLinesVisible = ref.watch(boardEngineLinesVisibleProvider).valueOrNull ?? true;
@@ -8392,8 +8381,10 @@ class _AnalysisGameBody extends ConsumerWidget {
           boardChrome: 44.sp,
           verticalChrome: 144.sp,
         );
-        final supportsBoth = game.source == GameSource.supabase;
-        final both = supportsBoth && wantsBoth && entitled;
+        // Both runs on every game, whichever surface opened it. It used to
+        // need a broadcast row, so a game from a player profile (TWIC rows),
+        // Likes, the Library, search or a collection showed one engine.
+        final both = wantsBoth && entitled;
         final rightTobyGauge =
             engineDisplayEnabled &&
             both &&
@@ -8408,8 +8399,9 @@ class _AnalysisGameBody extends ConsumerWidget {
             !state.isThreatsMode;
         final showPrimaryLines = !both && tobySelected ? tobyLinesVisible : stockfishLinesVisible;
         final showPv = canShowPv && (showPrimaryLines || showBothLines);
-        final scrollEngine = showPv && supportsBoth &&
-            (both || (tobySelected ? tobyRows : stockfishRows) > 3);
+        final scrollEngine = showPv && (both ||
+            (game.source == GameSource.supabase &&
+                (tobySelected ? tobyRows : stockfishRows) > 3));
         final compactThreshold = 620.h;
         final useCompactLayout =
             availableHeight < compactThreshold && !isTabletLandscape;
@@ -9181,7 +9173,7 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
         );
     final showEngineGauge =
         ref.watch(
-          _boardEngineDisplayOnProvider(game.source == GameSource.supabase),
+          _boardEngineDisplayOnProvider,
         ) &&
         engineGaugeEnabled &&
         state.showEngineAnalysis &&
@@ -9359,9 +9351,7 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
         _isPhoneBroadcast(widget.game) && !widget.stockfishPrimary && ref.watch(boardUsesTobyProvider);
     final showEngineGauge =
         ref.watch(
-          _boardEngineDisplayOnProvider(
-            widget.game.source == GameSource.supabase,
-          ),
+          _boardEngineDisplayOnProvider,
         ) &&
         engineGaugeEnabled &&
         widget.state.showEngineAnalysis &&
@@ -10973,12 +10963,12 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       isPvPreviewActive: widget.chessBoardState.isPvPreviewActive,
     );
 
-    final supportsBoth = widget.game.source == GameSource.supabase;
+    final isBroadcast = widget.game.source == GameSource.supabase;
     final (showPvArrows, bothArrowSource, arrowCount) = ref.watch(
       boardEngineSettingsProvider.select((value) {
         final settings = value.valueOrNull ?? const EngineSettings();
         return (settings.showPvArrows,
-            supportsBoth && settings.wantsBothEngines ? settings.bothEngineArrows : null,
+            settings.wantsBothEngines ? settings.bothEngineArrows : null,
             settings.maxArrowsOnBoard + 1);
       }),
     );
@@ -11106,8 +11096,8 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     final canDrawArrows = shouldDrawEnginePvArrows(
       showEngineAnalysis: boardState.showEngineAnalysis &&
           boardState.showPrincipalVariations &&
-          ref.watch(_boardEngineDisplayOnProvider(supportsBoth)) &&
-          (!supportsBoth || !shouldHideEventEvaluation(isBroadcastGame: true, spoilerState: spoilerState)),
+          ref.watch(_boardEngineDisplayOnProvider) &&
+          (!isBroadcast || !shouldHideEventEvaluation(isBroadcastGame: true, spoilerState: spoilerState)),
       showPvArrows: bothArrowSource == null ? showPvArrows : bothArrowSource != BothEngineArrows.off,
       isPvPreviewActive: boardState.isPvPreviewActive,
     );
@@ -12347,10 +12337,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           child: TobyLivePrediction(
             params: params,
             onLayoutChange: _repinAfterNotationReflow,
-            onSettingsTap: () => _openPhoneEngineSettings(
-              context,
-              bothAvailable: params.game.source == GameSource.supabase,
-            ),
+            onSettingsTap: () => _openPhoneEngineSettings(context),
           ),
         );
         final notationContent = NotationScrollView(
@@ -14342,7 +14329,7 @@ class _PrincipalVariationListState
       final current = ref.read(chessBoardScreenProviderNew(params)).valueOrNull;
       if (current == null || current.isPvPreviewActive || current.isThreatsMode ||
           current.analysisState.position.fen != position.fen ||
-          !ref.read(tobyReaderHasPremiumProvider) || widget.game.source != GameSource.supabase ||
+          !ref.read(tobyReaderHasPremiumProvider) ||
           !(ref.read(boardEngineSettingsProvider).valueOrNull?.wantsBothEngines ?? false)) {
         return null;
       }
@@ -14394,7 +14381,10 @@ class _PrincipalVariationListState
     // Get user's PV count setting (caps at 5)
     final multiPV = engineSettings?.multiPvForLichess() ?? 3;
     final linesView = engineSettings?.engineLinesView ?? EngineLinesView.list;
-    final compactList = widget.game.source == GameSource.supabase;
+    // Both stacks Toby under these lines on any game, so it keeps the compact
+    // rows a broadcast board uses.
+    final compactList =
+        widget.game.source == GameSource.supabase || widget.both;
     final pieceAssets = ref.watch(
       boardSettingsProviderNew.select(
         (s) =>

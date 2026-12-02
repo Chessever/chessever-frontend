@@ -5066,9 +5066,15 @@ class ChessBoardScreenNotifierNew
     state = AsyncValue.data(currentState.copyWith(game: updatedGame));
   }
 
+  /// Whether Toby replaces Stockfish as this board's engine. Never in Both:
+  /// Stockfish runs here and Toby reads beside it. Choosing Both keeps the
+  /// earlier engine choice underneath, so a Toby reader who picks Both still
+  /// has [EngineSettings.usesToby]. Both used to count only on broadcast
+  /// rows, so a game opened from a player profile (TWIC rows), Likes, the
+  /// Library, search or a collection ran Toby alone or Stockfish alone.
   bool _usesToby(EngineSettings? settings, bool entitled) =>
       entitled && (settings?.usesToby ?? false) &&
-      !(game.source == GameSource.supabase && (settings?.wantsBothEngines ?? false));
+      !(settings?.wantsBothEngines ?? false);
 
   bool get usesTobyOnBoard => _usesToby(
     ref.read(engineSettingsProviderNew).valueOrNull,
@@ -8384,18 +8390,14 @@ final boardUsesTobyProvider = Provider<bool>((ref) {
 /// Settings lets anyone choose Toby or Both; the board honours that choice
 /// only with Premium or an active reward. Locked, the board keeps its engines
 /// off (bar, lines and arrows) and the engine icon offers Watch ad / Upgrade.
-/// The argument is whether the game offers Both (broadcast games only): on
-/// any other game Both runs Stockfish alone, which is free.
-final boardTobyLockedProvider = Provider.family<bool, bool>((
-  ref,
-  supportsBoth,
-) {
+/// Both holds on every game, whichever surface opened it (see
+/// [ChessBoardScreenNotifierNew.usesTobyOnBoard]).
+final boardTobyLockedProvider = Provider<bool>((ref) {
   final wantsToby = ref.watch(
     engineSettingsProviderNew.select((value) {
       final settings = value.valueOrNull;
       if (settings == null) return false;
-      return settings.usesToby ||
-          (supportsBoth && settings.wantsBothEngines);
+      return settings.usesToby || settings.wantsBothEngines;
     }),
   );
   return wantsToby && !ref.watch(tobyReaderHasPremiumProvider);
