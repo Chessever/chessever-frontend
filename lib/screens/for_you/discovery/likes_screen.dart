@@ -16,9 +16,14 @@ import 'package:flutter/material.dart';
 
 /// Community rankings, with a door to the separate personal archive.
 class LikesScreen extends StatefulWidget {
-  const LikesScreen({super.key, this.initialView = MostLikedView.games});
+  const LikesScreen({
+    super.key,
+    this.initialView = MostLikedView.games,
+    this.showAbout = false,
+  });
 
   final MostLikedView initialView;
+  final bool showAbout;
 
   static Future<void> open(BuildContext context) {
     HapticFeedbackService.cardTap();
@@ -52,7 +57,11 @@ class _LikesScreenState extends State<LikesScreen> {
     title: 'Likes',
     titleIcon: const Icon(Icons.favorite_rounded),
     tabs: const ['About', 'Games', 'Players'],
-    initialTab: widget.initialView == MostLikedView.players ? 2 : 1,
+    initialTab: widget.showAbout
+        ? 0
+        : widget.initialView == MostLikedView.players
+        ? 2
+        : 1,
     controller: _tabs,
     pageBuilder: (context, index) => _LikesTab(
       key: ValueKey('likes_tab_$index'),

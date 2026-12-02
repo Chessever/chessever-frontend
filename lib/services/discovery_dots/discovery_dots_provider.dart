@@ -3,6 +3,9 @@ import 'dart:convert';
 
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/services/attention_policy.dart';
 import 'package:chessever2/services/discovery_dots/discovery_dot.dart';
 import 'package:chessever2/services/firebase_app.dart';
@@ -143,6 +146,13 @@ final discoveryDotsDeliveryStoreProvider = Provider<DiscoveryDotsSeenStore>(
   (ref) => const DiscoveryDotsSeenStore.deliveries(),
 );
 
+// These anchors belong to controls that may be absent for this reader.
+final _conditionalPlacements = {
+  'home.nav.botvinnik': botvinnikTabAvailableProvider,
+  'profile.free_plan': subscriptionProvider.select((s) => !s.isSubscribed),
+  'drawer.inbox': inboxAvailableProvider,
+};
+
 class DiscoveryDotsState {
   const DiscoveryDotsState({this.dots = const [], this.seen = const {}})
     : _lit = null;
@@ -184,6 +194,7 @@ class DiscoveryDotsNotifier extends Notifier<DiscoveryDotsState> {
   int _matchRequest = 0;
   bool _watchingViewer = false;
   bool _watchingAccount = false;
+  final _placementListeners = <String, ProviderSubscription<bool>>{};
 
   /// When this device first received each dot; see [nextDiscoveryDot].
   Map<String, int> _delivered = const {};
@@ -200,6 +211,7 @@ class DiscoveryDotsNotifier extends Notifier<DiscoveryDotsState> {
     _matchedKey = null;
     _watchingViewer = false;
     _watchingAccount = false;
+    _placementListeners.clear();
     _reachedThisSession = false;
     _delivered = ref.watch(discoveryDotsDeliveryStoreProvider).read();
     ref.onDispose(() {
@@ -214,12 +226,12 @@ class DiscoveryDotsNotifier extends Notifier<DiscoveryDotsState> {
 
   void _publish() {
     final visible = visibleDiscoveryDots(_all, _matched);
+    final now = ref.read(attentionClockProvider)();
     var seen = state.seen;
-    var lit = const <DiscoveryDot>[];
+    var candidates = const <DiscoveryDot>[];
     if (visible.isNotEmpty) {
       _watchAccount();
       final createdAt = ref.read(accountCreatedAtProvider);
-      final now = ref.read(attentionClockProvider)();
       if (createdAt == null) {
         // Nobody signed in yet: hold every dot rather than light one the
         // account turns out to be too new for.
@@ -229,20 +241,45 @@ class DiscoveryDotsNotifier extends Notifier<DiscoveryDotsState> {
           unawaited(ref.read(discoveryDotsSeenStoreProvider).write(seen));
         }
       } else {
-        final delivered = _deliver(visible, now);
-        final next = _reachedThisSession
-            ? null
-            : nextDiscoveryDot(
-                visible,
-                seen: seen,
-                delivered: delivered,
-                now: now,
-                shelfLife: announcementShelfLife,
-              );
-        if (next != null) lit = [next];
+        // Shelf life starts at delivery, even while a placement is hidden.
+        _deliver(visible, now);
+        if (!_reachedThisSession) candidates = visible;
       }
     }
-    state = DiscoveryDotsState._(lit, seen);
+    final next = nextDiscoveryDot(
+      _withAvailablePlacements(candidates, seen),
+      seen: seen,
+      delivered: _delivered,
+      now: now,
+      shelfLife: announcementShelfLife,
+    );
+    state = DiscoveryDotsState._([if (next != null) next], seen);
+  }
+
+  /// Listen to a control's availability only while a campaign still needs it.
+  List<DiscoveryDot> _withAvailablePlacements(
+    List<DiscoveryDot> candidates,
+    Map<String, int> seen,
+  ) {
+    final blocked = <DiscoveryDot>{};
+    for (final entry in _conditionalPlacements.entries) {
+      final anchor = entry.key;
+      final affected = candidates.where(
+        (dot) => discoveryDotShowsAt(dot, anchor, seen),
+      );
+      if (affected.isEmpty) {
+        _placementListeners.remove(anchor)?.close();
+        continue;
+      }
+      final listener = _placementListeners.putIfAbsent(
+        anchor,
+        () => ref.listen<bool>(entry.value, (_, _) => _publish()),
+      );
+      if (!listener.read()) blocked.addAll(affected);
+    }
+    return blocked.isEmpty
+        ? candidates
+        : candidates.where((dot) => !blocked.contains(dot)).toList();
   }
 
   /// Only a published dot needs the account, so nothing reads it before one.
@@ -254,7 +291,7 @@ class DiscoveryDotsNotifier extends Notifier<DiscoveryDotsState> {
 
   /// Remembers when this device first received each [visible] dot, and
   /// forgets dots no longer published.
-  Map<String, int> _deliver(List<DiscoveryDot> visible, DateTime now) {
+  void _deliver(List<DiscoveryDot> visible, DateTime now) {
     final published = {for (final dot in _all) discoveryDotDeliveryKey(dot)};
     final next = {
       for (final entry in _delivered.entries)
@@ -268,7 +305,6 @@ class DiscoveryDotsNotifier extends Notifier<DiscoveryDotsState> {
       _delivered = next;
       unawaited(ref.read(discoveryDotsDeliveryStoreProvider).write(next));
     }
-    return next;
   }
 
   void _apply(String raw) {

@@ -27,7 +27,14 @@ class NewsLink {
 
   static NewsLink? parse(Uri uri) {
     if (uri.userInfo.isNotEmpty) return null;
-    var parts = uri.pathSegments.toList();
+    final List<String> parts;
+    try {
+      parts = uri.pathSegments.toList();
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
     if (parts.lastOrNull == '') parts.removeLast();
     if (uri.scheme == 'https') {
       if (!const {'chessever.com', 'www.chessever.com'}.contains(uri.host) ||

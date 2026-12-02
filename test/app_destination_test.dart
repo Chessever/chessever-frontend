@@ -159,6 +159,36 @@ void main() {
     '/app/collections/world-champions': AppDestinationKind.collection,
     '/app/inbox': AppDestinationKind.inbox,
     '/app/inbox/message-42': AppDestinationKind.inbox,
+    '/app/events/past': AppDestinationKind.events,
+    '/app/events/current': AppDestinationKind.events,
+    '/app/events/upcoming': AppDestinationKind.events,
+    '/app/profile': AppDestinationKind.profile,
+    '/app/profile/account': AppDestinationKind.account,
+    '/app/botvinnik': AppDestinationKind.botvinnik,
+    '/app/search': AppDestinationKind.search,
+    '/app/search/openings': AppDestinationKind.search,
+    '/app/search/smart-events': AppDestinationKind.search,
+    '/app/board': AppDestinationKind.board,
+    '/app/rankings': AppDestinationKind.favorites,
+    '/app/learn': AppDestinationKind.learn,
+    '/app/versus': AppDestinationKind.versus,
+    '/app/versus/countries': AppDestinationKind.versus,
+    '/app/likes/about': AppDestinationKind.likes,
+    '/app/likes/games': AppDestinationKind.likes,
+    '/app/likes/players': AppDestinationKind.likes,
+    '/app/my-prep?tab=profiles': AppDestinationKind.myPrep,
+    '/app/my-prep/my-profile?tab=build-tree&account=lichess%3Ax':
+        AppDestinationKind.prepProfile,
+    '/app/collections?tab=authors': AppDestinationKind.collections,
+    '/app/collections/authors': AppDestinationKind.collection,
+    '/app/collections/my-book?tab=about': AppDestinationKind.collection,
+    '/app/collection-authors/credit:12345678901234567890123456789012?tab=collections':
+        AppDestinationKind.collectionAuthor,
+    '/app/smart-events/super-gm?tab=events': AppDestinationKind.smartEvent,
+    '/app/countrymen': AppDestinationKind.countrymen,
+    '/app/countrymen/rankings?country=NOR': AppDestinationKind.countrymen,
+    '/app/broadcast/world-cup/event-id/round/round-id':
+        AppDestinationKind.legacy,
     '/app/feed': AppDestinationKind.feed,
     '/app/likes': AppDestinationKind.likes,
     '/app/miniatures': AppDestinationKind.miniatures,
@@ -216,6 +246,15 @@ void main() {
   for (final entry in routes.entries) {
     test('recognizes the complete route ${entry.key}', () {
       expect(parseAppDestination(entry.key)?.kind, entry.value);
+      // News Markdown and Inbox buttons use the same validated catalog.
+      final uri = resolveNewsHref(entry.key)!;
+      expect(newsInAppRoute(uri), uri);
+      expect(
+        newsInAppRoute(
+          Uri.parse('com.chessever.app://${entry.key.substring(1)}'),
+        ),
+        isNotNull,
+      );
     });
     test('rejects unknown extra path below ${entry.key}', () {
       final uri = Uri.parse(entry.key);
@@ -281,6 +320,15 @@ void main() {
     '/app/inbox/%zz',
     '/app/settings/notifications?tab=board',
     '/app/streaks/0',
+    '/app/events/search',
+    '/app/smart-events/unknown',
+    '/app/smart-events/rapid?tab=standings',
+    '/app/my-prep?tab=build-tree',
+    '/app/my-prep/player?tab=players',
+    '/app/collections?tab=games',
+    '/app/collections/slug?tab=authors',
+    '/app/collection-authors/unknown?tab=about',
+    '/app/countrymen/events?country=123',
     '/app/streaks/-1',
     '/app/streaks/1234567890123',
     '/app/streaks?tc=classical',
@@ -315,6 +363,27 @@ void main() {
       expect(parseAppDestination(raw), isNull);
     });
   }
+
+  test(
+    'aliases and catalog routing reject malformed input without throwing',
+    () {
+      for (final raw in [
+        'https://chessever.com/app/%FF',
+        'https://chessever.com/news/%FF',
+        'https://chessever.com/games/%FF',
+        'https://chessever.com/games/a%2Fb',
+        'https://chessever.com:8443/feed',
+        'https://x@chessever.com/feed',
+        'https://elsewhere.example/app/feed',
+        '/app/feed?unexpected=yes',
+      ]) {
+        expect(linkedAppDestination(raw), isNull, reason: raw);
+        expect(newsInAppRoute(Uri.parse(raw)), isNull, reason: raw);
+      }
+      expect(linkedAppDestination('/app/home/../feed'), isNull);
+      expect(linkedAppDestination('https://chessever.com:bad/feed'), isNull);
+    },
+  );
 
   test('routes exact inbox identity separately from the inbox hub', () {
     expect(parseAppDestination('/app/inbox')!.id, isNull);

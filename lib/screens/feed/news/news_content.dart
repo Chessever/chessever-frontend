@@ -1108,6 +1108,7 @@ Uri? resolveNewsHref(String? href) {
         : cleaned,
   );
   if (uri == null || !uri.hasAuthority) return null;
+  if (uri.scheme == 'com.chessever.app') return newsInAppRoute(uri);
   if (uri.scheme != 'https' && uri.scheme != 'http') return null;
   return uri;
 }
@@ -1153,6 +1154,7 @@ String? normalizeNewsInternalHref(String url) {
     final cleaned = url.trim().replaceAll(RegExp(r'[\s.,;:!?]+$'), '');
     final parsed = Uri.parse(kChesseverSiteUrl).resolve(cleaned);
     if (parsed.scheme != 'https' ||
+        parsed.userInfo.isNotEmpty ||
         parsed.host != 'chessever.com' ||
         parsed.port != 443) {
       return null;
@@ -1221,31 +1223,62 @@ String newsSourceContextLabel(String href) {
 /// (`standings.png`, `profile.png`) and OG player cards point at the page they
 /// picture.
 Uri? newsInAppRoute(Uri uri) {
-  if (NewsLink.parse(uri) != null) return uri;
-  if (!isChesseverUri(uri)) return null;
-  // The Events lists have no page of that name on the web: a bare `/events`
-  // is the dock's Events, as `/app/events` is.
-  if (uri.path.replaceFirst(RegExp(r'/$'), '') == '/events' &&
-      uri.query.isEmpty) {
-    return Uri.parse('$kChesseverSiteUrl/app/events');
-  }
-  final destination = parseAppDestination(uri.toString());
-  if (destination != null && uri.path.startsWith('/app/my-space')) {
+  final destination = linkedAppDestination(uri.toString());
+  if (destination != null) {
+    // Keep the public article address, including its optional slug.
+    if (destination.kind == AppDestinationKind.news &&
+        NewsLink.parse(uri) != null) {
+      return uri;
+    }
     return destination.uri;
   }
-  // The dock's sections and Collections open in the app as an Inbox link
-  // opens them, never in a browser that has no such page.
-  if (destination != null &&
-      const {
-        AppDestinationKind.home,
-        AppDestinationKind.events,
-        AppDestinationKind.feed,
-        AppDestinationKind.collections,
-        AppDestinationKind.likes,
-        AppDestinationKind.miniatures,
-        AppDestinationKind.reports,
-      }.contains(destination.kind)) {
-    return destination.uri;
+  return publicContentRoute(uri);
+}
+
+/// Public content links, including older share images and the custom app
+/// scheme, keep the existing game, event, collection and player resolvers.
+/// The strict /app catalog is handled before this function.
+Uri? publicContentRoute(Uri uri) {
+  try {
+    // Reject invalid UTF-8 and encoded separators before a legacy resolver
+    // interprets a component as an identity.
+    if (uri.pathSegments.any(
+      (part) =>
+          part.contains('/') ||
+          part.contains('\\') ||
+          RegExp(r'[\x00-\x1f\x7f]').hasMatch(part),
+    )) {
+      return null;
+    }
+    return _publicContentRoute(uri);
+  } on FormatException {
+    return null;
+  } on ArgumentError {
+    return null;
+  }
+}
+
+Uri? _publicContentRoute(Uri uri) {
+  if (!uri.hasScheme && !uri.hasAuthority && uri.path.startsWith('/')) {
+    return _publicContentRoute(Uri.parse('$kChesseverSiteUrl$uri'));
+  }
+  if (uri.scheme == 'com.chessever.app' &&
+      !uri.hasPort &&
+      uri.userInfo.isEmpty &&
+      uri.host.isNotEmpty &&
+      uri.host != 'app') {
+    final path = '/${uri.host}${uri.path}';
+    return _publicContentRoute(
+      Uri.parse(
+        '$kChesseverSiteUrl$path${uri.hasQuery ? '?${uri.query}' : ''}${uri.hasFragment ? '#${uri.fragment}' : ''}',
+      ),
+    );
+  }
+  if (!isChesseverUri(uri) ||
+      uri.scheme != 'https' ||
+      uri.port != 443 ||
+      uri.userInfo.isNotEmpty) {
+    return null;
   }
   var path = uri.path;
   var query = uri.query;
@@ -1275,6 +1308,7 @@ Uri? newsInAppRoute(Uri uri) {
   const routable = {
     'games',
     'books',
+    'collections',
     'databases',
     'folders',
     'broadcast',

@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/services/webview_link.dart';
-import 'package:chessever2/screens/feed/news/news_links.dart';
+import 'package:chessever2/screens/feed/news/news_content.dart'
+    show publicContentRoute;
 import 'favorite_player_news_destination.dart';
 import 'onesignal_push_payload.dart';
 import 'package:chessever2/providers/event_video_provider.dart';
@@ -815,10 +816,7 @@ class DeepLinkService {
       return;
     }
 
-    final newsLink = NewsLink.parse(uri);
-    final appDestination =
-        parseAppDestination(uri.toString()) ??
-        (newsLink == null ? null : parseAppDestination('/app${newsLink.path}'));
+    final appDestination = linkedAppDestination(uri.toString());
     if (appDestination != null) {
       unawaited(
         _navigateToAppDestination(
@@ -827,7 +825,9 @@ class DeepLinkService {
           ref,
           generation: ++_destinationGeneration,
           preserveCurrentRoute:
-              inPlace || (newsLink != null && _appReadyCompleter.isCompleted),
+              inPlace ||
+              (appDestination.kind == AppDestinationKind.news &&
+                  _appReadyCompleter.isCompleted),
         ),
       );
       return;
@@ -2022,41 +2022,13 @@ class DeepLinkService {
     }
     final configuredRoute = _asNonEmptyString(data['route']);
     final inboxMessageId = _asNonEmptyString(data['inbox_message_id']);
-    final destination = configuredRoute == null
-        ? null
-        : parseAppDestination(configuredRoute);
-    final routeUri = configuredRoute == null
-        ? null
-        : Uri.tryParse(configuredRoute);
-    final webTarget = routeUri == null
-        ? null
-        : (webViewLinkTarget(routeUri) ??
-              (destination == null &&
-                      !isWebViewLink(routeUri) &&
-                      !isNativeAppLink(routeUri)
-                  ? webViewUrl(configuredRoute)
-                  : null));
-    if (webTarget != null) {
-      unawaited(
-        _navigateToWebView(
-          webTarget,
-          navigatorKey,
-          ref,
-          generation: generation,
-        ),
-      );
-      return;
-    }
-    if (destination != null) {
-      unawaited(
-        _navigateToAppDestination(
-          destination,
-          navigatorKey,
-          ref,
-          generation: generation,
-          fallbackInboxMessageId: inboxMessageId,
-        ),
-      );
+    if (_openNotificationAttachment(
+      configuredRoute,
+      navigatorKey,
+      ref,
+      generation: generation,
+      fallbackInboxMessageId: inboxMessageId,
+    )) {
       return;
     }
     if (configuredRoute != null) {
@@ -2075,68 +2047,13 @@ class DeepLinkService {
       );
       return;
     }
-    final portalUrl = Uri.tryParse(
-      data['url'] is String ? data['url'] as String : '',
-    );
-    if (portalUrl != null) {
-      final explicitWebTarget = webViewLinkTarget(portalUrl);
-      if (explicitWebTarget != null) {
-        unawaited(
-          _navigateToWebView(
-            explicitWebTarget,
-            navigatorKey,
-            ref,
-            generation: generation,
-          ),
-        );
-        return;
-      }
-      final webUrl =
-          isWebViewLink(portalUrl) ||
-              (isNativeAppLink(portalUrl) &&
-                  parseAppDestination(portalUrl.toString()) == null)
-          ? null
-          : webViewUrl(portalUrl.toString());
-      if (webUrl != null) {
-        // Preserve existing native URL notifications. Use the explicit
-        // WebView wrapper (or data.route URL) to force those into the browser.
-        final nativeHost =
-            portalUrl.scheme == 'https' &&
-            portalUrl.port == 443 &&
-            const {
-              'chessever.com',
-              'www.chessever.com',
-            }.contains(portalUrl.host);
-        final legacyPath = portalUrl.pathSegments;
-        final nativePath =
-            parseAppDestination(portalUrl.toString()) != null ||
-            NewsLink.parse(portalUrl) != null ||
-            (legacyPath.length >= 2 &&
-                const {
-                  'games',
-                  'broadcast',
-                  'player',
-                  'books',
-                  'databases',
-                  'folders',
-                  'collections',
-                }.contains(legacyPath.first));
-        if (nativeHost && nativePath) {
-          // A push's own URL, routed as an outside link would be but never
-          // taken for a second delivery of one (pushes are deduped by id).
-          _handleDeepLink(portalUrl, navigatorKey, ref, trusted: false);
-        } else {
-          unawaited(
-            _navigateToWebView(
-              webUrl,
-              navigatorKey,
-              ref,
-              generation: generation,
-            ),
-          );
-        }
-        return;
-      }
+    if (_openNotificationAttachment(
+      _asNonEmptyString(data['url']),
+      navigatorKey,
+      ref,
+      generation: generation,
+    )) {
+      return;
     }
 
     final type = _asNonEmptyString(data['type'])?.toLowerCase();
@@ -2353,6 +2270,48 @@ class DeepLinkService {
     }
   }
 
+  /// Both push attachment fields speak the same URL contract. The caller
+  /// owns their precedence relative to an attached Inbox message.
+  bool _openNotificationAttachment(
+    String? value,
+    GlobalKey<NavigatorState> navigatorKey,
+    WidgetRef ref, {
+    required int generation,
+    String? fallbackInboxMessageId,
+  }) {
+    if (value == null) return false;
+    final destination = linkedAppDestination(value);
+    if (destination != null) {
+      unawaited(
+        _navigateToAppDestination(
+          destination,
+          navigatorKey,
+          ref,
+          generation: generation,
+          fallbackInboxMessageId: fallbackInboxMessageId,
+        ),
+      );
+      return true;
+    }
+    final uri = Uri.tryParse(value);
+    if (uri == null) return false;
+    final content = publicContentRoute(uri);
+    if (content != null) {
+      _handleDeepLink(content, navigatorKey, ref, trusted: false);
+      return true;
+    }
+    final target = isWebViewLink(uri)
+        ? webViewLinkTarget(uri)
+        : isNativeAppLink(uri)
+        ? null
+        : webViewUrl(value);
+    if (target == null) return false;
+    unawaited(
+      _navigateToWebView(target, navigatorKey, ref, generation: generation),
+    );
+    return true;
+  }
+
   /// Opens [url] in the app's WebView over the app. A link or push waits,
   /// like every other destination, while a sign-in, sign-out or deletion is
   /// under way and while sign-in or onboarding is alone on screen (O22): the
@@ -2428,6 +2387,7 @@ class DeepLinkService {
           ref,
           messageId: destination.id,
           generation: generation,
+          inPlace: preserveCurrentRoute,
         );
         return;
       }
@@ -2514,6 +2474,7 @@ class DeepLinkService {
     WidgetRef ref, {
     String? messageId,
     required int generation,
+    bool inPlace = false,
   }) async {
     await _appReadyCompleter.future;
     final navigator = navigatorKey.currentState;
@@ -2533,7 +2494,7 @@ class DeepLinkService {
       return false;
     }
     final messageOwner = ref.read(inboxProvider).ownerId;
-    _ensureHomeRoot(navigator);
+    if (!inPlace) _ensureHomeRoot(navigator);
     navigator.push(
       MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/app/inbox'),

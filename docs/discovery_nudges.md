@@ -25,7 +25,7 @@ Remote Config remains one production parameter, `discovery_dots`, in
 again or Remove. Example (illustrative, not published):
 
 ```json
-{"dots":[{"id":"feature-launch","rev":1,"target":"home.tab.discovery","trail":["home.nav.home"],"label":"NEW","message":"Read the Feed.","messages":[{"body":"Read the Feed.","action_url":"https://chessever.com/feed"},{"body":"See your game reports.","action_url":"https://chessever.com/reports"}],"enabled":true,"name":"Feature launch"}]}
+{"dots":[{"id":"feature-launch","rev":1,"target":"home.tab.discovery","trail":["home.nav.home"],"label":"NEW","message":"Read the Feed.","messages":[{"body":"Read the Feed.","action_url":"https://chessever.com/app/feed"},{"body":"See your game reports.","action_url":"https://chessever.com/app/reports"}],"enabled":true,"name":"Feature launch"}]}
 ```
 
 ## Audiences
@@ -67,31 +67,52 @@ foreground or launch. An empty or invalid value shows no Nudges at all.
 with only `message` continue working. Unsupported/unsafe action URLs are omitted
 by the phone; publication rejects them in admin.
 
-## Inbox and Nudge links
+## Placements in the current app
 
-Inbox keeps its existing Markdown body, attached image and optional action button.
-Both its Markdown links/button and Nudge See actions use
-`editorialLinkOpenerProvider`. Use `https://chessever.com/` followed by one of:
+The publisher catalogs 85 placements, including two from earlier shells.
+The mobile regression checks the published IDs against the dock, pages and
+tab controls that draw their markers.
 
-| Destination | Path | Access before navigation |
-| --- | --- | --- |
-| Feed | `feed` | Browsable; Feed's own later-post access guard remains |
-| Likes | `likes` | Browsable; opening games remains guarded |
-| Miniatures | `miniatures` | Browsable; opening games remains guarded |
-| Reports | `reports` | Premium prompt before opening |
-| My Prep | `my-prep` | Browsable; adding/downloading stays guarded |
-| Library | `library` | Existing action guards remain |
-| My Likes | `my-likes` | Browsable; opening games remains guarded |
-| Collections | `collections` | Browsable catalog |
-| One collection | `collections/<slug>` | Current collection metadata determines Premium; re-read after unlock |
-| Inbox | `inbox` | Everyone with an app session, including guests |
+| Area | Controls editors can mark |
+| --- | --- |
+| Dock | Home, Events, Botvinnik when enabled, Feed, Profile |
+| Home | My Space, Today, Discovery and the Search button |
+| Discovery | Collections, Likes, News, Feed, Reports, Miniatures, Head to Head, Events |
+| My Space | Prep, Library and Likes |
+| Search | Top players, Openings, Smart events, Coming up, Collections and News |
+| Profile | My account, Inbox, Board, Calendar, Rankings, How to, Settings, Feedback, Rate, About and Free plan for eligible readers |
+| Page tabs | Events lists, Rankings, broadcasts, Smart Events, players, Collections, individual collections and authors, Prep and profiles, Miniatures, Likes, Most liked, Head to Head and Countrymen |
+| Game board | Explorer and Engine controls |
 
-The page paths also accept an `app/` prefix and a trailing slash. Existing shared
-game, player, broadcast, book and database URLs retain their router. Gamebase
-archive game links now require Premium access before fetching/opening the game.
-Other web URLs open in the browser. The app determines access; no URL query flag
-can bypass the Premium check. Paid or active rewarded access skips the prompt.
-Canceling it never opens the protected page or falls through to a browser.
+The current Feed placement is `home.nav.feed`. Discovery's Feed tile has its
+own ID, `discovery.tile.feed`. A Search-section campaign goes through
+`home.nav.home` and `home.search`. Editors can mark a tab inside a specific
+type of page. The marker appears on eligible instances of that page.
+
+Stored campaigns for the former Search dock slot now lead to Home's Search
+button. The former Collections dock slot leads through Home and Discovery.
+The former Prep tabs My games, Opponents and Favorites resolve to Games,
+Profiles and Players. A campaign for the removed Desktop drawer row or Head to
+Head About tab is skipped so the next eligible campaign can appear.
+On mobile 39.20.3 and later, a reader with Botvinnik switched off, a subscriber
+without a Free plan row, or a reader whose Inbox row is unavailable can still
+receive the next eligible campaign, including a Feed nudge. An unavailable
+placement keeps its original delivery timestamp.
+
+Search placements and the My account placement require mobile 39.20.3 or later.
+
+## Attaching a destination
+
+Use the destination picker for a nudge's See action, an Inbox link or button, a
+Story link, or a push. For a News article, use the same canonical URL in an
+inline link. For example, `https://chessever.com/app/feed` selects the phone's
+Feed dock tab. A nudge can be placed on one control and link to another page.
+
+The [attachment route catalog](mobile-app-routes.md) lists addressable pages,
+entity IDs, tab and date syntax, access requirements and desktop handoffs.
+Existing HTTPS game, player, broadcast, book and database shares remain valid.
+The destination screen applies its normal access rules. Dismissing a Premium
+prompt consumes the tap.
 
 ## Device verification (user-owned)
 
@@ -107,7 +128,11 @@ After deploying the admin change and installing the mobile version:
 4. Check large text, small phones, both themes and reduced motion. The tooltip
    text may scroll, but its action/navigation controls stay visible and tappable.
 5. Check an older single-message campaign and a silent dot, then Show again.
-6. With the app open on the target screen, publish Pause, then Resume, then
+6. Open `https://chessever.com/app/feed` from a News paragraph, Inbox button,
+   Story and nudge. Tap a push to the same path with the app closed and open.
+   Each tap should select Feed in the existing dock. Scan the desktop handoff
+   on a phone and verify the same tab.
+7. With the app open on the target screen, publish Pause, then Resume, then
    Remove. The marker disappears and reappears within seconds, and nothing on
    the screen moves at any point.
 

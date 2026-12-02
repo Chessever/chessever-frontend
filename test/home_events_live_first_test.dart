@@ -645,6 +645,25 @@ void main() {
       await _unmount(tester);
     });
 
+    testWidgets('an Events link uncovers the list underneath active search', (
+      tester,
+    ) async {
+      final container = await _pumpEvents(
+        tester,
+        liveIds: const [],
+        root: true,
+      );
+      await tester.tap(fab);
+      await _frames(tester);
+      expect(tabs.hitTestable(), findsNothing);
+      // A link may select the very tab already underneath the field.
+      container.read(eventsListLinkRequestProvider.notifier).state++;
+      await _frames(tester);
+      expect(field, findsNothing);
+      expect(tabs.hitTestable(), findsOneWidget);
+      await _unmount(tester);
+    });
+
     testWidgets('the search button puts Filters inside the focused field', (
       tester,
     ) async {

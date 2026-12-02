@@ -26,6 +26,7 @@ import 'package:chessever2/screens/stories/story_seen_store.dart';
 import 'package:chessever2/screens/stories/story_short_player.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/deep_link_service.dart';
+import 'package:chessever2/services/editorial_link_service.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -38,7 +39,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
@@ -560,6 +560,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   bool _paging = false;
   bool _userPaging = false;
   bool _away = false;
+  bool _routeCurrent = true;
   bool _background = false;
   bool _settled = true;
 
@@ -638,6 +639,16 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A shared-link resolver may push after the tap handler completes.
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current == _routeCurrent) return;
+    _routeCurrent = current;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _background = state != AppLifecycleState.resumed;
     _sync();
@@ -655,6 +666,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
       !_dragging &&
       !_paging &&
       !_away &&
+      _routeCurrent &&
       !_background &&
       _settled &&
       !_prompting &&
@@ -1600,9 +1612,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
           ),
         );
       } else if ((media.link ?? media.shortUrl) case final link?) {
-        if (!await launchUrl(link, mode: LaunchMode.externalApplication)) {
-          throw StateError('Link unavailable');
-        }
+        await ref.read(editorialLinkOpenerProvider)(context, link);
       }
     } catch (_) {
       if (mounted) {

@@ -20,6 +20,8 @@ import 'package:chessever2/screens/feed/providers/feed_eval_provider.dart'
     show FeedEval, feedCachedEvalProvider;
 import 'package:chessever2/screens/stories/story_models.dart';
 import 'package:chessever2/screens/stories/story_pages.dart';
+import 'package:chessever2/screens/stories/story_publications.dart';
+import 'package:chessever2/services/editorial_link_service.dart';
 import 'package:chessever2/screens/stories/story_row.dart';
 import 'package:chessever2/screens/stories/story_row_access.dart';
 import 'package:chessever2/screens/stories/story_row_prefs.dart';
@@ -1625,6 +1627,67 @@ void main() {
         segment.fenAfter,
       );
     });
+
+    testWidgets(
+      'a story link opens the editorial destination and waits under it',
+      (tester) async {
+        final feed = Uri.parse('https://chessever.com/app/feed');
+        final opened = <Uri>[];
+        await _pumpRow(
+          tester,
+          collections: [_collection('a')],
+          batches: {
+            'a': StoryBatch(
+              games: const [],
+              ordered: const [],
+              publishedFrames: [
+                StoryFrame.media(
+                  story: 0,
+                  publicationId: 'first',
+                  media: StoryEditorialMedia(
+                    kind: 'announcement',
+                    title: 'First story',
+                    link: feed,
+                  ),
+                ),
+                const StoryFrame.media(
+                  story: 1,
+                  publicationId: 'next',
+                  media: StoryEditorialMedia(
+                    kind: 'announcement',
+                    title: 'Next story',
+                  ),
+                ),
+              ],
+            ),
+          },
+          overrides: [
+            editorialLinkOpenerProvider.overrideWithValue((context, uri) async {
+              opened.add(uri);
+              unawaited(
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const Scaffold(body: Text('Destination')),
+                  ),
+                ),
+              );
+            }),
+          ],
+        );
+        await _open(tester, 'a');
+        await tester.tap(find.text('Open link'));
+        await _run(tester, const Duration(milliseconds: 500));
+        expect(opened, [feed]);
+        expect(find.text('Destination'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 10));
+        Navigator.of(tester.element(find.text('Destination'))).pop();
+        await _run(tester, const Duration(milliseconds: 500));
+        expect(find.text('First story'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pump();
+        expect(find.text('Next story'), findsOneWidget);
+      },
+    );
 
     testWidgets('holding pauses and hides the chrome; letting go resumes', (
       tester,

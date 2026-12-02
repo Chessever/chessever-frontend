@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/services/attention_policy.dart';
 import 'package:chessever2/services/discovery_dots/discovery_dot.dart';
 import 'package:chessever2/services/discovery_dots/discovery_dots_provider.dart';
@@ -40,6 +43,18 @@ class _MemoryStore implements DiscoveryDotsSeenStore {
   Future<void> write(Map<String, int> value) async => seen = value;
 }
 
+class _Subscription extends StateNotifier<SubscriptionState>
+    implements SubscriptionNotifier {
+  _Subscription(bool subscribed)
+    : super(SubscriptionState(isSubscribed: subscribed));
+
+  void setSubscribed(bool value) =>
+      state = SubscriptionState(isSubscribed: value);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 String _config(
   List<Map<String, Object?>> dots, [
   List<Map<String, Object?>> targeted = const [],
@@ -74,6 +89,25 @@ const _feed = {
 
 void main() {
   group('parseDiscoveryDots', () {
+    test('a published Search dock campaign follows Search to Home', () {
+      final search = currentDiscoveryPath('home.nav.search', []);
+      expect(search?.target, 'home.search');
+      expect(search?.trail, ['home.nav.home']);
+      expect(currentDiscoveryPath('versus.tab.about', []), isNull);
+    });
+    test('published Prep placements follow the renamed tabs', () {
+      for (final entry in {
+        'my_games': 'games',
+        'opponents': 'profiles',
+        'favorites': 'players',
+      }.entries) {
+        final id = 'prep.tab.${entry.key}';
+        expect(currentDiscoveryPath(id, [])?.target, 'prep.tab.${entry.value}');
+        expect(currentDiscoveryPath('board.bar.engine', [id])?.trail, [
+          'prep.tab.${entry.value}',
+        ]);
+      }
+    });
     test('reads a published dot', () {
       final dots = parseDiscoveryDots(_config([_feed]));
       expect(dots, hasLength(1));
@@ -187,6 +221,7 @@ void main() {
                   'action_url': 'https://chessever.com/reports',
                 },
                 {'body': 'Unsafe link.', 'action_url': 'javascript:alert(1)'},
+                {'body': 'Go to Feed.', 'action_url': '/app/feed'},
               ],
             },
           ]),
@@ -197,6 +232,10 @@ void main() {
           'https://chessever.com/reports',
         );
         expect(dot.tooltipMessages[1].actionUrl, isNull);
+        expect(
+          dot.tooltipMessages[2].actionUrl.toString(),
+          'https://chessever.com/app/feed',
+        );
         expect(discoveryNudgeLabel('TOO-LONG-WORD'), isNull);
         expect(discoveryNudgeLabel('Two words'), isNull);
         expect(discoveryNudgeLabel('New'), 'New');
@@ -840,6 +879,7 @@ void main() {
       required DateTime? createdAt,
       _MemoryStore? seen,
       _MemoryStore? delivered,
+      List<Override> overrides = const [],
     }) async {
       final account = StateProvider<DateTime?>((ref) => createdAt);
       final container = ProviderContainer(
@@ -855,6 +895,7 @@ void main() {
           ),
           attentionClockProvider.overrideWithValue(() => now),
           accountCreatedAtProvider.overrideWith((ref) => ref.watch(account)),
+          ...overrides,
         ],
       );
       addTearDown(container.dispose);
@@ -862,6 +903,88 @@ void main() {
       await pumpEventQueue();
       return (container, account);
     }
+
+    test(
+      'only campaigns with a reachable placement take the Feed slot',
+      () async {
+        const bot = {'id': 'bot', 'rev': 1, 'target': 'home.nav.botvinnik'};
+        const plan = {
+          'id': 'plan',
+          'rev': 1,
+          'target': 'profile.free_plan',
+          'trail': ['home.menu'],
+        };
+        const inbox = {'id': 'inbox', 'rev': 1, 'target': 'drawer.inbox'};
+        const feed = {'id': 'feed', 'rev': 1, 'target': 'home.nav.feed'};
+        final botEnabled = StateProvider((ref) => false);
+        final inboxReady = StateProvider((ref) => false);
+        final subscription = _Subscription(true);
+        final deliveries = _MemoryStore({'1:bot': nowMs - 2 * day});
+        final (container, _) = await launch(
+          [bot, plan, inbox, feed],
+          createdAt: DateTime.utc(2020),
+          delivered: deliveries,
+          overrides: [
+            botvinnikTabAvailableProvider.overrideWith(
+              (ref) => ref.watch(botEnabled),
+            ),
+            inboxAvailableProvider.overrideWith((ref) => ref.watch(inboxReady)),
+            subscriptionProvider.overrideWith((ref) => subscription),
+          ],
+        );
+        Set<String> lit() => container.read(discoveryDotsProvider).lit;
+        expect(lit(), {'home.nav.feed'});
+        expect(deliveries.seen, {
+          '1:bot': nowMs - 2 * day,
+          '1:plan': nowMs,
+          '1:inbox': nowMs,
+          '1:feed': nowMs,
+        });
+
+        container.read(inboxReady.notifier).state = true;
+        await pumpEventQueue();
+        expect(lit(), {'drawer.inbox'});
+        subscription.setSubscribed(false);
+        await pumpEventQueue();
+        expect(lit(), {'home.menu', 'profile.free_plan'});
+        container.read(botEnabled.notifier).state = true;
+        await pumpEventQueue();
+        expect(lit(), {'home.nav.botvinnik'});
+        container
+            .read(discoveryDotsProvider.notifier)
+            .acknowledge('home.nav.botvinnik');
+        subscription.setSubscribed(true);
+        await pumpEventQueue();
+        expect(lit(), isEmpty);
+      },
+    );
+
+    test(
+      'an unrelated campaign reads no conditional placement providers',
+      () async {
+        var reads = 0;
+        final (container, _) = await launch(
+          [today],
+          createdAt: DateTime.utc(2020),
+          overrides: [
+            botvinnikTabAvailableProvider.overrideWith((_) {
+              reads++;
+              return true;
+            }),
+            inboxAvailableProvider.overrideWith((_) {
+              reads++;
+              return true;
+            }),
+            subscriptionProvider.overrideWith((_) {
+              reads++;
+              return _Subscription(false);
+            }),
+          ],
+        );
+        expect(container.read(discoveryDotsProvider).lit, {'home.tab.today'});
+        expect(reads, 0);
+      },
+    );
 
     test(
       'a new account absorbs its first week; only later dots light',
