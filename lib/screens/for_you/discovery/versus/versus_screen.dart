@@ -286,7 +286,6 @@ class _MatchupCardState extends State<_MatchupCard> {
     final b = widget.b;
     final result = widget.result;
     final total = result?.score.total;
-    final figures = const [FontFeature.tabularFigures()];
 
     final Widget middle;
     if (total != null && a != null && b != null) {
@@ -301,10 +300,7 @@ class _MatchupCardState extends State<_MatchupCard> {
             '${versusPoints(total.aPoints)} – ${versusPoints(total.bPoints)}',
             key: const ValueKey('versus_total'),
             maxLines: 1,
-            style: AppTypography.displayXsBold.copyWith(
-              color: colors.textPrimary,
-              fontFeatures: figures,
-            ),
+            style: discoveryType(context, DiscoveryType.display),
           ),
         ),
       );
@@ -319,7 +315,11 @@ class _MatchupCardState extends State<_MatchupCard> {
     } else {
       middle = Text(
         'vs',
-        style: AppTypography.textMdMedium.copyWith(color: colors.textSecondary),
+        style: discoveryType(
+          context,
+          DiscoveryType.label,
+          color: colors.textTertiary,
+        ),
       );
     }
 
@@ -362,7 +362,7 @@ class _MatchupCardState extends State<_MatchupCard> {
                           icon: Icon(
                             Icons.swap_horiz_rounded,
                             size: 20,
-                            color: colors.iconSecondary,
+                            color: colors.textTertiary,
                           ),
                         ),
                       ),
@@ -408,27 +408,33 @@ class _MatchupCardState extends State<_MatchupCard> {
                       children: [
                         Expanded(
                           child: Text(
-                            _note(result),
+                            _gamesLine(result),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppTypography.textXsRegular.copyWith(
-                              color: colors.textSecondary,
+                            style: discoveryType(
+                              context,
+                              DiscoveryType.meta,
+                              color: colors.textTertiary,
+                              tabular: true,
                             ),
                           ),
                         ),
                         Text(
-                          'Details',
-                          style: AppTypography.textXsMedium.copyWith(
+                          _details ? 'Hide' : 'Details',
+                          style: discoveryType(
+                            context,
+                            DiscoveryType.meta,
                             color: colors.textSecondary,
                           ),
                         ),
+                        SizedBox(width: 2.w),
                         AnimatedRotation(
                           turns: _details ? 0.5 : 0,
                           duration: const Duration(milliseconds: 200),
                           child: Icon(
                             Icons.expand_more_rounded,
-                            size: 18.ic,
-                            color: colors.iconSecondary,
+                            size: 16,
+                            color: colors.textSecondary,
                           ),
                         ),
                       ],
@@ -447,20 +453,37 @@ class _MatchupCardState extends State<_MatchupCard> {
                           children: [
                             Divider(height: 1, color: colors.divider),
                             SizedBox(height: 4.h),
-                            for (final pool in versusPools)
-                              if (result.score.byPool[pool] case final tally?)
-                                _TallyRow(
-                                  label: _poolNames[pool]!,
-                                  tally: tally,
+                            _TallyTable(
+                              rows: [
+                                for (final pool in versusPools)
+                                  if (result.score.byPool[pool]
+                                      case final tally?)
+                                    (_poolNames[pool]!, tally),
+                                (
+                                  '${_short(a)} with White',
+                                  result.score.aAsWhite,
                                 ),
-                            _TallyRow(
-                              label: '${_short(a)} with White',
-                              tally: result.score.aAsWhite,
+                                (
+                                  '${_short(a)} with Black',
+                                  result.score.aAsBlack,
+                                ),
+                              ],
                             ),
-                            _TallyRow(
-                              label: '${_short(a)} with Black',
-                              tally: result.score.aAsBlack,
-                            ),
+                            if (_caveat(result) case final caveat?)
+                              Padding(
+                                padding: EdgeInsets.only(top: 6.h),
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Text(
+                                    caveat,
+                                    style: discoveryType(
+                                      context,
+                                      DiscoveryType.meta,
+                                      color: colors.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       )
@@ -475,16 +498,26 @@ class _MatchupCardState extends State<_MatchupCard> {
     );
   }
 
-  /// "98 games" · "2,920 games · 80 not scored · latest 3,000 read".
-  static String _note(VersusResult result) {
-    final number = NumberFormat.decimalPattern();
+  /// "98 games", "2,920 games".
+  static String _gamesLine(VersusResult result) {
     final scored = result.score.total.games;
-    final played = result.games.length;
-    return [
-      '${number.format(scored)} ${scored == 1 ? 'game' : 'games'}',
-      if (played > scored) '${number.format(played - scored)} not scored',
-      if (result.capped) 'latest ${number.format(played)} read',
-    ].join(' · ');
+    return '${NumberFormat.decimalPattern().format(scored)} '
+        '${scored == 1 ? 'game' : 'games'}';
+  }
+
+  /// What the total leaves out, said once, inside Details: games in play
+  /// or forfeited, and games past the read limit.
+  static String? _caveat(VersusResult result) {
+    final number = NumberFormat.decimalPattern();
+    final left = result.games.length - result.score.total.games;
+    final parts = [
+      if (left > 0)
+        '${number.format(left)} ${left == 1 ? 'game' : 'games'} in play or '
+            'unplayed, not counted.',
+      if (result.capped)
+        'Counted over the latest ${number.format(result.games.length)} games.',
+    ];
+    return parts.isEmpty ? null : parts.join(' ');
   }
 
   /// "Carlsen" of "Carlsen, Magnus"; a country's own name.
@@ -526,18 +559,19 @@ class _Side extends StatelessWidget {
       name = placeholder;
       line = null;
     } else if (players) {
-      // "GM Carlsen" over "NOR · 2804": the surname reads at a glance.
-      final surname = side.name.split(',').first.trim();
+      // "Carlsen" over "GM · 2804": the surname alone fits beside the
+      // score (a titled "GM Nakamura" ellipsized), the flag says the
+      // federation, and the title rides with the rating.
+      name = side.name.split(',').first.trim();
       final title = side.title?.trim();
-      name = title == null || title.isEmpty ? surname : '$title $surname';
-      line = [
-        if (side.federation != null && side.federation!.isNotEmpty)
-          side.federation!,
-        if (side.rating != null && side.rating! > 0) '${side.rating}',
-      ].join(' · ');
+      final rating = side.rating != null && side.rating! > 0
+          ? '${side.rating}'
+          : null;
+      final parts = [if (title != null && title.isNotEmpty) title, ?rating];
+      line = parts.isEmpty ? null : parts.join(' · ');
     } else {
       name = side.name;
-      line = side.id;
+      line = null;
     }
 
     final mark = side == null
@@ -573,20 +607,24 @@ class _Side extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: textAlign,
-                  style: AppTypography.textSmMedium.copyWith(
-                    color: side == null
-                        ? colors.textSecondary
-                        : colors.textPrimary,
-                  ),
+                  style: side == null
+                      ? discoveryType(
+                          context,
+                          DiscoveryType.label,
+                          color: colors.textSecondary,
+                        )
+                      : discoveryType(context, DiscoveryType.body),
                 ),
                 if (line != null && line.isNotEmpty)
                   Text(
                     line,
                     maxLines: 1,
                     textAlign: textAlign,
-                    style: AppTypography.textXsRegular.copyWith(
-                      color: colors.textSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                    style: discoveryType(
+                      context,
+                      DiscoveryType.meta,
+                      color: colors.textTertiary,
+                      tabular: true,
                     ),
                   ),
               ],
@@ -654,68 +692,107 @@ class _TallyLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = AppTypography.textXsMedium.copyWith(
-      color: context.colors.textSecondary,
-      fontFeatures: const [FontFeature.tabularFigures()],
+    final colors = context.colors;
+    final figure = discoveryType(
+      context,
+      DiscoveryType.meta,
+      color: colors.textPrimary,
+      weight: FontWeight.w600,
+      tabular: true,
     );
-    String plural(int n, String one) => '$n ${n == 1 ? one : '${one}s'}';
+    final word = discoveryType(
+      context,
+      DiscoveryType.meta,
+      color: colors.textTertiary,
+    );
+    final number = NumberFormat.decimalPattern();
+    // "1,049 wins": the count reads first, its word recedes.
+    Widget part(int n, String one, TextAlign align) => Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: number.format(n), style: figure),
+          TextSpan(text: n == 1 ? ' $one' : ' ${one}s', style: word),
+        ],
+      ),
+      textAlign: align,
+      maxLines: 1,
+    );
     return Row(
       children: [
-        Text(plural(tally.aWins, 'win'), style: style),
-        const Spacer(),
-        Text(plural(tally.draws, 'draw'), style: style),
-        const Spacer(),
-        Text(plural(tally.bWins, 'win'), style: style),
+        Expanded(child: part(tally.aWins, 'win', TextAlign.left)),
+        Expanded(child: part(tally.draws, 'draw', TextAlign.center)),
+        Expanded(child: part(tally.bWins, 'win', TextAlign.right)),
       ],
     );
   }
 }
 
 /// "Rapid   +3 =2 -1   4–2".
-class _TallyRow extends StatelessWidget {
-  const _TallyRow({required this.label, required this.tally});
+/// The Details rows as one table, so the record and score columns line up
+/// and take their natural width: a half-point score never wraps.
+class _TallyTable extends StatelessWidget {
+  const _TallyTable({required this.rows});
 
-  final String label;
-  final VersusTally tally;
+  final List<(String, VersusTally)> rows;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final figures = const [FontFeature.tabularFigures()];
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 32),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.textSmRegular.copyWith(
-                color: colors.textSecondary,
+    final rowPad = EdgeInsets.symmetric(vertical: 6.h);
+    return Table(
+      columnWidths: const {
+        0: FlexColumnWidth(),
+        1: IntrinsicColumnWidth(),
+        2: IntrinsicColumnWidth(),
+      },
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      children: [
+        for (final (label, tally) in rows)
+          TableRow(
+            children: [
+              Padding(
+                padding: rowPad,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: discoveryType(
+                    context,
+                    DiscoveryType.label,
+                    color: colors.textSecondary,
+                  ),
+                ),
               ),
-            ),
-          ),
-          Text(
-            '+${tally.aWins} =${tally.draws} −${tally.bWins}',
-            style: AppTypography.textSmRegular.copyWith(
-              color: colors.textSecondary,
-              fontFeatures: figures,
-            ),
-          ),
-          SizedBox(
-            width: 72.w,
-            child: Text(
-              '${versusPoints(tally.aPoints)}–${versusPoints(tally.bPoints)}',
-              textAlign: TextAlign.right,
-              style: AppTypography.textSmMedium.copyWith(
-                color: colors.textPrimary,
-                fontFeatures: figures,
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 12, end: 16),
+                child: Text(
+                  '+${tally.aWins} =${tally.draws} −${tally.bWins}',
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.right,
+                  style: discoveryType(
+                    context,
+                    DiscoveryType.meta,
+                    color: colors.textTertiary,
+                    tabular: true,
+                  ),
+                ),
               ),
-            ),
+              Text(
+                '${versusPoints(tally.aPoints)}–${versusPoints(tally.bPoints)}',
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.right,
+                style: discoveryType(
+                  context,
+                  DiscoveryType.label,
+                  weight: FontWeight.w600,
+                  tabular: true,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+      ],
     );
   }
 }
