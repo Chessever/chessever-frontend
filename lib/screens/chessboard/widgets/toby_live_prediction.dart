@@ -368,6 +368,7 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
       tokens: tokens,
       waiting: waiting,
       muted: shown != null && !shown.isFinal,
+      outcomesPending: reading.status == TobyStatus.network,
       selectedUci: selectedUci,
       onMoveTap: (token) => _toggle(token, liveFen),
       onSettingsTap: widget.onSettingsTap,
@@ -410,6 +411,7 @@ class TobyPredictsLine extends StatelessWidget {
     this.compactEngineStrip = false,
     this.moveLeftInset,
     this.engineRowCount,
+    this.outcomesPending = false,
     this.onSettingsTap,
   });
 
@@ -434,11 +436,20 @@ class TobyPredictsLine extends StatelessWidget {
   final bool compactEngineStrip;
   final double? moveLeftInset;
   final int? engineRowCount;
+
+  /// The rows come from Toby's quick network stage and the final reading,
+  /// which carries each move's outcome, is still on its way. A move with no
+  /// outcome then holds an empty bar of the same size, so the bar fills in
+  /// place instead of replacing a dash.
+  final bool outcomesPending;
   final VoidCallback? onSettingsTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final fade = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     final quiet = AppTypography.textSmMedium.copyWith(
       color: context.textInk(0.65),
       fontSize: 11.sp,
@@ -621,25 +632,31 @@ class TobyPredictsLine extends StatelessWidget {
                                     child: cellText(token.chance, value, width: chanceWidth, leftInset: chanceInset),
                                   ),
                                 Expanded(
-                                  child: outcome == null
-                                      ? cellText('—', quiet)
-                                      : _TobyTapHint(
-                                          message: _candidateOutcomeMessage(
-                                            outcome,
-                                            token.sideToMove,
-                                          ),
-                                          label: 'Outcomes for ${token.move}',
-                                          child: Padding(
-                                            padding: const EdgeInsets.only(
-                                              right: 6,
-                                            ),
-                                            child: Center(
-                                              child: TobyOutcomeBar(
-                                                outcome: outcome,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: Center(
+                                      // Same slab before and after the final
+                                      // reading: the bar fades in, nothing moves.
+                                      child: AnimatedSwitcher(
+                                        duration: fade,
+                                        child: outcome == null
+                                            ? TobyOutcomeBar(
+                                                key: const ValueKey('toby-outcome-empty'),
+                                                outcome: null,
+                                                pending: outcomesPending,
+                                              )
+                                            : _TobyTapHint(
+                                                key: const ValueKey('toby-outcome'),
+                                                message: _candidateOutcomeMessage(
+                                                  outcome,
+                                                  token.sideToMove,
+                                                ),
+                                                label: 'Outcomes for ${token.move}',
+                                                child: TobyOutcomeBar(outcome: outcome),
                                               ),
-                                            ),
-                                          ),
-                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -701,11 +718,16 @@ class TobyOutcomeBar extends StatelessWidget {
     required this.outcome,
     this.axis = Axis.horizontal,
     this.whiteFirst = true,
+    this.pending = false,
   });
 
   final TobyWdl? outcome;
   final Axis axis;
   final bool whiteFirst;
+
+  /// With no [outcome]: an empty slab while one is expected, instead of the
+  /// dash that says there is none.
+  final bool pending;
 
   @override
   Widget build(BuildContext context) {
@@ -747,7 +769,9 @@ class TobyOutcomeBar extends StatelessWidget {
         color: context.colors.surfaceRecessed,
         borderRadius: radius,
       ),
-      child: split == null
+      child: split == null && pending
+          ? null
+          : split == null
           ? Center(
               child: Text(
                 '—',
@@ -837,6 +861,7 @@ class _TobySegmentValue extends StatelessWidget {
 
 class _TobyTapHint extends StatelessWidget {
   const _TobyTapHint({
+    super.key,
     required this.message,
     required this.label,
     required this.child,

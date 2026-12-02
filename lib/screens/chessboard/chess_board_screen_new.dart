@@ -14446,6 +14446,7 @@ class _PrincipalVariationListState
         engineRowCount: count,
         tokens: [for (final token in candidates) token.withQuality(grades[token.uci])],
         waiting: result?.status == TobyStatus.thinking || result?.status == TobyStatus.network,
+        outcomesPending: result?.status == TobyStatus.network,
         note: candidates.isNotEmpty ? null : position.isGameOver ? 'Game over' : '—',
         playOnMoveTap: true,
         onMoveTap: (token) {
@@ -14505,6 +14506,7 @@ class _PrincipalVariationListState
           compactEngineStrip: true,
           engineRowCount: tobyCount,
           waiting: widget.state.isEvaluating,
+          outcomesPending: widget.state.isEvaluating,
           note: lines.isNotEmpty
               ? null
               : (position?.isGameOver ?? false)
