@@ -6,7 +6,7 @@ PODS:
     - Flutter
   - sign_in_with_apple (0.0.1):
     - Flutter
-  - stockfish (1.8.1):
+  - stockfish (1.9.0):
     - Flutter
   - terminate_restart (1.1.0):
     - Flutter
@@ -38,7 +38,7 @@ SPEC CHECKSUMS:
   flutter_screenshot_detect: 1617896225a428f4aef698050c8900460566e1ff
   receive_sharing_intent: 222384f00ffe7e952bbfabaa9e3967cb87e5fe00
   sign_in_with_apple: c5dcc141574c8c54d5ac99dd2163c0c72ad22418
-  stockfish: b4eb49218804f8fa1ee5fef01e5e760c54df0436
+  stockfish: 6694ca8a488953ca0ba83be7ed768f0449be66ba
   terminate_restart: 0fc748d0a297afebc179251b11b8d47771918601
 
 PODFILE CHECKSUM: 5884fe606900b72142e78e625a0cbce4992c5cfa

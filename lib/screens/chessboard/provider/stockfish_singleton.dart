@@ -51,7 +51,13 @@ import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 /// Flip to `true` only when you specifically need to debug local engine
 /// evaluation, and accept that hot restart will hang until you fully stop and
 /// relaunch the app.
-const bool kEnableStockfishInDebug = false;
+///
+/// Per-run opt-in without editing this file:
+/// `flutter run --dart-define=CHESSEVER_STOCKFISH_IN_DEBUG=true`. The default
+/// stays `false` for everyone.
+const bool kEnableStockfishInDebug = bool.fromEnvironment(
+  'CHESSEVER_STOCKFISH_IN_DEBUG',
+);
 
 // Cache for native FFI pointers to avoid expensive lookups during teardown/hot-restart
 DynamicLibrary? _nativeStockfishLib;
