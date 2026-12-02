@@ -11,6 +11,8 @@ import 'dart:math' as math;
 
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_move_line.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart'
+    show GameSource;
 import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:dartchess/dartchess.dart';
@@ -135,6 +137,7 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
 
   final line = _lineToPosition(state, boardFen);
   if (line == null) return null;
+  final clocks = _clocksAtPosition(state, boardFen, line.moves.length);
 
   return TobyRequest(
     startFen: line.startFen,
@@ -145,11 +148,12 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
     category: state.game.timeControl,
     site: header('Site'),
     event: header('Event'),
-    clocks: _clocksAtPosition(state, boardFen, line.moves.length),
+    clocks: clocks?.snapshot,
+    liveClock: clocks?.live,
   );
 }
 
-({int whiteMs, int blackMs})? _clocksAtPosition(
+({TobyClockSnapshot snapshot, TobyLiveClock? live})? _clocksAtPosition(
   ChessBoardStateNew state,
   String fen,
   int ply,
@@ -191,14 +195,17 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
   final previous = recorded(ply - 2);
   var white = whiteMovedLast ? last : previous;
   var black = whiteMovedLast ? previous : last;
-  final liveFen = state.game.fen;
-  if (!state.isAnalysisMode &&
+  final game = state.game;
+  final liveFen = game.fen;
+  final live =
+      !state.isAnalysisMode &&
       ply == state.allMoves.length &&
-      !state.game.gameStatus.isFinished &&
+      !game.gameStatus.isFinished &&
       liveFen != null &&
-      _samePosition(liveFen, fen)) {
-    white = _preferLiveClock(state.game.whiteClockSeconds, white);
-    black = _preferLiveClock(state.game.blackClockSeconds, black);
+      _samePosition(liveFen, fen);
+  if (live) {
+    white = _preferLiveClock(game.whiteClockSeconds, white);
+    black = _preferLiveClock(game.blackClockSeconds, black);
   }
   if (white == null ||
       black == null ||
@@ -208,7 +215,13 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
       black > 86400) {
     return null;
   }
-  return (whiteMs: white * 1000, blackMs: black * 1000);
+  final at = live && game.source == GameSource.supabase
+      ? game.lastMoveTime?.millisecondsSinceEpoch
+      : null;
+  return (
+    snapshot: (whiteMs: white * 1000, blackMs: black * 1000),
+    live: at == null ? null : (at: at, whiteToMove: !whiteMovedLast),
+  );
 }
 
 // Keep the corrected PGN clock when the live relay missed a period bonus.

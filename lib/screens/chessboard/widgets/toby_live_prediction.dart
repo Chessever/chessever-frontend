@@ -237,9 +237,6 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
   /// this board.
   bool _refused = false;
 
-  String? _requestFen;
-  TobyRequest? _request;
-
   /// Clears a tapped move's arrow on its own after [_arrowLife].
   Timer? _arrowTimer;
   static const Duration _arrowLife = Duration(seconds: 6);
@@ -251,18 +248,6 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
   void dispose() {
     _arrowTimer?.cancel();
     super.dispose();
-  }
-
-  TobyRequest? _requestFor(String fen) {
-    if (_requestFen == fen) return _request;
-    _requestFen = fen;
-    final state = ref.read(chessBoardScreenProviderNew(widget.params));
-    final board = state.valueOrNull;
-    final request = board == null
-        ? null
-        : buildTobyRequestFromBoardState(board, targetFen: fen);
-    _request = request != null && request.isSupported ? request : null;
-    return _request;
   }
 
   void _setVisible(bool visible) {
@@ -321,15 +306,30 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
       );
     }
 
-    final request = _requestFor(liveFen);
-    if (request == null) return _hidden();
-
-    final session = ref
-        .read(chessBoardScreenProviderNew(widget.params).notifier)
-        .tobySession;
-    final reading = ref.watch(
-      tobyReadingProvider(TobyQuery(request: request, session: session)),
+    final board = chessBoardScreenProviderNew(widget.params);
+    final request = ref.watch(
+      board.select((async) {
+        final state = async.valueOrNull;
+        return state == null
+            ? null
+            : buildTobyRequestFromBoardState(state, targetFen: liveFen);
+      }),
     );
+    if (request == null || !request.isSupported) return _hidden();
+
+    final notifier = ref.read(board.notifier);
+    final visible = ref.watch(
+      currentlyVisiblePageIndexProvider.select(
+        (index) => index == notifier.index,
+      ),
+    );
+    final reading = visible
+        ? ref.watch(
+            tobyReadingProvider(
+              TobyQuery(request: request, session: notifier.tobySession),
+            ),
+          )
+        : const TobyReadingState(TobyStatus.thinking);
 
     TobyReading? shown;
     var waiting = true;

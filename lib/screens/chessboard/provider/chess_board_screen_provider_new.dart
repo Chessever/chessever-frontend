@@ -359,6 +359,7 @@ class ChessBoardScreenNotifierNew
   /// The Toby reading loop for the position being evaluated, when Toby fills
   /// the engine lines. Closing it disposes the loop and cancels its request.
   ProviderSubscription<TobyReadingState>? _tobySubscription;
+  ProviderSubscription<int>? _tobyVisibilitySubscription;
 
   /// Completes with the loop's terminal state, or null when it was stopped.
   Completer<TobyReadingState?>? _tobyDone;
@@ -387,6 +388,8 @@ class ChessBoardScreenNotifierNew
     _tobyApplyGeneration++;
     _tobySubscription?.close();
     _tobySubscription = null;
+    _tobyVisibilitySubscription?.close();
+    _tobyVisibilitySubscription = null;
     final done = _tobyDone;
     _tobyDone = null;
     if (done != null && !done.isCompleted) done.complete(null);
@@ -7521,9 +7524,26 @@ class ChessBoardScreenNotifierNew
     _stopToby();
     final done = Completer<TobyReadingState?>();
     _tobyDone = done;
+    var followClock = false;
 
     void onState(TobyReadingState next) {
-      if (done.isCompleted) return;
+      if (done.isCompleted) {
+        final refreshed = next.reading;
+        if (followClock && next.status == TobyStatus.ready && refreshed != null) {
+          unawaited(
+            _applyTobyReading(
+              refreshed,
+              request: request,
+              isFinal: true,
+              currentRequestId: currentRequestId,
+              fen: fen,
+              position: position,
+              skipPv: skipPv,
+            ),
+          );
+        }
+        return;
+      }
       switch (next.status) {
         case TobyStatus.thinking:
           return;
@@ -7561,7 +7581,24 @@ class ChessBoardScreenNotifierNew
 
     final result = await done.future;
     if (result == null) return true; // Stopped: a newer request owns the UI.
-    if (identical(_tobyDone, done)) _stopToby();
+    if (identical(_tobyDone, done)) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      followClock =
+          result.status == TobyStatus.ready &&
+          ref.read(currentlyVisiblePageIndexProvider) == index &&
+          tobyClockCheckpoint(request, now).nextAt != null;
+      if (followClock) {
+        _tobyDone = null;
+        _tobyVisibilitySubscription = ref.listen(
+          currentlyVisiblePageIndexProvider,
+          (_, next) {
+            if (next != index) _stopToby();
+          },
+        );
+      } else {
+        _stopToby();
+      }
+    }
 
     final reading = result.reading;
     final showable =
