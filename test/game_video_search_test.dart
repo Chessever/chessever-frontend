@@ -120,6 +120,39 @@ void main() {
     );
   });
   tearDownAll(() => Supabase.instance.dispose());
+  setUp(() => GameVideoSubmissionSheet.youtubeSearchEnabled = true);
+  tearDown(() => GameVideoSubmissionSheet.youtubeSearchEnabled = false);
+
+  testWidgets('with search off, the sheet takes pasted links only', (
+    tester,
+  ) async {
+    GameVideoSubmissionSheet.youtubeSearchEnabled = false;
+    final searches = <String?>[];
+    final repository = _SearchRepository((query) async {
+      searches.add(query);
+      return (query: '', items: <YoutubeSearchVideo>[]);
+    });
+    await tester.pumpWidget(_sheet(repository));
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Paste a YouTube video's link to add it to this game."),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField), 'Gukesh recap');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(searches, isEmpty);
+    expect(find.text('That is not a YouTube video link.'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextField),
+      'https://youtu.be/defghijklmn',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add this link'));
+    await tester.pumpAndSettle();
+    expect(repository.submits.single['url'], contains('defghijklmn'));
+  });
 
   test('only the PGN search tags travel with the search request', () {
     expect(youtubeSearchPgnHeaders(_gamePgn), '''[Event "World Championship"]

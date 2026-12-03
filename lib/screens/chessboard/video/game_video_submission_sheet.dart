@@ -61,6 +61,13 @@ Future<void> showGameVideoSubmissionSheet(
 /// link, then add a video with its row's toggle. Each add is sent for
 /// review at once, credited to the video's channel in its own language.
 class GameVideoSubmissionSheet extends ConsumerStatefulWidget {
+  /// YouTube search is off for now (2026-12-04): the shared YouTube key's
+  /// daily search quota is spent by Hermes' streamer live monitor, so every
+  /// search failed. The sheet adds pasted links only. Turn back on once
+  /// Gamebase has a key of its own (`YOUTUBE_API_KEY`, Coolify).
+  @visibleForTesting
+  static bool youtubeSearchEnabled = false;
+
   const GameVideoSubmissionSheet({
     super.key,
     required this.gameId,
@@ -111,7 +118,7 @@ class _GameVideoSubmissionSheetState
   @override
   void initState() {
     super.initState();
-    _search(fromGame: true);
+    if (GameVideoSubmissionSheet.youtubeSearchEnabled) _search(fromGame: true);
     _loadSubmitted();
   }
 
@@ -292,7 +299,11 @@ class _GameVideoSubmissionSheetState
       note = _searching
           ? 'Searching YouTube'
           : words.isEmpty
-          ? "Search a player, event or channel, or paste a video's link."
+          ? GameVideoSubmissionSheet.youtubeSearchEnabled
+                ? "Search a player, event or channel, or paste a video's link."
+                : "Paste a YouTube video's link to add it to this game."
+          : !GameVideoSubmissionSheet.youtubeSearchEnabled
+          ? 'That is not a YouTube video link.'
           : !answered
           ? 'Tap search on your keyboard to look for “$words”.'
           : 'No videos found';
@@ -333,13 +344,17 @@ class _GameVideoSubmissionSheetState
             child: SpaceSheetSearchField(
               controller: _controller,
               focusNode: _focus,
-              hint: 'Search YouTube or paste a link',
+              hint: GameVideoSubmissionSheet.youtubeSearchEnabled
+                  ? 'Search YouTube or paste a link'
+                  : 'Paste a YouTube link',
               maxLength: 300,
               // Each search spends shared YouTube quota: it runs on the
               // search key, not on every pause in typing. A pasted link
               // shows its row at once.
               onChanged: (_) => setState(() => _notice = null),
-              onSubmitted: (_) => _search(),
+              onSubmitted: (_) {
+                if (GameVideoSubmissionSheet.youtubeSearchEnabled) _search();
+              },
               onClear: () {
                 _controller.clear();
                 setState(() => _notice = null);
