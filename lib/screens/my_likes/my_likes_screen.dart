@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'dart:async';
 
@@ -49,8 +50,10 @@ class MyLikesScreen extends StatelessWidget {
   const MyLikesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) =>
-      const MyLikesGamesPage(standalone: true);
+  Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'likes');
+    return const MyLikesGamesPage(standalone: true);
+  }
 }
 
 /// My Likes' Games page — the For You → Favorites → Games view without the

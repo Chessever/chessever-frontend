@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_share.dart';
 import 'package:chessever2/widgets/paywall/game_report_access.dart';
 import 'dart:async';
@@ -60,61 +61,65 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => EventViewShell(
-    title: 'Reports',
-    titleIcon: Icon(Icons.assessment_rounded),
-    tabs: const ['Reports'],
-    actions: [
-      // The list's layout, in the header as on an event's Games tab: the
-      // list's top is the list's own. Its slot is the back button's width,
-      // so the title keeps the centre of the screen. A button node of its
-      // own, or a screen reader folds it into the title.
-      // Every Games list's own board-view button; the switcher gives the
-      // tap feedback.
-      SizedBox(
-        width: kMinInteractiveDimension,
-        child: Center(
-          child: Semantics(
-            container: true,
-            child: BoardViewToggleButton(
-              onTap: () => ref.read(gamesListViewModeSwitcher).toggleViewMode(),
+  Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'reports');
+    return EventViewShell(
+      title: 'Reports',
+      titleIcon: Icon(Icons.assessment_rounded),
+      tabs: const ['Reports'],
+      actions: [
+        // The list's layout, in the header as on an event's Games tab: the
+        // list's top is the list's own. Its slot is the back button's width,
+        // so the title keeps the centre of the screen. A button node of its
+        // own, or a screen reader folds it into the title.
+        // Every Games list's own board-view button; the switcher gives the
+        // tap feedback.
+        SizedBox(
+          width: kMinInteractiveDimension,
+          child: Center(
+            child: Semantics(
+              container: true,
+              child: BoardViewToggleButton(
+                onTap: () =>
+                    ref.read(gamesListViewModeSwitcher).toggleViewMode(),
+              ),
             ),
           ),
         ),
+      ],
+      // The chips scroll edge to edge and pad themselves.
+      tabStripPadding: EdgeInsets.zero,
+      tabStripOverride: ReportTypeChips(
+        onLongPress: (context, type) => showReportsShareMenu(context, type),
+        selected: ref.watch(reportsGameTypeProvider),
+        onSelected: (type) {
+          if (type == ref.read(reportsGameTypeProvider)) return;
+          HapticFeedbackService.selection();
+          ref.read(reportsGameTypeProvider.notifier).state = type;
+        },
       ),
-    ],
-    // The chips scroll edge to edge and pad themselves.
-    tabStripPadding: EdgeInsets.zero,
-    tabStripOverride: ReportTypeChips(
-      onLongPress: (context, type) => showReportsShareMenu(context, type),
-      selected: ref.watch(reportsGameTypeProvider),
-      onSelected: (type) {
-        if (type == ref.read(reportsGameTypeProvider)) return;
-        HapticFeedbackService.selection();
-        ref.read(reportsGameTypeProvider.notifier).state = type;
-      },
-    ),
-    // Names are searched in place: the floating button's glass becomes the
-    // field in the title row's place, over this list filtered as the reader
-    // types. The report types stay under the field, so the type searched
-    // in can change without leaving the search.
-    search: EventViewSearch(
-      controller: _search,
-      label: 'Search reports',
-      hintText: 'Search players',
-      textFieldKey: const ValueKey('reports_search'),
-      keepsTabStrip: true,
-      onChanged: _searchFor,
-      onClose: () => _searchFor(''),
-    ),
-    // Every card here is a saved report, so its eval bar shows what the
-    // report recorded for the final position rather than waiting on caches
-    // that rarely hold it.
-    pageBuilder: (context, _) => ProviderScope(
-      overrides: [gameCardRecordedEvalProvider.overrideWithValue(true)],
-      child: _ReportsGames(query: _query, onClearQuery: _search.text.clear),
-    ),
-  );
+      // Names are searched in place: the floating button's glass becomes the
+      // field in the title row's place, over this list filtered as the reader
+      // types. The report types stay under the field, so the type searched
+      // in can change without leaving the search.
+      search: EventViewSearch(
+        controller: _search,
+        label: 'Search reports',
+        hintText: 'Search players',
+        textFieldKey: const ValueKey('reports_search'),
+        keepsTabStrip: true,
+        onChanged: _searchFor,
+        onClose: () => _searchFor(''),
+      ),
+      // Every card here is a saved report, so its eval bar shows what the
+      // report recorded for the final position rather than waiting on caches
+      // that rarely hold it.
+      pageBuilder: (context, _) => ProviderScope(
+        overrides: [gameCardRecordedEvalProvider.overrideWithValue(true)],
+        child: _ReportsGames(query: _query, onClearQuery: _search.text.clear),
+      ),
+    );
+  }
 }
 
 class _ReportsGames extends ConsumerStatefulWidget {

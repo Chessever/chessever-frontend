@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/toby/toby_board_request.dart';
 import 'package:chessever2/screens/chessboard/video/game_video_submission_screen.dart';
 import 'package:chessever2/providers/game_video_sources_provider.dart';
@@ -3789,6 +3790,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       _BoardRouteProbe(onRoute: _onRoute, child: _buildScreen(context));
 
   Widget _buildScreen(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'board');
     // Keep the visit policy alive even if a refresh temporarily replaces the
     // board/notation with a loading surface. It still disposes on route exit.
     if (widget.games.isNotEmpty) {

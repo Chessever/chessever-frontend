@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'dart:async';
@@ -797,6 +798,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'player');
     final watchedTab = ref.watch(selectedPlayerProfileTabProvider);
     if (_pendingInitialTab == watchedTab) _pendingInitialTab = null;
     final selectedTab = _pendingInitialTab ?? watchedTab;

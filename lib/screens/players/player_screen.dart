@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
@@ -75,6 +76,7 @@ class _PlayerScreenState extends ConsumerState<PlayerListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'rankings');
     ref.watch(playerInitializationProvider);
 
     // Tablet-specific padding

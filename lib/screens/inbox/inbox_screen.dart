@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart';
 import 'package:chessever2/screens/feed/news/news_cover.dart';
@@ -97,6 +98,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'inbox');
     final state = ref.watch(inboxProvider);
     final controller = ref.read(inboxProvider.notifier);
     final messages = ref.watch(inboxListedMessagesProvider);
@@ -394,6 +396,7 @@ class _InboxMessageScreenState extends ConsumerState<InboxMessageScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'inbox');
     final state = ref.watch(inboxProvider);
     final controller = ref.read(inboxProvider.notifier);
     // Never retain a route-local body across an account change.

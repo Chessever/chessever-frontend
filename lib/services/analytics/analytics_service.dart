@@ -27,6 +27,13 @@ class AnalyticsService {
   String? _userId;
 
   final AnalyticsRouteObserver routeObserver = AnalyticsRouteObserver();
+  final _inAppEvents =
+      StreamController<
+        ({String name, Map<String, dynamic> properties})
+      >.broadcast();
+
+  Stream<({String name, Map<String, dynamic> properties})> get inAppEvents =>
+      _inAppEvents.stream;
 
   Future<void> initialize({required String apiKey}) {
     _initFuture ??= _initialize(apiKey);
@@ -152,6 +159,13 @@ class AnalyticsService {
     Map<String, dynamic>? userProperties,
     bool forwardToAppsFlyer = true,
   }) async {
+    final localProperties = {..._baseEventProperties, ...?properties};
+    if (!eventName.startsWith('In-app Message ')) {
+      _inAppEvents.add((
+        name: eventName,
+        properties: Map<String, dynamic>.unmodifiable(localProperties),
+      ));
+    }
     await _initFuture;
     final client = _client;
     if (client == null) return;

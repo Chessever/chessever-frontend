@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/for_you/discovery/most_liked_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
@@ -52,29 +53,32 @@ class _LikesScreenState extends State<LikesScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => EventViewShell(
-    dotScope: 'likes.tab',
-    title: 'Likes',
-    titleIcon: const Icon(Icons.favorite_rounded),
-    tabs: const ['About', 'Games', 'Players'],
-    initialTab: widget.showAbout
-        ? 0
-        : widget.initialView == MostLikedView.players
-        ? 2
-        : 1,
-    controller: _tabs,
-    pageBuilder: (context, index) => _LikesTab(
-      key: ValueKey('likes_tab_$index'),
-      child: index == 0
-          ? const LikesAboutPage()
-          : MostLikedPage(
-              view: index == 1 ? MostLikedView.games : MostLikedView.players,
-              playerFilter: _player,
-              onPickPlayer: _pickPlayer,
-              onClearPlayerFilter: () => setState(() => _player = null),
-            ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'likes');
+    return EventViewShell(
+      dotScope: 'likes.tab',
+      title: 'Likes',
+      titleIcon: const Icon(Icons.favorite_rounded),
+      tabs: const ['About', 'Games', 'Players'],
+      initialTab: widget.showAbout
+          ? 0
+          : widget.initialView == MostLikedView.players
+          ? 2
+          : 1,
+      controller: _tabs,
+      pageBuilder: (context, index) => _LikesTab(
+        key: ValueKey('likes_tab_$index'),
+        child: index == 0
+            ? const LikesAboutPage()
+            : MostLikedPage(
+                view: index == 1 ? MostLikedView.games : MostLikedView.players,
+                playerFilter: _player,
+                onPickPlayer: _pickPlayer,
+                onClearPlayerFilter: () => setState(() => _player = null),
+              ),
+      ),
+    );
+  }
 }
 
 /// Each ranking page keeps its filter and scroll position across tab changes.
