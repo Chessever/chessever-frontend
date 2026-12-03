@@ -375,7 +375,11 @@ class _FullscreenVideoOverlay extends StatelessWidget {
 }
 
 class EventVideoFlags extends StatelessWidget {
-  const EventVideoFlags({super.key});
+  const EventVideoFlags({super.key, this.afterLeading = false});
+
+  /// After the "Add Analysis" chip: the gap to the first flag is the 4 px
+  /// between flags, not the list's 8 px edge inset.
+  final bool afterLeading;
   @override
   Widget build(BuildContext context) {
     final session = EventVideoScope.maybeOf(context)!.session;
@@ -396,7 +400,10 @@ class EventVideoFlags extends StatelessWidget {
       height: EventVideoFlagSlot.heightFor(context),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: EdgeInsetsDirectional.only(
+          start: afterLeading ? 4 : 8,
+          end: 8,
+        ),
         itemCount: entries.length,
         separatorBuilder: (_, __) => const SizedBox(width: 4),
         itemBuilder: (context, index) {
@@ -629,6 +636,72 @@ class _BroadcastStack extends StatelessWidget {
   }
 }
 
+/// "Add Analysis" at the head of the stream picker: the flag chips' own box,
+/// with the camera-plus where a flag sits and its label on the flags' line.
+/// A tap and a long press both open the add-video sheet.
+class EventVideoAddChip extends StatelessWidget {
+  const EventVideoAddChip({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+      button: true,
+      label: 'Add analysis video',
+      excludeSemantics: true,
+      onTap: onPressed,
+      onLongPress: onPressed,
+      child: SizedBox(
+        height: EventVideoFlagSlot.heightFor(context),
+        child: Padding(
+          // The flags list's own inset, so the chip lines up with the chips.
+          padding: const EdgeInsetsDirectional.only(start: 8),
+          child: InkWell(
+            key: const ValueKey('video_add_analysis'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: onPressed,
+            onLongPress: onPressed,
+            child: Container(
+              width: 112,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.transparent),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // In the flags' 20 px row, centred on it like the live
+                  // streams circle, so the labels share one baseline.
+                  SizedBox(
+                    height: 20,
+                    child: OverflowBox(
+                      maxHeight: 30,
+                      child: Icon(
+                        Icons.video_call_outlined,
+                        size: 30,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  const Text(
+                    'Add Analysis',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, height: 1.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class EventVideoFlagSlot extends StatelessWidget {
   const EventVideoFlagSlot({super.key, this.active = true, this.leading});
 
@@ -650,7 +723,7 @@ class EventVideoFlagSlot extends StatelessWidget {
     return Row(
       children: [
         leading,
-        const Expanded(child: EventVideoFlags()),
+        const Expanded(child: EventVideoFlags(afterLeading: true)),
       ],
     );
   }

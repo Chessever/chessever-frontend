@@ -8207,23 +8207,7 @@ class _AddAnalysisVideoButton extends ConsumerWidget {
       ),
     );
     if (menu == null || !canAttach) return const SizedBox.shrink();
-    // A tap and a long press both open the sheet. No tooltip: it would take
-    // the long press.
-    return Semantics(
-      button: true,
-      label: 'Add analysis video',
-      onLongPress: menu.attachAnalysisVideo,
-      child: GestureDetector(
-        onLongPress: menu.attachAnalysisVideo,
-        child: SizedBox.square(
-          dimension: 48,
-          child: IconButton(
-            onPressed: menu.attachAnalysisVideo,
-            icon: const Icon(Icons.video_call_outlined),
-          ),
-        ),
-      ),
-    );
+    return EventVideoAddChip(onPressed: menu.attachAnalysisVideo);
   }
 }
 
