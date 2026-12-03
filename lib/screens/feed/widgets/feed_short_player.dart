@@ -50,7 +50,8 @@ ImageProvider feedShortFallbackCover(String id) =>
 /// `window.chessShort(id, on, sound)` says what it should be doing: hold
 /// Short [id] (null: nothing), playing or not, with sound or without. The
 /// same order again changes nothing: a Short the viewer paused stays
-/// paused. It answers on the `ChessShort` channel:
+/// paused. `window.chessShortToggle(id)` pauses or resumes the Short in
+/// view. It answers on the `ChessShort` channel:
 ///
 /// * `ready`: the page is up and takes orders;
 /// * `playing` / `idle`: the Short's picture is moving, or stopped;
@@ -72,7 +73,7 @@ const _playerPage = '''
 </head><body><div id="player"></div><script>
 var site=__SITE__;
 var player=null,api=false,ready=false;
-var want=null,held=null,active=false,sound=true;
+var want=null,held=null,active=false,sound=true,pausedByViewer=false;
 var quiet=false,asked=false,tries=0,turn=0,watch=0,ear=0,poll=0,settle=0,heard=null;
 function send(type,data){try{ChessShort.postMessage(JSON.stringify(Object.assign({type:type,id:held},data||{})));}catch(e){}}
 function state(){try{return player.getPlayerState();}catch(e){return -1;}}
@@ -80,10 +81,10 @@ function muted(){try{return !!player.isMuted();}catch(e){return false;}}
 function voice(on){settle=Date.now()+1500;heard=null;try{if(on){player.unMute();}else{player.mute();}}catch(e){}}
 function later(ms,fn){var t=turn;return setTimeout(function(){if(t===turn)fn();},ms);}
 function stopPolling(){clearInterval(poll);poll=0;}
-function rest(){active=false;turn++;clearTimeout(watch);clearTimeout(ear);stopPolling();try{if(ready)player.pauseVideo();}catch(e){}}
+function pause(){turn++;clearTimeout(watch);clearTimeout(ear);stopPolling();try{if(ready)player.pauseVideo();}catch(e){}}
 function play(){
   clearTimeout(watch);
-  if(!active||!ready||!held)return;
+  if(!active||pausedByViewer||!ready||!held)return;
   if(state()===1){playing();return;}
   tries++;
   voice(sound&&!quiet);
@@ -118,15 +119,15 @@ function hear(n){
 function onState(e){
   var s=e.data;
   if(s===1){
-    if(!active){try{player.pauseVideo();}catch(x){}return;}
+    if(!active||pausedByViewer){try{player.pauseVideo();}catch(x){}return;}
     playing();
     return;
   }
   stopPolling();
   send('idle',{state:s});
-  if(s===0&&active){try{player.seekTo(0,true);player.playVideo();}catch(x){}}
+  if(s===0&&active&&!pausedByViewer){try{player.seekTo(0,true);player.playVideo();}catch(x){}}
 }
-function onBlocked(){if(active&&sound&&!quiet){quiet=true;play();}}
+function onBlocked(){if(active&&!pausedByViewer&&sound&&!quiet){quiet=true;play();}}
 function onReady(){ready=true;apply();}
 function onError(e){send('error',{code:e.data});}
 function apply(){
@@ -136,7 +137,7 @@ function apply(){
     held=want;
     try{
       player=new YT.Player('player',{width:'100%',height:'100%',videoId:want,
-        playerVars:{autoplay:0,playsinline:1,fs:0,controls:1,rel:0,origin:site,hl:'en',cc_lang_pref:'en'},
+        playerVars:{autoplay:0,playsinline:1,fs:0,controls:0,rel:0,origin:site,hl:'en',cc_lang_pref:'en'},
         events:{onReady:onReady,onStateChange:onState,onError:onError,onAutoplayBlocked:onBlocked}});
     }catch(e){player=null;held=null;send('offline');}
     return;
@@ -160,10 +161,21 @@ function apply(){
 window.chessShort=function(id,on,snd){
   id=id||null;on=!!(id&&on);sound=!!snd;
   if(id===want&&on===active)return;
-  if(active)rest();
+  if(active){active=false;pause();}
+  pausedByViewer=false;
   want=id;
   if(on){active=true;turn++;quiet=false;asked=false;tries=0;}
   apply();
+};
+window.chessShortToggle=function(id){
+  if(!active||!ready||id!==held||id!==want)return;
+  if(pausedByViewer||state()===2){
+    pausedByViewer=false;
+    try{player.playVideo();}catch(e){}
+  }else{
+    pausedByViewer=true;
+    pause();
+  }
 };
 function checkSound(){
   if(!active||!ready||state()!==1||Date.now()<settle)return;
@@ -359,6 +371,7 @@ class FeedShortPlayer {
   bool _ready = false;
   bool _showing = false;
   bool _playing = false;
+  bool _hasPlayed = false;
   bool _down = false;
   bool _disposed = false;
   int _reloads = 0;
@@ -372,7 +385,7 @@ class FeedShortPlayer {
   /// The Short it holds; null while it waits for one.
   String? get shortId => _shortId;
 
-  /// Its Short is the page in view: it should be playing.
+  /// Its Short is the page in view and can play.
   bool get active => _active;
 
   /// The Short's own picture is on: it has started (or could not, and its
@@ -381,6 +394,19 @@ class FeedShortPlayer {
 
   /// The picture is moving now.
   bool get playing => _playing;
+
+  /// After playback starts, the viewer can pause and resume in Feed.
+  bool get canTogglePlayback => _active && _hasPlayed && !_disposed;
+
+  void togglePlayback() {
+    if (!canTogglePlayback) return;
+    final id = jsonEncode(_shortId);
+    unawaited(
+      _surface
+          .run('window.chessShortToggle&&window.chessShortToggle($id)')
+          .catchError((Object _) {}),
+    );
+  }
 
   /// Its page could not be loaded, for now.
   bool get down => _down;
@@ -402,6 +428,7 @@ class FeedShortPlayer {
     if (_shortId == id) return;
     _shortId = id;
     _playing = false;
+    _hasPlayed = false;
     _showing = false;
     _reveal?.cancel();
     _cover?.cancel();
@@ -412,6 +439,7 @@ class FeedShortPlayer {
     final active = value && _shortId != null;
     if (_active == active) return;
     _active = active;
+    _hasPlayed = false;
     _reveal?.cancel();
     _cover?.cancel();
     if (active) {
@@ -483,6 +511,7 @@ class FeedShortPlayer {
     _ready = false;
     _order = null;
     _playing = false;
+    _hasPlayed = false;
     _showing = false;
     _reload?.cancel();
     if (_reloads >= _maxReloads) {
@@ -523,6 +552,7 @@ class FeedShortPlayer {
         _cover?.cancel();
         if (_playing && _showing) return;
         _playing = true;
+        _hasPlayed = true;
         _showing = true;
         _owner._changed();
       case 'idle' when id == _shortId:

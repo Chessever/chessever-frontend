@@ -165,6 +165,24 @@ class _FeedShortPageState extends State<FeedShortPage> {
                           child: view,
                         ),
                       ),
+                    // Leave the embed's links and notices at the edges
+                    // interactive. A vertical drag still turns the Feed.
+                    if (view != null && player!.canTogglePlayback)
+                      Center(
+                        child: FractionallySizedBox(
+                          widthFactor: 1,
+                          heightFactor: 0.5,
+                          child: Semantics(
+                            button: true,
+                            label: 'Play or pause Short',
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: player.togglePlayback,
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
+                      ),
                     if (active && !showing) const _ShortWaiting(),
                   ],
                 ),

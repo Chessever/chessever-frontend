@@ -199,7 +199,10 @@ void main() {
       // Refused with sound, it plays muted rather than not at all.
       expect(html, contains('if(sound&&!quiet){quiet=true;play();return;}'));
       // Out of view it never plays.
-      expect(html, contains('if(!active){try{player.pauseVideo();}'));
+      expect(
+        html,
+        contains('if(!active||pausedByViewer){try{player.pauseVideo();}'),
+      );
     });
   });
 
@@ -606,6 +609,41 @@ void main() {
       final view = find.byKey(ValueKey<_Surface>(surfaces.made.single));
       expect(cover.size, const Size(200, 250));
       expect(tester.getRect(view), cover);
+      await close(tester, pool);
+    });
+
+    testWidgets('center taps toggle playback after the picture starts', (
+      tester,
+    ) async {
+      final surfaces = _Surfaces();
+      final pool = _players(surfaces)..hold([_a], current: _a);
+      await pumpPage(tester, pool);
+      await tester.pump();
+      final surface = surfaces.made.single..say('ready');
+      final frame = tester.getRect(find.byType(FeedShortCover));
+      final before = surface.scripts.length;
+
+      await tester.tapAt(frame.center);
+      expect(surface.scripts, hasLength(before));
+
+      surface.say('playing', {'id': _a});
+      await tester.pump();
+      await tester.tapAt(Offset(frame.center.dx, frame.top + 10));
+      await tester.tapAt(Offset(frame.center.dx, frame.bottom - 10));
+      expect(surface.scripts, hasLength(before));
+
+      await tester.tapAt(frame.center);
+      expect(surface.scripts.last, endsWith('chessShortToggle("$_a")'));
+      surface.say('idle', {'id': _a, 'state': 2});
+      await tester.pump();
+      await tester.tapAt(frame.center);
+      expect(surface.scripts, hasLength(before + 2));
+      expect(surface.scripts.last, endsWith('chessShortToggle("$_a")'));
+
+      pool.seen = false;
+      await tester.pump();
+      await tester.tapAt(frame.center);
+      expect(surface.order, '"$_a",false,true');
       await close(tester, pool);
     });
 

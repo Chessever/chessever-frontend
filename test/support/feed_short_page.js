@@ -68,6 +68,7 @@ function world(policy = {}) {
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
   env.order = (id, on, snd) => sandbox.chessShort(id, on, snd);
+  env.toggle = (id) => sandbox.chessShortToggle(id);
   env.apiReady = () => sandbox.onYouTubeIframeAPIReady();
   env.types = () => messages.map((m) => m.type);
   env.last = (type) => [...messages].reverse().find((m) => m.type === type);
@@ -87,6 +88,7 @@ scene('plays the Short in view with sound', () => {
   assert.strictEqual(w.player.videoId, 'a'); assert.strictEqual(w.player.opts.playerVars.autoplay, 0);
   assert.strictEqual(w.player.opts.playerVars.origin, 'https://embed.test.example.com');
   assert.strictEqual(w.player.opts.playerVars.playsinline, 1);
+  assert.strictEqual(w.player.opts.playerVars.controls, 0);
   w.advance(600);
   assert.strictEqual(w.player.state, 1); assert.strictEqual(w.player.m, false);
   assert.strictEqual(w.last('playing').id, 'a'); assert.strictEqual(w.last('sound'), undefined);
@@ -137,6 +139,33 @@ scene('left and come back to: paused, then playing again from where it was', () 
   w.advance(9000); assert.strictEqual(w.player.state, 2);
   w.order('a', true, true); w.advance(400);
   assert.strictEqual(w.player.state, 1); assert(!w.player.calls.some((c) => c.startsWith('load:') || c.startsWith('cue:')), 'no reload');
+});
+scene('tapping pauses and resumes without reloading or changing sound', () => {
+  const w = world(); w.apiReady(); w.order('a', true, false); w.advance(600);
+  w.toggle('a'); assert.strictEqual(w.player.state, 2);
+  const calls = w.player.calls.slice();
+  w.order('a', true, false); w.advance(20000);
+  assert.deepStrictEqual(w.player.calls, calls);
+  w.toggle('a'); w.advance(400);
+  assert.strictEqual(w.player.state, 1); assert.strictEqual(w.player.m, true);
+  assert.deepStrictEqual(w.player.calls.slice(calls.length), ['play']);
+});
+scene('a tap can pause during buffering and cancels a pending unmute', () => {
+  const w = world({ blockSound: true }); w.apiReady(); w.order('a', true, true); w.advance(2050);
+  assert.strictEqual(w.player.state, 1);
+  w.player.set(3);
+  w.toggle('a'); assert.strictEqual(w.player.state, 2);
+  const calls = w.player.calls.slice();
+  w.advance(3000); assert.deepStrictEqual(w.player.calls, calls);
+  w.toggle('a'); w.advance(400);
+  assert.strictEqual(w.player.state, 1); assert.strictEqual(w.player.m, true);
+});
+scene('late taps do not act on cued Shorts or a recycled player', () => {
+  const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
+  w.order('a', false, true); w.toggle('a'); w.advance(400);
+  assert.strictEqual(w.player.state, 2);
+  w.order('b', true, true); w.advance(400);
+  w.toggle('a'); assert.strictEqual(w.player.state, 1);
 });
 scene('takes the next Short in the same player: cued, then played', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
