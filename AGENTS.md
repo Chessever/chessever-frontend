@@ -844,11 +844,15 @@ loaded again on the way back up.
   (`window.chessShort(id, on, sound)`). Never load a page per Short.
 - **An order is given once.** The same order again would start a Short the
   viewer paused; the player and its page both drop a repeat.
-- **The cover stands until the picture moves.** While paging, incoming Shorts
-  show their covers. Assign and play the new window when the swipe settles.
-  Cued neighbours keep their controllers without mounting platform views.
-  Draw the active player at 0.01 opacity until it starts: an undrawn player
-  cannot start. The outgoing picture stays mounted briefly as it slides away.
+- **The player is visible before autoplay.** Incoming Shorts show their
+  unaltered previews and source links. When the swipe settles, mount the
+  uncovered player and check its visible area after paint before sending the
+  play order. Cued neighbours keep their controllers without mounting
+  platform views. The outgoing player stays mounted briefly as it slides away.
+- **YouTube handles the player UI.** Use its documented `controls=0` option.
+  Keep the dock, app gestures, and loading UI out of the player. Taps go to the
+  embed and YouTube links retain their destination. The WebView referrer uses
+  the installed app's package or bundle ID.
 - **Autoplay is the page's own job.** Its script asks again when a play is not
   taken, plays muted when sound is refused, then asks for the sound back.
   `test/feed_short_page_script_test.dart` runs that script under Node against

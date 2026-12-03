@@ -136,7 +136,9 @@ final feedCurrentEntryKeyProvider = StateProvider<String?>((ref) => null);
 final feedShortPlayersBuilderProvider = Provider<FeedShortPlayers Function()>(
   (ref) =>
       () => FeedShortPlayers(
-        origin: EventVideoConfiguration.fromEnvironment()?.embedOrigin,
+        resolveOrigin: EventVideoConfiguration.fromEnvironment() == null
+            ? null
+            : feedShortAppOrigin,
       ),
 );
 
@@ -1085,7 +1087,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       ),
     );
     Widget clearOfBars(Widget page) {
-      // Short artwork fills the page. Its player keeps one frame clear of
+      // The Short fills the page. Its player keeps one frame clear of
       // the system bars, Back and the dock, even as the dock draws in.
       final key = page.key;
       final viewportKey = key is ValueKey<String>
