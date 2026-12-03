@@ -90,9 +90,16 @@ class _GameVideoSubmissionSheetState
   bool _searching = false;
   int _request = 0;
 
-  /// One line under the field: why there is nothing to show, or why an add
-  /// was refused.
+  /// One line under the field: why an add was refused.
   String? _notice;
+
+  /// Why the last search found nothing to show (search off, a limit).
+  String? _searchError;
+
+  /// The words the shown results (or [_searchError]) answer. Once the field
+  /// says something else, the sheet asks for the search key instead of
+  /// claiming there is nothing.
+  String? _searchedFor;
 
   /// Sent from this sheet, and the one being sent now.
   final _sent = <String>{};
@@ -158,6 +165,7 @@ class _GameVideoSubmissionSheetState
     setState(() {
       _searching = true;
       _notice = null;
+      _searchError = null;
     });
     try {
       final answer = await ref
@@ -172,12 +180,14 @@ class _GameVideoSubmissionSheetState
         if (fromGame && _controller.text.isEmpty) {
           _controller.text = answer.query;
         }
+        _searchedFor = fromGame ? answer.query.trim() : words;
       });
     } on CollectionsRequestException catch (error) {
       if (!mounted || request != _request) return;
       setState(() {
         _results = const [];
-        _notice = switch (error.code) {
+        _searchedFor = words;
+        _searchError = switch (error.code) {
           'video_search_query_required' when fromGame => null,
           'video_search_query_required' ||
           'video_search_limit' => error.message,
@@ -189,7 +199,8 @@ class _GameVideoSubmissionSheetState
       if (!mounted || request != _request) return;
       setState(() {
         _results = const [];
-        _notice = _unavailable;
+        _searchedFor = words;
+        _searchError = _unavailable;
       });
     } finally {
       if (mounted && request == _request) setState(() => _searching = false);
@@ -273,12 +284,17 @@ class _GameVideoSubmissionSheetState
     final pasted = _pasted;
     final rows = pasted != null ? [pasted] : _results;
 
+    final words = _controller.text.trim();
+    final answered = pasted != null || _searching || words == _searchedFor;
+    final notice = _notice ?? (answered ? _searchError : null);
     String? note;
-    if (_notice == null && rows.isEmpty) {
+    if (notice == null && rows.isEmpty) {
       note = _searching
           ? 'Searching YouTube'
-          : _controller.text.trim().isEmpty
+          : words.isEmpty
           ? "Search a player, event or channel, or paste a video's link."
+          : !answered
+          ? 'Tap search on your keyboard to look for “$words”.'
           : 'No videos found';
     }
 
@@ -331,7 +347,7 @@ class _GameVideoSubmissionSheetState
               },
             ),
           ),
-          if (_notice case final notice?)
+          if (notice != null)
             Padding(
               padding: EdgeInsets.fromLTRB(gutter, 8.w, gutter, 0),
               child: Semantics(

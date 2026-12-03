@@ -231,6 +231,24 @@ void main() {
       ),
       findsOneWidget,
     );
+
+    // New words are not a search yet: no "No videos found" before the
+    // search key, and the error comes back once they are searched.
+    await tester.enterText(find.byType(TextField), 'Gukesh recap');
+    await tester.pump();
+    expect(find.text('No videos found'), findsNothing);
+    expect(
+      find.text('Tap search on your keyboard to look for “Gukesh recap”.'),
+      findsOneWidget,
+    );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        "YouTube search isn't available right now. Paste a video's link instead.",
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }
