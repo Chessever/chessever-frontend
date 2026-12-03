@@ -904,30 +904,15 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     _shortBuffering = false;
   }
 
-  /// The boards that ask for a move, each saying where the reader plays on
-  /// it just now, if they do ([StoryPuzzleHost.addBoard]). Only the face in
-  /// view ever does.
-  final _boards = <Rect? Function()>{};
+  int? _primaryPointer;
+  StoryBoardTouch? _boardTouch;
 
   @override
-  void addBoard(Rect? Function() area) => _boards.add(area);
-
-  @override
-  void removeBoard(Rect? Function() area) => _boards.remove(area);
-
-  /// The last finger came down on a board the reader is playing on, or in
-  /// the room around it: its tap or hold is the reader's, never the
-  /// story's. Whatever is under it, a piece, an empty square or the edge
-  /// beside one, it is a move being made, tried or aimed, and the story
-  /// stays where it is. Decided as the finger comes down, so it holds even
-  /// once the move it made has answered the question.
-  bool _downOnBoard = false;
-
-  bool _onPlayedBoard(Offset position) {
-    for (final area in _boards) {
-      if (area()?.contains(position) ?? false) return true;
-    }
-    return false;
+  void boardTouch(int pointer, StoryBoardTouch target) {
+    // The board receives the down event before the viewer's Listener.
+    if (_primaryPointer != null) return;
+    _primaryPointer = pointer;
+    _boardTouch = target;
   }
 
   @override
@@ -1144,9 +1129,14 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   /// Records how the surface's own space stands to the screen's under a
   /// new finger ([_touchScale]).
   void _onPointerDown(PointerDownEvent event) {
+    if (_primaryPointer == null) {
+      _primaryPointer = event.pointer;
+      _boardTouch = null;
+    } else if (_primaryPointer != event.pointer) {
+      return;
+    }
     _downOnWords = _wordsPointers.contains(event.pointer);
     if (_downOnWords) _sync();
-    _downOnBoard = _onPlayedBoard(event.position);
     final toLocal = event.transform;
     if (toLocal == null) {
       _touchScale = 1;
@@ -1159,17 +1149,22 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   }
 
   void _onPointerEnd(PointerEvent event) {
+    if (_primaryPointer == event.pointer) _primaryPointer = null;
     if (_wordsPointers.remove(event.pointer)) _sync();
   }
 
   void _onTapDown(TapDownDetails details) {
-    if (!_takesTouches || _downOnBoard || _downOnWords) return;
+    if (!_takesTouches ||
+        _boardTouch == StoryBoardTouch.pieceOrMove ||
+        _downOnWords) {
+      return;
+    }
     _pressing = true;
     _sync();
   }
 
-  /// The third of the story nearest where reading starts goes back; the
-  /// rest goes on.
+  /// The leading half goes back. A board uses its own halves in
+  /// landscape, where the board sits beside the story text.
   void _onTapUp(TapUpDetails details) {
     if (!_takesTouches) {
       _pressing = false;
@@ -1180,11 +1175,13 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
       unawaited(_close());
       return;
     }
-    if (_downOnBoard || _downOnWords) return;
-    final x = details.localPosition.dx;
-    final back = Directionality.of(context) == TextDirection.rtl
-        ? x > _size.width * 2 / 3
-        : x < _size.width / 3;
+    if (_boardTouch == StoryBoardTouch.pieceOrMove) return;
+    final left = switch (_boardTouch) {
+      StoryBoardTouch.left => true,
+      StoryBoardTouch.right => false,
+      _ => details.localPosition.dx < _size.width / 2,
+    };
+    final back = Directionality.of(context) == TextDirection.ltr ? left : !left;
     back ? _previous() : _next();
     _sync();
   }
@@ -1210,7 +1207,12 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   /// A finger that rests on the story holds it, even one that came down
   /// while the surface was still growing: the story waits under it.
   void _onHoldStart(LongPressStartDetails details) {
-    if (_closing || _away || _downOnBoard || _downOnWords) return;
+    if (_closing ||
+        _away ||
+        _boardTouch == StoryBoardTouch.pieceOrMove ||
+        _downOnWords) {
+      return;
+    }
     _setHolding(true);
   }
 
