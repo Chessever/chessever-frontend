@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
-import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
     show LibraryMenuAction;
@@ -13,7 +12,7 @@ import 'package:chessever2/screens/streaks/widgets/wall_common.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart'
-    show GameCardFrame;
+    show FinishedFooterStyle, GameCardFrame;
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/grid_game_card_wrapper_widget.dart';
@@ -248,27 +247,6 @@ class DiscoveryCardMeta extends StatelessWidget {
   }
 }
 
-/// "Sicilian Defense · Sep 23": an archive game's opening (or its ECO code)
-/// and its day, the compact card's footer where a game has no clock and no
-/// last move, so the strip never sits blank.
-String? _defaultFooterDetail(GamesTourModel game) {
-  // Archive rows mark a missing opening as '?' or 'Unknown'.
-  String? known(String? value) {
-    final v = value?.trim();
-    if (v == null || v.isEmpty || v == '?' || v == 'Unknown') return null;
-    return v;
-  }
-
-  final opening = known(game.openingName);
-  final eco = known(game.eco);
-  final day = discoveryGameDay(game);
-  final parts = [
-    if (opening != null) opening else if (eco != null) eco,
-    if (day != null) discoveryDay(day),
-  ];
-  return parts.isEmpty ? null : parts.join(' · ');
-}
-
 /// How many games every preview of games draws (Most liked, Miniatures, My
 /// Space's saved games, a saved event's live boards, saved players' games):
 /// two rows of the grid, four list rows. One rule for every section.
@@ -383,6 +361,7 @@ class DiscoveryGameList extends ConsumerWidget {
     required this.games,
     this.badgeFor,
     this.footerFor,
+    this.finishedFooter,
     this.onOpen,
     this.streamEnabled = true,
     this.limit,
@@ -409,6 +388,11 @@ class DiscoveryGameList extends ConsumerWidget {
   final GamesListViewMode? viewMode;
   final Widget Function(int index, double boardSize)? badgeFor;
   final String? Function(int index)? footerFor;
+
+  /// Names a finished game in its strip (event, code, date, or what the list
+  /// already says over the row) in place of its final clocks and last move.
+  final FinishedFooterStyle? finishedFooter;
+
   final void Function(List<GamesTourModel> games, int index)? onOpen;
 
   /// False for archive games, which never stream.
@@ -494,6 +478,7 @@ class DiscoveryGameList extends ConsumerWidget {
       games: games,
       badgeFor: badgeFor,
       footerFor: footerFor,
+      finishedFooter: finishedFooter,
       onOpen: onOpen,
       streamEnabled: streamEnabled,
       labelFor: labelFor,
@@ -613,6 +598,7 @@ class DiscoveryGameCard extends ConsumerWidget {
     required this.index,
     this.badgeFor,
     this.footerFor,
+    this.finishedFooter,
     this.onOpen,
     this.streamEnabled = true,
     this.labelFor,
@@ -625,6 +611,11 @@ class DiscoveryGameCard extends ConsumerWidget {
   final int index;
   final Widget Function(int index, double boardSize)? badgeFor;
   final String? Function(int index)? footerFor;
+
+  /// Names a finished game in its strip (event, code, date, or what the list
+  /// already says over the row) in place of its final clocks and last move.
+  final FinishedFooterStyle? finishedFooter;
+
   final void Function(List<GamesTourModel> games, int index)? onOpen;
   final bool streamEnabled;
   final Widget? Function(int index)? labelFor;
@@ -642,6 +633,7 @@ class DiscoveryGameCard extends ConsumerWidget {
       games: games,
       badgeFor: badgeFor,
       footerFor: footerFor,
+      finishedFooter: finishedFooter,
       onOpen: onOpen,
       streamEnabled: streamEnabled,
       labelFor: labelFor,
@@ -670,6 +662,7 @@ class _CardKit {
     required this.games,
     required this.badgeFor,
     required this.footerFor,
+    required this.finishedFooter,
     required this.onOpen,
     required this.streamEnabled,
     required this.labelFor,
@@ -691,6 +684,7 @@ class _CardKit {
   final List<GamesTourModel> games;
   final Widget Function(int index, double boardSize)? badgeFor;
   final String? Function(int index)? footerFor;
+  final FinishedFooterStyle? finishedFooter;
   final void Function(List<GamesTourModel> games, int index)? onOpen;
   final bool streamEnabled;
   final Widget? Function(int index)? labelFor;
@@ -738,7 +732,6 @@ class _CardKit {
     final game = games[index];
     final open = onOpen;
     final menu = menuActionsFor;
-    final rowLabelled = !board && labelled;
     final card = _badged(
       index,
       GameCardWrapperWidget(
@@ -757,11 +750,9 @@ class _CardKit {
         liveBatchKey: _batch(index),
         allowStockfishFallback: allowStockfishFallback,
         // The strip's own line for a game with no clock or move to show.
-        // A row that says its piece over itself fills it with the opening
-        // and the day rather than leaving it blank.
-        footerDetail:
-            footerFor?.call(index) ??
-            (rowLabelled ? _defaultFooterDetail(game) : null),
+        footerDetail: footerFor?.call(index),
+        // Names a finished game instead of its final clocks and last move.
+        finishedFooter: finishedFooter,
         // No tour scope to pin into, so the menu drops the row.
         showPin: false,
         onPinToggle: (_) async {},

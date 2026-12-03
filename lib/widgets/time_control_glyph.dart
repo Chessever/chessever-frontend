@@ -69,6 +69,32 @@ class TimeControlGlyph extends StatelessWidget {
     return null;
   }
 
+  /// The mark for one game: its recorded time control, else keywords in
+  /// [eventName]. Bullet keeps the blitz bolt and an unknown event reads as
+  /// classical, which is the convention the library rows have always used.
+  static String assetForGame({String? timeControl, String? eventName}) {
+    final control = (timeControl ?? '').trim().toLowerCase();
+    switch (control) {
+      case 'standard':
+      case 'classical':
+        return PngAsset.classicalIcon;
+      case 'rapid':
+        return PngAsset.rapidIcon;
+      case 'blitz':
+      case 'bullet':
+        return PngAsset.blitzIcon;
+    }
+    final event = (eventName ?? '').toLowerCase();
+    if (event.contains('blitz') || event.contains('bullet')) {
+      return PngAsset.blitzIcon;
+    }
+    if (event.contains('titled')) return PngAsset.blitzIcon;
+    if (event.contains('speed chess')) return PngAsset.blitzIcon;
+    if (event.contains('rapid')) return PngAsset.rapidIcon;
+    return PngAsset.classicalIcon;
+  }
+
+
   @override
   Widget build(BuildContext context) {
     final light = onDark == null

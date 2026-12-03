@@ -1117,7 +1117,7 @@ void main() {
       expect(line.dy, lessThan(row.dy));
       final cards = tester.widgetList<GameCardWrapperWidget>(_listCards);
       for (final card in cards) {
-        expect(card.footerDetail, startsWith('Sicilian Najdorf'));
+        expect(card.footerDetail, isNull);
       }
       await _teardown(tester, container);
     });

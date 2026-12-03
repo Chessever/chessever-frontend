@@ -9,7 +9,6 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
-import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/utils/string_utils.dart';
@@ -304,33 +303,11 @@ class LibraryGameCard extends HookConsumerWidget {
   /// Fallback: event name keywords (e.g., "Tata Steel Blitz")
   /// NOTE: Do NOT use remaining clock time - it's unreliable (a classical game
   /// with 5 minutes left would be wrongly classified as blitz)
-  String _getTimeControlIcon(GamesTourModel game, String eventName) {
-    // Primary: use the actual time_control from group_broadcasts
-    if (game.timeControl != null && game.timeControl!.isNotEmpty) {
-      switch (game.timeControl!.toLowerCase()) {
-        case 'standard':
-        case 'classical':
-          return PngAsset.classicalIcon;
-        case 'rapid':
-          return PngAsset.rapidIcon;
-        case 'blitz':
-        case 'bullet':
-          return PngAsset.blitzIcon;
-      }
-    }
-
-    // Fallback: check event name for keywords
-    final event = eventName.toLowerCase();
-    if (event.contains('blitz') || event.contains('bullet')) {
-      return PngAsset.blitzIcon;
-    }
-    if (event.contains('titled')) return PngAsset.blitzIcon;
-    if (event.contains('speed chess')) return PngAsset.blitzIcon;
-    if (event.contains('rapid')) return PngAsset.rapidIcon;
-
-    // Default to classical for standard/unknown events
-    return PngAsset.classicalIcon;
-  }
+  String _getTimeControlIcon(GamesTourModel game, String eventName) =>
+      TimeControlGlyph.assetForGame(
+        timeControl: game.timeControl,
+        eventName: eventName,
+      );
 
   String _formatDate(DateTime? date) {
     if (date == null) return '';
