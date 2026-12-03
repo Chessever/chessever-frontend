@@ -8193,21 +8193,35 @@ class _GameBody extends StatelessWidget {
   }
 }
 
+/// "Add Analysis" before the stream flags. It is there from the first frame
+/// on every finished game, on the page in view and its neighbours alike, so
+/// the flags never move when it arrives: every reader may send a video for
+/// review (Gamebase 1.21.0+). Only a resolved "no" (an older Gamebase's
+/// staff-only rule) takes it away; staff also get it on live games once
+/// their rights are read.
 class _AddAnalysisVideoButton extends ConsumerWidget {
-  const _AddAnalysisVideoButton({required this.lookup});
+  const _AddAnalysisVideoButton({required this.lookup, required this.live});
 
   final GameVideoLookup lookup;
 
+  /// The page in view. Neighbours draw the chip without asking anything.
+  final bool live;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final menu = BoardGameMenuHost.maybeOf(context);
-    final canAttach = ref.watch(
-      gameVideoAttachRightProvider(lookup).select(
-        (rights) => rights.valueOrNull == true,
-      ),
+    final finished = lookup.pgn?.isNotEmpty ?? false;
+    final offered = !live
+        ? finished
+        : ref.watch(
+            gameVideoAttachRightProvider(lookup).select(
+              (rights) => rights.valueOrNull ?? finished,
+            ),
+          );
+    if (!offered) return const SizedBox.shrink();
+    return EventVideoAddChip(
+      onPressed: () =>
+          BoardGameMenuHost.maybeOf(context)?.attachAnalysisVideo(),
     );
-    if (menu == null || !canAttach) return const SizedBox.shrink();
-    return EventVideoAddChip(onPressed: menu.attachAnalysisVideo);
   }
 }
 
@@ -8820,9 +8834,10 @@ class _AnalysisGameBody extends ConsumerWidget {
             canShow: () => BoardFeatureTeachingHost.allowsContextual(context),
             child: EventVideoGameLayout(
               active: video.isActive(game.gameId),
-              videoFlagsLeading: isVisiblePage
-                  ? _AddAnalysisVideoButton(lookup: _gameVideoLookup(game))
-                  : null,
+              videoFlagsLeading: _AddAnalysisVideoButton(
+                lookup: _gameVideoLookup(game),
+                live: isVisiblePage,
+              ),
               sideBySide: isTabletLandscape,
               maxWidth: ResponsiveHelper.isTablet && !isTabletLandscape
                   ? math.min(MediaQuery.sizeOf(context).width * .85, 720.0)
