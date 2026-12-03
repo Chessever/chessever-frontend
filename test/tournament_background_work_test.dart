@@ -5,11 +5,16 @@ import 'package:chessever2/repository/supabase/round/round_repository.dart';
 
 import 'package:chessever2/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
+import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,6 +62,14 @@ class _Rounds extends RoundRepository {
 }
 
 class _Repository extends GameRepository {
+  List<Games> snapshots = [];
+  final snapshotRequests = <List<String>>[];
+  @override
+  Future<List<Games>> getGamesByIds(List<String> ids) async {
+    snapshotRequests.add(ids);
+    return snapshots.where((game) => ids.contains(game.id)).toList();
+  }
+
   int polls = 0;
   String status = '*';
   Future<List<TourGameSafetyNetSnapshot>>? pending;
@@ -229,6 +242,180 @@ void main() {
       'fresh',
     );
     subscription.close();
+    container.dispose();
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  for (final streamedResult in [false, true]) {
+    testWidgets(
+      'a result-only poll keeps the played board (streamed result: $streamedResult)',
+      (tester) async {
+        const start =
+            'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+        // Board 1 in round 11 of the December 3, 2026 3+0 Thursday.
+        const live = '8/5p2/1Pb2BkP/4K1P1/8/8/8/8 w - - 9 71';
+        const end = '8/5p2/1PbK1BkP/6P1/8/8/8/8 b - - 10 71';
+        final pairing = game('g').copyWith(
+          fen: start,
+          isPgnDeferred: streamedResult,
+          players: [
+            for (final name in ['White', 'Black'])
+              Player.fromJson({'name': name}),
+          ],
+        );
+        final finished = pairing.copyWith(
+          status: '1-0',
+          fen: end,
+          lastMove: 'e5d6',
+          isPgnDeferred: false,
+          lastMoveTime: DateTime.utc(2026, 12, 3, 17, 21, 51),
+        );
+        final repository = _Repository()
+          ..snapshots = [pairing.copyWith(isPgnDeferred: false)];
+        final moves = StreamController<Map<String, LiveGameUpdate>>.broadcast();
+        final batch = LiveGamesBatchKey(scopeId: 'round', gameIds: ['g']);
+        final container = ProviderContainer(
+          overrides: [
+            roundRepositoryProvider.overrideWithValue(_Rounds()),
+            gameRepositoryProvider.overrideWithValue(repository),
+            gamesLocalStorage.overrideWith(
+              (ref) => _Storage(ref)..fresh = Future.value([pairing]),
+            ),
+            tournamentDetailVisibleProvider.overrideWith((ref) => true),
+            gameUpdatesBatchStreamProvider.overrideWith(
+              (ref, key) => moves.stream,
+            ),
+          ],
+        );
+        final roster = container.listen(gamesTourProvider('tour'), (_, __) {});
+        final rendered = <GamesTourModel>[];
+        final card = UncontrolledProviderScope(
+          container: container,
+          child: Consumer(
+            builder: (_, ref, __) {
+              final row = ref
+                  .watch(gamesTourProvider('tour'))
+                  .valueOrNull
+                  ?.single;
+              if (row != null) {
+                rendered.add(
+                  watchLiveGamePosition(
+                    ref,
+                    GamesTourModel.fromGameIndex(row),
+                    batchKey: batch,
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
+        );
+        try {
+          await tester.pumpWidget(card);
+          await tester.pumpAndSettle();
+          expect(moves.hasListener, isTrue);
+          expect(repository.snapshotRequests.length, streamedResult ? 1 : 0);
+          moves.add({
+            'g': const LiveGameUpdate(gameId: 'g', fen: live, status: '*'),
+          });
+          await tester.pump();
+          await tester.pumpAndSettle();
+          expect(rendered.last.fen, live);
+          if (streamedResult) {
+            moves.add({
+              'g': LiveGameUpdate(
+                gameId: 'g',
+                fen: end,
+                lastMove: 'e5d6',
+                lastMoveTime: finished.lastMoveTime!.toIso8601String(),
+                status: '1-0',
+              ),
+            });
+            await tester.pump();
+            await tester.pumpAndSettle();
+            expect(rendered.last.fen, end);
+            expect(rendered.last.gameStatus, GameStatus.whiteWins);
+          }
+          rendered.clear();
+          repository.snapshotRequests.clear();
+          repository.snapshots = [finished];
+          repository.status = '1-0';
+          await tester.pump(const Duration(seconds: 46));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pump();
+          expect(rendered.last.gameStatus, GameStatus.whiteWins);
+          expect(rendered.last.fen, end);
+          expect(
+            rendered.map((game) => game.fen),
+            everyElement(isIn(streamedResult ? [end] : [live, end])),
+          );
+          expect(moves.hasListener, isFalse);
+          await tester.pump(const Duration(seconds: 46));
+          expect(repository.snapshotRequests, [
+            ['g'],
+          ]);
+
+          // List recycling drops the card's live state but keeps the roster.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 1));
+          await tester.pumpWidget(card);
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pumpAndSettle();
+          expect(rendered.last.fen, end);
+          expect(moves.hasListener, isFalse);
+
+          repository.status = '1/2-1/2';
+          repository.snapshots = [finished.copyWith(status: repository.status)];
+          await tester.pump(const Duration(seconds: 46));
+          await tester.pump(const Duration(milliseconds: 150));
+          await tester.pumpAndSettle();
+          expect(rendered.last.gameStatus, GameStatus.draw);
+          expect(rendered.last.fen, end);
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          roster.close();
+          container.dispose();
+          await moves.close();
+          await tester.pump(const Duration(milliseconds: 1));
+        }
+      },
+    );
+  }
+
+  testWidgets('a new round keeps final positions from the refreshed roster', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    final pairing = game('g');
+    final finished = pairing.copyWith(
+      status: '1-0',
+      fen: '8/5p2/1PbK1BkP/6P1/8/8/8/8 b - - 10 71',
+    );
+    final nextBoard = game('new');
+    final container = ProviderContainer(
+      overrides: [
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+        gameRepositoryProvider.overrideWithValue(repository),
+        gamesLocalStorage.overrideWith(
+          (ref) => _Storage(ref)..fresh = Future.value([pairing]),
+        ),
+        tournamentDetailVisibleProvider.overrideWith((ref) => true),
+      ],
+    );
+    final storage =
+        container.listen(gamesLocalStorage, (_, __) {}).read() as _Storage;
+    final roster = container.listen(gamesTourProvider('tour'), (_, __) {});
+    await tester.pump();
+    storage.fresh = Future.value([finished, nextBoard]);
+    repository.pending = Future.value([
+      const TourGameSafetyNetSnapshot(id: 'g', status: '1-0'),
+      const TourGameSafetyNetSnapshot(id: 'new', status: '*'),
+    ]);
+    await tester.pump(const Duration(seconds: 46));
+    expect(roster.read().requireValue.first.fen, finished.fen);
+    expect(roster.read().requireValue.last.id, nextBoard.id);
+    expect(repository.snapshotRequests, isEmpty);
     container.dispose();
     await tester.pump(const Duration(milliseconds: 1));
   });
