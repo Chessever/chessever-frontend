@@ -128,7 +128,7 @@ void main() {
         expect(screen.pgn, contains('[Event "Norway Chess 2026"]'));
 
         // A long press opens the same sheet over the board.
-        await tester.tap(find.byTooltip('Close'));
+        await tester.tap(find.bySemanticsLabel('Done'));
         for (var frame = 0; frame < 12; frame++) {
           await tester.pump(const Duration(milliseconds: 50));
         }

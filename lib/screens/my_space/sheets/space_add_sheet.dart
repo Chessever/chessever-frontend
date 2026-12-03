@@ -286,13 +286,13 @@ class _SpaceAddSheetState extends ConsumerState<SpaceAddSheet> {
                     ),
                   ),
                 ),
-                _DoneButton(onTap: _close),
+                SpaceSheetDoneButton(onTap: _close),
               ],
             ),
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 4.w, gutter, 0),
-            child: _SearchField(
+            child: SpaceSheetSearchField(
               controller: _controller,
               focusNode: _focus,
               hint: hint,
@@ -345,8 +345,10 @@ abstract final class SpaceMetricsSheet {
   static const double toggle = 44;
 }
 
-class _DoneButton extends StatelessWidget {
-  const _DoneButton({required this.onTap});
+/// The add sheets' Done: the title row's trailing label, flush right with
+/// the search field under it.
+class SpaceSheetDoneButton extends StatelessWidget {
+  const SpaceSheetDoneButton({super.key, required this.onTap});
 
   final VoidCallback onTap;
 
@@ -392,13 +394,18 @@ class _DoneButton extends StatelessWidget {
   }
 }
 
-class _SearchField extends StatelessWidget {
-  const _SearchField({
+/// The add sheets' search field: 44pt, filled with the page tone, the
+/// magnifier and X's clear an equal step in from each end.
+class SpaceSheetSearchField extends StatelessWidget {
+  const SpaceSheetSearchField({
+    super.key,
     required this.controller,
     required this.focusNode,
     required this.hint,
     required this.onChanged,
     required this.onClear,
+    this.onSubmitted,
+    this.maxLength = 80,
   });
 
   final TextEditingController controller;
@@ -406,6 +413,10 @@ class _SearchField extends StatelessWidget {
   final String hint;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+
+  /// The keyboard's search key; null leaves it to [onChanged].
+  final ValueChanged<String>? onSubmitted;
+  final int maxLength;
 
   /// Where the clear's glyph centre sits in from its box's end.
   static const double _clearGlyphCentre =
@@ -432,10 +443,11 @@ class _SearchField extends StatelessWidget {
                 controller: controller,
                 focusNode: focusNode,
                 onChanged: onChanged,
+                onSubmitted: onSubmitted,
                 textInputAction: TextInputAction.search,
                 cursorColor: colors.accentText,
                 style: style,
-                inputFormatters: [LengthLimitingTextInputFormatter(80)],
+                inputFormatters: [LengthLimitingTextInputFormatter(maxLength)],
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,

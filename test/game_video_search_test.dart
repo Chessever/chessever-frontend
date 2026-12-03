@@ -1,10 +1,7 @@
-import 'dart:async';
-
 import 'package:chessever2/providers/game_video_sources_provider.dart';
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/youtube_video_search.dart';
-import 'package:chessever2/screens/chessboard/video/game_video_search.dart';
 import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -62,29 +59,56 @@ class _SearchRepository extends GamebaseRepository {
   @override
   Future<List<Map<String, dynamic>>> getOwnGameAnalysisVideos(
     String gameId,
-  ) async => [];
+  ) async => [
+    {'url': _attached.url, 'status': 'pending'},
+  ];
+
+  final submits = <Map<String, String?>>[];
+
+  @override
+  Future<({String id, String status, bool existing})> submitGameAnalysisVideo({
+    required String gameId,
+    required String pgn,
+    required String url,
+    required String authorName,
+    String? language,
+    String? submissionId,
+  }) async {
+    submits.add({
+      'gameId': gameId,
+      'url': url,
+      'authorName': authorName,
+      'language': language,
+    });
+    return (id: 'sub-${submits.length}', status: 'pending', existing: false);
+  }
 }
 
-Widget _searchScreen(
-  _SearchRepository repository, {
-  required ValueChanged<YoutubeSearchVideo> onPick,
-  required VoidCallback onPaste,
-}) => ProviderScope(
-  overrides: [gamebaseRepositoryProvider.overrideWithValue(repository)],
+Widget _sheet(_SearchRepository repository) => ProviderScope(
+  overrides: [
+    gamebaseRepositoryProvider.overrideWithValue(repository),
+    gameVideoSourcesProvider((
+      gameId: 'g1',
+      pgn: null,
+    )).overrideWith((ref) async => []),
+  ],
   child: MaterialApp(
     home: Scaffold(
-      body: SingleChildScrollView(
-        child: GameVideoSearch(
-          pgn: _gamePgn,
-          selectedId: null,
-          attachedIds: {_attached.id},
-          onPick: onPick,
-          onPaste: onPaste,
-        ),
+      body: Builder(
+        builder: (context) {
+          ResponsiveHelper.init(context);
+          return const GameVideoSubmissionSheet(
+            gameId: 'g1',
+            pgn: _gamePgn,
+            videoSourcesPgn: null,
+          );
+        },
       ),
     ),
   ),
 );
+
+Finder _toggle(String label) => find.bySemanticsLabel(label);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -105,50 +129,92 @@ void main() {
 [Round "4"]''');
   });
 
-  testWidgets('an edited query wins over suggestions and hides attachments', (
+  testWidgets('opens on the game search; the keyboard search key asks again', (
     tester,
   ) async {
-    final suggested = Completer<YoutubeSearchAnswer>();
-    final edited = Completer<YoutubeSearchAnswer>();
     final searches = <String?>[];
-    YoutubeSearchVideo? picked;
-    final repository = _SearchRepository((query) {
+    final repository = _SearchRepository((query) async {
       searches.add(query);
-      return query == null ? suggested.future : edited.future;
+      return query == null
+          ? (query: 'Gukesh vs Sindarov World Championship', items: [_result])
+          : (query: query, items: [_alternate]);
     });
-    await tester.pumpWidget(
-      _searchScreen(
-        repository,
-        onPick: (video) => picked = video,
-        onPaste: () {},
-      ),
-    );
+    await tester.pumpWidget(_sheet(repository));
+    await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'Gukesh Sindarov recap');
+    expect(find.text('Add Analysis'), findsOneWidget);
+    expect(find.text('Gukesh vs Sindarov World Championship'), findsOneWidget);
+    expect(find.text(_result.title), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Sindarov recap');
     await tester.pump();
-    await tester.tap(find.byTooltip('Search YouTube'));
-    edited.complete((
-      query: 'Gukesh Sindarov recap',
-      items: [_attached, _result],
-    ));
+    // Typing alone spends no quota.
+    expect(searches, [null]);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    suggested.complete((
-      query: 'World Championship',
-      items: <YoutubeSearchVideo>[],
-    ));
-    await tester.pumpAndSettle();
-
-    expect(searches, [null, 'Gukesh Sindarov recap']);
-    expect(find.text('Gukesh Sindarov recap'), findsOneWidget);
-    expect(find.text(_attached.title), findsNothing);
-    await tester.tap(find.text(_result.title));
-    expect(picked, _result);
+    expect(searches, [null, 'Sindarov recap']);
+    expect(find.text(_alternate.title), findsOneWidget);
+    expect(find.text(_result.title), findsNothing);
   });
 
-  testWidgets('a search failure leaves the link action available', (
+  testWidgets('one tap sends a result, credited to its channel', (
     tester,
   ) async {
-    var pasteTapped = false;
+    final repository = _SearchRepository(
+      (_) async => (query: 'World Championship', items: [_attached, _result]),
+    );
+    await tester.pumpWidget(_sheet(repository));
+    await tester.pumpAndSettle();
+
+    // Already sent by the reader: shown as added, not sent again.
+    expect(_toggle('${_attached.title} is added'), findsOneWidget);
+    await tester.tap(find.text(_attached.title));
+    await tester.pumpAndSettle();
+    expect(repository.submits, isEmpty);
+
+    await tester.tap(_toggle('Add ${_result.title}'));
+    await tester.pumpAndSettle();
+    expect(repository.submits, [
+      {
+        'gameId': 'g1',
+        'url': _result.url,
+        'authorName': _result.channelTitle,
+        'language': 'en',
+      },
+    ]);
+    expect(_toggle('${_result.title} is added'), findsOneWidget);
+  });
+
+  testWidgets('a pasted link is a row of its own, sent without a search', (
+    tester,
+  ) async {
+    final searches = <String?>[];
+    final repository = _SearchRepository((query) async {
+      searches.add(query);
+      return (query: 'World Championship', items: [_result]);
+    });
+    await tester.pumpWidget(_sheet(repository));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField),
+      'https://www.youtube.com/watch?v=defghijklmn',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Add this link'), findsOneWidget);
+    expect(find.text(_result.title), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(searches, [null]);
+
+    await tester.tap(find.text('Add this link'));
+    await tester.pumpAndSettle();
+    expect(repository.submits.single['url'], contains('defghijklmn'));
+  });
+
+  testWidgets('a search failure says so and points to pasting a link', (
+    tester,
+  ) async {
     final repository = _SearchRepository((query) async {
       throw const CollectionsRequestException(
         'Search unavailable',
@@ -156,77 +222,15 @@ void main() {
         statusCode: 503,
       );
     });
-    await tester.pumpWidget(
-      _searchScreen(
-        repository,
-        onPick: (_) {},
-        onPaste: () => pasteTapped = true,
-      ),
-    );
+    await tester.pumpWidget(_sheet(repository));
     await tester.pumpAndSettle();
 
     expect(
-      find.text('YouTube search is unavailable right now.'),
+      find.text(
+        "YouTube search isn't available right now. Paste a video's link instead.",
+      ),
       findsOneWidget,
     );
-    await tester.tap(find.text('Use a link'));
-    expect(pasteTapped, isTrue);
-  });
-
-  testWidgets('picking fills video details and a new link clears auto credit', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(320, 580));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final repository = _SearchRepository(
-      (_) async => (query: 'World Championship', items: [_result, _alternate]),
-    );
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          gamebaseRepositoryProvider.overrideWithValue(repository),
-          gameVideoSourcesProvider((
-            gameId: 'g1',
-            pgn: null,
-          )).overrideWith((ref) async => []),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) {
-                ResponsiveHelper.init(context);
-                return const GameVideoSubmissionSheet(
-                  gameId: 'g1',
-                  pgn: _gamePgn,
-                  videoSourcesPgn: null,
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text(_result.title));
-    await tester.pumpAndSettle();
-    expect(find.text(_result.url), findsOneWidget);
-    expect(find.text(_result.language!), findsOneWidget);
-    expect(find.text(_result.channelTitle), findsNWidgets(2));
-
-    final url = find.widgetWithText(TextFormField, 'YouTube video URL');
-    await tester.enterText(url, _alternate.url);
-    await tester.pumpAndSettle();
-    expect(find.text(_result.channelTitle), findsOneWidget);
-    expect(find.text(_result.language!), findsNothing);
-
-    for (final video in [_result, _alternate]) {
-      final row = find.text(video.title);
-      await tester.ensureVisible(row);
-      await tester.tap(row);
-      await tester.pumpAndSettle();
-      expect(find.text(video.url), findsOneWidget);
-    }
     expect(tester.takeException(), isNull);
   });
 }
