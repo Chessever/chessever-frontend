@@ -630,9 +630,10 @@ class _BroadcastStack extends StatelessWidget {
 }
 
 class EventVideoFlagSlot extends StatelessWidget {
-  const EventVideoFlagSlot({super.key, this.active = true});
+  const EventVideoFlagSlot({super.key, this.active = true, this.leading});
 
   final bool active;
+  final Widget? leading;
   // Allow room for large system text in the stream picker.
   static double heightFor(BuildContext context) =>
       math.max(56, 32 + MediaQuery.textScalerOf(context).scale(10) * 1.5);
@@ -643,9 +644,15 @@ class EventVideoFlagSlot extends StatelessWidget {
     if (session?.showVideo != true || !session!.flagsVisible) {
       return const SizedBox.shrink();
     }
-    return active
-        ? const EventVideoFlags()
-        : SizedBox(height: heightFor(context));
+    if (!active) return SizedBox(height: heightFor(context));
+    final leading = this.leading;
+    if (leading == null) return const EventVideoFlags();
+    return Row(
+      children: [
+        leading,
+        const Expanded(child: EventVideoFlags()),
+      ],
+    );
   }
 }
 
@@ -821,21 +828,24 @@ class EventVideoGameLayout extends StatelessWidget {
     this.sideBySide = false,
     this.active = true,
     this.maxWidth,
+    this.videoFlagsLeading,
   });
   final Widget board, engine, analysis;
   final bool sideBySide, active;
   final double? maxWidth;
+  final Widget? videoFlagsLeading;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       // Each section stays mounted, preserving playback and notation scroll
       // position. The viewport paints only sections intersecting the screen.
       final lower = <Widget>[
-        // Constant slivers also keep a board/engine update from rebuilding
-        // the platform view and stream picker.
-        if (active) ...const [
-          SliverToBoxAdapter(child: EventVideoFlagSlot()),
+        // Keep the player widget stable across board and engine updates.
+        if (active) ...[
           SliverToBoxAdapter(
+            child: EventVideoFlagSlot(leading: videoFlagsLeading),
+          ),
+          const SliverToBoxAdapter(
             child: RepaintBoundary(child: EventVideoSurface()),
           ),
         ] else ...const [

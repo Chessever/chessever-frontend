@@ -3962,14 +3962,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     // This prevents rebuilds when other games in the tournament get updated
     final isTablet = ResponsiveHelper.isTablet;
 
-    final videoLookup = (
-      gameId: currentGame.gameId,
-      pgn:
-          currentGame.gameStatus.isFinished ||
-              currentGame.source != GameSource.supabase
-          ? currentGame.pgn
-          : null,
-    );
+    final videoLookup = _gameVideoLookup(currentGame);
     final analysisSources = ref.watch(gameVideoSourcesProvider(videoLookup));
     // The open event's categories share its stream. A list that spans several
     // of them (the Combined category) must page between their games the way a
@@ -5443,10 +5436,19 @@ bool _isSnapshotAtFinishedSharePosition({
   }
 }
 
+/// The live broadcast has no PGN for analysis discovery or member attachment.
+GameVideoLookup _gameVideoLookup(GamesTourModel game) => (
+  gameId: game.gameId,
+  pgn: game.gameStatus.isFinished || game.source != GameSource.supabase
+      ? game.pgn
+      : null,
+);
+
 class _AppBarState extends ConsumerState<_AppBar> {
   BoardGameMenuController? _menuHost;
   bool _boardMenuOpen = false;
   bool _overflowMenuOpen = false;
+  bool _openingAnalysisVideo = false;
 
   @override
   void didChangeDependencies() {
@@ -5455,7 +5457,11 @@ class _AppBarState extends ConsumerState<_AppBar> {
     if (identical(host, _menuHost)) return;
     _menuHost?.detach(this);
     _menuHost = host;
-    host?.attach(this, _openBoardMenu);
+    host?.attach(
+      this,
+      _openBoardMenu,
+      attachAnalysisVideo: _openAttachAnalysisVideo,
+    );
   }
 
   @override
@@ -5488,15 +5494,48 @@ class _AppBarState extends ConsumerState<_AppBar> {
     );
   }
 
-  /// A live broadcast is in nobody's collection yet; only staff attach there.
-  ({String gameId, String? pgn}) get _videoRightKey => (
-    gameId: widget.game.gameId,
-    pgn:
-        widget.game.gameStatus.isFinished ||
-            widget.game.source != GameSource.supabase
-        ? widget.game.pgn
-        : null,
-  );
+  GameVideoLookup get _videoRightKey => _gameVideoLookup(widget.game);
+
+  Future<void> _openAttachAnalysisVideo() async {
+    if (!mounted ||
+        _openingAnalysisVideo ||
+        !widget.isActivePage ||
+        widget.isLoading) {
+      return;
+    }
+    final lookup = _videoRightKey;
+    if (ref.read(gameVideoAttachRightProvider(lookup)).valueOrNull != true) {
+      return;
+    }
+    bool sameActiveGame() =>
+        mounted && widget.isActivePage && widget.game.gameId == lookup.gameId;
+
+    _openingAnalysisVideo = true;
+    try {
+      final user = ref.read(currentUserProvider);
+      if (user == null || user.isAnonymous) {
+        final signedIn = await showAuthUpgradeSheet(
+          context: context,
+          title: 'Sign in to add a video',
+          completeSignInInSheet: true,
+        );
+        if (!signedIn || !sameActiveGame()) return;
+      }
+      final videoGame = await _resolveAppBarShareData();
+      if (!mounted || !sameActiveGame()) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => GameVideoSubmissionScreen(
+            gameId: lookup.gameId,
+            pgn: videoGame.pgn,
+            videoSourcesPgn: lookup.pgn,
+          ),
+        ),
+      );
+    } finally {
+      _openingAnalysisVideo = false;
+    }
+  }
 
   Future<void> _selectMenuAction(String value) async {
     if (!mounted || !widget.isActivePage || widget.isLoading) return;
@@ -5517,19 +5556,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
       case 'copy_pgn':
         if (widget.allowGameCopy) copyPgnBtnClicked();
       case 'attach_video':
-        if (!await requireFullAuthGuard(context) || !mounted) return;
-        final videoLookup = _videoRightKey;
-        final videoGame = await _resolveAppBarShareData();
-        if (!mounted) return;
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => GameVideoSubmissionScreen(
-              gameId: videoLookup.gameId,
-              pgn: videoGame.pgn,
-              videoSourcesPgn: videoLookup.pgn,
-            ),
-          ),
-        );
+        await _openAttachAnalysisVideo();
       case 'watch':
         await _watchInFeed();
       case 'board_settings':
@@ -8133,6 +8160,31 @@ class _GameBody extends StatelessWidget {
   }
 }
 
+class _AddAnalysisVideoButton extends ConsumerWidget {
+  const _AddAnalysisVideoButton({required this.lookup});
+
+  final GameVideoLookup lookup;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final menu = BoardGameMenuHost.maybeOf(context);
+    final canAttach = ref.watch(
+      gameVideoAttachRightProvider(lookup).select(
+        (rights) => rights.valueOrNull == true,
+      ),
+    );
+    if (menu == null || !canAttach) return const SizedBox.shrink();
+    return SizedBox.square(
+      dimension: 48,
+      child: IconButton(
+        tooltip: 'Add analysis video',
+        onPressed: menu.attachAnalysisVideo,
+        icon: const Icon(Icons.add_rounded),
+      ),
+    );
+  }
+}
+
 /// Springs the board body in when watch mode turns on or off, so the swap
 /// between the stream layout and the analysis layout never snaps.
 ///
@@ -8742,6 +8794,9 @@ class _AnalysisGameBody extends ConsumerWidget {
             canShow: () => BoardFeatureTeachingHost.allowsContextual(context),
             child: EventVideoGameLayout(
               active: video.isActive(game.gameId),
+              videoFlagsLeading: isVisiblePage
+                  ? _AddAnalysisVideoButton(lookup: _gameVideoLookup(game))
+                  : null,
               sideBySide: isTabletLandscape,
               maxWidth: ResponsiveHelper.isTablet && !isTabletLandscape
                   ? math.min(MediaQuery.sizeOf(context).width * .85, 720.0)
