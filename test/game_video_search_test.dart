@@ -5,9 +5,10 @@ import 'package:chessever2/repository/gamebase/collections/collections_models.da
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/youtube_video_search.dart';
 import 'package:chessever2/screens/chessboard/video/game_video_search.dart';
-import 'package:chessever2/screens/chessboard/video/game_video_submission_screen.dart';
+import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -189,11 +190,18 @@ void main() {
             pgn: null,
           )).overrideWith((ref) async => []),
         ],
-        child: const MaterialApp(
-          home: GameVideoSubmissionScreen(
-            gameId: 'g1',
-            pgn: _gamePgn,
-            videoSourcesPgn: null,
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const GameVideoSubmissionSheet(
+                  gameId: 'g1',
+                  pgn: _gamePgn,
+                  videoSourcesPgn: null,
+                );
+              },
+            ),
           ),
         ),
       ),

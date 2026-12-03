@@ -1,5 +1,5 @@
 import 'package:chessever2/services/toby/toby_board_request.dart';
-import 'package:chessever2/screens/chessboard/video/game_video_submission_screen.dart';
+import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
 import 'package:chessever2/providers/game_video_sources_provider.dart';
 import 'video/game_analysis_sources.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_game_menu_host.dart';
@@ -5556,14 +5556,12 @@ class _AppBarState extends ConsumerState<_AppBar> {
       }
       final videoGame = await _resolveAppBarShareData();
       if (!mounted || !sameActiveGame()) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => GameVideoSubmissionScreen(
-            gameId: lookup.gameId,
-            pgn: videoGame.pgn,
-            videoSourcesPgn: lookup.pgn,
-          ),
-        ),
+      // A sheet over the board: the reader stays on the game.
+      await showGameVideoSubmissionSheet(
+        context,
+        gameId: lookup.gameId,
+        pgn: videoGame.pgn,
+        videoSourcesPgn: lookup.pgn,
       );
     } finally {
       _openingAnalysisVideo = false;
@@ -8209,12 +8207,21 @@ class _AddAnalysisVideoButton extends ConsumerWidget {
       ),
     );
     if (menu == null || !canAttach) return const SizedBox.shrink();
-    return SizedBox.square(
-      dimension: 48,
-      child: IconButton(
-        tooltip: 'Add analysis video',
-        onPressed: menu.attachAnalysisVideo,
-        icon: const Icon(Icons.add_rounded),
+    // A tap and a long press both open the sheet. No tooltip: it would take
+    // the long press.
+    return Semantics(
+      button: true,
+      label: 'Add analysis video',
+      onLongPress: menu.attachAnalysisVideo,
+      child: GestureDetector(
+        onLongPress: menu.attachAnalysisVideo,
+        child: SizedBox.square(
+          dimension: 48,
+          child: IconButton(
+            onPressed: menu.attachAnalysisVideo,
+            icon: const Icon(Icons.video_call_outlined),
+          ),
+        ),
       ),
     );
   }
