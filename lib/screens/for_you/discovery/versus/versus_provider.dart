@@ -25,12 +25,15 @@ final versusSideProvider = StateProvider.autoDispose
           : null;
     });
 
+enum MissingCountrySource { archive, broadcasts }
+
 /// The score covers the full matchup, including country archive pages still to load.
 class VersusResult {
   VersusResult.broadcast(
     VersusPair pair,
     List<GamesTourModel> broadcasts, {
     this.relayAliases = const {},
+    this.missingCountrySource,
   }) : games = List.unmodifiable(broadcasts),
        score = VersusScore.of(pair, broadcasts),
        _archive = null,
@@ -38,7 +41,8 @@ class VersusResult {
        hasMore = false;
 
   VersusResult.archive(List<VersusArchiveGame> archive)
-    : relayAliases = const {},
+    : missingCountrySource = null,
+      relayAliases = const {},
       games = List.unmodifiable(archive.map((game) => game.card)),
       score = versusScoreOfArchive(archive),
       _archive = archive,
@@ -50,9 +54,11 @@ class VersusResult {
     required this.filteredScore,
     required this.games,
     required this.hasMore,
+    this.missingCountrySource,
   }) : _archive = null,
        relayAliases = const {};
 
+  final MissingCountrySource? missingCountrySource;
   final VersusScore? filteredScore;
   final Map<String, String> relayAliases;
   final bool hasMore;
@@ -185,6 +191,7 @@ class VersusResultNotifier
   Map<String, dynamic> _request = {};
   int _generation = 0;
   bool _paging = false;
+  MissingCountrySource? _missingCountrySource;
 
   @override
   Future<VersusResult> build(VersusPair pair) async {
@@ -197,9 +204,12 @@ class VersusResultNotifier
       final query = ref.watch(versusQueryProvider);
       final filter = ref.watch(versusFilterProvider);
       final repo = ref.read(gamebaseRepositoryProvider);
-      final broadcasts = await ref.watch(
+      final relayFuture = ref.watch(
         versusCountryBroadcastProvider(pair).future,
       );
+      final relay = await AsyncValue.guard(() => relayFuture);
+      final broadcasts =
+          relay.valueOrNull ?? VersusResult.broadcast(pair, const []);
       if (generation != _generation) return broadcasts;
       final request = <String, dynamic>{
         'sideA': pair.a.id,
@@ -227,7 +237,18 @@ class VersusResultNotifier
         if (filter.maxYear != DateTime.now().year) 'maxYear': filter.maxYear,
         if (!filter.eco.isAll) 'eco': filter.eco.exactEcoCodes,
       };
-      final page = await repo.getFederationGames(request);
+      final response = await AsyncValue.guard(
+        () => repo.getFederationGames(request),
+      );
+      if (response.hasError && !relay.hasError) {
+        // Includes older servers that only understand the original search resources.
+        return VersusResult.broadcast(
+          pair,
+          broadcasts.games,
+          missingCountrySource: MissingCountrySource.archive,
+        );
+      }
+      final page = response.requireValue;
       if (generation != _generation) return broadcasts;
       final covered = (page['coveredBroadcastIds'] as List)
           .cast<String>()
@@ -255,6 +276,9 @@ class VersusResultNotifier
         pair.a.id,
         page['tally'] as List,
       );
+      _missingCountrySource = relay.hasError
+          ? MissingCountrySource.broadcasts
+          : null;
       _cursor = null;
       _request = Map.of(request)..remove('broadcastIds');
       _archiveCards.clear();
@@ -339,6 +363,7 @@ class VersusResultNotifier
       filteredScore: filtered,
       games: List.unmodifiable(cards),
       hasMore: next != null,
+      missingCountrySource: _missingCountrySource,
     );
   }
 

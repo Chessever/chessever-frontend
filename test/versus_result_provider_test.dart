@@ -136,6 +136,7 @@ Future<VersusResult> _match({
 }
 
 class _CountryBroadcasts extends Fake implements GameRepository {
+  bool fail = false;
   final offsets = <int>[];
 
   @override
@@ -145,6 +146,7 @@ class _CountryBroadcasts extends Fake implements GameRepository {
     required int limit,
     required int offset,
   }) async {
+    if (fail) throw StateError('broadcast unavailable');
     expect(federations, ['USA', 'RUS']);
     offsets.add(offset);
     return (
@@ -270,6 +272,17 @@ void main() {
       archive.eligibleSince = '1992-02-15';
       container.invalidate(provider);
       expect((await container.read(provider.future)).score.total.games, 14000);
+      archive.fail = true;
+      container.invalidate(provider);
+      final legacy = await container.read(provider.future);
+      expect(legacy.missingCountrySource, MissingCountrySource.archive);
+      expect(legacy.score.total.games, 1);
+      archive.fail = false;
+      broadcasts.fail = true;
+      container.invalidate(versusCountryBroadcastProvider(pair));
+      final archiveOnly = await container.read(provider.future);
+      expect(archiveOnly.missingCountrySource, MissingCountrySource.broadcasts);
+      expect(archiveOnly.score.total.games, 14000);
       archive.fail = true;
       container.invalidate(provider);
       await expectLater(container.read(provider.future), throwsStateError);

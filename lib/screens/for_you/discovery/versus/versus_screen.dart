@@ -216,6 +216,20 @@ class _VersusPageState extends ConsumerState<_VersusPage>
         ),
       );
     } else {
+      final missing = loaded?.missingCountrySource;
+      if (missing != null) {
+        slivers.add(
+          SliverToBoxAdapter(
+            child: DiscoveryNotice(
+              text: missing == MissingCountrySource.archive
+                  ? 'Showing broadcast games. The archive is unavailable.'
+                  : 'Showing archive games. Broadcasts are unavailable.',
+              actionLabel: 'Retry',
+              onAction: () => _refreshPair(pair),
+            ),
+          ),
+        );
+      }
       switch (result!) {
         case AsyncData(:final value)
             when shown!.games.isEmpty &&
@@ -231,6 +245,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
             ),
           );
         case AsyncData(:final value):
+          if (value.games.isEmpty && missing != null) break;
           if (value.games.isEmpty) {
             slivers.add(
               SliverToBoxAdapter(
