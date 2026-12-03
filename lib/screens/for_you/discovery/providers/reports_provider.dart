@@ -107,17 +107,11 @@ final reportsGamesProvider = Provider.autoDispose<List<GamesTourModel>>((ref) {
   return List.unmodifiable(games);
 }, dependencies: [reportsPaginationProvider]);
 
-/// Missed Chance opens each game where the winning move was still there: the
-/// position before the miss, as a board move index (-1 is the start).
-Map<String, int> missedChanceBoardMoves(Map<String, int> storyPlies) => {
+/// Opens the board one half-move before a report's featured ply. Report
+/// plies are one-based, and the board uses -1 for the starting position.
+Map<String, int> reportBoardMovesBeforeMoment(Map<String, int> storyPlies) => {
   for (final MapEntry(:key, :value) in storyPlies.entries)
     key: math.max(-1, value - 2),
-};
-
-/// Brilliant opens each game on its first Brilliant move, badge in view.
-Map<String, int> brilliantBoardMoves(Map<String, int> storyPlies) => {
-  for (final MapEntry(:key, :value) in storyPlies.entries)
-    key: math.max(-1, value - 1),
 };
 
 int? _reportUtcDay(DateTime? date) {

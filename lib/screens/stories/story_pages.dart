@@ -1854,7 +1854,6 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
             lastMove: landed ? move : segment.moveBefore,
             boardSize: side,
             orientation: orientation,
-            showCoordinates: false,
             gameStatus: landed && segment.finalPly ? game.gameStatus : null,
             // The board is the story's subject, set flat on its page.
             grounded: false,
@@ -1917,7 +1916,7 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
             controller: board,
             orientation: orientation,
             settings: ChessboardSettings(
-              enableCoordinates: false,
+              enableCoordinates: settings.showCoordinates,
               animationDuration: reduceMotion
                   ? Duration.zero
                   : const Duration(milliseconds: 220),

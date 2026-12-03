@@ -36,7 +36,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessground/chessground.dart'
-    show Arrow, Chessboard, ChessboardController, PlayerSide;
+    show Arrow, Chessboard, ChessboardController, PlayerSide, StaticChessboard;
 import 'package:dartchess/dartchess.dart'
     show NormalMove, Position, Rule, Setup, Side, Square;
 import 'package:flutter/material.dart';
@@ -1785,6 +1785,13 @@ void main() {
         find.byKey(const ValueKey('story_board')),
       );
       expect(board.fen, segment.fenAfter);
+      final staticBoard = tester.widget<StaticChessboard>(
+        find.descendant(
+          of: find.byKey(const ValueKey('story_board')),
+          matching: find.byType(StaticChessboard),
+        ),
+      );
+      expect(staticBoard.settings.enableCoordinates, isTrue);
       expect(find.byKey(const ValueKey('story_result_white')), findsOneWidget);
       expect(_labelText(tester), 'Checkmate');
       await tester.pump(run * 0.9 - const Duration(milliseconds: 300));
@@ -2118,6 +2125,11 @@ void main() {
     ) async {
       final harness = await pumpMissed(tester);
       expect(find.text('Black missed a win here'), findsOneWidget);
+      final puzzleBoard = tester.widget<Chessboard>(
+        find.byKey(const ValueKey('story_puzzle_board')),
+      );
+      expect(puzzleBoard.orientation, Side.black);
+      expect(puzzleBoard.settings.enableCoordinates, isTrue);
       expect(_bar(tester).evaluation, -3.3);
       await _playBlack(tester, 'g5', 'g2');
       await tester.pump(const Duration(milliseconds: 300));
