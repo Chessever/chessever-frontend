@@ -156,6 +156,7 @@ class _CountryBroadcasts extends Fake implements GameRepository {
           Games(
             id: 'relay-id',
             dateStart: played,
+            gameDay: DateTime(2025, 6, 10),
             roundId: 'round',
             roundSlug: 'round',
             tourId: 'tour',
@@ -315,6 +316,9 @@ void main() {
       final legacy = await container.read(provider.future);
       expect(legacy.missingCountrySource, MissingCountrySource.archive);
       expect(legacy.score.total.games, 0);
+      broadcasts.played = null;
+      container.invalidate(versusCountryBroadcastProvider(pair));
+      expect((await container.read(provider.future)).score.total.games, 0);
       broadcasts.played = DateTime(2024, 7, 11);
       container.invalidate(versusCountryBroadcastProvider(pair));
       expect((await container.read(provider.future)).score.total.games, 1);

@@ -158,7 +158,8 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
       try {
         final game = GamesTourModel.fromGameIndex(row);
         if (!players) {
-          final played = game.dateStart ?? game.gameDay;
+          // game_day can be the relay's last update, decades after a replay.
+          final played = game.dateStart;
           if (played == null || played.year <= historicThrough) continue;
         }
         if (pair.a.holds(game.whitePlayer) && pair.b.holds(game.blackPlayer) ||
