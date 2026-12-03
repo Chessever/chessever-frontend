@@ -16,6 +16,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'support/chessboard_surfaces_harness.dart';
 
 void main() {
+  setUp(() => addAnalysisVideoEnabled = true);
+  tearDown(() => addAnalysisVideoEnabled = false);
+
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({

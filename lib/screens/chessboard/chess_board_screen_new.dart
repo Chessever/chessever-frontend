@@ -8834,10 +8834,12 @@ class _AnalysisGameBody extends ConsumerWidget {
             canShow: () => BoardFeatureTeachingHost.allowsContextual(context),
             child: EventVideoGameLayout(
               active: video.isActive(game.gameId),
-              videoFlagsLeading: _AddAnalysisVideoButton(
-                lookup: _gameVideoLookup(game),
-                live: isVisiblePage,
-              ),
+              videoFlagsLeading: addAnalysisVideoEnabled
+                  ? _AddAnalysisVideoButton(
+                      lookup: _gameVideoLookup(game),
+                      live: isVisiblePage,
+                    )
+                  : null,
               sideBySide: isTabletLandscape,
               maxWidth: ResponsiveHelper.isTablet && !isTabletLandscape
                   ? math.min(MediaQuery.sizeOf(context).width * .85, 720.0)

@@ -32,6 +32,9 @@ Map<String, Object?> analysis(
 };
 
 void main() {
+  setUp(() => addAnalysisVideoEnabled = true);
+  tearDown(() => addAnalysisVideoEnabled = false);
+
   test('only an analysis video can be pending', () {
     final streams = EventVideoStream.readList([
       analysis('analysis-mine', 'Me', pending: true),
@@ -44,36 +47,32 @@ void main() {
         'pending': true,
       },
     ]);
-    expect({for (final s in streams) s.id: s.pending}, {
-      'analysis-mine': true,
-      'analysis-theirs': false,
-      'round-stream': false,
-    });
+    expect(
+      {for (final s in streams) s.id: s.pending},
+      {'analysis-mine': true, 'analysis-theirs': false, 'round-stream': false},
+    );
   });
 
-  test("the reader's own video in review leads, ahead of bigger channels",
-      () async {
-    final session = EventVideoSession(
-      repository: FakeVideoRepository(fixtureVideos()),
-    );
-    addTearDown(session.dispose);
-    session.openGame(gameId: 'g1', tourId: 'tour', roundId: 'round');
-    await Future<void>.delayed(Duration.zero);
-    session.setCompleted(true);
-    session.setAnalysisStreams(
-      EventVideoStream.readList([
-        analysis('analysis-big', 'Big Channel', audience: 3000000),
-        analysis(
-          'analysis-mine',
-          'Me',
-          pending: true,
-          video: 'bcdefghijkl',
-        ),
-      ]),
-    );
-    final analyses = session.streams.where((s) => s.isAnalysis).toList();
-    expect(analyses.map((s) => s.id), ['analysis-mine', 'analysis-big']);
-  });
+  test(
+    "the reader's own video in review leads, ahead of bigger channels",
+    () async {
+      final session = EventVideoSession(
+        repository: FakeVideoRepository(fixtureVideos()),
+      );
+      addTearDown(session.dispose);
+      session.openGame(gameId: 'g1', tourId: 'tour', roundId: 'round');
+      await Future<void>.delayed(Duration.zero);
+      session.setCompleted(true);
+      session.setAnalysisStreams(
+        EventVideoStream.readList([
+          analysis('analysis-big', 'Big Channel', audience: 3000000),
+          analysis('analysis-mine', 'Me', pending: true, video: 'bcdefghijkl'),
+        ]),
+      );
+      final analyses = session.streams.where((s) => s.isAnalysis).toList();
+      expect(analyses.map((s) => s.id), ['analysis-mine', 'analysis-big']);
+    },
+  );
 
   group('Attach analysis video', () {
     const finished = (gameId: 'g1', pgn: '1. e4 e5 1-0');
@@ -112,6 +111,12 @@ void main() {
     test('is offered to every member on a finished game', () async {
       expect(await offered(finished, user: member, rights: canSubmit), isTrue);
       expect(await offered(live, user: member, rights: canSubmit), isFalse);
+    });
+
+    test('is offered to nobody while the feature is off', () async {
+      addAnalysisVideoEnabled = false;
+      expect(await offered(finished), isFalse);
+      expect(await offered(finished, user: member, rights: canSubmit), isFalse);
     });
 
     test('an older Gamebase without canSubmit keeps the old rule', () async {

@@ -32,6 +32,12 @@ final gameVideoViewerRightsProvider = FutureProvider<GameVideoRights>((
   return ref.read(gamebaseRepositoryProvider).getGameVideoRights();
 });
 
+/// Readers adding analysis videos ("Add Analysis" under the board, the
+/// board menu's "Attach analysis video") is off for now (2026-12-04): with
+/// no YouTube search the flow is not ready. Videos ChessEver attaches
+/// (Hermes, staff) still show as before. Tests turn it on.
+bool addAnalysisVideoEnabled = false;
+
 /// Whether to offer "Attach analysis video" for this game. A game is offered
 /// once it has a finished PGN (live broadcasts pass none: their streams come
 /// first). Every reader is offered it: signed-out readers sign in from the
@@ -40,6 +46,7 @@ final gameVideoViewerRightsProvider = FutureProvider<GameVideoRights>((
 /// submit, the old rule applies.
 final gameVideoAttachRightProvider = FutureProvider.autoDispose
     .family<bool, ({String gameId, String? pgn})>((ref, key) async {
+      if (!addAnalysisVideoEnabled) return false;
       final hasGame = key.pgn != null && key.pgn!.isNotEmpty;
       final user = ref.watch(currentUserProvider);
       if (user == null || user.isAnonymous) return hasGame;
