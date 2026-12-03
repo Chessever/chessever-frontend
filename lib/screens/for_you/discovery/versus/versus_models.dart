@@ -11,6 +11,8 @@ enum VersusKind { players, countries }
 /// One side of a Versus matchup: a FIDE-rated player (by FIDE id) or a
 /// federation (by its FIDE code, `NOR`).
 class VersusSide {
+  static const historicalFederations = {'URS': 'Soviet Union (USSR)'};
+
   const VersusSide.player({
     required int fideId,
     required this.name,
@@ -23,7 +25,9 @@ class VersusSide {
   VersusSide.country(String fideCode)
     : kind = VersusKind.countries,
       id = fideCode.trim().toUpperCase(),
-      name = CountryUtils.getCountryName(fideCode.trim().toUpperCase()),
+      name =
+          historicalFederations[fideCode.trim().toUpperCase()] ??
+          CountryUtils.getCountryName(fideCode.trim().toUpperCase()),
       title = null,
       rating = null,
       federation = fideCode.trim().toUpperCase();

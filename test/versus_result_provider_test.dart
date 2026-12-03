@@ -136,6 +136,7 @@ Future<VersusResult> _match({
 }
 
 class _CountryBroadcasts extends Fake implements GameRepository {
+  DateTime? played = DateTime(2024, 7, 11);
   bool fail = false;
   final offsets = <int>[];
 
@@ -154,7 +155,7 @@ class _CountryBroadcasts extends Fake implements GameRepository {
         if (offset == 3000)
           Games(
             id: 'relay-id',
-            dateStart: DateTime(1972, 7, 11),
+            dateStart: played,
             roundId: 'round',
             roundSlug: 'round',
             tourId: 'tour',
@@ -217,6 +218,42 @@ class _CountryArchive extends Fake implements GamebaseRepository {
 
 void main() {
   test(
+    'country archives must advertise verified federation evidence',
+    () async {
+      final dio = Dio();
+      var verified = false;
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'status': 'success',
+                  'data': [],
+                  'overall': [],
+                  'tally': [],
+                  'coveredBroadcastIds': [],
+                  if (verified) 'evidencePolicy': 'corroborated-v1',
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final repo = GamebaseRepository(
+        dio,
+        baseUrl: 'https://example.invalid',
+        apiKey: 'fixture',
+      );
+      final query = {'sideA': 'USA', 'sideB': 'RUS'};
+      await expectLater(repo.getFederationGames(query), throwsFormatException);
+      verified = true;
+      expect((await repo.getFederationGames(query))['data'], isEmpty);
+    },
+  );
+
+  test(
     'countries score the full archive and page through older games',
     () async {
       final broadcasts = _CountryBroadcasts();
@@ -240,7 +277,7 @@ void main() {
       expect(first.score.total.games, 14001);
       expect(first.score.aAsWhite.bWins, 12000);
       expect(first.score.aAsBlack.draws, 2000);
-      expect(first.games.first.gameId, _a);
+      expect(first.games.first.gameId, 'relay-id');
       expect(first.hasMore, isTrue);
       archive.fail = true;
       await expectLater(
@@ -270,13 +307,17 @@ void main() {
       expect(overlapping.score.total.games, 14000);
       archive.covered = [];
       archive.eligibleSince = '1992-02-15';
-      container.invalidate(provider);
+      broadcasts.played = DateTime(1972, 7, 11);
+      container.invalidate(versusCountryBroadcastProvider(pair));
       expect((await container.read(provider.future)).score.total.games, 14000);
       archive.fail = true;
       container.invalidate(provider);
       final legacy = await container.read(provider.future);
       expect(legacy.missingCountrySource, MissingCountrySource.archive);
-      expect(legacy.score.total.games, 1);
+      expect(legacy.score.total.games, 0);
+      broadcasts.played = DateTime(2024, 7, 11);
+      container.invalidate(versusCountryBroadcastProvider(pair));
+      expect((await container.read(provider.future)).score.total.games, 1);
       archive.fail = false;
       broadcasts.fail = true;
       container.invalidate(versusCountryBroadcastProvider(pair));

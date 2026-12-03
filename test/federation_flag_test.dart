@@ -69,6 +69,13 @@ void main() {
     expect(find.byType(fcf.FlutterCountryFlags), findsNothing);
   });
 
+  testWidgets('historical Soviet federation has its own flag', (tester) async {
+    await pumpFlag(tester, 'URS');
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Soviet Union'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('renders no placeholder for missing or sentinel federation', (
     tester,
   ) async {

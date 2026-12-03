@@ -4,6 +4,7 @@ import 'package:country_flags/country_flags.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_country_flags/flutter_country_flags.dart' as fcf;
 // country_flags bundles its vector artwork as ScalableImage assets.
 // ignore: depend_on_referenced_packages
@@ -145,6 +146,20 @@ class FederationFlag extends StatelessWidget {
     // logo so the slot isn't blank when no backfill resolved a real country.
     if (normalized == 'FID' || normalized == 'FIDE') {
       return _fideLogoFlag();
+    }
+
+    if (normalized == 'URS') {
+      // Public-domain state flag, Wikimedia Commons: Flag of the Soviet Union.svg.
+      return ClipRRect(
+        borderRadius: borderRadius ?? BorderRadius.circular(3),
+        child: SvgPicture.asset(
+          'assets/svgs/federation_urs.svg',
+          width: width,
+          height: height,
+          fit: _contained ? BoxFit.contain : BoxFit.cover,
+          semanticsLabel: 'Soviet Union',
+        ),
+      );
     }
 
     // Handle UK subdivisions (England, Scotland, Wales) with their own flags.

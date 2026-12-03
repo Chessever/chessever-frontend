@@ -142,6 +142,9 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
   final games = <GamesTourModel>[];
   final seen = <String>{};
   final aliases = <String, String>{};
+  // Historic replays can carry modern flags. The dated archive is the source
+  // for these games even when a caller is using the broadcast fallback.
+  final historicThrough = DateTime.now().toUtc().year - 30;
   var offset = 0;
   do {
     final page = await repo.getHeadToHeadGamesPage(
@@ -154,6 +157,10 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
       if (!seen.add(row.id)) continue;
       try {
         final game = GamesTourModel.fromGameIndex(row);
+        if (!players) {
+          final played = game.dateStart ?? game.gameDay;
+          if (played == null || played.year <= historicThrough) continue;
+        }
         if (pair.a.holds(game.whitePlayer) && pair.b.holds(game.blackPlayer) ||
             pair.b.holds(game.whitePlayer) && pair.a.holds(game.blackPlayer)) {
           games.add(game);

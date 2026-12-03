@@ -1561,6 +1561,7 @@ class GamebaseRepository {
     final page = response.data;
     if (page == null ||
         page['status'] != 'success' ||
+        page['evidencePolicy'] != 'corroborated-v1' ||
         page['data'] is! List ||
         (!query.containsKey('after') &&
             (page['overall'] is! List ||
