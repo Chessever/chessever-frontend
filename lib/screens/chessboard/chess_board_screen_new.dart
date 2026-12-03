@@ -18,7 +18,6 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:chessever2/screens/chessboard/utils/game_list_snapshot.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
-import 'package:chessever2/providers/for_you_games_provider.dart';
 import 'package:chessever2/screens/standings/score_card_screen.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
@@ -1269,6 +1268,14 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// Optional initial position to show (FEN).
   final String? initialFen;
 
+  /// A shared position belongs to its linked game. Opening-explorer lists
+  /// leave this unset because every game in the list contains the position.
+  final String? initialFenGameId;
+  String? initialFenFor(String gameId) =>
+      initialFenGameId == null || initialFenGameId == gameId
+      ? initialFen
+      : null;
+
   /// Per game id, the move index each game opens on (-1 is the starting
   /// position). Discovery's Missed Chance opens on the position before the
   /// miss; games without an entry keep the default.
@@ -1355,6 +1362,7 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
     this.startAtLastMove = false,
     this.showSaveAnalysisOnLoad = false,
     this.initialFen,
+    this.initialFenGameId,
     this.initialMoveIndexByGameId,
     this.onVisibleGameChanged,
     this.onStudyPositionChanged,
@@ -1447,6 +1455,25 @@ class _GameSwitcherController extends ChangeNotifier {
   Rect get anchor => _anchor;
 
   DateTime? _openedAt;
+  ({String gameId, String label})? _roundNotice;
+  Timer? _roundNoticeTimer;
+
+  void showRound(GamesTourModel game, {String? category}) {
+    final slug = game.roundSlug?.trim() ?? '';
+    final round = slug.isEmpty
+        ? 'Round changed'
+        : StringUtils.formatRoundLabel(slug);
+    _roundNoticeTimer?.cancel();
+    _roundNotice = (
+      gameId: game.gameId,
+      label: category == null ? round : '$category · $round',
+    );
+    notifyListeners();
+    _roundNoticeTimer = Timer(const Duration(milliseconds: 1100), () {
+      _roundNotice = null;
+      notifyListeners();
+    });
+  }
 
   void _onAnimationStatus(AnimationStatus status) {
     // Drop the panel from the tree only once it has finished fading out.
@@ -1498,6 +1525,7 @@ class _GameSwitcherController extends ChangeNotifier {
   @override
   void dispose() {
     if (_isOpen) _ChessBoardPopupState.markClosed();
+    _roundNoticeTimer?.cancel();
     _animationController.removeStatusListener(_onAnimationStatus);
     _animationController.dispose();
     super.dispose();
@@ -1668,7 +1696,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
   bool _checkingWalkthrough = false;
   bool _didShowWalkthrough = false;
-  final _swipeLearningGesture = SwipeLearningGesture();
+  final _gameDrag = BoardPageDrag<GamesTourModel>();
   // Reserve teaching until the board-open swipe/pinch decision has been made.
   bool _walkthroughCheckPending = true;
   bool _pinchTutorialCheckPending = false;
@@ -2250,21 +2278,13 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       return fallbackGame;
     }
 
-    final liveGames = gamesAsync.valueOrNull?.gamesTourModels;
-    if (liveGames == null || liveGames.isEmpty) {
-      return fallbackGame;
-    }
-
-    for (final game in liveGames) {
-      if (game.gameId == fallbackGame.gameId) {
-        return _preferFresherGameSnapshot(
-          navigationGame: fallbackGame,
-          providerGame: game,
-        );
-      }
-    }
-
-    return fallbackGame;
+    final model = gamesAsync.valueOrNull;
+    final liveIndex = model?.gameIndexById[fallbackGame.gameId];
+    if (model == null || liveIndex == null) return fallbackGame;
+    return _preferFresherGameSnapshot(
+      navigationGame: fallbackGame,
+      providerGame: model.gamesTourModels[liveIndex],
+    );
   }
 
   /// Returns saved analysis data only for the initial page (currentIndex)
@@ -2291,7 +2311,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       index: index,
       savedAnalysisData: _getSavedAnalysisDataForIndex(index),
       startAtLastMove: widget.startAtLastMove,
-      initialFen: widget.initialFen,
+      initialFen: widget.initialFenFor(game.gameId),
       initialMoveIndex: widget.initialMoveIndexByGameId?[game.gameId],
     );
   }
@@ -2345,7 +2365,8 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     // provider already navigates to the move matching widget.initialFen.
     // Skipping the default-position override preserves that target position
     // when the user swipes between games.
-    if (widget.initialFen != null || (initialMove != null && studyMove == null)) {
+    if (widget.initialFenFor(state.game.gameId) != null ||
+        (initialMove != null && studyMove == null)) {
       _syncedLatestPositions.add(state.game.gameId);
       return;
     }
@@ -2722,6 +2743,46 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
         }
       }
     });
+  }
+
+  bool _onGameScroll(ScrollNotification notification) {
+    if (_showTutorialOverlay ||
+        _isProgrammaticPageJump ||
+        _isRouteCovered ||
+        _isLifecycleBackgrounded ||
+        _route?.isCurrent != true) {
+      _gameDrag.reset();
+      return false;
+    }
+    // The route owns page membership. Scroll updates only need identity;
+    // never look up live PGNs or scan the tournament on the drag path.
+    final game = widget.games[_currentPageIndex];
+    final from = _gameDrag.observe(notification, game);
+    if (from == null || from.gameId == game.gameId) return false;
+    unawaited(contextualSwipeCoaching.disable(learned: true));
+    if (from.source != GameSource.supabase ||
+        game.source != GameSource.supabase) {
+      return false;
+    }
+    if (from.tourId == game.tourId) {
+      if (from.roundId != game.roundId) _gameSwitcher.showRound(game);
+    } else {
+      // Each category of a Combined event can have its own “Round 1”.
+      // Use the switcher's category names only when both games belong to it.
+      final pair = [from, game];
+      for (final categories in [
+        if (ref.exists(tourDetailScreenProvider))
+          ref.read(combinedCategoriesProvider),
+        ...ref.read(combinedBoardEventsProvider),
+      ]) {
+        final label = _dropdownCategoryLabels(pair, categories)?[game.tourId];
+        if (label != null) {
+          _gameSwitcher.showRound(game, category: label);
+          break;
+        }
+      }
+    }
+    return false;
   }
 
   void _onPageChanged(int newIndex) {
@@ -3306,9 +3367,10 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     setState(() {
       _currentPageIndex = newIndex;
     });
-    widget.onVisibleGameChanged?.call(_resolveGameForIndex(newIndex).gameId);
+    final selectedGame = _resolveGameForIndex(newIndex);
+    widget.onVisibleGameChanged?.call(selectedGame.gameId);
     _keepBoardProviderAlive(newIndex);
-    unawaited(_syncPipGameSnapshot(_resolveGameForIndex(newIndex)));
+    unawaited(_syncPipGameSnapshot(selectedGame));
 
     // CRITICAL: Update the global provider to track which page is visible
     // This prevents off-screen games from playing audio
@@ -3359,12 +3421,13 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     // This gives more time for the user to settle on a page before triggering
     // expensive evaluation and parsing operations
     _pageSettleTimer = Timer(const Duration(milliseconds: 350), () {
-      if (!mounted) return;
+      if (!mounted || _isRouteCovered || _isLifecycleBackgrounded) return;
       if (_pageSettleGeneration != settleGeneration) return;
-      if (_currentPageIndex != newIndex) return;
+      // Expansion may have moved this same game to another page mid-swipe.
+      final index = _currentPageIndex;
+      if (widget.games[index].gameId != selectedGame.gameId) return;
       try {
-        final newGame = _resolveGameForIndex(newIndex);
-        final params = _createParams(newGame, newIndex);
+        final params = _createParams(_resolveGameForIndex(index), index);
         final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
         unawaited(
           notifier.parseMoves().whenComplete(notifier.evaluateCurrentPosition),
@@ -3625,7 +3688,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   }
 
   void _navigateToGame(int gameIndex) {
-    _swipeLearningGesture.reset();
+    _gameDrag.reset();
     debugPrint(
       '🎯 _navigateToGame called with gameIndex: $gameIndex, current: $_currentPageIndex',
     );
@@ -3821,20 +3884,12 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       case ChessboardView.countryman:
         gamesAsync = ref.watch(countrymanGamesTourScreenProvider);
         break;
+      case ChessboardView.forYou:
       case ChessboardView.favorites:
       case ChessboardView.smartEvent:
-        // These surfaces already handed over the authoritative filtered and
-        // ordered list. Reading a tournament-wide provider here would widen
-        // the switcher back past the filter the user applied.
+        // The route owns its list, including Home's background expansion.
         gamesAsync = AsyncValue.data(
           GamesScreenModel(gamesTourModels: widget.games, pinnedGamedIs: []),
-        );
-        break;
-      case ChessboardView.forYou:
-        // For "For You" tab, use the converted games from forYouGamesProvider
-        final games = ref.watch(convertedForYouGamesProvider);
-        gamesAsync = AsyncValue.data(
-          GamesScreenModel(gamesTourModels: games, pinnedGamedIs: []),
         );
         break;
     }
@@ -4049,29 +4104,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                             key: _gameSwitcher.panelSpaceKey,
                             children: [
                               NotificationListener<ScrollNotification>(
-                                onNotification: (notification) {
-                                  if (_showTutorialOverlay ||
-                                      _isProgrammaticPageJump ||
-                                      _isRouteCovered ||
-                                      _isLifecycleBackgrounded ||
-                                      _route?.isCurrent != true) {
-                                    _swipeLearningGesture.reset();
-                                    return false;
-                                  }
-                                  if (_swipeLearningGesture.observe(
-                                    notification,
-                                    _resolveGameForIndex(
-                                      _currentPageIndex,
-                                    ).gameId,
-                                  )) {
-                                    unawaited(
-                                      contextualSwipeCoaching.disable(
-                                        learned: true,
-                                      ),
-                                    );
-                                  }
-                                  return false;
-                                },
+                                onNotification: _onGameScroll,
                                 child: PageView.builder(
                                   key: boardGamesPageViewTestKey,
                                   padEnds: true,
@@ -6489,8 +6522,10 @@ class _GameSelectionDropdown extends ConsumerWidget {
     final canOpen = switcher != null && games.length > 1 && !isLoading;
 
     Widget chip(bool isOpen) {
+      final notice = switcher?._roundNotice;
       return BoardGameTitleChipButton(
         label: displayText,
+        roundLabel: notice?.gameId == currentGame.gameId ? notice?.label : null,
         isOpen: isOpen,
         isLoading: isLoading,
         showChevron: games.length > 1,

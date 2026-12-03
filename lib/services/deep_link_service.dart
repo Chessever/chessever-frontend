@@ -53,6 +53,7 @@ import 'package:chessever2/screens/library/folder_contents_screen.dart';
 import 'package:chessever2/screens/library/utils/gamebase_game_to_games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
@@ -159,19 +160,6 @@ final _sharedGameUuidPattern = RegExp(
   r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   caseSensitive: false,
 );
-
-List<GamesTourModel> _buildSortedRoundGameModels(List<Games> roundGames) {
-  final gameList = roundGames
-      .map(GamesTourModel.fromGame)
-      .toList(growable: false);
-  gameList.sort((a, b) {
-    final aBoard = a.boardNr ?? 1 << 30;
-    final bBoard = b.boardNr ?? 1 << 30;
-    if (aBoard != bBoard) return aBoard.compareTo(bBoard);
-    return a.gameId.compareTo(b.gameId);
-  });
-  return gameList;
-}
 
 /// Service to handle deep links and notification tap routing.
 /// Handles URLs like: `https://chessever.com/games/{id}`
@@ -1785,10 +1773,6 @@ class DeepLinkService {
             ChessboardView.forYou;
       }
 
-      final roundGamesFuture = gameRepo
-          .getGamesByRoundId(game.roundId)
-          .timeout(_fetchTimeout);
-
       debugPrint('DeepLinkService: Game loaded, navigating to chess board');
       _addBreadcrumb(
         'navigating to chess board',
@@ -1819,23 +1803,23 @@ class DeepLinkService {
       final navigator = navigatorKey.currentState;
       final boardPage = debugBoardPageBuilder;
       if (navigator != null) {
+        final viewSource = ref.read(chessboardViewFromProviderNew);
         final route = MaterialPageRoute(
           builder: (_) =>
               boardPage?.call(gameTourModel) ??
               _DeepLinkedChessBoardRoute(
                 initialGame: gameTourModel,
                 initialGameId: resolvedGameId,
-                viewSource: ref.read(chessboardViewFromProviderNew),
+                viewSource: viewSource,
                 initialFen: initialFen,
-                roundGamesFuture: roundGamesFuture,
-                onRoundGamesError: (error, stackTrace) {
+                onEventGamesError: (error, stackTrace) {
                   debugPrint(
-                    'DeepLinkService: Failed to load round games for swipe context: $error',
+                    'DeepLinkService: Failed to load event games for swipe context: $error',
                   );
                   _captureDeepLinkException(
                     error,
                     stackTrace,
-                    stage: 'load_round_games_for_swipe_context',
+                    stage: 'load_event_games_for_swipe_context',
                     extras: {'gameId': gameId, 'roundId': game.roundId},
                     captureAsException: false,
                   );
@@ -3830,13 +3814,12 @@ class DeepLinkService {
   }
 }
 
-class _DeepLinkedChessBoardRoute extends StatefulWidget {
+class _DeepLinkedChessBoardRoute extends ConsumerStatefulWidget {
   const _DeepLinkedChessBoardRoute({
     required this.initialGame,
     required this.initialGameId,
     required this.viewSource,
-    required this.roundGamesFuture,
-    required this.onRoundGamesError,
+    required this.onEventGamesError,
     this.initialFen,
   });
 
@@ -3844,16 +3827,15 @@ class _DeepLinkedChessBoardRoute extends StatefulWidget {
   final String initialGameId;
   final ChessboardView viewSource;
   final String? initialFen;
-  final Future<List<Games>> roundGamesFuture;
-  final void Function(Object error, StackTrace stackTrace) onRoundGamesError;
+  final void Function(Object error, StackTrace stackTrace) onEventGamesError;
 
   @override
-  State<_DeepLinkedChessBoardRoute> createState() =>
+  ConsumerState<_DeepLinkedChessBoardRoute> createState() =>
       _DeepLinkedChessBoardRouteState();
 }
 
 class _DeepLinkedChessBoardRouteState
-    extends State<_DeepLinkedChessBoardRoute> {
+    extends ConsumerState<_DeepLinkedChessBoardRoute> {
   late List<GamesTourModel> _games;
   late int _currentIndex;
 
@@ -3862,32 +3844,27 @@ class _DeepLinkedChessBoardRouteState
     super.initState();
     _games = <GamesTourModel>[widget.initialGame];
     _currentIndex = 0;
-    _hydrateRoundGames();
+    _hydrateEventGames();
   }
 
-  Future<void> _hydrateRoundGames() async {
+  Future<void> _hydrateEventGames() async {
     try {
-      final roundGames = await widget.roundGamesFuture;
-      if (!mounted || roundGames.isEmpty) return;
-
-      final gameList = _buildSortedRoundGameModels(roundGames);
-      final index = gameList.indexWhere(
-        (g) => g.gameId == widget.initialGameId,
-      );
-      if (index < 0) return;
-
+      final event = await ref
+          .read(gameCardWrapperProvider)
+          .expandLinkedGame(widget.initialGame, widget.viewSource);
+      if (!mounted || event.games.isEmpty) return;
       setState(() {
-        _games = gameList;
-        _currentIndex = index;
+        _games = event.games;
+        _currentIndex = event.index;
       });
     } catch (error, stackTrace) {
-      widget.onRoundGamesError(error, stackTrace);
+      widget.onEventGamesError(error, stackTrace);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Key MUST stay stable across the round-games hydrate above. It used to
+    // Key MUST stay stable across the event-games hydrate above. It used to
     // carry `_games.length`, which changed 1 -> N when the round list landed
     // and remounted ChessBoardScreenNew wholesale. That skipped its
     // didUpdateWidget, and with it `syncPageIndex` — so the surviving
@@ -3902,6 +3879,7 @@ class _DeepLinkedChessBoardRouteState
       currentIndex: _currentIndex,
       viewSource: widget.viewSource,
       initialFen: widget.initialFen,
+      initialFenGameId: widget.initialGameId,
     );
   }
 }

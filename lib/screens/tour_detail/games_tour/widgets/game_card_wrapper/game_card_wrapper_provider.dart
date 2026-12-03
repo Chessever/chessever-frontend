@@ -58,11 +58,16 @@ BoardNavigationListPolicy boardNavigationListPolicyForGamesData(
       : BoardNavigationListPolicy.sourceDefault;
 }
 
-/// Whether [raw] contains every game in [shown]. Empty [raw] never does.
-bool _holdsEveryGame(List<Games> raw, List<GamesTourModel> shown) {
-  if (raw.isEmpty) return false;
-  final ids = {for (final game in raw) game.id};
-  return shown.every((game) => ids.contains(game.gameId));
+/// Only install a roster if every game already shown is still selectable after
+/// removing placeholder boards. A reader can swipe while either read is pending.
+Future<List<GamesTourModel>> _playableEventGames(
+  List<Games> raw,
+  Set<String> previewIds,
+) async {
+  if (raw.isEmpty) return const [];
+  final games = await compute(sortEventGamesForBoardNavigation, raw);
+  final ids = {for (final game in games) game.gameId};
+  return ids.containsAll(previewIds) ? games : const [];
 }
 
 /// Tour id to its event (group broadcast) id, or '' for a tour that has none.
@@ -76,7 +81,7 @@ void debugResetCombinedBoardNavigation() => _eventIdByTourId.clear();
 final gameCardWrapperProvider = AutoDisposeProvider<_GameCardWrapperProvider>((
   ref,
 ) {
-  return _GameCardWrapperProvider(ref);
+  return _GameCardWrapperProvider(ref, ref.watch(gamesLocalStorage));
 });
 
 class _ResolvedNavigation {
@@ -134,9 +139,36 @@ int? callerIndexForBoardReturn({
 }
 
 class _GameCardWrapperProvider {
-  _GameCardWrapperProvider(this._ref);
+  _GameCardWrapperProvider(this._ref, this._storage);
 
   final Ref _ref;
+  final GamesLocalStorage _storage;
+
+  // Home reads this provider only on tap. Its storage must survive the fetch,
+  // and the navigation controller must survive until the caller is restored.
+  Future<T> _whileNavigating<T>(Future<T> Function() action) async {
+    final lifetime = _ref.keepAlive();
+    try {
+      return await action();
+    } finally {
+      lifetime.close();
+    }
+  }
+
+  /// A linked game already has its full PGN. Give it the same event expansion
+  /// as a Home card without fetching the selected game a second time.
+  Future<({List<GamesTourModel> games, int index})> expandLinkedGame(
+    GamesTourModel game,
+    ChessboardView viewSource,
+  ) => _whileNavigating(() async {
+    final resolved = await _resolveNavigationGames(
+      orderedGames: [game],
+      gameIndex: 0,
+      viewSource: viewSource,
+      listPolicy: BoardNavigationListPolicy.sourceDefault,
+    );
+    return (games: resolved.games, index: resolved.index);
+  });
 
   /// Sync open payload: the card/list model already in hand. Never awaits
   /// network, cache decode, or isolate sort.
@@ -198,22 +230,12 @@ class _GameCardWrapperProvider {
       return _ResolvedNavigation(games: orderedGames, index: safeIndex);
     }
 
-    // Read before the first await: this controller is auto-disposed and may
-    // be gone by the time the Combined lookup below returns.
-    final GamesLocalStorage storage;
-    try {
-      storage = _ref.read(gamesLocalStorage);
-    } catch (_) {
-      return _ResolvedNavigation(games: orderedGames, index: safeIndex);
-    }
-
     // Combined is the viewer's standing choice for an event. A board opened
     // on one of its games from outside the Combined list (For You, a pinned
     // round) pages through every category too, not only the tapped game's.
     final combined = await _resolveCombinedNavigation(
       orderedGames: orderedGames,
       tappedGame: tappedGame,
-      storage: storage,
     );
     if (combined != null) return combined;
 
@@ -233,54 +255,32 @@ class _GameCardWrapperProvider {
     }
 
     try {
-      // Cache-first: reuse the persisted full-event list when it exists (fast,
-      // isolate decode, no network). BUT the For You feed only fetches the
-      // top-N preview per event via a pure RPC (`getForYouTopGamesByEventIds`)
-      // that never writes the games cache — so an event reached ONLY through
-      // For You (never opened via its event card / Games tab) has NO cached
-      // games. An expandable tournament preview can be cold for the same
-      // reason. Fetch the full event once so the dropdown lists every round,
-      // exactly like entering through the Games tab. `fetchAndSaveGames` also
-      // persists it, so every re-open of this event stays network-free.
-      //
-      // A cache written earlier in a live event holds only the rounds that
-      // existed then (Clutch Chess creates its rounds through the day), so it
-      // can lack the round the preview shows. Refetch once in that case too;
-      // keeping the stale cache would drop the expansion and leave the swipe
-      // on the preview's games.
-      //
-      // IMPORTANT: this work runs *after* the board route is pushed (see
-      // [navigateToChessBoard]); it must not sit on the pre-push critical path.
-      var rawGames = await storage.getCachedGames(tourId);
-      if (!_holdsEveryGame(rawGames, sameTourGames)) {
-        rawGames = await storage.fetchAndSaveGames(tourId);
-      }
-      if (rawGames.isEmpty) {
-        return _ResolvedNavigation(games: orderedGames, index: safeIndex);
-      }
-
-      final fullGames = await compute(
-        sortEventGamesForBoardNavigation,
-        rawGames,
-      );
-      final fullGameIds = fullGames.map((game) => game.gameId).toSet();
-      final omitsImmediateSibling = sameTourGames.any(
-        (game) => !fullGameIds.contains(game.gameId),
-      );
-      // Even the fresh fetch can lag a live preview by a beat. Never let that
-      // candidate delete a game the caller already displayed: if the user has
-      // swiped to the missing sibling while expansion is running, replacing
-      // the list would make the PageView remap fail and jump to another game.
-      if (omitsImmediateSibling) {
-        return _ResolvedNavigation(games: orderedGames, index: safeIndex);
-      }
-
-      // Expansion must add event membership without rewinding any live row the
-      // caller already owns. Merge every immediate sibling, not only the
-      // tapped game: the user can swipe while this background work is running.
       final immediateById = {
         for (final game in sameTourGames) game.gameId: game,
       };
+      final previewIds = immediateById.keys.toSet();
+      var fullGames = await _playableEventGames(
+        await _storage.getCachedGames(tourId),
+        previewIds,
+      );
+      // Day one's cache can already contain every scheduled round of a match
+      // but only one playable game. Check the played boards after filtering.
+      if (!fullGames.any((game) => game.roundId != tappedGame.roundId)) {
+        try {
+          final fresh = await _playableEventGames(
+            await _storage.fetchAndSaveGames(tourId),
+            previewIds,
+          );
+          if (fresh.isNotEmpty) fullGames = fresh;
+        } catch (_) {
+          // Offline, the other boards in the cached round still work.
+        }
+      }
+      if (fullGames.isEmpty) {
+        return _ResolvedNavigation(games: orderedGames, index: safeIndex);
+      }
+
+      // The preview may carry a newer live position than the full roster.
       for (var i = 0; i < fullGames.length; i++) {
         final immediate = immediateById[fullGames[i].gameId];
         if (immediate != null) {
@@ -293,12 +293,6 @@ class _GameCardWrapperProvider {
       final resolvedIndex = fullGames.indexWhere(
         (g) => g.gameId == tappedGame.gameId,
       );
-
-      // If the tapped game isn't in the cached set (e.g. a brand-new live game
-      // not yet persisted), keep the subset so the board still opens on it.
-      if (resolvedIndex < 0) {
-        return _ResolvedNavigation(games: orderedGames, index: safeIndex);
-      }
 
       return _ResolvedNavigation(games: fullGames, index: resolvedIndex);
     } catch (_) {
@@ -314,7 +308,6 @@ class _GameCardWrapperProvider {
   Future<_ResolvedNavigation?> _resolveCombinedNavigation({
     required List<GamesTourModel> orderedGames,
     required GamesTourModel tappedGame,
-    required GamesLocalStorage storage,
   }) async {
     try {
       // Everything is read up front; nothing touches `_ref` after an await.
@@ -356,7 +349,7 @@ class _GameCardWrapperProvider {
         for (final id in tourIds)
           () async {
             try {
-              final raw = await storage.fetchAndSaveGames(id);
+              final raw = await _storage.fetchAndSaveGames(id);
               if (raw.isEmpty) return;
               gamesByTourId[id] = await compute(
                 sortEventGamesForBoardNavigation,
@@ -480,11 +473,13 @@ class _GameCardWrapperProvider {
       gameIndex: gameIndex,
     );
     final latest = _BoardNavigationSnapshot(games: immediate.games);
-    final expanded = _resolveHydratedNavigationGames(
-      orderedGames: orderedGames,
-      gameIndex: gameIndex,
-      viewSource: viewSource,
-      listPolicy: listPolicy,
+    final expanded = _whileNavigating(
+      () => _resolveHydratedNavigationGames(
+        orderedGames: orderedGames,
+        gameIndex: gameIndex,
+        viewSource: viewSource,
+        listPolicy: listPolicy,
+      ),
     ).then((resolved) => (games: resolved.games, index: resolved.index));
     return BoardNavigationLaunch._(
       immediateGames: immediate.games,
@@ -547,7 +542,7 @@ class _GameCardWrapperProvider {
     );
   }
 
-  void navigateToChessBoard({
+  Future<void> navigateToChessBoard({
     required BuildContext context,
     required List<GamesTourModel> orderedGames,
     required int gameIndex,
@@ -564,18 +559,11 @@ class _GameCardWrapperProvider {
     bool showClock = true,
     SavedAnalysisData? savedAnalysisData,
     Map<String, int>? initialMoveIndexByGameId,
-  }) async {
+  }) => _whileNavigating(() async {
     if (orderedGames.isEmpty || !context.mounted) return;
-    final tappedGame = orderedGames[gameIndex.clamp(0, orderedGames.length - 1)];
-    // Some cards read this auto-disposed controller only on tap. Hold it
-    // through the asynchronous gate before using its navigation state.
-    final admissionLifetime = _ref.keepAlive();
-    final bool allowed;
-    try {
-      allowed = await ensurePastGameAccess(context, game: tappedGame);
-    } finally {
-      admissionLifetime.close();
-    }
+    final tappedGame =
+        orderedGames[gameIndex.clamp(0, orderedGames.length - 1)];
+    final allowed = await ensurePastGameAccess(context, game: tappedGame);
     if (!allowed || !context.mounted) return;
     final detail = _ref.exists(tourDetailScreenProvider)
         ? _ref.read(tourDetailScreenProvider).valueOrNull
@@ -705,7 +693,7 @@ class _GameCardWrapperProvider {
         onReturnFromChessboard(callerIndex);
       }
     }
-  }
+  });
 
   void _restoreBoardNavigationContext({
     required ChessboardView viewSource,
