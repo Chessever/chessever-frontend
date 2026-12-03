@@ -54,7 +54,7 @@ ImageProvider feedShortFallbackCover(String id) =>
 /// view. It answers on the `ChessShort` channel:
 ///
 /// * `ready`: the page is up and takes orders;
-/// * `playing` / `idle`: the Short's picture is moving, or stopped;
+/// * `playing` / `idle`: the Short's picture is moving past startup, or stopped;
 /// * `sound`: whether it plays with sound (refused sound, or the viewer's
 ///   own mute button);
 /// * `stalled`: it could not be started; `error`: this Short cannot play;
@@ -75,13 +75,16 @@ var site=__SITE__;
 var player=null,api=false,ready=false;
 var want=null,held=null,active=false,sound=true,pausedByViewer=false;
 var quiet=false,asked=false,tries=0,turn=0,watch=0,ear=0,poll=0,settle=0,heard=null;
+var picture=0,presented=false;
 function send(type,data){try{ChessShort.postMessage(JSON.stringify(Object.assign({type:type,id:held},data||{})));}catch(e){}}
 function state(){try{return player.getPlayerState();}catch(e){return -1;}}
+function time(){try{return player.getCurrentTime();}catch(e){return NaN;}}
 function muted(){try{return !!player.isMuted();}catch(e){return false;}}
 function voice(on){settle=Date.now()+1500;heard=null;try{if(on){player.unMute();}else{player.mute();}}catch(e){}}
 function later(ms,fn){var t=turn;return setTimeout(function(){if(t===turn)fn();},ms);}
 function stopPolling(){clearInterval(poll);poll=0;}
-function pause(){turn++;clearTimeout(watch);clearTimeout(ear);stopPolling();try{if(ready)player.pauseVideo();}catch(e){}}
+function stopPicture(){clearTimeout(picture);picture=0;}
+function pause(){turn++;clearTimeout(watch);clearTimeout(ear);stopPolling();stopPicture();try{if(ready)player.pauseVideo();}catch(e){}}
 function play(){
   clearTimeout(watch);
   if(!active||pausedByViewer||!ready||!held)return;
@@ -99,10 +102,25 @@ function check(){
   if(tries<7){play();return;}
   send('stalled');
 }
+// The player can report PLAYING while its startup title and play affordance
+// are still on screen. Let the cover stand through the first bit of playback.
+function confirmPicture(from){
+  picture=0;
+  if(!active||pausedByViewer||state()!==1)return;
+  var at=time();
+  if(!Number.isFinite(from)||at<from)from=at;
+  if(at-from>=0.45){
+    presented=true;
+    send('playing');
+  }else{
+    picture=later(100,function(){confirmPicture(from);});
+  }
+}
 function playing(){
   clearTimeout(watch);
   if(!poll)poll=setInterval(checkSound,1000);
-  send('playing');
+  if(presented)send('playing');
+  else if(!picture)confirmPicture(time());
   if(sound&&!quiet&&muted())quiet=true;
   if(!sound||!quiet||asked)return;
   asked=true;
@@ -124,6 +142,7 @@ function onState(e){
     return;
   }
   stopPolling();
+  stopPicture();
   send('idle',{state:s});
   if(s===0&&active&&!pausedByViewer){try{player.seekTo(0,true);player.playVideo();}catch(x){}}
 }
@@ -164,7 +183,7 @@ window.chessShort=function(id,on,snd){
   if(active){active=false;pause();}
   pausedByViewer=false;
   want=id;
-  if(on){active=true;turn++;quiet=false;asked=false;tries=0;}
+  if(on){active=true;turn++;quiet=false;asked=false;tries=0;presented=false;}
   apply();
 };
 window.chessShortToggle=function(id){

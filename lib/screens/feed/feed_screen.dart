@@ -29,6 +29,7 @@ import 'package:chessever2/screens/feed/widgets/feed_states.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/home/widget/home_nav_dock.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -938,6 +939,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     required List<FeedEntry> entries,
     required FeedMore more,
     required bool visible,
+    required EdgeInsets shortInsets,
   }) {
     if (i >= entries.length) {
       return FeedTail(
@@ -1002,6 +1004,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
         key: ValueKey(entry.key),
         short: short,
         players: _shorts,
+        playerInsets: shortInsets,
         onOpened: () =>
             ref.read(feedProvider.notifier).noteShortOpened(short.id),
       ),
@@ -1063,6 +1066,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     final postClear = widget.embedded
         ? clear
         : clear.copyWith(top: backTop + SearchHeaderMetrics.backTarget);
+    final shortInView = _shortInView != null;
     // The shell spends the home indicator's inset on its dock before the
     // page sees it, so read the window's inset for the dock's travel.
     final system = chrome == null
@@ -1081,27 +1085,28 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       ),
     );
     Widget clearOfBars(Widget page) {
-      // Art can extend behind Back. Boards, headlines without an image and
-      // other interactive content keep their top edge clear of its target.
-      final short = page is FeedShortPage;
-      final hasCover = page is FeedNewsPage && page.news.imageUrl != null;
-      Widget content = Padding(
-        padding: short || hasCover ? clear : postClear,
-        child: chrome == null
-            ? page
-            : FeedCentredBetweenBars(
-                chrome: chrome,
-                travel: centring,
-                child: page,
-              ),
-      );
-      // Use the same tone around the video and under the dock or system
-      // inset. The board's gradient belongs to its own post.
-      if (short) content = ColoredBox(color: colors.background, child: content);
+      // Short artwork fills the page. Its player keeps one frame clear of
+      // the system bars, Back and the dock, even as the dock draws in.
       final key = page.key;
+      final viewportKey = key is ValueKey<String>
+          ? _FeedViewportKey(key.value)
+          : null;
+      if (page is FeedShortPage) {
+        return KeyedSubtree(key: viewportKey, child: page);
+      }
+      final hasCover = page is FeedNewsPage && page.news.imageUrl != null;
       return KeyedSubtree(
-        key: key is ValueKey<String> ? _FeedViewportKey(key.value) : null,
-        child: content,
+        key: viewportKey,
+        child: Padding(
+          padding: hasCover ? clear : postClear,
+          child: chrome == null
+              ? page
+              : FeedCentredBetweenBars(
+                  chrome: chrome,
+                  travel: centring,
+                  child: page,
+                ),
+        ),
       );
     }
 
@@ -1142,7 +1147,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
               return index < 0 ? null : index;
             },
             itemBuilder: (context, i) => clearOfBars(
-              _page(i, entries: entries, more: more, visible: visible),
+              _page(
+                i,
+                entries: entries,
+                more: more,
+                visible: visible,
+                shortInsets: postClear,
+              ),
             ),
           ),
         ),
@@ -1200,7 +1211,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       ),
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: context.isLightTheme
+      value: shortInView
+          ? AppTheme.overlayFor(Brightness.dark)
+          : context.isLightTheme
           ? SystemUiOverlayStyle.dark
           : SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -1219,14 +1232,15 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
               removeBottom: true,
               child: pages,
             ),
-            Positioned(
-              key: const ValueKey('feed_status_strip'),
-              top: 0,
-              left: 0,
-              right: 0,
-              height: clear.top,
-              child: ColoredBox(color: colors.background),
-            ),
+            if (!shortInView)
+              Positioned(
+                key: const ValueKey('feed_status_strip'),
+                top: 0,
+                left: 0,
+                right: 0,
+                height: clear.top,
+                child: ColoredBox(color: colors.background),
+              ),
             if (!widget.embedded)
               PositionedDirectional(
                 top: backTop,

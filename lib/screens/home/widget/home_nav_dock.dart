@@ -260,6 +260,11 @@ class HomeNavDock extends ConsumerWidget {
       Widget glass = GlassSurface(
         key: const ValueKey('home-nav-capsule'),
         borderRadius: BorderRadius.circular(height / 2),
+        // On Feed even a light-theme dock can sit over black Short art.
+        // Raise the white plate enough to keep inactive marks readable.
+        tint: this.compact && context.isLightTheme
+            ? const Color(0x33FFFFFF)
+            : null,
         child: const SizedBox.expand(),
       );
       Widget marks = Row(

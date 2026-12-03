@@ -28,16 +28,20 @@ import 'package:chessever2/screens/feed/widgets/feed_move_sound.dart';
 import 'package:chessever2/screens/feed/widgets/feed_sfx_provider.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_page.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
+import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/screens/home/widget/home_nav_dock.dart';
+import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
-import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/glass_surface.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -145,6 +149,13 @@ const _a = 'ShortAAAA01';
 const _b = 'ShortBBBB02';
 const _c = 'ShortCCCC03';
 const _d = 'ShortDDDD04';
+
+const _backdropKey = ValueKey('feed_short_backdrop');
+const _statusStripKey = ValueKey('feed_status_strip');
+final _frame = find.descendant(
+  of: find.byType(FeedShortPage),
+  matching: find.byType(AspectRatio),
+);
 
 void main() {
   group('which Shorts hold a player', () {
@@ -555,18 +566,15 @@ void main() {
       final pool = _players(surfaces);
       await pumpPage(tester, pool);
       // No player yet: the cover alone, never a black page.
-      expect(find.byType(FeedShortCover), findsOneWidget);
+      expect(find.byType(FeedShortCover), findsNWidgets(2));
       final page = find.byType(FeedShortPage);
-      final cover = tester.getRect(find.byType(FeedShortCover));
-      final art = tester.getRect(
-        find.descendant(of: page, matching: find.byType(AspectRatio)),
+      final cover = tester.getRect(
+        find.descendant(of: _frame, matching: find.byType(FeedShortCover)),
       );
+      final art = tester.getRect(_frame);
       expect(art.width / art.height, closeTo(9 / 16, 0.001));
       expect(art.height, tester.getSize(page).height);
-      final surround = tester.widget<ColoredBox>(
-        find.descendant(of: page, matching: find.byType(ColoredBox)).first,
-      );
-      expect(surround.color, tester.element(page).colors.background);
+      expect(tester.getRect(find.byKey(_backdropKey)), tester.getRect(page));
 
       pool.hold([_a], current: _a);
       await tester.pump();
@@ -605,7 +613,7 @@ void main() {
       final pool = _players(surfaces)..hold([_a], current: _a);
       await pumpPage(tester, pool);
       await tester.pump();
-      final cover = tester.getRect(find.byType(FeedShortCover));
+      final cover = tester.getRect(_frame);
       final view = find.byKey(ValueKey<_Surface>(surfaces.made.single));
       expect(cover.size, const Size(200, 250));
       expect(tester.getRect(view), cover);
@@ -620,7 +628,7 @@ void main() {
       await pumpPage(tester, pool);
       await tester.pump();
       final surface = surfaces.made.single..say('ready');
-      final frame = tester.getRect(find.byType(FeedShortCover));
+      final frame = tester.getRect(_frame);
       final before = surface.scripts.length;
 
       await tester.tapAt(frame.center);
@@ -757,7 +765,7 @@ void main() {
         ..say('error', {'id': _a, 'code': 100});
       await tester.pump();
       expect(find.bySemanticsLabel('Short unavailable'), findsOneWidget);
-      expect(find.byType(FeedShortCover), findsNothing);
+      expect(_frame, findsNothing);
       await close(tester, pool);
     });
 
@@ -781,7 +789,9 @@ void main() {
     ) async {
       tester.view
         ..physicalSize = const Size(393 * 3, 852 * 3)
-        ..devicePixelRatio = 3;
+        ..devicePixelRatio = 3
+        ..padding = const FakeViewPadding(top: 59 * 3, bottom: 34 * 3)
+        ..viewPadding = const FakeViewPadding(top: 59 * 3, bottom: 34 * 3);
       addTearDown(tester.view.reset);
       final entries = <FeedEntry>[
         FeedGameEntry(_game('g0')),
@@ -810,6 +820,14 @@ void main() {
             likedGamesProvider.overrideWith(_NoLikes.new),
             spaceShortcutsProvider.overrideWith(_NoShortcuts.new),
             currentUserProvider.overrideWithValue(null),
+            profileAvatarUrlProvider.overrideWithValue(null),
+            inboxHasUnreadProvider.overrideWithValue(false),
+            visibleBottomNavItemsProvider.overrideWithValue(
+              BottomNavBarItem.values,
+            ),
+            selectedBottomNavBarItemProvider.overrideWith(
+              (ref) => BottomNavBarItem.feed,
+            ),
             subscriptionProvider.overrideWith((ref) => _FreeSubscription()),
             engineSettingsProviderNew.overrideWith(_Settings.new),
             eventNoSpoilersProvider.overrideWith(_MemoryNoSpoilers.new),
@@ -817,12 +835,25 @@ void main() {
             feedEngineProvider.overrideWithValue(_NoEngine()),
           ],
           child: MaterialApp(
-            theme: AppTheme.darkTheme,
+            theme: AppTheme.lightTheme.copyWith(platform: TargetPlatform.iOS),
             navigatorObservers: [routeObserver],
             home: Builder(
               builder: (context) {
                 ResponsiveHelper.init(context);
-                return const FeedScreen(embedded: true);
+                return Scaffold(
+                  extendBody: true,
+                  bottomNavigationBar: const HomeNavDock(
+                    compact: true,
+                    scrim: false,
+                  ),
+                  body: HomeNavScope(
+                    metrics: HomeNavMetrics.of(
+                      context,
+                      count: BottomNavBarItem.values.length,
+                    ),
+                    child: const FeedScreen(embedded: true),
+                  ),
+                );
               },
             ),
           ),
@@ -838,7 +869,8 @@ void main() {
       expect(surface.order, '"$_a",false,true');
       expect(feed.shortsSeen, isEmpty);
       // The next page is laid out, but its warm web view is not composited.
-      expect(find.byType(FeedShortCover, skipOffstage: false), findsOneWidget);
+      expect(find.byKey(_backdropKey, skipOffstage: false), findsOneWidget);
+      expect(find.byKey(_statusStripKey), findsOneWidget);
       expect(
         find.byKey(ValueKey<_Surface>(surface), skipOffstage: false),
         findsNothing,
@@ -886,6 +918,27 @@ void main() {
       }
       expect(surface.order, '"$_a",true,true');
       expect(feed.shortsSeen, [_a]);
+      final backdrop = tester.getRect(find.byKey(_backdropKey));
+      final dockGlass = find.byKey(const ValueKey('home-nav-capsule'));
+      final capsule = tester.getRect(dockGlass);
+      expect(
+        tester.widget<GlassSurface>(dockGlass).tint,
+        const Color(0x33FFFFFF),
+      );
+      expect(
+        find.descendant(of: dockGlass, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+      expect(backdrop, const Rect.fromLTWH(0, 0, 393, 852));
+      expect(backdrop.contains(capsule.center), isTrue);
+      final frame = tester.getRect(_frame);
+      expect(frame.top, greaterThanOrEqualTo(59));
+      expect(frame.bottom, lessThanOrEqualTo(capsule.top));
+      expect(find.byKey(_statusStripKey), findsNothing);
+      final overlay = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+        find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+      );
+      expect(overlay.value.statusBarIconBrightness, Brightness.light);
       surface.say('playing', {'id': _a});
       await tester.pump(const Duration(milliseconds: 4100));
       expect(feed.shortsOpened, [_a]);
@@ -894,6 +947,7 @@ void main() {
       await turn(-320);
       expect(surface.order, '"$_a",false,true');
       expect(surface.closed, isFalse);
+      expect(find.byKey(_statusStripKey), findsOneWidget);
 
       // Back up: the same page plays on. Nothing was made or loaded again.
       await turn(320);

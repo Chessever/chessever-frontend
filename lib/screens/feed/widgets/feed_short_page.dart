@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:chessever2/screens/feed/models/feed_short.dart';
+import 'package:chessever2/screens/feed/widgets/feed_bars_on_tap.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
-import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -20,10 +21,15 @@ class FeedShortPage extends StatefulWidget {
     required this.short,
     required this.players,
     required this.onOpened,
+    this.playerInsets = EdgeInsets.zero,
   });
 
   final FeedShort short;
   final FeedShortPlayers players;
+
+  /// The room used by the system bars and dock. The artwork fills this
+  /// space too, while these insets keep the YouTube player clear of it.
+  final EdgeInsets playerInsets;
 
   /// The Short has played in view for [watchedAfter]: once per page.
   final VoidCallback onOpened;
@@ -118,60 +124,94 @@ class _FeedShortPageState extends State<FeedShortPage> {
   Widget build(BuildContext context) {
     final players = widget.players;
     final short = widget.short;
+    final cover = FeedShortCover(
+      image: players.coverOf(short.id),
+      fallback: players.fallbackCoverOf(short.id),
+    );
     return ColoredBox(
-      color: context.colors.background,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final player = players.playerFor(short.id);
-          if (!players.supported ||
-              players.cannotPlay(short.id) ||
-              (player?.down ?? false) ||
-              constraints.maxHeight < _minPlayerSide ||
-              constraints.maxWidth < _minPlayerSide) {
-            return const _ShortUnavailable();
-          }
-          final active = player?.active ?? false;
-          final showing = player?.showing ?? false;
-          // A neighbour can cue in its existing controller without putting a
-          // second platform view into the scrolling scene. Keep the outgoing
-          // picture until its page has slid away.
-          final view = active || showing ? player?.view : null;
-          return Center(
-            child: AspectRatio(
-              // A short landscape window still gives the player its minimum
-              // width. The theme fills the room outside the frame.
-              aspectRatio: math.max(
-                9 / 16,
-                _minPlayerSide / constraints.maxHeight,
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: RepaintBoundary(
+              key: const ValueKey('feed_short_backdrop'),
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(
+                  sigmaX: 24,
+                  sigmaY: 24,
+                  tileMode: TileMode.clamp,
+                ),
+                child: ColorFiltered(
+                  // White system icons stay readable even over a bright cover.
+                  colorFilter: const ColorFilter.mode(
+                    Color(0xFF646464),
+                    BlendMode.modulate,
+                  ),
+                  child: cover,
+                ),
               ),
-              child: ColoredBox(
-                color: Colors.black,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    FeedShortCover(
-                      image: players.coverOf(short.id),
-                      fallback: players.fallbackCoverOf(short.id),
-                    ),
-                    if (view != null)
-                      // Only the visible Short takes touches, once its player
-                      // is visible over the cover.
-                      IgnorePointer(
-                        ignoring: !active || !showing,
-                        child: AnimatedOpacity(
-                          opacity: showing ? 1 : _unseen,
-                          duration: _fadeIn,
-                          curve: Curves.easeOut,
-                          child: view,
-                        ),
+            ),
+          ),
+          Padding(padding: widget.playerInsets, child: _playerFrame(cover)),
+        ],
+      ),
+    );
+  }
+
+  Widget _playerFrame(FeedShortCover cover) {
+    final players = widget.players;
+    final id = widget.short.id;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final player = players.playerFor(id);
+        if (!players.supported ||
+            players.cannotPlay(id) ||
+            (player?.down ?? false) ||
+            constraints.maxHeight < _minPlayerSide ||
+            constraints.maxWidth < _minPlayerSide) {
+          return const _ShortUnavailable();
+        }
+        final active = player?.active ?? false;
+        final showing = player?.showing ?? false;
+        // A neighbour can cue in its existing controller without putting a
+        // second platform view into the scrolling scene. Keep the outgoing
+        // picture until its page has slid away.
+        final view = active || showing ? player?.view : null;
+        return Center(
+          child: AspectRatio(
+            // A short landscape window still gives the player its minimum
+            // width. The cover's tone fills the room outside the frame.
+            aspectRatio: math.max(
+              9 / 16,
+              _minPlayerSide / constraints.maxHeight,
+            ),
+            child: ColoredBox(
+              color: Colors.black,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  cover,
+                  if (view != null)
+                    // Only the visible Short takes touches, once its player
+                    // is visible over the cover.
+                    IgnorePointer(
+                      ignoring: !active || !showing,
+                      child: AnimatedOpacity(
+                        opacity: showing ? 1 : _unseen,
+                        duration: _fadeIn,
+                        curve: Curves.easeOut,
+                        child: view,
                       ),
-                    // Leave the embed's links and notices at the edges
-                    // interactive. A vertical drag still turns the Feed.
-                    if (view != null && player!.canTogglePlayback)
-                      Center(
-                        child: FractionallySizedBox(
-                          widthFactor: 1,
-                          heightFactor: 0.5,
+                    ),
+                  // Leave the embed's links and notices at the edges
+                  // interactive. A vertical drag still turns the Feed.
+                  if (view != null && player!.canTogglePlayback)
+                    Center(
+                      child: FractionallySizedBox(
+                        widthFactor: 1,
+                        heightFactor: 0.5,
+                        child: FeedKeepsBars(
                           child: Semantics(
                             button: true,
                             label: 'Play or pause Short',
@@ -183,14 +223,14 @@ class _FeedShortPageState extends State<FeedShortPage> {
                           ),
                         ),
                       ),
-                    if (active && !showing) const _ShortWaiting(),
-                  ],
-                ),
+                    ),
+                  if (active && !showing) const _ShortWaiting(),
+                ],
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -302,10 +342,10 @@ class _ShortUnavailable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
+    return const Center(
       child: Icon(
         Icons.videocam_off_outlined,
-        color: context.colors.textSecondary,
+        color: Colors.white70,
         semanticLabel: 'Short unavailable',
       ),
     );

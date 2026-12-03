@@ -37,10 +37,12 @@ function world(policy = {}) {
   class Player {
     constructor(el, opts) {
       this.opts = opts; this.videoId = opts.videoId; this.state = 5; this.m = false; this.calls = [];
+      this.stateSince = now;
       env.player = this;
       setT(() => opts.events.onReady({}), 300);
     }
     getPlayerState() { return this.state; }
+    getCurrentTime() { return policy.frozen || this.state !== 1 ? 0 : (now - this.stateSince) / 1000; }
     isMuted() { return this.m; }
     mute() { this.calls.push('mute'); this.m = true; }
     unMute() { this.calls.push('unMute'); this.m = false; if (policy.unmutePauses && this.state === 1) this.set(2); }
@@ -57,7 +59,7 @@ function world(policy = {}) {
     cueVideoById(id) { this.calls.push('cue:' + id); this.videoId = id; this.set(5); }
     loadVideoById(id) { this.calls.push('load:' + id); this.videoId = id; this.state = 5; this.playVideo(); }
     seekTo(t) { this.calls.push('seek:' + t); }
-    set(s) { this.state = s; this.opts.events.onStateChange({ data: s }); }
+    set(s) { this.state = s; this.stateSince = now; this.opts.events.onStateChange({ data: s }); }
   }
   const sandbox = {
     ChessShort: { postMessage: (m) => messages.push(JSON.parse(m)) },
@@ -91,14 +93,38 @@ scene('plays the Short in view with sound', () => {
   assert.strictEqual(w.player.opts.playerVars.controls, 0);
   w.advance(600);
   assert.strictEqual(w.player.state, 1); assert.strictEqual(w.player.m, false);
+  assert.strictEqual(w.last('playing'), undefined, 'startup UI is still covered');
+  w.advance(400);
   assert.strictEqual(w.last('playing').id, 'a'); assert.strictEqual(w.last('sound'), undefined);
   w.advance(20000); assert.strictEqual(w.plays(), 1, 'no further play once it plays');
 });
 scene('a Short only held is cued, never played', () => {
   const w = world(); w.apiReady(); w.order('a', false, true); w.advance(5000);
   assert.strictEqual(w.plays(), 0); assert.strictEqual(w.player.state, 5); assert.strictEqual(w.last('playing'), undefined);
-  w.order('a', true, true); w.advance(400);
+  w.order('a', true, true); w.advance(800);
   assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'a');
+});
+scene('a playing state with a frozen clock does not reveal the player', () => {
+  const w = world({ frozen: true }); w.apiReady(); w.order('a', true, true);
+  w.advance(5000);
+  assert.strictEqual(w.player.state, 1);
+  assert.strictEqual(w.last('playing'), undefined);
+});
+scene('buffering during startup holds the cover until playback advances again', () => {
+  const w = world(); w.apiReady(); w.order('a', true, true); w.advance(800);
+  w.player.set(3); w.advance(1000);
+  assert.strictEqual(w.last('playing'), undefined);
+  w.player.set(1); w.advance(300);
+  assert.strictEqual(w.last('playing'), undefined);
+  w.advance(200);
+  assert.strictEqual(w.last('playing').id, 'a');
+});
+scene('swiping away during startup cancels the pending reveal', () => {
+  const w = world(); w.apiReady(); w.order('a', true, true); w.advance(800);
+  w.order('b', true, true); w.advance(600);
+  assert.strictEqual(w.last('playing'), undefined);
+  w.advance(200);
+  assert.deepStrictEqual(w.messages.filter((m) => m.type === 'playing').map((m) => m.id), ['b']);
 });
 scene('sound refused without a word: plays muted, sound stays off', () => {
   const w = world({ blockSound: true, unmutePauses: true }); w.apiReady(); w.order('a', true, true);
@@ -172,13 +198,13 @@ scene('takes the next Short in the same player: cued, then played', () => {
   w.order('b', false, true);
   assert.strictEqual(w.player.calls.at(-1), 'cue:b'); assert.strictEqual(w.player.state, 5);
   w.advance(3000); assert.strictEqual(w.player.state, 5, 'a cued Short does not start by itself');
-  w.order('b', true, true); w.advance(400);
+  w.order('b', true, true); w.advance(800);
   assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'b');
 });
 scene('another Short straight into view: loaded and playing', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
   w.order('b', true, true); assert(w.player.calls.includes('load:b'));
-  w.advance(400); assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'b');
+  w.advance(800); assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'b');
 });
 scene('a Short that ends starts over while in view', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
