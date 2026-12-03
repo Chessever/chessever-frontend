@@ -157,6 +157,13 @@ class _VersusPageState extends ConsumerState<_VersusPage>
     _side(slot).state = side;
   }
 
+  void _refreshPair(VersusPair pair) {
+    if (pair.a.kind == VersusKind.countries) {
+      ref.invalidate(versusCountryBroadcastProvider(pair));
+    }
+    ref.invalidate(versusResultProvider(pair));
+  }
+
   void _clearNarrowing() {
     HapticFeedbackService.selection();
     ref.read(versusFilterProvider.notifier).state = GameFilter();
@@ -211,7 +218,9 @@ class _VersusPageState extends ConsumerState<_VersusPage>
     } else {
       switch (result!) {
         case AsyncData(:final value)
-            when shown!.games.isEmpty && value.games.isNotEmpty:
+            when shown!.games.isEmpty &&
+                (value.games.isNotEmpty ||
+                    (!narrowing.isNone && value.score.total.games > 0)):
           slivers.add(
             SliverToBoxAdapter(
               child: DiscoveryNotice(
@@ -228,7 +237,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
                 child: DiscoveryNotice(
                   text: players
                       ? 'No games found between these players.'
-                      : 'No broadcast games between these countries yet.',
+                      : 'No games found between these countries.',
                 ),
               ),
             );
@@ -251,6 +260,18 @@ class _VersusPageState extends ConsumerState<_VersusPage>
                 liveBatchKeyFor: (i) => batches[shown.games[i].gameId],
               ),
             );
+            if (value.hasMore) {
+              slivers.add(
+                SliverToBoxAdapter(
+                  child: _MoreCountryGames(
+                    key: ValueKey((pair, narrowing.query, narrowing.filter)),
+                    onMore: () => ref
+                        .read(versusResultProvider(pair).notifier)
+                        .loadMore(),
+                  ),
+                ),
+              );
+            }
           }
         case AsyncError():
           slivers.add(
@@ -258,7 +279,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
               child: DiscoveryNotice(
                 text: "Couldn't load these games",
                 actionLabel: 'Retry',
-                onAction: () => ref.invalidate(versusResultProvider(pair)),
+                onAction: () => _refreshPair(pair),
               ),
             ),
           );
@@ -286,7 +307,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
       backgroundColor: context.colors.surface,
       onRefresh: () async {
         if (pair == null) return;
-        ref.invalidate(versusResultProvider(pair));
+        _refreshPair(pair);
         try {
           await ref.read(versusResultProvider(pair).future);
         } catch (_) {
@@ -301,6 +322,46 @@ class _VersusPageState extends ConsumerState<_VersusPage>
       ),
     );
   }
+}
+
+class _MoreCountryGames extends StatefulWidget {
+  const _MoreCountryGames({super.key, required this.onMore});
+  final Future<void> Function() onMore;
+  @override
+  State<_MoreCountryGames> createState() => _MoreCountryGamesState();
+}
+
+class _MoreCountryGamesState extends State<_MoreCountryGames> {
+  bool _loading = false;
+  bool _failed = false;
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      await widget.onMore();
+    } catch (_) {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: TextButton(
+      onPressed: _loading ? null : _load,
+      child: Text(
+        _loading
+            ? 'Loading…'
+            : _failed
+            ? 'Retry loading games'
+            : 'Load more games',
+      ),
+    ),
+  );
 }
 
 /// Wide cards show the event. The two-column grid starts at the players.

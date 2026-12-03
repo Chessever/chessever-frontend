@@ -135,7 +135,146 @@ Future<VersusResult> _match({
   return container.read(versusResultProvider(_pair).future);
 }
 
+class _CountryBroadcasts extends Fake implements GameRepository {
+  final offsets = <int>[];
+
+  @override
+  Future<({List<Games> games, int rawFetched})> getHeadToHeadGamesPage({
+    List<int>? fideIds,
+    List<String>? federations,
+    required int limit,
+    required int offset,
+  }) async {
+    expect(federations, ['USA', 'RUS']);
+    offsets.add(offset);
+    return (
+      games: [
+        if (offset == 3000)
+          Games(
+            id: 'relay-id',
+            dateStart: DateTime(1972, 7, 11),
+            roundId: 'round',
+            roundSlug: 'round',
+            tourId: 'tour',
+            tourSlug: 'event',
+            status: '1-0',
+            lastMove: 'e2e4',
+            players: [
+              for (final fed in ['USA', 'RUS'])
+                Player(
+                  name: fed,
+                  fideId: 1,
+                  title: '',
+                  fed: fed,
+                  rating: 0,
+                  clock: 0,
+                  team: '',
+                ),
+            ],
+          ),
+      ],
+      rawFetched: offset < 3000 ? limit : 1,
+    );
+  }
+}
+
+class _CountryArchive extends Fake implements GamebaseRepository {
+  var fail = false;
+  var covered = <String>[];
+  String? eligibleSince;
+  final calls = <Map<String, dynamic>>[];
+  @override
+  Future<Map<String, dynamic>> getFederationGames(
+    Map<String, dynamic> query,
+  ) async {
+    calls.add(query);
+    if (fail) throw StateError('archive unavailable');
+    final older = query['after'] != null || query['query'] == '1996';
+    final rows = [
+      <String, dynamic>{
+        ..._row(older ? _b : _a, older ? 1996 : 2010),
+        'whiteFed': 'RUS',
+        'blackFed': 'USA',
+      },
+    ];
+    final all = [
+      {'whiteFed': 'USA', 'result': 'B', 'pool': 'blitz', 'count': 12000},
+      {'whiteFed': 'RUS', 'result': 'D', 'pool': 'standard', 'count': 2000},
+    ];
+    return {
+      'data': rows,
+      'next': older ? null : {'day': '2010-01-01', 'id': _a},
+      if (query['after'] == null) 'overall': all,
+      'coveredBroadcastIds': covered,
+      'eligibleSince': eligibleSince,
+      if (query['after'] == null)
+        'tally': query['query'] == '1996' ? [all.last] : all,
+    };
+  }
+}
+
 void main() {
+  test(
+    'countries score the full archive and page through older games',
+    () async {
+      final broadcasts = _CountryBroadcasts();
+      final archive = _CountryArchive();
+      final container = ProviderContainer(
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(broadcasts),
+          gamebaseRepositoryProvider.overrideWithValue(archive),
+        ],
+      );
+      addTearDown(container.dispose);
+      final pair = VersusPair(
+        VersusSide.country('USA'),
+        VersusSide.country('RUS'),
+      );
+      final provider = versusResultProvider(pair);
+      container.listen(provider, (_, _) {});
+      final first = await container.read(provider.future);
+      expect(broadcasts.offsets.last, 3000);
+      expect(archive.calls.single['broadcastIds'], ['relay-id']);
+      expect(first.score.total.games, 14001);
+      expect(first.score.aAsWhite.bWins, 12000);
+      expect(first.score.aAsBlack.draws, 2000);
+      expect(first.games.first.gameId, _a);
+      expect(first.hasMore, isTrue);
+      archive.fail = true;
+      await expectLater(
+        container.read(provider.notifier).loadMore(),
+        throwsStateError,
+      );
+      archive.fail = false;
+      await container.read(provider.notifier).loadMore();
+      expect(archive.calls.last['after'], {'day': '2010-01-01', 'id': _a});
+      final last = container.read(provider).requireValue;
+      expect(
+        last.games.map((g) => g.gameId),
+        containsAll([_a, _b, 'relay-id']),
+      );
+      expect(last.score.total.games, 14001);
+      expect(last.hasMore, isFalse);
+      container.read(versusQueryProvider.notifier).state = '1996';
+      final filtered = await container.read(provider.future);
+      expect(archive.calls.last.containsKey('after'), isFalse);
+      expect(filtered.score.total.games, 14001);
+      expect(filtered.filteredScore!.total.games, 2000);
+      expect(filtered.games.single.gameId, _b);
+      expect(broadcasts.offsets.where((offset) => offset == 0), hasLength(1));
+      archive.covered = ['relay-id'];
+      container.invalidate(provider);
+      final overlapping = await container.read(provider.future);
+      expect(overlapping.score.total.games, 14000);
+      archive.covered = [];
+      archive.eligibleSince = '1992-02-15';
+      container.invalidate(provider);
+      expect((await container.read(provider.future)).score.total.games, 14000);
+      archive.fail = true;
+      container.invalidate(provider);
+      await expectLater(container.read(provider.future), throwsStateError);
+    },
+  );
   final archive = [
     [_row('9lx', 2020, draw: true), _row('rapid-1', 2004)],
     [

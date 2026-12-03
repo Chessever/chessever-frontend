@@ -50,7 +50,13 @@ class VersusSide {
   /// Whether [player] plays for this side.
   bool holds(PlayerCard player) => switch (kind) {
     VersusKind.players => player.fideId != null && '${player.fideId}' == id,
-    VersusKind.countries => player.federation.trim().toUpperCase() == id,
+    VersusKind.countries =>
+      (player.federation.trim().isEmpty
+                  ? player.countryCode
+                  : player.federation)
+              .trim()
+              .toUpperCase() ==
+          id,
   };
 
   @override
@@ -90,10 +96,14 @@ class VersusTally {
   double get aPoints => aWins + draws / 2;
   double get bPoints => bWins + draws / 2;
 
-  VersusTally _add(_Outcome outcome) => switch (outcome) {
-    _Outcome.a => VersusTally(aWins: aWins + 1, draws: draws, bWins: bWins),
-    _Outcome.draw => VersusTally(aWins: aWins, draws: draws + 1, bWins: bWins),
-    _Outcome.b => VersusTally(aWins: aWins, draws: draws, bWins: bWins + 1),
+  VersusTally _add(_Outcome outcome, [int count = 1]) => switch (outcome) {
+    _Outcome.a => VersusTally(aWins: aWins + count, draws: draws, bWins: bWins),
+    _Outcome.draw => VersusTally(
+      aWins: aWins,
+      draws: draws + count,
+      bWins: bWins,
+    ),
+    _Outcome.b => VersusTally(aWins: aWins, draws: draws, bWins: bWins + count),
   };
 }
 
@@ -186,7 +196,7 @@ class VersusScore {
   final VersusTally aAsWhite;
   final VersusTally aAsBlack;
 
-  /// The ids of the games in the score.
+  /// Individually scored game IDs. Server aggregates have no client-side ID list.
   final Set<String> counted;
 
   static const empty = VersusScore(
@@ -292,6 +302,43 @@ class VersusArchiveGame {
   final String? site;
 
   bool get bWon => !aWon && !drawn;
+}
+
+/// Add the exact archive aggregates, including games beyond the loaded pages.
+VersusScore addCountryArchiveScore(
+  VersusScore broadcasts,
+  String sideA,
+  List<dynamic> groups,
+) {
+  var total = broadcasts.total;
+  var white = broadcasts.aAsWhite;
+  var black = broadcasts.aAsBlack;
+  final pools = {...broadcasts.byPool};
+  for (final group in groups.cast<Map<String, dynamic>>()) {
+    final aWhite = group['whiteFed'] == sideA;
+    final n = group['count'] as int;
+    final pool = group['pool'] as String;
+    final outcome = switch (group['result']) {
+      'W' => aWhite ? _Outcome.a : _Outcome.b,
+      'B' => aWhite ? _Outcome.b : _Outcome.a,
+      'D' => _Outcome.draw,
+      _ => throw const FormatException('Invalid archive result'),
+    };
+    total = total._add(outcome, n);
+    if (aWhite) {
+      white = white._add(outcome, n);
+    } else {
+      black = black._add(outcome, n);
+    }
+    pools[pool] = (pools[pool] ?? const VersusTally())._add(outcome, n);
+  }
+  return VersusScore(
+    total: total,
+    byPool: pools,
+    aAsWhite: white,
+    aAsBlack: black,
+    counted: broadcasts.counted,
+  );
 }
 
 /// The finished games of archive [rows], one per id.
