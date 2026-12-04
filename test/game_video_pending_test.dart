@@ -80,13 +80,13 @@ void main() {
     // A live game: its broadcasts lead every other video.
     expect(session.preferAnalysis, isFalse);
     final older = LocalGameVideo(
-      youtubeId: 'defghijklmn',
+      videoId: 'defghijklmn',
       url: 'https://www.youtube.com/watch?v=defghijklmn',
       authorName: 'Small Channel',
       addedAt: DateTime.utc(2026, 12, 4, 9),
     );
     final newer = LocalGameVideo(
-      youtubeId: 'bcdefghijkl',
+      videoId: 'bcdefghijkl',
       url: 'https://www.youtube.com/watch?v=bcdefghijkl',
       authorName: 'Chess Coach',
       addedAt: DateTime.utc(2026, 12, 4, 10),
@@ -134,7 +134,7 @@ void main() {
 
   group('videos added on this device', () {
     final added = LocalGameVideo(
-      youtubeId: 'bcdefghijkl',
+      videoId: 'bcdefghijkl',
       url: 'https://www.youtube.com/watch?v=bcdefghijkl',
       authorName: 'Chess Coach',
       addedAt: DateTime.utc(2026, 12, 4, 10),
@@ -186,9 +186,41 @@ void main() {
       expect(privateGameVideoKey('[White "Me"]\n\n*'), isNull);
     });
 
+    test('a Twitch stream plays on the board and stays on the device', () {
+      final stream = LocalGameVideo(
+        videoId: 'twitch-gmhikaru',
+        url: 'https://www.twitch.tv/gmhikaru',
+        authorName: 'gmhikaru',
+        addedAt: DateTime.utc(2026, 12, 4, 10),
+      );
+      final read = EventVideoStream.readList([stream.toStream()]).single;
+      expect(read.id, 'local-twitch-gmhikaru');
+      expect(read.source.platform, VideoPlatform.twitch);
+      expect(read.displayName, 'gmhikaru');
+      expect(stream.reviewable, isFalse);
+      expect(added.reviewable, isTrue);
+      final back = LocalGameVideo.tryParse(stream.toJson())!;
+      expect(back.videoId, 'twitch-gmhikaru');
+      // The same channel from Gamebase is shown once, as the one added here.
+      expect(
+        withLocalGameVideos(
+          [
+            {
+              'id': 'round-twitch',
+              'label': 'Official',
+              'provider': 'twitch',
+              'url': 'https://twitch.tv/GMHikaru',
+            },
+          ],
+          [stream],
+        ).map((s) => s['id']),
+        ['local-twitch-gmhikaru'],
+      );
+    });
+
     test('survive a round trip through storage', () {
       final back = LocalGameVideo.tryParse(added.toJson())!;
-      expect(back.youtubeId, added.youtubeId);
+      expect(back.videoId, added.videoId);
       expect(back.url, added.url);
       expect(back.authorName, added.authorName);
       expect(back.addedAt, added.addedAt);
@@ -278,23 +310,26 @@ void main() {
 
   test('a link is found in share text and without its scheme', () {
     expect(
-      youtubeVideoIn('Watch this https://youtu.be/bcdefghijkl !')?.id,
+      videoLinkIn('Watch this https://youtu.be/bcdefghijkl !')?.id,
       'bcdefghijkl',
     );
-    expect(
-      youtubeVideoIn('youtube.com/watch?v=cdefghijklm')?.id,
-      'cdefghijklm',
-    );
-    expect(
-      youtubeVideoIn('www.youtube.com/live/defghijklmn')?.id,
-      'defghijklmn',
-    );
-    expect(youtubeVideoIn('Gukesh recap'), isNull);
-    expect(
-      youtubeVideoIn('see https://youtu.be/bcdefghijkl.')?.id,
-      'bcdefghijkl',
-    );
-    expect(youtubeVideoIn('http://youtu.be/bcdefghijkl')?.id, 'bcdefghijkl');
-    expect(youtubeVideoIn('fakeyoutube.com/watch?v=bcdefghijkl'), isNull);
+    expect(videoLinkIn('youtube.com/watch?v=cdefghijklm')?.id, 'cdefghijklm');
+    expect(videoLinkIn('www.youtube.com/live/defghijklmn')?.id, 'defghijklmn');
+    expect(videoLinkIn('Gukesh recap'), isNull);
+    expect(videoLinkIn('see https://youtu.be/bcdefghijkl.')?.id, 'bcdefghijkl');
+    expect(videoLinkIn('http://youtu.be/bcdefghijkl')?.id, 'bcdefghijkl');
+    expect(videoLinkIn('fakeyoutube.com/watch?v=bcdefghijkl'), isNull);
+    // A Twitch or Kick channel's live stream, its channel as the id.
+    final twitch = videoLinkIn(
+      'Live now: https://www.twitch.tv/GMHikaru?ref=x',
+    )!;
+    expect(twitch.platform, VideoPlatform.twitch);
+    expect(twitch.id, 'gmhikaru');
+    expect(localVideoIdOf(twitch), 'twitch-gmhikaru');
+    final kick = videoLinkIn('kick.com/chess-stream')!;
+    expect(kick.platform, VideoPlatform.kick);
+    expect(localVideoIdOf(kick), 'kick-chess-stream');
+    expect(videoLinkIn('twitch.tv/videos/123456'), isNull);
+    expect(videoLinkIn('faketwitch.tv/gmhikaru'), isNull);
   });
 }

@@ -5648,7 +5648,8 @@ class _AppBarState extends ConsumerState<_AppBar> {
           for (final video
               in container.read(localGameVideosProvider)[key] ??
                   const <LocalGameVideo>[])
-            if (video.unsent) video,
+            // ChessEver's review takes YouTube only.
+            if (video.unsent && video.reviewable) video,
         ];
         if (videos.isEmpty) return;
         final pgn = (await _resolveAppBarShareData()).pgn;
@@ -6182,7 +6183,10 @@ class _AppBarState extends ConsumerState<_AppBar> {
       ref.watch(
         localGameVideosProvider.select(
           (games) =>
-              games[unsentKey]?.where((video) => video.unsent).length ?? 0,
+              games[unsentKey]
+                      ?.where((video) => video.unsent && video.reviewable)
+                      .length ??
+                  0,
         ),
       ),
     );

@@ -5,30 +5,34 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../screens/chessboard/video/video_stream.dart';
 import '../screens/tour_detail/games_tour/models/games_tour_model.dart';
-import '../utils/youtube_video.dart';
 
-/// A YouTube video the reader added to a game: a live stream or an analysis.
-/// It is on the game on this device at once, exactly like every other video
-/// there. On a game ChessEver provides ([gameVideoSendsForReview]) it is
-/// also sent to ChessEver for review; once approved it is on the game for
-/// everyone. A private game's video never leaves the device.
+/// A video the reader added to a game: a YouTube video or live stream, or a
+/// Twitch or Kick channel's live stream. It is on the game on this device at
+/// once, exactly like every other video there. A YouTube video on a game
+/// ChessEver provides ([gameVideoSendsForReview]) is also sent to ChessEver
+/// for review; once approved it is on the game for everyone (ChessEver's
+/// review takes YouTube only). Everything else never leaves the device.
 @immutable
 class LocalGameVideo {
   const LocalGameVideo({
-    required this.youtubeId,
+    required this.videoId,
     required this.url,
     required this.authorName,
     required this.addedAt,
     this.unsent = false,
   });
 
-  final String youtubeId;
+  /// The video on its platform ([localVideoIdOf]): a YouTube video's id, or
+  /// `twitch-<channel>` / `kick-<channel>`.
+  final String videoId;
 
   /// The normalized watch URL, playback settings included.
   final String url;
 
-  /// The channel's name, as YouTube gives it (else "YouTube").
+  /// The channel's name: as YouTube gives it (else "YouTube"), or a Twitch
+  /// or Kick channel's own name.
   final String authorName;
   final DateTime addedAt;
 
@@ -38,20 +42,26 @@ class LocalGameVideo {
   final bool unsent;
 
   LocalGameVideo copyWith({bool? unsent}) => LocalGameVideo(
-    youtubeId: youtubeId,
+    videoId: videoId,
     url: url,
     authorName: authorName,
     addedAt: addedAt,
     unsent: unsent ?? this.unsent,
   );
 
+  /// Where the video plays: YouTube, Twitch or Kick.
+  VideoPlatform get platform => VideoSource.parse(url).platform;
+
+  /// Whether ChessEver's review takes this video: YouTube only.
+  bool get reviewable => platform == VideoPlatform.youtube;
+
   /// The stream the board shows, in the shape Gamebase sends its own videos
   /// in, so nothing tells it apart. No language: like a Gamebase video with
   /// none, it reads as English.
   Map<String, dynamic> toStream() => {
-    'id': '$_localIdPrefix$youtubeId',
+    'id': '$_localIdPrefix$videoId',
     'kind': 'analysis',
-    'provider': 'youtube',
+    'provider': platform.name,
     'url': url,
     'label': authorName,
     'authorName': authorName,
@@ -59,7 +69,6 @@ class LocalGameVideo {
   };
 
   Map<String, dynamic> toJson() => {
-    'youtubeId': youtubeId,
     'url': url,
     'authorName': authorName,
     'addedAt': addedAt.toUtc().toIso8601String(),
@@ -78,10 +87,10 @@ class LocalGameVideo {
       return null;
     }
     try {
-      final video = YoutubeVideo.parse(url);
+      final source = VideoSource.parse(url, strict: true);
       return LocalGameVideo(
-        youtubeId: video.id,
-        url: video.url.toString(),
+        videoId: localVideoIdOf(source),
+        url: source.url.toString(),
         authorName: name.trim(),
         addedAt: at,
         unsent: json['unsent'] == true,
@@ -93,6 +102,15 @@ class LocalGameVideo {
 }
 
 const _localIdPrefix = 'local-';
+
+/// A video's id among the reader's added ones: a YouTube video's own id (as
+/// every build before Twitch and Kick stored it), `twitch-<channel>` or
+/// `kick-<channel>`.
+String localVideoIdOf(VideoSource source) => switch (source.platform) {
+  VideoPlatform.youtube => source.id,
+  VideoPlatform.twitch ||
+  VideoPlatform.kick => '${source.platform.name}-${source.id}',
+};
 
 /// Whether the stream [id] is a video the reader added on this device
 /// ([LocalGameVideo.toStream]).
@@ -250,7 +268,7 @@ class LocalGameVideosNotifier
     final videos = [
       video,
       for (final other in current)
-        if (other.youtubeId != video.youtubeId) other,
+        if (other.videoId != video.videoId) other,
     ].take(maxPerGame).toList();
     final next = {...state}..remove(gameKey);
     next[gameKey] = videos;
@@ -262,14 +280,14 @@ class LocalGameVideosNotifier
     await _save();
   }
 
-  /// Records whether [youtubeId] on [gameKey] still has to be sent.
-  Future<void> setUnsent(String gameKey, String youtubeId, bool unsent) async {
+  /// Records whether [videoId] on [gameKey] still has to be sent.
+  Future<void> setUnsent(String gameKey, String videoId, bool unsent) async {
     final current = state[gameKey];
     if (current == null) return;
     var changed = false;
     final videos = [
       for (final video in current)
-        if (video.youtubeId == youtubeId && video.unsent != unsent)
+        if (video.videoId == videoId && video.unsent != unsent)
           () {
             changed = true;
             return video.copyWith(unsent: unsent);
@@ -297,11 +315,11 @@ List<Map<String, dynamic>> withLocalGameVideos(
   List<LocalGameVideo>? local,
 ) {
   if (local == null || local.isEmpty) return remote;
-  final ids = {for (final video in local) video.youtubeId};
+  final ids = {for (final video in local) video.videoId};
   String? idOf(Object? url) {
     if (url is! String) return null;
     try {
-      return YoutubeVideo.parse(url).id;
+      return localVideoIdOf(VideoSource.parse(url));
     } on FormatException {
       return null;
     }
@@ -314,14 +332,15 @@ List<Map<String, dynamic>> withLocalGameVideos(
   ];
 }
 
-/// The first YouTube video link in [text]: a pasted link, share text with a
-/// link in it, or a link without its scheme ("youtu.be/…").
-YoutubeVideo? youtubeVideoIn(String text) {
+/// The first video link in [text] the board can play: a YouTube video or
+/// live stream, or a Twitch or Kick channel. A pasted link, share text with
+/// a link in it, or a link without its scheme ("youtu.be/…", "twitch.tv/…").
+VideoSource? videoLinkIn(String text) {
   final trimmed = text.trim();
   if (trimmed.isEmpty) return null;
-  YoutubeVideo? parse(String candidate) {
+  VideoSource? parse(String candidate) {
     try {
-      return YoutubeVideo.parse(candidate);
+      return VideoSource.parse(candidate, strict: true);
     } on FormatException {
       return null;
     }
@@ -332,13 +351,13 @@ YoutubeVideo? youtubeVideoIn(String text) {
   // The host must start the link (never "fakeyoutube.com"), and a sentence's
   // closing punctuation is not part of it.
   final match = RegExp(
-    r'(?:^|[\s(<"])((?:https?://)?(?:www\.|m\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/[^\s<>"]+)',
+    r'(?:^|[\s(<"])((?:https?://)?(?:www\.|m\.)?(?:youtube\.com|youtu\.be|youtube-nocookie\.com|twitch\.tv|kick\.com)/[^\s<>"]+)',
     caseSensitive: false,
   ).firstMatch(trimmed);
   var link = match?.group(1);
   if (link == null) return null;
   link = link.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
-  // YouTube links are https; an http:// copy reads as the same video.
+  // These sites are https; an http:// copy reads as the same video.
   link = link.replaceFirst(
     RegExp(r'^http://', caseSensitive: false),
     'https://',

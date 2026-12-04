@@ -115,7 +115,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final local = container.read(localGameVideosProvider)['g1']!;
-    expect(local.single.youtubeId, 'bcdefghijkl');
+    expect(local.single.videoId, 'bcdefghijkl');
     expect(local.single.authorName, 'Chess Coach');
     // Marked unsent until Gamebase takes it (the board retries otherwise).
     expect(local.single.unsent, isTrue);
@@ -151,13 +151,13 @@ void main() {
     await pumpSheet(tester);
     await tester.tap(find.byKey(const ValueKey('video_add_button')));
     await tester.pumpAndSettle();
-    expect(find.text('Paste a YouTube link first.'), findsOneWidget);
+    expect(find.text('Paste a video link first.'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'Gukesh recap');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('video_add_button')));
     await tester.pumpAndSettle();
-    expect(find.text('That is not a YouTube video link.'), findsOneWidget);
+    expect(find.text('That is not a YouTube, Twitch or Kick link.'), findsOneWidget);
     expect(container.read(localGameVideosProvider), isEmpty);
     expect(tester.takeException(), isNull);
   });
@@ -174,7 +174,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('video_add_button')));
       await tester.pumpAndSettle();
       final local = container.read(localGameVideosProvider)['g1']!.single;
-      expect(local.youtubeId, 'bcdefghijkl');
+      expect(local.videoId, 'bcdefghijkl');
       expect(local.unsent, isFalse);
     },
   );
@@ -215,5 +215,51 @@ void main() {
       container.read(localGameVideosProvider)['g1']!.single.authorName,
       'YouTube',
     );
+  });
+
+  testWidgets('a Twitch stream is added under its channel, never sent', (
+    tester,
+  ) async {
+    var asked = 0;
+    await pumpSheet(
+      tester,
+      readInfo: (url) async {
+        asked++;
+        return null;
+      },
+    );
+    await tester.enterText(
+      find.byType(TextField),
+      'https://www.twitch.tv/GMHikaru',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Twitch live stream'), findsOneWidget);
+    expect(
+      find.text('It is on this game for you right away, on this device only.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('video_add_button')));
+    await tester.pumpAndSettle();
+    final local = container.read(localGameVideosProvider)['g1']!.single;
+    expect(local.videoId, 'twitch-gmhikaru');
+    expect(local.authorName, 'gmhikaru');
+    // ChessEver's review takes YouTube only: nothing to send.
+    expect(local.unsent, isFalse);
+    expect(asked, 0);
+    expect(popped, ['local-twitch-gmhikaru']);
+  });
+
+  testWidgets('the sheet says where the video goes before it is added', (
+    tester,
+  ) async {
+    String said() => tester
+        .widget<Text>(find.byKey(const ValueKey('video_where_it_goes')))
+        .data!;
+    await pumpSheet(tester);
+    expect(said(), contains('ChessEver reviews it'));
+    expect(find.textContaining('YouTube, Twitch or Kick'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await pumpSheet(tester, shares: false);
+    expect(said(), contains('nothing is sent to ChessEver'));
   });
 }

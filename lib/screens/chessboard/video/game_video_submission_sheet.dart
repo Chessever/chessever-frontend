@@ -15,23 +15,25 @@ import '../../../theme/app_colors.dart';
 import '../../../utils/haptic_feedback_service.dart';
 import '../../../utils/pgn_export_utils.dart';
 import '../../../utils/responsive_helper.dart';
-import '../../../utils/youtube_video.dart';
 import '../../../widgets/app_button.dart';
 import '../../../widgets/smooth_bottom_sheet.dart';
+import '../../../widgets/svg_widget.dart';
 import '../../my_space/sheets/space_add_sheet.dart'
     show SpaceMetricsSheet, SpaceSheetDoneButton, SpaceSheetSearchField;
 import '../../my_space/widgets/space_tile_content.dart' show spaceText;
+import 'video_stream.dart';
 
 /// Opens the add-video sheet over the board (the reader never leaves the
 /// game) and answers the board stream id of the video added, if any.
 ///
 /// The video is on the game on this device at once ([localGameVideosProvider],
 /// under [gameKey]), shown like every other video. With [sendForReview] (a
-/// game ChessEver provides, [gameVideoSendsForReview]) it is stored as still
-/// to be sent, and the board sends it to ChessEver for review
-/// (admin.chessever.com), quietly, again on a new move or a sign-in if that
-/// fails; once approved it is on the game for everyone. Otherwise nothing
-/// leaves the device.
+/// game ChessEver provides, [gameVideoSendsForReview]) a YouTube video is
+/// stored as still to be sent, and the board sends it to ChessEver for
+/// review (admin.chessever.com), quietly, again on a new move or a sign-in
+/// if that fails; once approved it is on the game for everyone. A Twitch or
+/// Kick stream, and every video on a private game, never leaves the device.
+/// The sheet says which, before the reader adds it.
 Future<String?> showGameVideoSubmissionSheet(
   BuildContext context, {
   required String gameKey,
@@ -72,7 +74,7 @@ Future<bool> sendGameVideoForReview(
   }
   await container
       .read(localGameVideosProvider.notifier)
-      .setUnsent(gameKey, video.youtubeId, false);
+      .setUnsent(gameKey, video.videoId, false);
   container.invalidate(gameVideoSourcesProvider);
   return true;
 }
@@ -105,8 +107,9 @@ Future<YoutubeVideoInfo?> readYoutubeVideoInfo(String url) async {
   }
 }
 
-/// Paste a YouTube link (a live stream or an analysis of this game), see it,
-/// add it: the field with its Paste button, the video's preview, and Add.
+/// Paste a YouTube, Twitch or Kick link (a live stream or an analysis of this
+/// game), see it, add it: the field with its Paste button, the video's
+/// preview, what happens to it, and Add.
 class GameVideoSubmissionSheet extends ConsumerStatefulWidget {
   const GameVideoSubmissionSheet({
     super.key,
@@ -134,7 +137,7 @@ class _GameVideoSubmissionSheetState
   final _focus = FocusNode();
   static const _maxAuthorLength = 80;
 
-  YoutubeVideo? _video;
+  VideoSource? _video;
   YoutubeVideoInfo? _info;
   String? _infoFor;
   Future<YoutubeVideoInfo?>? _infoReading;
@@ -155,19 +158,25 @@ class _GameVideoSubmissionSheetState
     super.dispose();
   }
 
+  static String? _idOf(VideoSource? video) =>
+      video == null ? null : localVideoIdOf(video);
+
   void _read() {
     // A link, share text around one, or a link with no scheme.
-    final video = youtubeVideoIn(_controller.text);
-    if (video?.id == _video?.id && _notice == null) return;
+    final video = videoLinkIn(_controller.text);
+    if (_idOf(video) == _idOf(_video) && _notice == null) return;
     setState(() {
       _video = video;
       _notice = null;
     });
-    final id = video?.id;
-    if (id == null || _infoFor == id) return;
+    // YouTube names a video and its channel; a Twitch or Kick link already
+    // names its channel.
+    if (video == null || video.platform != VideoPlatform.youtube) return;
+    final id = video.id;
+    if (_infoFor == id) return;
     _infoFor = id;
     _info = null;
-    final reading = _infoReading = widget.readInfo(video!.url.toString());
+    final reading = _infoReading = widget.readInfo(video.url.toString());
     unawaited(
       reading.then((info) {
         if (mounted && _infoFor == id) setState(() => _info = info);
@@ -181,7 +190,7 @@ class _GameVideoSubmissionSheetState
     final text = data?.text?.trim() ?? '';
     if (!mounted) return;
     if (text.isEmpty) {
-      setState(() => _notice = 'Nothing to paste. Copy a YouTube link first.');
+      setState(() => _notice = 'Nothing to paste. Copy a video link first.');
       return;
     }
     _controller.text = text;
@@ -203,8 +212,8 @@ class _GameVideoSubmissionSheetState
     if (video == null) {
       setState(
         () => _notice = _controller.text.trim().isEmpty
-            ? 'Paste a YouTube link first.'
-            : 'That is not a YouTube video link.',
+            ? 'Paste a video link first.'
+            : 'That is not a YouTube, Twitch or Kick link.',
       );
       return;
     }
@@ -212,20 +221,23 @@ class _GameVideoSubmissionSheetState
     try {
       // Credited to the channel, as YouTube names it: wait for YouTube's
       // answer if it is still on its way (it gives up after six seconds).
-      var info = _infoFor == video.id ? _info : null;
+      final youtube = video.platform == VideoPlatform.youtube;
+      var info = youtube && _infoFor == video.id ? _info : null;
       final reading = _infoReading;
-      if (info == null && _infoFor == video.id && reading != null) {
+      if (youtube && info == null && _infoFor == video.id && reading != null) {
         info = await reading;
         if (!mounted) return;
       }
-      var author = _fit(info?.channel ?? '');
-      if (author.length < 2) author = 'YouTube';
+      // A Twitch or Kick stream is its channel.
+      var author = _fit(youtube ? info?.channel ?? '' : video.id);
+      if (author.length < 2) author = video.providerName;
       final added = LocalGameVideo(
-        youtubeId: video.id,
+        videoId: localVideoIdOf(video),
         url: video.url.toString(),
         authorName: author,
         addedAt: DateTime.now(),
-        unsent: widget.sendForReview,
+        // ChessEver's review takes YouTube only.
+        unsent: widget.sendForReview && youtube,
       );
       HapticFeedbackService.success();
       await ref
@@ -238,6 +250,18 @@ class _GameVideoSubmissionSheetState
   }
 
   void _close() => Navigator.of(context).maybePop();
+
+  /// What happens to the video, said before the reader adds it.
+  String _whereItGoes(VideoSource? video) {
+    if (!widget.sendForReview) {
+      return 'It stays on this device only: nothing is sent to ChessEver.';
+    }
+    if (video != null && video.platform != VideoPlatform.youtube) {
+      return 'It is on this game for you right away, on this device only.';
+    }
+    return 'It is on this game for you right away. ChessEver reviews it too, '
+        'and once approved everyone watching this game sees it.';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -279,7 +303,8 @@ class _GameVideoSubmissionSheetState
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 8.w),
             child: Text(
-              'A YouTube live stream or analysis of this game.',
+              'A live stream or an analysis of this game, from YouTube, '
+              'Twitch or Kick.',
               style: spaceText(
                 context,
                 size: 13,
@@ -293,7 +318,7 @@ class _GameVideoSubmissionSheetState
             child: SpaceSheetSearchField(
               controller: _controller,
               focusNode: _focus,
-              hint: 'Paste a YouTube link',
+              hint: 'Paste a video link',
               icon: Icons.link_rounded,
               keyboardType: TextInputType.url,
               textInputAction: TextInputAction.done,
@@ -326,9 +351,25 @@ class _GameVideoSubmissionSheetState
           if (video != null)
             _VideoPreview(
               key: ValueKey('video_preview_${video.id}'),
-              id: video.id,
+              video: video,
               info: _infoFor == video.id ? _info : null,
             ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 12.w, gutter, 0),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                _whereItGoes(video),
+                key: const ValueKey('video_where_it_goes'),
+                style: spaceText(
+                  context,
+                  size: 13,
+                  line: 18,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+          ),
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 12.w, gutter, 16.w),
             child: AppButton.primary(
@@ -384,11 +425,13 @@ class _PasteButton extends StatelessWidget {
   );
 }
 
-/// The pasted video as a row of the sheet: thumbnail, title, channel.
+/// The pasted video as a row of the sheet: thumbnail, title, channel. A
+/// Twitch or Kick stream shows its channel, and Twitch's live picture when
+/// the channel is live.
 class _VideoPreview extends StatelessWidget {
-  const _VideoPreview({super.key, required this.id, required this.info});
+  const _VideoPreview({super.key, required this.video, required this.info});
 
-  final String id;
+  final VideoSource video;
   final YoutubeVideoInfo? info;
 
   @override
@@ -396,10 +439,31 @@ class _VideoPreview extends StatelessWidget {
     final colors = context.colors;
     final gutter = SpaceMetricsSheet.gutter;
     final height = SpaceMetricsSheet.lead;
-    final title = info?.title.isNotEmpty == true
-        ? info!.title
-        : 'YouTube video';
-    final channel = info?.channel ?? '';
+    final youtube = video.platform == VideoPlatform.youtube;
+    final title = youtube
+        ? (info?.title.isNotEmpty == true ? info!.title : 'YouTube video')
+        : '${video.providerName} live stream';
+    final channel = youtube ? info?.channel ?? '' : video.id;
+    final mark = switch (video.platform) {
+      VideoPlatform.twitch => SvgWidget(
+        'assets/svgs/brand_twitch.svg',
+        width: height * .5,
+        height: height * .5,
+        colorFilter: ColorFilter.mode(colors.textSecondary, BlendMode.srcIn),
+      ),
+      _ => Icon(
+        Icons.live_tv_outlined,
+        size: height * .5,
+        color: colors.textSecondary,
+      ),
+    };
+    final picture = switch (video.platform) {
+      VideoPlatform.youtube =>
+        'https://i.ytimg.com/vi/${video.id}/mqdefault.jpg',
+      VideoPlatform.twitch =>
+        'https://static-cdn.jtvnw.net/previews-ttv/live_user_${video.id}-320x180.jpg',
+      VideoPlatform.kick => null,
+    };
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: SpaceMetricsSheet.rowMin),
       child: Padding(
@@ -413,13 +477,16 @@ class _VideoPreview extends StatelessWidget {
                 height: height,
                 child: ColoredBox(
                   color: colors.textPrimary.withValues(alpha: 0.08),
-                  child: CachedNetworkImage(
-                    imageUrl: 'https://i.ytimg.com/vi/$id/mqdefault.jpg',
-                    fit: BoxFit.cover,
-                    memCacheWidth: 256,
-                    fadeInDuration: const Duration(milliseconds: 120),
-                    errorWidget: (_, _, _) => const SizedBox(),
-                  ),
+                  child: picture == null
+                      ? Center(child: mark)
+                      : CachedNetworkImage(
+                          imageUrl: picture,
+                          fit: BoxFit.cover,
+                          memCacheWidth: 256,
+                          fadeInDuration: const Duration(milliseconds: 120),
+                          errorWidget: (_, _, _) =>
+                              youtube ? const SizedBox() : Center(child: mark),
+                        ),
                 ),
               ),
             ),
