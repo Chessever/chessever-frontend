@@ -4979,6 +4979,8 @@ bool _sameNotation(_MovesDisplay a, _MovesDisplay b) {
       a.currentPageIndex == b.currentPageIndex &&
       identical(a.game, b.game) &&
       a.tobyInEngineStrip == b.tobyInEngineStrip &&
+      // Game Review and server-verdict gating read the board row's status.
+      x.game.gameStatus == y.game.gameStatus &&
       x.isLoadingMoves == y.isLoadingMoves &&
       identical(x.analysisState.game, y.analysisState.game) &&
       x.analysisState.currentMoveIndex == y.analysisState.currentMoveIndex &&
