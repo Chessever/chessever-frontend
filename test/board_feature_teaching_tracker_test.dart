@@ -73,6 +73,62 @@ void main() {
   );
 
   test(
+    'Explorer reminder repeats exactly after two weeks while unused',
+    () async {
+      expect(await tracker.canOfferExplorerCue(), isTrue);
+      expect(await tracker.tryShowExplorerCue(() => false), isFalse);
+      expect(await tracker.canOfferExplorerCue(), isTrue);
+      expect(await tracker.tryShowExplorerCue(() => true), isTrue);
+      final reopened = BoardFeatureTeachingTracker(store, now: () => now);
+      now = now.add(const Duration(days: 13, hours: 23, minutes: 59));
+      expect(
+        await reopened.tryShowExplorerCue(() {
+          fail('too soon');
+        }),
+        isFalse,
+      );
+      now = now.add(const Duration(minutes: 1));
+      expect(await reopened.tryShowExplorerCue(() => true), isTrue);
+      now = now.add(const Duration(days: 14));
+      expect(await reopened.tryShowExplorerCue(() => true), isTrue);
+      await reopened.markLearned(BoardTeachingFeature.notationSwipe);
+      now = now.add(const Duration(days: 60));
+      expect(
+        await BoardFeatureTeachingTracker(
+          store,
+          now: () => now,
+        ).canOfferExplorerCue(),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'Explorer opt-outs, including legacy opt-outs, survive reopening',
+    () async {
+      store.value = {
+        'features': {
+          'notationSwipe': {'disabled': true},
+        },
+      };
+      expect(await tracker.canOfferExplorerCue(), isFalse);
+      expect(
+        await tracker.tryShowExplorerCue(() {
+          fail('opted out');
+        }),
+        isFalse,
+      );
+      final fresh = BoardFeatureTeachingTracker(
+        MemoryTeachingStore(),
+        now: () => now,
+      );
+      await fresh.disable(BoardTeachingFeature.notationSwipe);
+      now = now.add(const Duration(days: 90));
+      expect(await fresh.canOfferExplorerCue(), isFalse);
+    },
+  );
+
+  test(
     'first visits never prompt, repeated checks do not reroll or consume a target',
     () async {
       for (var visit = 1; visit <= 2; visit++) {

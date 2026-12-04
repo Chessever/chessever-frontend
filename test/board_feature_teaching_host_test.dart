@@ -1,4 +1,5 @@
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
+import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
 import 'package:chessever2/screens/chessboard/utils/board_feature_teaching_tracker.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_feature_teaching_host.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -19,63 +20,60 @@ class _Store implements BoardFeatureTeachingStore {
 
 void main() {
   for (final light in [false, true]) {
-    for (final feature in BoardTeachingFeature.values) {
-      testWidgets(
-        '$feature: readable controls in ${light ? 'light' : 'dark'} theme, narrow phone and large text',
-        (tester) async {
-          tester.view.physicalSize = const Size(320, 600);
-          tester.view.devicePixelRatio = 1;
-          addTearDown(tester.view.resetPhysicalSize);
-          addTearDown(tester.view.resetDevicePixelRatio);
-          var dismissed = 0;
-          var disabled = 0;
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
-              home: Builder(
-                builder: (context) {
-                  ResponsiveHelper.init(context);
-                  return MediaQuery(
-                    data: MediaQuery.of(context).copyWith(
-                      textScaler: const TextScaler.linear(1.6),
-                      disableAnimations: true,
-                    ),
-                    child: BoardFeatureTeachingDialog(
-                      feature: feature,
-                      onDismiss: () => dismissed++,
-                      onDontShowAgain: () => disabled++,
-                    ),
-                  );
-                },
-              ),
+    testWidgets(
+      'Like lesson: readable controls in ${light ? 'light' : 'dark'} theme, narrow phone and large text',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        var dismissed = 0;
+        var disabled = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: const TextScaler.linear(1.6),
+                    disableAnimations: true,
+                  ),
+                  child: BoardFeatureTeachingDialog(
+                    onDismiss: () => dismissed++,
+                    onDontShowAgain: () => disabled++,
+                  ),
+                );
+              },
             ),
-          );
-          expect(tester.takeException(), isNull);
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          auditTextContrast(
+            tester,
+            fallbackGround: light
+                ? const Color(0xFFEEF6F5)
+                : const Color(0xFF111111),
+          ),
+          isEmpty,
+        );
+        expect(find.text('Got it').hitTestable(), findsOneWidget);
+        expect(find.text("Don't show again").hitTestable(), findsOneWidget);
+        for (final button in find.byType(TextButton).evaluate()) {
           expect(
-            auditTextContrast(
-              tester,
-              fallbackGround: light
-                  ? const Color(0xFFEEF6F5)
-                  : const Color(0xFF111111),
-            ),
-            isEmpty,
+            tester.getSize(find.byWidget(button.widget)).height,
+            greaterThanOrEqualTo(48),
           );
-          expect(find.text('Got it').hitTestable(), findsOneWidget);
-          expect(find.text("Don't show again").hitTestable(), findsOneWidget);
-          for (final button in find.byType(TextButton).evaluate()) {
-            expect(
-              tester.getSize(find.byWidget(button.widget)).height,
-              greaterThanOrEqualTo(48),
-            );
-          }
-          await tester.tap(find.text('Got it'));
-          await tester.tap(find.text("Don't show again"));
-          expect(dismissed, 1);
-          expect(disabled, 1);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+        }
+        await tester.tap(find.text('Got it'));
+        await tester.tap(find.text("Don't show again"));
+        expect(dismissed, 1);
+        expect(disabled, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   late _Store store;
@@ -94,7 +92,10 @@ void main() {
     eligible = true;
   });
 
-  Widget host({GlobalKey<NavigatorState>? navigatorKey}) => ProviderScope(
+  Widget host({
+    GlobalKey<NavigatorState>? navigatorKey,
+    Set<BoardTeachingFeature>? features,
+  }) => ProviderScope(
     overrides: [boardFeatureTeachingTrackerProvider.overrideWithValue(tracker)],
     child: MaterialApp(
       navigatorKey: navigatorKey,
@@ -105,8 +106,9 @@ void main() {
           return BoardFeatureTeachingHost(
             elapsed: () => elapsed,
             isEligibleVisit: () => true,
-            eligibleFeatures: () =>
-                eligible ? BoardTeachingFeature.values.toSet() : {},
+            eligibleFeatures: () => eligible
+                ? (features ?? BoardTeachingFeature.values.toSet())
+                : {},
             child: Scaffold(
               body: Center(
                 child: TextButton(
@@ -255,8 +257,20 @@ void main() {
     },
   );
 
+  testWidgets('a pending legacy Explorer lesson cannot open the old modal', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(features: {BoardTeachingFeature.notationSwipe}),
+    );
+    await engage(tester);
+    expect(find.byType(BoardFeatureTeachingDialog), findsNothing);
+    expect(find.text('Swipe the notation'), findsNothing);
+    await unmount(tester);
+  });
+
   testWidgets(
-    'notation teaching stops after a real swipe, not a book-button toggle',
+    'a guided Learn animation is not use; settling a real swipe on Explorer is',
     (tester) async {
       final container = ProviderContainer(
         overrides: [
@@ -273,16 +287,24 @@ void main() {
         ),
       );
       await tester.pump();
-      container
-          .read(boardExplorerToggleRequestProvider('game').notifier)
-          .state++;
+      container.read(boardLearnExplorerOrderProvider.notifier).state = (
+        gameId: 'game',
+        serial: 1,
+      );
       await tester.pumpAndSettle();
-      expect(store.value['features'], isNot(contains('learned')));
+      expect(find.text('Explorer fixture').hitTestable(), findsOneWidget);
       expect(
         ((store.value['features'] as Map)['notationSwipe'] as Map)['learned'],
         isNot(true),
       );
       await tester.drag(find.text('Explorer fixture'), const Offset(600, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Notation fixture').hitTestable(), findsOneWidget);
+      expect(
+        ((store.value['features'] as Map)['notationSwipe'] as Map)['learned'],
+        isNot(true),
+      );
+      await tester.drag(find.text('Notation fixture'), const Offset(-600, 0));
       await tester.pumpAndSettle();
       expect(
         ((store.value['features'] as Map)['notationSwipe'] as Map)['learned'],

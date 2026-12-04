@@ -106,6 +106,7 @@ import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/screens/chessboard/utils/board_feature_teaching_tracker.dart';
 import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
 import 'package:chessever2/widgets/glass_dialog_route.dart';
+import 'package:chessever2/screens/chessboard/widgets/board_explorer_swipe_cue.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_feature_teaching_host.dart';
 import 'package:chessever2/screens/group_event/providers/countryman_games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -2043,7 +2044,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       builder: (_) => BoardFeatureTeachingDialog(
-        feature: BoardTeachingFeature.like,
         onDismiss: close,
         onDontShowAgain: () {
           unawaited(tracker.disable(BoardTeachingFeature.like));
@@ -2177,10 +2177,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       return {};
     }
 
-    final features = <BoardTeachingFeature>{
-      if (!ref.read(boardExplorerPanelVisibleProvider))
-        BoardTeachingFeature.notationSwipe,
-    };
+    final features = <BoardTeachingFeature>{};
     final likes = ref.read(likedGamesProvider).valueOrNull;
     final saved = ref
         .read(chessBoardScreenProviderNew(params).notifier)
@@ -8891,6 +8888,19 @@ class _AnalysisGameBody extends ConsumerWidget {
                 movesDisplay: movesDisplay,
                 gamebaseDisplay: gamebaseDisplay,
                 syncWithGamebaseToggle: showGamebaseButton,
+                // Same audience as the other board lessons (no Explorer, board
+                // editor or local boards) and never over a live game, whose
+                // moves would snap a running peek back.
+                explorerCuePosition: !ResponsiveHelper.isTablet &&
+                        !isTabletLandscape &&
+                        shouldShowChessBoardTeachingsForGame(game) &&
+                        state.game.gameStatus != GameStatus.ongoing &&
+                        !state.isPlaying &&
+                        !state.isPvPreviewActive &&
+                        !state.isThreatsMode &&
+                        state.analysisState.allMoves.isNotEmpty
+                    ? state.analysisState.position
+                    : null,
               ),
             ),
           );
@@ -11817,9 +11827,11 @@ class _AnalysisSwipePanels extends ConsumerStatefulWidget {
     required this.movesDisplay,
     required this.gamebaseDisplay,
     required this.syncWithGamebaseToggle,
+    this.explorerCuePosition,
   });
 
   final Widget movesDisplay;
+  final Position? explorerCuePosition;
   final Widget gamebaseDisplay;
   final bool syncWithGamebaseToggle;
   final String gameId;
@@ -11834,6 +11846,8 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
   late final PageController _pageController;
   int _currentPage = 0;
   bool _userPanelDrag = false;
+  bool _learnFromButton = false;
+  final _explorerCue = GlobalKey<BoardExplorerSwipeCueState>();
 
   String get _pageStorageId => 'analysis_panels_page_${widget.gameId}';
 
@@ -11884,6 +11898,60 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
     }
   }
 
+  void _openPanel(
+    int page, {
+    required Duration duration,
+    bool userAction = false,
+    Curve curve = Curves.easeOutCubic,
+  }) {
+    if (!widget.isActivePage || !_pageController.hasClients) return;
+    _explorerCue.currentState?.cancel();
+    _userPanelDrag = false;
+    _learnFromButton = userAction && page == 1;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion) {
+      _pageController.jumpToPage(page);
+      // A reduced-motion jump has no ScrollEnd when it is already at target.
+      if (_learnFromButton && _pageController.page == 1) _recordExplorerUse();
+      return;
+    }
+    unawaited(
+      _pageController.animateToPage(page, duration: duration, curve: curve),
+    );
+  }
+
+  void _recordExplorerUse() {
+    if (!widget.isActivePage || !(_userPanelDrag || _learnFromButton)) return;
+    _userPanelDrag = false;
+    _learnFromButton = false;
+    unawaited(
+      ref.read(boardFeatureTeachingTrackerProvider)
+          .markLearned(BoardTeachingFeature.notationSwipe),
+    );
+  }
+
+  bool _onPanelScroll(ScrollNotification notification) {
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.horizontal ||
+        _explorerCue.currentState?.isPeeking == true) {
+      return false;
+    }
+    if (notification is ScrollStartNotification && notification.dragDetails != null) {
+      _userPanelDrag = true;
+      _learnFromButton = false;
+    } else if (notification is ScrollEndNotification) {
+      // A drag that crosses the midpoint and snaps back to notation did not
+      // actually open Explorer. Store use only after settling on that page.
+      final metrics = notification.metrics;
+      if (metrics is PageMetrics && (metrics.page ?? 0) >= .999) {
+        _recordExplorerUse();
+      }
+      _userPanelDrag = false;
+      _learnFromButton = false;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     // Learn's "Show me" slides the notation over to the explorer, the way a
@@ -11899,7 +11967,7 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
           _currentPage == 1) {
         return;
       }
-      _pageController.animateToPage(
+      _openPanel(
         1,
         duration: const Duration(milliseconds: 620),
         curve: Curves.easeInOutCubic,
@@ -11912,45 +11980,70 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
       ) {
         if (!widget.isActivePage || !_pageController.hasClients) return;
         final targetPage = _currentPage == 0 ? 1 : 0;
-        _pageController.animateToPage(
+        _openPanel(
           targetPage,
           duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
+          userAction: true,
         );
       });
     }
 
-    return NotificationListener<ScrollStartNotification>(
-      onNotification: (notification) {
-        if (notification.depth == 0 &&
-            notification.metrics.axis == Axis.horizontal) {
-          _userPanelDrag = notification.dragDetails != null;
-        }
-        return false;
-      },
-      child: PageView(
-        controller: _pageController,
-        dragStartBehavior: DragStartBehavior.down,
-        physics: const ClampingScrollPhysics(),
-        onPageChanged: (page) {
-          _currentPage = page;
-          PageStorage.maybeOf(
-            context,
-          )?.writeState(context, page, identifier: _pageStorageId);
-          // Only the active game publishes chrome/arrow ownership. Preloaded
-          // adjacent games must not steal the visible game's focused card.
-          if (widget.isActivePage) {
-            _publishPanelVisibility();
-            if (_userPanelDrag) {
-              unawaited(
-                ref
-                    .read(boardFeatureTeachingTrackerProvider)
-                    .markLearned(BoardTeachingFeature.notationSwipe),
-              );
-            }
-          }
-        },
-        children: [widget.movesDisplay, widget.gamebaseDisplay],
+    final position = widget.explorerCuePosition;
+    final video = EventVideoLayoutScope.maybeOf(context);
+    final videoCoversNotation =
+        video != null && video.showVideo && video.isActive(widget.gameId);
+    final canCue = widget.isActivePage &&
+        _currentPage == 0 &&
+        position != null &&
+        position.fullmoves < 10 &&
+        !videoCoversNotation;
+    return BoardExplorerSwipeCue(
+      key: _explorerCue,
+      controller: _pageController,
+      positionKey: canCue ? position.fen : null,
+      onOpenExplorer: () => _openPanel(
+        1,
+        duration: const Duration(milliseconds: 280),
+        userAction: true,
+      ),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onPanelScroll,
+        child: PageView(
+          key: const ValueKey('board-analysis-swipe-pages'),
+          controller: _pageController,
+          dragStartBehavior: DragStartBehavior.down,
+          // Supply our own PageScrollPhysics so a programmatic peek can pause
+          // past the midpoint without snapping open. Manual swipes still snap.
+          pageSnapping: false,
+          physics: BoardExplorerCuePagePhysics(
+            isPeeking: () => _explorerCue.currentState?.isPeeking ?? false,
+            parent: const ClampingScrollPhysics(),
+          ),
+          onPageChanged: (page) {
+            if (_explorerCue.currentState?.isPeeking == true) return;
+            if (_currentPage == page) return;
+            setState(() => _currentPage = page);
+            PageStorage.maybeOf(
+              context,
+            )?.writeState(context, page, identifier: _pageStorageId);
+            // Only the active game publishes chrome/arrow ownership. Preloaded
+            // adjacent games must not steal the visible game's focused card.
+            if (widget.isActivePage) _publishPanelVisibility();
+          },
+          children: [
+            widget.movesDisplay,
+            // A partial coaching peek must never make an Explorer move
+            // tappable (or readable by a screen reader) behind the demo.
+            IgnorePointer(
+              key: const ValueKey('board-explorer-page-content'),
+              ignoring: _currentPage != 1,
+              child: ExcludeSemantics(
+                excluding: _currentPage != 1,
+                child: widget.gamebaseDisplay,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -11961,11 +12054,13 @@ Widget boardAnalysisSwipePanelsForTesting({
   required String gameId,
   bool isActivePage = true,
   bool syncWithGamebaseToggle = true,
+  Position? explorerCuePosition,
 }) => _AnalysisSwipePanels(
   key: ValueKey('analysis_panels_$gameId'),
   gameId: gameId,
   isActivePage: isActivePage,
   syncWithGamebaseToggle: syncWithGamebaseToggle,
+  explorerCuePosition: explorerCuePosition,
   movesDisplay: const Center(child: Text('Notation fixture')),
   gamebaseDisplay: const Center(child: Text('Explorer fixture')),
 );
