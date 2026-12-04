@@ -8888,8 +8888,13 @@ class _AnalysisGameBody extends ConsumerWidget {
                 movesDisplay: movesDisplay,
                 gamebaseDisplay: gamebaseDisplay,
                 syncWithGamebaseToggle: showGamebaseButton,
+                // Same audience as the other board lessons (no Explorer, board
+                // editor or local boards) and never over a live game, whose
+                // moves would snap a running peek back.
                 explorerCuePosition: !ResponsiveHelper.isTablet &&
                         !isTabletLandscape &&
+                        shouldShowChessBoardTeachingsForGame(game) &&
+                        state.game.gameStatus != GameStatus.ongoing &&
                         !state.isPlaying &&
                         !state.isPvPreviewActive &&
                         !state.isThreatsMode &&
