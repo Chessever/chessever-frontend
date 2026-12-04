@@ -69,15 +69,7 @@ List<PopupMenuEntry<String>> chessBoardContextMenuItems(
         value: 'attach_video',
         label: 'Add Analysis',
         // The board bar's camera-plus, in the menu's ink.
-        icon: SvgWidget(
-          SvgAsset.videoAdd,
-          width: 24,
-          height: 24,
-          colorFilter: ColorFilter.mode(
-            context.colors.textPrimary,
-            BlendMode.srcIn,
-          ),
-        ),
+        icon: const Icon(Icons.video_call_outlined),
       ),
     // Feed's own mark: Watch opens this game as Feed's first post.
     action(
