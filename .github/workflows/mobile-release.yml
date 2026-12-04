@@ -432,7 +432,9 @@ jobs:
         run: bash scripts/ci/watch_build.sh sign
 
       - name: Build IPA
-        timeout-minutes: 20
+        # 12 min on a typical runner; a slow macOS runner was still archiving
+        # at 20 (run 47244281289).
+        timeout-minutes: 40
         if: inputs.source_run == ''
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
