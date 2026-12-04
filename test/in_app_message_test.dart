@@ -189,7 +189,10 @@ void main() {
       final announcement = find.text('Tournament starts today');
       expect(announcement, findsOneWidget);
       expect(find.byType(TextButton), findsNothing);
-      expect(tester.widget<Text>(announcement).style?.decoration, isNull);
+      expect(
+        tester.widget<Text>(announcement).style?.decoration,
+        isNot(TextDecoration.underline),
+      );
       await tester.tap(announcement);
       expect(opened, isNull);
       await tester.tap(find.byIcon(Icons.close));
@@ -260,6 +263,53 @@ void main() {
       expect(await pending, isNull);
     },
   );
+
+  testWidgets('overflowing strip text moves right and stops when it fits', (
+    tester,
+  ) async {
+    const text = 'Tournament coverage starts in twenty minutes';
+    Widget preview(
+      double width, {
+      bool reduceMotion = false,
+      MessageJson options = const {},
+    }) => MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: width,
+          child: InAppAnnouncementStrip(
+            message: stripMessage('', text: text, options: options),
+            open: (_) {},
+            dismiss: () {},
+            reduceMotion: reduceMotion,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(preview(220));
+    await tester.pump();
+    final copies = find.text(text);
+    expect(copies, findsNWidgets(2));
+    final left = tester.getTopLeft(copies.last).dx;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.getTopLeft(copies.last).dx, greaterThan(left));
+    await tester.pumpWidget(preview(800));
+    expect(copies, findsOneWidget);
+    final stationary = tester.getTopLeft(copies).dx;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.getTopLeft(copies).dx, stationary);
+    await tester.pumpWidget(preview(220, reduceMotion: true));
+    expect(copies, findsOneWidget);
+    expect(tester.getSize(copies).height, greaterThan(20));
+    await tester.pumpWidget(
+      preview(
+        220,
+        options: {'textMode': 'multiline', 'showCloseButton': false},
+      ),
+    );
+    expect(copies, findsOneWidget);
+    expect(tester.getSize(copies).height, greaterThan(20));
+    expect(find.byIcon(Icons.close), findsNothing);
+  });
 }
 
 InAppMessage modalMessage(MessageJson options) => InAppMessage.fromJson({
@@ -298,15 +348,20 @@ Future<Uri?> presentModal(
   ),
 );
 
-InAppMessage stripMessage(String url) => InAppMessage.fromJson({
+InAppMessage stripMessage(
+  String url, {
+  String text = 'Tournament starts today',
+  MessageJson options = const {},
+}) => InAppMessage.fromJson({
   'id': 'strip',
   'publication': 'strip-publication',
   'kind': 'strip',
   'frequency': 'publication',
   'content': {
-    'text': 'Tournament starts today',
+    'text': text,
     'height': 72,
     'color': '#224466',
     'url': url,
+    ...options,
   },
 });

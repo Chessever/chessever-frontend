@@ -1406,6 +1406,9 @@ class MyApp extends HookConsumerWidget {
                           ),
                           child: InAppMessagingHost(
                             navigatorKey: navigatorKey,
+                            reduceMotion: MediaQuery.disableAnimationsOf(
+                              context,
+                            ),
                             child: child ?? const SizedBox.shrink(),
                           ),
                         ),

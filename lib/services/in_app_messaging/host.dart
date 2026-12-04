@@ -23,11 +23,13 @@ class InAppMessagingHost extends ConsumerStatefulWidget {
   const InAppMessagingHost({
     required this.navigatorKey,
     required this.child,
+    this.reduceMotion = false,
     super.key,
   });
 
   final GlobalKey<NavigatorState> navigatorKey;
   final Widget child;
+  final bool reduceMotion;
 
   @override
   ConsumerState<InAppMessagingHost> createState() => _InAppMessagingHostState();
@@ -415,6 +417,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
         if (strip != null)
           InAppAnnouncementStrip(
             message: strip,
+            reduceMotion: widget.reduceMotion,
             open: (uri) {
               final navigator = widget.navigatorKey.currentState;
               if (navigator == null ||
