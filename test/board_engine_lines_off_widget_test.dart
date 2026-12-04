@@ -17,6 +17,9 @@ import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
+import 'package:chessever2/screens/chessboard/utils/engine_pv_arrows.dart';
+import 'package:chessever2/screens/chessboard/utils/engine_pv_palette.dart';
+import 'package:chessever2/screens/chessboard/widgets/chess_board_bottom_navbar.dart';
 import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
@@ -275,6 +278,34 @@ void main() {
                 .engineLinesView,
             style,
           );
+          expect(requestCount, requestsBefore);
+          Set<Arrow> renderedArrows() => tester
+              .widget<Chessboard>(find.byType(Chessboard).first)
+              .shapes
+              .whereType<Arrow>()
+              .toSet();
+          final engineToggle = find.byKey(e2eKey(E2eIds.boardEngineToggle)).first;
+          void toggleEngine() =>
+              tester.widget<ChessSvgBottomNavbar>(engineToggle).onPressed!();
+          final enabledArrows = renderedArrows();
+          expect(enabledArrows, hasLength(3));
+          expect(
+            {for (final arrow in enabledArrows) arrow.scale: arrow.color},
+            {
+              for (var rank = 0; rank < 3; rank++)
+                engineArrowScaleForRank(rank):
+                    engineArrowColorForRank(enginePvVariantBaseColor(rank), rank),
+            },
+            reason: 'Stockfish board arrows use the green/blue/orange PV palette',
+          );
+          toggleEngine();
+          await frames(20);
+          expect(find.byKey(e2eKey(E2eIds.boardPvList)), findsNothing);
+          expect(renderedArrows(), isEmpty);
+          expect(container.read(provider).requireValue, same(after));
+          toggleEngine();
+          await frames(20);
+          expect(renderedArrows(), enabledArrows);
           expect(requestCount, requestsBefore);
           // Repeat the directed transition with all five results visible.
           // Pending evaluation alone cannot exercise the populated PV budget.

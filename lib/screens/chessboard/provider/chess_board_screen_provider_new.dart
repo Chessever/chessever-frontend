@@ -7704,6 +7704,8 @@ class ChessBoardScreenNotifierNew
         legalForPosition: position,
       );
     } else {
+      // Toby's arrows keep their single ranked colour; the Stockfish palette
+      // (green, blue, orange...) is for Stockfish lines only.
       shapes = getBestMoveShape(
         position,
         CloudEval(
@@ -7713,6 +7715,7 @@ class ChessBoardScreenNotifierNew
           pvs: pvs,
           requestedMultiPv: pvs.length,
         ),
+        colorMode: EngineArrowColorMode.uniformRanked,
       );
     }
     final overlayShapes = snapshot.isPvPreviewActive
@@ -7923,7 +7926,11 @@ class ChessBoardScreenNotifierNew
     }
   }
 
-  ISet<Shape> getBestMoveShape(Position pos, CloudEval? cloudEval) {
+  ISet<Shape> getBestMoveShape(
+    Position pos,
+    CloudEval? cloudEval, {
+    EngineArrowColorMode colorMode = EngineArrowColorMode.variantPalette,
+  }) {
     if (cloudEval?.pvs.isNotEmpty ?? false) {
       // CRITICAL: Validate that the PVs are for the correct position (incl.
       // side to move). Ignore halfmove/fullmove so arrows do not vanish solely
@@ -7947,7 +7954,7 @@ class ChessBoardScreenNotifierNew
         maxArrows: maxArrows,
         legalForFen: pos.fen,
         isThreatsMode: isThreatsMode,
-        colorMode: EngineArrowColorMode.uniformRanked,
+        colorMode: colorMode,
       ).toISet();
     } else {
       _releaseLog('No evaluation data available.');
