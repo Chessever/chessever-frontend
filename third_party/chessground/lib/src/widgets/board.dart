@@ -61,6 +61,7 @@ class Chessboard extends StatefulWidget with ChessboardGeometry {
     required this.orientation,
     this.onMove,
     this.onTouchedSquare,
+    this.onSquarePointerDown,
     this.onLongPress,
     this.shapes = const {},
     this.annotations = const {},
@@ -93,6 +94,9 @@ class Chessboard extends StatefulWidget with ChessboardGeometry {
   /// This will be called even when the board is not interactable, with each [PointerDownEvent] that
   /// targets a square.
   final void Function(Square)? onTouchedSquare;
+
+  /// CHESSEVER PATCH: reports a primary touch and the selection before the board handles it.
+  final void Function(PointerDownEvent event, Square square, Square? selected)? onSquarePointerDown;
 
   /// CHESSEVER PATCH: a stationary primary-pointer hold on any square.
   /// Tap destinations commit on release when provided, so a hold never moves
@@ -850,6 +854,7 @@ class _BoardState extends State<Chessboard> with TickerProviderStateMixin {
     final square = widget.offsetSquare(details.localPosition);
     if (square == null) return;
 
+    widget.onSquarePointerDown?.call(details, square, selected);
     widget.onTouchedSquare?.call(square);
 
     final Piece? piece = pieces[square];

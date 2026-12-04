@@ -28,6 +28,7 @@ StoryPublicationKey? storyPublicationKey(String slug) {
 typedef StoryLineupRequest = ({
   List<Collection> catalog,
   DateTime? missedDay,
+  DateTime? brilliantDay,
   int rotation,
 });
 
@@ -38,7 +39,7 @@ final storyPublicationLineupProvider = FutureProvider.autoDispose
       try {
         final response = await Supabase.instance.client
             .rpc<List<dynamic>>(
-              'get_today_stories_v1',
+              'get_today_stories_v2',
               params: {
                 'p_catalog': [
                   for (final c in request.catalog.take(1500))
@@ -49,6 +50,7 @@ final storyPublicationLineupProvider = FutureProvider.autoDispose
                     },
                 ],
                 'p_rotation': request.rotation,
+                'p_has_brilliant': request.brilliantDay != null,
                 'p_has_missed_chances': request.missedDay != null,
               },
             )
@@ -59,6 +61,9 @@ final storyPublicationLineupProvider = FutureProvider.autoDispose
           request.missedDay == null
               ? null
               : missedChancesCollection(request.missedDay!),
+          brilliant: request.brilliantDay == null
+              ? null
+              : ReportStory.brilliant.collection(request.brilliantDay!),
         );
       } catch (error) {
         debugPrint('[Stories] Lineup unavailable: $error');
@@ -69,14 +74,16 @@ final storyPublicationLineupProvider = FutureProvider.autoDispose
 List<Collection> readStoryLineup(
   List<dynamic> entries,
   List<Collection> catalog,
-  Collection? missed,
-) {
+  Collection? missed, {
+  Collection? brilliant,
+}) {
   final bySlug = {for (final c in catalog) c.slug: c};
   final circles = <String, Collection>{};
   for (final value in entries.take(kStoryLineupSize)) {
     if (value is! Map<String, dynamic>) continue;
     final source = bySlug[value['collectionSlug']];
     final circle = switch (value['kind']) {
+      'brilliant' => brilliant,
       'missed_chances' => missed,
       'collection' => source,
       'editorial' => _editorialCircle(value, source),

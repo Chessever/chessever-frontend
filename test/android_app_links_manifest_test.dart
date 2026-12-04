@@ -61,6 +61,17 @@ void main() {
         '/folders/folder-id',
         '/player/magnus-carlsen/1503014/games',
         '/collections/us-chess-championships',
+        for (final hub in [
+          'feed',
+          'likes',
+          'miniatures',
+          'reports',
+          'my-prep',
+          'library',
+          'my-likes',
+          'collections',
+          'inbox',
+        ]) ...['/$hub', '/$hub/'],
         '/news',
         '/news/7/title',
         '/news/partners/rookreview/7/title',
@@ -89,6 +100,9 @@ void main() {
         '/apple-app-site-association',
         '/newsletter',
         '/application',
+        '/feedback',
+        '/feed/unrelated',
+        '/reports-archive',
         '/auxnews/1/title',
       ]) {
         test('does not claim $path', () {

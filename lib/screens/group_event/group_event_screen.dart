@@ -104,6 +104,10 @@ final selectedGroupCategoryProvider = StateProvider<GroupEventCategory>(
   (ref) => readDefaultEventsCategory(),
 );
 
+/// A link to an Events list closes an open Events search, even when it
+/// targets the category already selected underneath the search results.
+final eventsListLinkRequestProvider = StateProvider<int>((ref) => 0);
+
 final groupEventSearchTabControllerProvider =
     Provider<GroupEventSearchTabController>(GroupEventSearchTabController.new);
 
@@ -290,6 +294,9 @@ class GroupEventScreen extends HookConsumerWidget {
       return null;
     }, [activeCategory, visibleCategories]);
 
+    ref.listen<int>(eventsListLinkRequestProvider, (_, _) {
+      if (root && search.isSearching) search.close();
+    });
     ref.listen<GroupEventCategory>(selectedGroupCategoryProvider, (
       previous,
       next,

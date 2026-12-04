@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
@@ -296,6 +297,7 @@ class _ScoreCardScreenState extends ConsumerState<ScoreCardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'scorecard');
     final selectedPlayer = ref.watch(selectedPlayerProvider);
 
     if (selectedPlayer == null) {

@@ -5,6 +5,7 @@ import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
 import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
 import 'event_video_test.dart' show FakeVideoRepository, fixtureVideos;
@@ -33,6 +34,7 @@ class _WebViewPlatform extends WebViewPlatform {
 class _Controller extends PlatformWebViewController {
   _Controller(super.params) : super.implementation();
   final documents = <String>[];
+  final baseUrls = <String?>[];
   final scripts = <String>[];
   _Navigation? navigation;
   JavaScriptChannelParams? channel;
@@ -65,6 +67,7 @@ class _Controller extends PlatformWebViewController {
   @override
   Future<void> loadHtmlString(String html, {String? baseUrl}) async {
     documents.add(html);
+    baseUrls.add(baseUrl);
     if (!html.contains('ChessVideo') && cancelOnBlank) emitError(-999);
   }
 
@@ -132,10 +135,9 @@ class _Harness {
         appBar: AppBar(
           actions: [
             PopupMenuButton<String>(
-              itemBuilder:
-                  (_) => const [
-                    PopupMenuItem(value: 'swap', child: Text('Flip board')),
-                  ],
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'swap', child: Text('Flip board')),
+              ],
             ),
           ],
         ),
@@ -350,8 +352,14 @@ void main() {
     tester,
   ) async {
     final opened = <Uri>[];
+    PackageInfo.setMockInitialValues(
+      appName: 'ChessEver',
+      packageName: 'com.chessEver.app',
+      version: '39.22.3',
+      buildNumber: '4050',
+      buildSignature: '',
+    );
     final players = FeedShortPlayers(
-      origin: Uri.parse('https://embed.test.example.com'),
       supported: true,
       openExternal: (uri) async {
         opened.add(uri);
@@ -363,10 +371,15 @@ void main() {
     const next = 'lmnopqrstuv';
     players.hold([current, next], current: current);
     await _flushPlayer(tester);
+    expect(platform.controllers.first.baseUrls, ['https://com.chessever.app/']);
+    expect(
+      platform.controllers.first.documents.single,
+      contains('var site="https://com.chessever.app";'),
+    );
     final active = platform.controllers.first.navigation!.onNavigation!;
     final preloaded = platform.controllers.last.navigation!.onNavigation!;
     const watch = NavigationRequest(
-      url: 'https://www.youtube.com/watch?v=abcdefghijk',
+      url: 'https://www.youtube.com/watch?v=lmnopqrstuv',
       isMainFrame: false,
     );
     const shorts = NavigationRequest(
@@ -375,6 +388,9 @@ void main() {
     );
     expect(await preloaded(watch), NavigationDecision.prevent);
     expect(opened, isEmpty);
+    expect(await active(watch), NavigationDecision.prevent);
+    expect(opened, isEmpty);
+    players.playerFor(current)!.setVisible(current, true);
     expect(
       await active(
         const NavigationRequest(
@@ -395,8 +411,12 @@ void main() {
       ),
       NavigationDecision.prevent,
     );
-    final currentUrl = Uri.parse('https://www.youtube.com/shorts/$current');
-    expect(opened, [currentUrl, currentUrl, currentUrl]);
+    final destinations = [
+      Uri.parse(watch.url),
+      Uri.parse(shorts.url),
+      Uri.parse('https://www.youtube.com/'),
+    ];
+    expect(opened, destinations);
     expect(
       await active(
         const NavigationRequest(
@@ -408,7 +428,7 @@ void main() {
     );
     players.seen = false;
     expect(await active(shorts), NavigationDecision.prevent);
-    expect(opened, [currentUrl, currentUrl, currentUrl]);
+    expect(opened, destinations);
     expect(platform.controllers.first.documents, hasLength(1));
   });
 

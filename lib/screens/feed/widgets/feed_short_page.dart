@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever2/screens/feed/models/feed_short.dart';
+import 'package:chessever2/screens/feed/widgets/feed_bars_on_tap.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
-/// A Short's page: its cover where the video will play, and over it the
-/// player that holds this Short ([FeedShortPlayers]), let through once its
-/// picture moves.
+/// A Short's page. The preview stands until its player is mounted. The
+/// player fills the frame on its own, then starts when the frame is visible.
 ///
 /// The page owns no web view. The Feed's players outlive it, so a Short is
 /// cued before its page is built and is still there, where it stopped, when
@@ -18,10 +21,14 @@ class FeedShortPage extends StatefulWidget {
     required this.short,
     required this.players,
     required this.onOpened,
+    this.playerInsets = EdgeInsets.zero,
   });
 
   final FeedShort short;
   final FeedShortPlayers players;
+
+  /// The space outside the embed for system bars and the floating dock.
+  final EdgeInsets playerInsets;
 
   /// The Short has played in view for [watchedAfter]: once per page.
   final VoidCallback onOpened;
@@ -34,13 +41,7 @@ class FeedShortPage extends StatefulWidget {
 }
 
 class _FeedShortPageState extends State<FeedShortPage> {
-  /// The web view is let through over this long once the picture moves.
-  static const Duration _fadeIn = Duration(milliseconds: 160);
-
-  /// A web view waiting under its cover is still drawn, only unseen: one
-  /// that is not drawn at all is taken off the screen, and a player off the
-  /// screen does not start.
-  static const double _unseen = 0.01;
+  static const double _minPlayerSide = 200;
 
   bool _reported = false;
   Timer? _watch;
@@ -112,157 +113,203 @@ class _FeedShortPageState extends State<FeedShortPage> {
 
   @override
   Widget build(BuildContext context) {
-    final players = widget.players;
-    final short = widget.short;
     return ColoredBox(
+      key: const ValueKey('feed_short_backdrop'),
       color: Colors.black,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final player = players.playerFor(short.id);
-          if (!players.supported ||
-              players.cannotPlay(short.id) ||
-              (player?.down ?? false) ||
-              constraints.maxHeight < 200 ||
-              constraints.maxWidth < 200) {
-            return const _ShortUnavailable();
-          }
-          final view = player?.view;
-          final active = player?.active ?? false;
-          final showing = player?.showing ?? false;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              FeedShortCover(
-                image: players.coverOf(short.id),
-                fallback: players.fallbackCoverOf(short.id),
-              ),
-              if (view != null)
-                // Only the Short in view takes a touch, and only once its
-                // player is seen: a tap on the cover must not reach a play
-                // button nobody can see.
-                IgnorePointer(
-                  ignoring: !active || !showing,
-                  child: AnimatedOpacity(
-                    opacity: showing ? 1 : _unseen,
-                    duration: _fadeIn,
-                    curve: Curves.easeOut,
-                    child: view,
-                  ),
+      child: Padding(
+        padding: widget.playerInsets,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final players = widget.players;
+            final short = widget.short;
+            final player = players.playerFor(short.id);
+            if (!players.supported ||
+                players.cannotPlay(short.id) ||
+                (player?.down ?? false) ||
+                constraints.maxHeight < _minPlayerSide ||
+                constraints.maxWidth < _minPlayerSide) {
+              return const _ShortUnavailable();
+            }
+            // Neighbours cue without mounting a platform view. Keep the old
+            // player mounted briefly while its page slides away.
+            final showPlayer =
+                player?.active == true || player?.outgoing == true;
+            final view = showPlayer ? player?.view : null;
+            return Center(
+              child: AspectRatio(
+                aspectRatio: math.max(
+                  9 / 16,
+                  _minPlayerSide / constraints.maxHeight,
                 ),
-              if (active && !showing) const _ShortWaiting(),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// A Short's cover, upright (9:16) and as large as the page allows: where
-/// its video plays, so the first frame takes the cover's place without a
-/// jump.
-class FeedShortCover extends StatelessWidget {
-  const FeedShortCover({
-    super.key,
-    required this.image,
-    required this.fallback,
-  });
-
-  final ImageProvider image;
-
-  /// Drawn when [image] cannot be loaded.
-  final ImageProvider fallback;
-
-  /// A cover that was read ahead is there with its page; one that arrives
-  /// late comes up over a moment instead of cutting in.
-  static Widget _arrive(
-    BuildContext context,
-    Widget child,
-    int? frame,
-    bool wasSynchronouslyLoaded,
-  ) {
-    if (wasSynchronouslyLoaded) return child;
-    return AnimatedOpacity(
-      opacity: frame == null ? 0 : 1,
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOut,
-      child: child,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: AspectRatio(
-        aspectRatio: 9 / 16,
-        child: Image(
-          image: image,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          excludeFromSemantics: true,
-          frameBuilder: _arrive,
-          errorBuilder: (context, _, _) => Image(
-            image: fallback,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            excludeFromSemantics: true,
-            frameBuilder: _arrive,
-            errorBuilder: (context, _, _) => const SizedBox.expand(),
-          ),
+                child: view == null
+                    ? _ShortPreview(short: short, players: players)
+                    : _VisibleShortSurface(
+                        shortId: short.id,
+                        player: player!,
+                        child: view,
+                      ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 }
 
-/// The Short in view has not started: after a beat, a quiet spinner over
-/// its cover. A Short that starts at once never shows it.
-class _ShortWaiting extends StatefulWidget {
-  const _ShortWaiting();
+/// Reports the actual viewport after paint. Removing the view stops playback,
+/// including when a small window can no longer fit a YouTube embed.
+class _VisibleShortSurface extends StatefulWidget {
+  const _VisibleShortSurface({
+    required this.shortId,
+    required this.player,
+    required this.child,
+  });
+
+  final String shortId;
+  final FeedShortPlayer player;
+  final Widget child;
 
   @override
-  State<_ShortWaiting> createState() => _ShortWaitingState();
+  State<_VisibleShortSurface> createState() => _VisibleShortSurfaceState();
 }
 
-class _ShortWaitingState extends State<_ShortWaiting> {
-  static const Duration _after = Duration(milliseconds: 900);
-
-  Timer? _timer;
-  bool _shown = false;
+class _VisibleShortSurfaceState extends State<_VisibleShortSurface> {
+  Animation<double>? _entering;
+  Animation<double>? _covered;
+  bool _scheduled = false;
 
   @override
-  void initState() {
-    super.initState();
-    _timer = Timer(_after, () {
-      if (mounted) setState(() => _shown = true);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    _entering?.removeStatusListener(_routeChanged);
+    _covered?.removeStatusListener(_routeChanged);
+    _entering = route?.animation?..addStatusListener(_routeChanged);
+    _covered = route?.secondaryAnimation?..addStatusListener(_routeChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _VisibleShortSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.player != widget.player ||
+        oldWidget.shortId != widget.shortId) {
+      oldWidget.player.setVisible(oldWidget.shortId, false);
+    }
+  }
+
+  void _routeChanged(AnimationStatus _) => _reportAfterPaint();
+
+  void _reportAfterPaint() {
+    if (_scheduled) return;
+    _scheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted || !widget.player.active) return;
+      widget.player.setVisible(widget.shortId, _isVisible());
     });
+  }
+
+  bool _isVisible() {
+    if (_entering?.isCompleted == false || _covered?.isDismissed == false) {
+      return false;
+    }
+    final box = context.findRenderObject();
+    if (box is! RenderBox ||
+        !box.attached ||
+        !box.hasSize ||
+        box.size.isEmpty) {
+      return false;
+    }
+    final frame = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+    final view = View.of(context);
+    var available = Offset.zero & (view.physicalSize / view.devicePixelRatio);
+    final RenderObject? viewport = RenderAbstractViewport.maybeOf(box);
+    if (viewport is RenderBox && viewport.hasSize) {
+      available = available.intersect(
+        MatrixUtils.transformRect(
+          viewport.getTransformTo(null),
+          Offset.zero & viewport.size,
+        ),
+      );
+    }
+    final visible = frame.intersect(available);
+    return !visible.isEmpty &&
+        visible.width * visible.height > frame.width * frame.height / 2;
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _entering?.removeStatusListener(_routeChanged);
+    _covered?.removeStatusListener(_routeChanged);
+    widget.player.setVisible(widget.shortId, false);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!_shown) return const SizedBox.shrink();
-    return const IgnorePointer(
-      child: Center(
-        child: SizedBox.square(
-          dimension: 26,
-          child: CircularProgressIndicator(
-            key: ValueKey('feed_short_waiting'),
-            strokeWidth: 2.4,
-            strokeCap: StrokeCap.round,
-            color: Colors.white,
-            // A dark track under the white arc: it reads on a bright cover
-            // as well as on a dark one.
-            backgroundColor: Color(0x66000000),
-            semanticsLabel: 'Loading Short',
+    _reportAfterPaint();
+    return IgnorePointer(
+      ignoring: !widget.player.active,
+      child: FeedKeepsBars(child: widget.child),
+    );
+  }
+}
+
+class _ShortPreview extends StatelessWidget {
+  const _ShortPreview({required this.short, required this.players});
+
+  final FeedShort short;
+  final FeedShortPlayers players;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Expanded(
+          child: Image(
+            image: players.coverOf(short.id),
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+            errorBuilder: (context, _, _) => Image(
+              image: players.fallbackCoverOf(short.id),
+              fit: BoxFit.contain,
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => const SizedBox.expand(),
+            ),
           ),
         ),
-      ),
+        Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  short.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white),
+                ),
+              ),
+              FeedKeepsBars(
+                child: IconButton(
+                  tooltip: 'Watch on YouTube',
+                  onPressed: () =>
+                      unawaited(players.openYouTube(short.watchUrl)),
+                  icon: SvgPicture.asset(
+                    'assets/svgs/brand_youtube.svg',
+                    width: 26,
+                    height: 26,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

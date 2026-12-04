@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/player_profile/utils/gamebase_player_game_preview.dart';
 import 'package:chessever2/screens/standings/utils/fide_rating_change.dart'
     show isUnplayedGame, ratingPoolForGame;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -10,6 +11,8 @@ enum VersusKind { players, countries }
 /// One side of a Versus matchup: a FIDE-rated player (by FIDE id) or a
 /// federation (by its FIDE code, `NOR`).
 class VersusSide {
+  static const historicalFederations = {'URS': 'Soviet Union (USSR)'};
+
   const VersusSide.player({
     required int fideId,
     required this.name,
@@ -22,7 +25,9 @@ class VersusSide {
   VersusSide.country(String fideCode)
     : kind = VersusKind.countries,
       id = fideCode.trim().toUpperCase(),
-      name = CountryUtils.getCountryName(fideCode.trim().toUpperCase()),
+      name =
+          historicalFederations[fideCode.trim().toUpperCase()] ??
+          CountryUtils.getCountryName(fideCode.trim().toUpperCase()),
       title = null,
       rating = null,
       federation = fideCode.trim().toUpperCase();
@@ -49,7 +54,13 @@ class VersusSide {
   /// Whether [player] plays for this side.
   bool holds(PlayerCard player) => switch (kind) {
     VersusKind.players => player.fideId != null && '${player.fideId}' == id,
-    VersusKind.countries => player.federation.trim().toUpperCase() == id,
+    VersusKind.countries =>
+      (player.federation.trim().isEmpty
+                  ? player.countryCode
+                  : player.federation)
+              .trim()
+              .toUpperCase() ==
+          id,
   };
 
   @override
@@ -89,10 +100,14 @@ class VersusTally {
   double get aPoints => aWins + draws / 2;
   double get bPoints => bWins + draws / 2;
 
-  VersusTally _add(_Outcome outcome) => switch (outcome) {
-    _Outcome.a => VersusTally(aWins: aWins + 1, draws: draws, bWins: bWins),
-    _Outcome.draw => VersusTally(aWins: aWins, draws: draws + 1, bWins: bWins),
-    _Outcome.b => VersusTally(aWins: aWins, draws: draws, bWins: bWins + 1),
+  VersusTally _add(_Outcome outcome, [int count = 1]) => switch (outcome) {
+    _Outcome.a => VersusTally(aWins: aWins + count, draws: draws, bWins: bWins),
+    _Outcome.draw => VersusTally(
+      aWins: aWins,
+      draws: draws + count,
+      bWins: bWins,
+    ),
+    _Outcome.b => VersusTally(aWins: aWins, draws: draws, bWins: bWins + count),
   };
 }
 
@@ -185,7 +200,7 @@ class VersusScore {
   final VersusTally aAsWhite;
   final VersusTally aAsBlack;
 
-  /// The ids of the games in the score.
+  /// Individually scored game IDs. Server aggregates have no client-side ID list.
   final Set<String> counted;
 
   static const empty = VersusScore(
@@ -249,73 +264,85 @@ class VersusScore {
 /// `color` and `outcome`.
 class VersusArchiveGame {
   const VersusArchiveGame({
-    required this.id,
+    required this.card,
     required this.format,
     required this.aWon,
     required this.drawn,
     required this.aWhite,
-    required this.date,
-    required this.isOnline,
-    this.eco,
-    this.opening,
-    this.event,
     this.site,
-    this.white,
-    this.black,
   });
 
-  /// The row, or null when it holds no finished game.
   static VersusArchiveGame? fromRow(Map<String, dynamic> row) {
-    final id = row['id']?.toString();
-    final outcome = row['outcome']?.toString();
-    if (id == null || !const {'win', 'draw', 'loss'}.contains(outcome)) {
-      return null;
-    }
-    final color = row['color']?.toString();
-    final event = row['event']?.toString();
-    final canonical = row['canonicalEvent']?.toString();
-    final isOnline = row['isOnline'] == true;
+    if (twicRowText(row, 'id') == null) return null;
+    final outcome = row['outcome'];
+    if (!const {'win', 'draw', 'loss'}.contains(outcome)) return null;
+    final card = gamebasePlayerGamePreview(row, source: GameSource.gamebase);
     return VersusArchiveGame(
-      id: id,
+      card: card,
       format: versusArchiveFormat(
-        timeControl: row['timeControl']?.toString(),
-        isOnline: isOnline,
-        event: event,
-        canonicalEvent: canonical,
+        timeControl: card.timeControl,
+        isOnline: card.isOnline,
+        event: row['event']?.toString(),
+        canonicalEvent: card.tourSlug,
       ),
       aWon: outcome == 'win',
       drawn: outcome == 'draw',
-      aWhite: color == 'white' ? true : (color == 'black' ? false : null),
-      date: DateTime.tryParse(row['date']?.toString() ?? ''),
-      isOnline: isOnline,
-      eco: row['eco']?.toString(),
-      opening: row['opening']?.toString(),
-      event: canonical == null || canonical.isEmpty ? event : canonical,
+      aWhite: switch (row['color']) {
+        'white' => true,
+        'black' => false,
+        _ => null,
+      },
       site: row['site']?.toString(),
-      white: row['white']?.toString(),
-      black: row['black']?.toString(),
     );
   }
 
-  final String id;
-
-  /// `standard`, `rapid`, `blitz` or `freestyle` ([versusArchiveFormat]).
+  /// The lightweight preview carries the archive ID used to fetch the full PGN.
+  final GamesTourModel card;
+  String get id => card.gameId;
   final String format;
   final bool aWon;
   final bool drawn;
-
-  /// Side A's colour, null when the row does not say.
   final bool? aWhite;
-  final DateTime? date;
-  final bool isOnline;
-  final String? eco;
-  final String? opening;
-  final String? event;
   final String? site;
-  final String? white;
-  final String? black;
 
   bool get bWon => !aWon && !drawn;
+}
+
+/// Add the exact archive aggregates, including games beyond the loaded pages.
+VersusScore addCountryArchiveScore(
+  VersusScore broadcasts,
+  String sideA,
+  List<dynamic> groups,
+) {
+  var total = broadcasts.total;
+  var white = broadcasts.aAsWhite;
+  var black = broadcasts.aAsBlack;
+  final pools = {...broadcasts.byPool};
+  for (final group in groups.cast<Map<String, dynamic>>()) {
+    final aWhite = group['whiteFed'] == sideA;
+    final n = group['count'] as int;
+    final pool = group['pool'] as String;
+    final outcome = switch (group['result']) {
+      'W' => aWhite ? _Outcome.a : _Outcome.b,
+      'B' => aWhite ? _Outcome.b : _Outcome.a,
+      'D' => _Outcome.draw,
+      _ => throw const FormatException('Invalid archive result'),
+    };
+    total = total._add(outcome, n);
+    if (aWhite) {
+      white = white._add(outcome, n);
+    } else {
+      black = black._add(outcome, n);
+    }
+    pools[pool] = (pools[pool] ?? const VersusTally())._add(outcome, n);
+  }
+  return VersusScore(
+    total: total,
+    byPool: pools,
+    aAsWhite: white,
+    aAsBlack: black,
+    counted: broadcasts.counted,
+  );
 }
 
 /// The finished games of archive [rows], one per id.
@@ -427,23 +454,25 @@ class VersusNarrowing {
   }
 
   bool archive(VersusArchiveGame game) {
+    final card = game.card;
+    final date = card.lastMoveTime;
     final aWhite = game.aWhite;
     final whiteWon = aWhite == null ? false : (aWhite ? game.aWon : game.bWon);
     return _format(game.format) &&
-        _year(game.date) &&
-        _online(game.isOnline) &&
+        _year(date) &&
+        _online(card.isOnline) &&
         _color(aWhite) &&
-        filter.eco.matches(game.eco) &&
+        filter.eco.matches(card.eco) &&
         (filter.result == GameResultFilter.all ||
             aWhite != null && _result(whiteWon: whiteWon, drawn: game.drawn)) &&
         _hasWords([
-          game.event,
+          card.tourSlug,
           game.site,
-          game.opening,
-          game.eco,
-          game.white,
-          game.black,
-          if (game.date != null) '${game.date!.year}',
+          card.openingName,
+          card.eco,
+          card.whitePlayer.name,
+          card.blackPlayer.name,
+          if (date != null) '${date.year}',
         ]);
   }
 

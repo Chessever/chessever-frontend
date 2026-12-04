@@ -53,7 +53,7 @@ void main() {
     });
   });
 
-  test('the bundled version is the engine the stockfish package builds', () {
+  test('the resolved engine has the bundled version and one search thread', () {
     // The engine source the resolved `stockfish` package compiles for iOS and
     // Android (Android's CMake reads the same ios/Stockfish/src tree).
     final config =
@@ -70,5 +70,13 @@ void main() {
       r'constexpr std::string_view version = "([^"]+)";',
     ).firstMatch(misc)!.group(1);
     expect(version, kBundledStockfishVersion);
+
+    // Mobile uses the native default. Setting Threads, even to its current
+    // value, would rebuild all search workers the engine just created.
+    final engine = File.fromUri(
+      root.resolve('ios/Stockfish/src/engine.cpp'),
+    ).readAsStringSync();
+    final threads = RegExp(r'"Threads",\s*Option\((\d+),').firstMatch(engine);
+    expect(threads?.group(1), '1');
   });
 }

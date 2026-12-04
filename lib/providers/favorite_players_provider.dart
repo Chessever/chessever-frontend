@@ -357,6 +357,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     String? memorialSourceIdentity,
     String? memorialRouteId,
     PlayerStarFlow? starFlow,
+    String analyticsSource = 'player_favorites',
   }) async {
     final currentState = state.valueOrNull ?? [];
     FavoritePlayer? favorite;
@@ -372,14 +373,53 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       }
     }
 
-    if (favorite != null) {
-      await removeFavorite(
-        playerName,
-        fideId: fideId,
-        memorialSourceIdentity: memorialSourceIdentity,
-      );
-      return false;
-    } else {
+    final isFavorited = favorite == null;
+    await setFavorite(
+      isFavorited: isFavorited,
+      fideId: fideId,
+      playerName: playerName,
+      countryCode: countryCode,
+      rating: rating,
+      title: title,
+      gamebasePlayerId: gamebasePlayerId,
+      memorialSourceIdentity: memorialSourceIdentity,
+      memorialRouteId: memorialRouteId,
+      starFlow: starFlow,
+      analyticsSource: analyticsSource,
+    );
+    return isFavorited;
+  }
+
+  /// Applies the user's explicit choice and reports it after the save and
+  /// optional notification flow complete.
+  Future<void> setFavorite({
+    required bool isFavorited,
+    String? fideId,
+    required String playerName,
+    String? countryCode,
+    int? rating,
+    String? title,
+    String? gamebasePlayerId,
+    String? memorialSourceIdentity,
+    String? memorialRouteId,
+    PlayerStarFlow? starFlow,
+    String analyticsSource = 'player_favorites',
+  }) async {
+    final id =
+        fideId ??
+        (isFavorited
+            ? null
+            : state.valueOrNull
+                  ?.where(
+                    (favorite) => favoritePlayerMatchesIdentity(
+                      favorite,
+                      playerName: playerName,
+                      memorialSourceIdentity: memorialSourceIdentity,
+                    ),
+                  )
+                  .firstOrNull
+                  ?.fideId);
+    if (isFavorited) {
       await addFavorite(
         fideId: fideId,
         playerName: playerName,
@@ -391,8 +431,26 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
         memorialRouteId: memorialRouteId,
         starFlow: starFlow,
       );
-      return true;
+    } else {
+      await removeFavorite(
+        playerName,
+        fideId: fideId,
+        memorialSourceIdentity: memorialSourceIdentity,
+      );
     }
+    AnalyticsService.instance.trackEventDetached(
+      'Player Favorite Toggled',
+      properties: {
+        'player_id': id,
+        'fide_id': id,
+        'player_name': playerName,
+        'country_code': countryCode,
+        'rating': rating,
+        'title': title,
+        'is_favorited': isFavorited,
+        'source': analyticsSource,
+      },
+    );
   }
 
   /// Check if player is favorited

@@ -145,35 +145,28 @@ class ContextualSwipeCoaching extends NavigatorObserver {
   }
 }
 
-/// Records only a settled, successful user drag on the games pager. Neither
-/// dropdown jumps nor the tutorial's jumpTo animation supplies dragDetails.
-class SwipeLearningGesture {
-  String? _start;
-  bool _dragged = false;
+/// Remembers where a user drag began, including through its ballistic settle.
+/// Nested scrollables, tutorial animations and switcher jumps have no origin.
+class BoardPageDrag<T extends Object> {
+  T? _start;
 
-  void reset() {
-    _start = null;
-    _dragged = false;
-  }
+  void reset() => _start = null;
 
-  bool observe(ScrollNotification notification, String page) {
+  T? observe(ScrollNotification notification, T page) {
     if (notification.depth != 0 ||
         notification.metrics.axis != Axis.horizontal) {
-      return false;
+      return null;
     }
     if (notification is ScrollStartNotification) {
-      _start = page;
-      _dragged = notification.dragDetails != null;
+      _start = notification.dragDetails == null ? null : page;
     } else if (notification is ScrollUpdateNotification &&
         notification.dragDetails != null) {
       _start ??= page;
-      _dragged = true;
     } else if (notification is ScrollEndNotification) {
-      final learned = _dragged && _start != null && _start != page;
-      _start = null;
-      _dragged = false;
-      return learned;
+      final start = _start;
+      reset();
+      return start;
     }
-    return false;
+    return null;
   }
 }

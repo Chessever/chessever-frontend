@@ -1,3 +1,4 @@
+import '../../../providers/local_game_videos_provider.dart';
 import '../../../utils/analysis_video_order.dart';
 import '../../../utils/youtube_video.dart';
 import 'dart:async';
@@ -164,20 +165,30 @@ class EventVideoSession extends ChangeNotifier {
   }
 
   void _orderSources() {
-    // The reader's own videos waiting for review lead: they just sent them.
-    final analysis = [..._analysisStreams]
-      ..sort(
-        (a, b) => a.pending != b.pending
-            ? (a.pending ? -1 : 1)
-            : compareAnalysisVideoRanks(
-                a.analysisRank,
-                b.analysisRank,
-                rememberedLanguage,
-              ),
-      );
-    streams = preferAnalysis
-        ? [...analysis, ..._broadcastStreams]
-        : [..._broadcastStreams, ...analysis];
+    // Videos the reader added lead the row, newest first (the order they
+    // arrive in), right after "Add Analysis": they added it to watch it. It
+    // looks like every other video; only its place says it is theirs.
+    final added = [
+      for (final stream in _analysisStreams)
+        if (isLocalGameVideoId(stream.id)) stream,
+    ];
+    final analysis =
+        [
+          for (final stream in _analysisStreams)
+            if (!isLocalGameVideoId(stream.id)) stream,
+        ]..sort(
+          (a, b) => compareAnalysisVideoRanks(
+            a.analysisRank,
+            b.analysisRank,
+            rememberedLanguage,
+          ),
+        );
+    streams = [
+      ...added,
+      ...(preferAnalysis
+          ? [...analysis, ..._broadcastStreams]
+          : [..._broadcastStreams, ...analysis]),
+    ];
   }
 
   /// When the game's live broadcasts fold into one "+N" mark beside its

@@ -24,6 +24,18 @@ begin
     raise exception 'automatic roster or rotation is incorrect: % %', base, another;
   end if;
 
+  if public.get_today_stories_v2(catalog, 0, true, false) <> base then
+    raise exception 'legacy lineup changed';
+  end if;
+  lineup := public.get_today_stories_v2(catalog, 0, true, true);
+  if jsonb_array_length(lineup) <> 6 or lineup->0->>'kind' <> 'brilliant'
+    or lineup->1->>'kind' <> 'missed_chances' or lineup->2->>'collectionSlug' <> 'c1'
+    or public.get_today_stories_v2(catalog, 1, true, true)->5 = lineup->5 then
+    raise exception 'report slots or archive rotation incorrect: %', lineup;
+  end if;
+  if public.get_today_stories_v2('[]', 0, false, true) <> '[{"kind":"brilliant"}]'::jsonb then
+    raise exception 'Brilliant depends on Missed Chances or catalog';
+  end if;
   receipt := public.admin_today_story_v1('save', featured, null, actor, draft);
   if receipt->'draft'->>'revision' <> '1' or public.get_today_stories_v1(catalog, 0, true) <> base then
     raise exception 'draft leaked into the public lineup';

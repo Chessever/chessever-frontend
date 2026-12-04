@@ -10,7 +10,11 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
     show liveBatchKeysForGames;
+import 'dart:ui' show ImageFilter;
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
 import 'package:chessever2/widgets/time_control_glyph.dart';
@@ -28,8 +32,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
-/// Head to Head (Versus in code): the score of two players, or of two countries, over
-/// every broadcast game between them, with those games under it. Laid out
+/// Head to Head (Versus in code): the score of two players, or of two countries, with
+/// the games behind that score listed below it. Laid out
 /// as the other Discovery destinations: one tab per kind of
 /// matchup, each a picker over its score and its games.
 class VersusScreen extends ConsumerStatefulWidget {
@@ -146,6 +150,36 @@ class _VersusPageState extends ConsumerState<_VersusPage>
   StateController<VersusSide?> _side(int slot) =>
       ref.read(versusSideProvider((widget.kind, slot)).notifier);
 
+  /// Unlocked on this page by the paywall's own answer (a debug build with
+  /// no ads lets every guard through without an entitlement).
+  bool _unlocked = false;
+  bool _asking = false;
+
+  /// Picking sides is free; the score and the games of a full pair are
+  /// Premium (a subscription, or a rewarded ad's pass).
+  bool _lockedFor(VersusPair? pair) =>
+      pair != null &&
+      !_unlocked &&
+      !ref.read(featureAccessStateProvider.select((s) => s.isSubscribed));
+
+  /// The "watch an ad or subscribe" choice, the one every Premium feature
+  /// asks with. Dismissed, the page stays blurred behind its unlock line.
+  Future<void> _unlock() async {
+    if (_asking) return;
+    _asking = true;
+    try {
+      final ok = await requirePremiumGuard(
+        context,
+        ref,
+        featureId: 'versus_head_to_head',
+        returnTo: discoveryReturnTo('versus'),
+      );
+      if (ok && mounted) setState(() => _unlocked = true);
+    } finally {
+      _asking = false;
+    }
+  }
+
   Future<void> _pick(int slot) async {
     final other = ref.read(versusSideProvider((widget.kind, 1 - slot)));
     final side = await pickVersusSide(
@@ -155,6 +189,20 @@ class _VersusPageState extends ConsumerState<_VersusPage>
     );
     if (side == null || !mounted) return;
     _side(slot).state = side;
+    // The second side completes the pair: ask at once, over the blur.
+    final a = ref.read(versusSideProvider((widget.kind, 0)));
+    final b = ref.read(versusSideProvider((widget.kind, 1)));
+    if (a != null && b != null && _lockedFor(VersusPair(a, b))) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) await _unlock();
+    }
+  }
+
+  void _refreshPair(VersusPair pair) {
+    if (pair.a.kind == VersusKind.countries) {
+      ref.invalidate(versusCountryBroadcastProvider(pair));
+    }
+    ref.invalidate(versusResultProvider(pair));
   }
 
   void _clearNarrowing() {
@@ -172,6 +220,8 @@ class _VersusPageState extends ConsumerState<_VersusPage>
     final pair = a != null && b != null ? VersusPair(a, b) : null;
     final result = pair == null ? null : ref.watch(versusResultProvider(pair));
     final players = widget.kind == VersusKind.players;
+    ref.watch(featureAccessStateProvider.select((s) => s.isSubscribed));
+    final locked = _lockedFor(pair);
 
     final narrowing = VersusNarrowing(
       filter: ref.watch(versusFilterProvider),
@@ -192,13 +242,38 @@ class _VersusPageState extends ConsumerState<_VersusPage>
             narrowed: !narrowing.isNone,
             onClearNarrowing: narrowing.isNone ? null : _clearNarrowing,
             loading: pair != null && result!.isLoading && loaded == null,
+            locked: locked,
             onPick: _pick,
           ),
         ),
       ),
     ];
 
-    if (pair == null) {
+    if (locked) {
+      final preview = loaded?.games.take(6).toList() ?? const [];
+      slivers.add(
+        SliverToBoxAdapter(
+          child: Column(
+            key: const ValueKey('versus_locked'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DiscoveryUpgradeLine(
+                label: 'Unlock Head to Head',
+                onTap: _unlock,
+              ),
+              SizedBox(height: 8.h),
+              // The games under the lock, blurred and out of reach.
+              _LockBlur(
+                locked: true,
+                child: preview.isEmpty
+                    ? const DiscoveryGameListSkeleton(count: 6)
+                    : DiscoveryGameList(games: preview),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else if (pair == null) {
       slivers.add(
         SliverToBoxAdapter(
           child: DiscoveryNotice(
@@ -209,26 +284,43 @@ class _VersusPageState extends ConsumerState<_VersusPage>
         ),
       );
     } else {
+      final missing = loaded?.missingCountrySource;
+      if (missing != null) {
+        slivers.add(
+          SliverToBoxAdapter(
+            child: DiscoveryNotice(
+              text: missing == MissingCountrySource.archive
+                  ? 'Showing broadcast games. The archive is unavailable.'
+                  : 'Showing archive games. Broadcasts are unavailable.',
+              actionLabel: 'Retry',
+              onAction: () => _refreshPair(pair),
+            ),
+          ),
+        );
+      }
       switch (result!) {
         case AsyncData(:final value)
-            when shown!.games.isEmpty && value.games.isNotEmpty:
+            when shown!.games.isEmpty &&
+                (value.games.isNotEmpty ||
+                    (!narrowing.isNone && value.score.total.games > 0)):
           slivers.add(
             SliverToBoxAdapter(
               child: DiscoveryNotice(
-                text: 'No broadcast games match.',
+                text: 'No games match.',
                 actionLabel: 'Clear search and filters',
                 onAction: _clearNarrowing,
               ),
             ),
           );
         case AsyncData(:final value):
+          if (value.games.isEmpty && missing != null) break;
           if (value.games.isEmpty) {
             slivers.add(
               SliverToBoxAdapter(
                 child: DiscoveryNotice(
                   text: players
-                      ? 'These players have no broadcast games against each other yet.'
-                      : 'No broadcast games between these countries yet.',
+                      ? 'No games found between these players.'
+                      : 'No games found between these countries.',
                 ),
               ),
             );
@@ -251,6 +343,18 @@ class _VersusPageState extends ConsumerState<_VersusPage>
                 liveBatchKeyFor: (i) => batches[shown.games[i].gameId],
               ),
             );
+            if (value.hasMore) {
+              slivers.add(
+                SliverToBoxAdapter(
+                  child: _MoreCountryGames(
+                    key: ValueKey((pair, narrowing.query, narrowing.filter)),
+                    onMore: () => ref
+                        .read(versusResultProvider(pair).notifier)
+                        .loadMore(),
+                  ),
+                ),
+              );
+            }
           }
         case AsyncError():
           slivers.add(
@@ -258,7 +362,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
               child: DiscoveryNotice(
                 text: "Couldn't load these games",
                 actionLabel: 'Retry',
-                onAction: () => ref.invalidate(versusResultProvider(pair)),
+                onAction: () => _refreshPair(pair),
               ),
             ),
           );
@@ -286,7 +390,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
       backgroundColor: context.colors.surface,
       onRefresh: () async {
         if (pair == null) return;
-        ref.invalidate(versusResultProvider(pair));
+        _refreshPair(pair);
         try {
           await ref.read(versusResultProvider(pair).future);
         } catch (_) {
@@ -303,9 +407,49 @@ class _VersusPageState extends ConsumerState<_VersusPage>
   }
 }
 
+class _MoreCountryGames extends StatefulWidget {
+  const _MoreCountryGames({super.key, required this.onMore});
+  final Future<void> Function() onMore;
+  @override
+  State<_MoreCountryGames> createState() => _MoreCountryGamesState();
+}
+
+class _MoreCountryGamesState extends State<_MoreCountryGames> {
+  bool _loading = false;
+  bool _failed = false;
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      await widget.onMore();
+    } catch (_) {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: TextButton(
+      onPressed: _loading ? null : _load,
+      child: Text(
+        _loading
+            ? 'Loading…'
+            : _failed
+            ? 'Retry loading games'
+            : 'Load more games',
+      ),
+    ),
+  );
+}
+
 /// Wide cards show the event. The two-column grid starts at the players.
 Widget _gameEvent(GamesTourModel game) {
-  final event = discoveryShortEventName(game.sectionName);
+  final event = discoveryShortEventName(game.sectionName ?? game.tourSlug);
   return DiscoveryCardMeta(
     timeControlAsset: TimeControlGlyph.assetForLabel(game.timeControl),
     parts: [if (event != null) DiscoveryMetaPart.text(event)],
@@ -325,6 +469,7 @@ class _MatchupCard extends StatefulWidget {
     required this.b,
     required this.result,
     required this.score,
+    this.locked = false,
     required this.narrowed,
     required this.onClearNarrowing,
     required this.loading,
@@ -338,6 +483,10 @@ class _MatchupCard extends StatefulWidget {
 
   /// [result]'s score as the search and filters narrow it.
   final VersusScore? score;
+
+  /// A full pair without Premium: the sides stay tappable, the score and
+  /// tally are blurred.
+  final bool locked;
 
   /// Whether a search or a filter narrows [score].
   final bool narrowed;
@@ -453,7 +602,9 @@ class _MatchupCardState extends State<_MatchupCard> {
                     ),
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: 8.w),
-                      child: Center(child: middle),
+                      child: Center(
+                        child: _LockBlur(locked: widget.locked, child: middle),
+                      ),
                     ),
                   ),
                   Expanded(
@@ -468,104 +619,115 @@ class _MatchupCardState extends State<_MatchupCard> {
               ),
             ),
           ),
-          if (total != null &&
-              score != null &&
-              result != null &&
-              a != null) ...[
-            Padding(
-              padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 0),
-              child: _TallyBar(tally: total),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 0),
-              child: _TallyLegend(tally: total),
-            ),
-            if (total.games > 0 || widget.narrowed) ...[
-              // The count, then Clear (while narrowed) and Details as two
-              // targets of their own: neither swallows the other.
-              Padding(
-                padding: EdgeInsets.only(left: 12.w),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _gamesLine(
-                          total,
-                          of: widget.narrowed ? result.score.total : null,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: discoveryType(
-                          context,
-                          DiscoveryType.meta,
-                          color: colors.textTertiary,
-                          tabular: true,
-                        ),
-                      ),
-                    ),
-                    if (widget.narrowed)
-                      _FooterAction(
-                        key: const ValueKey('versus_clear_narrowing'),
-                        label: 'Clear',
-                        semanticsLabel: 'Clear search and filters',
-                        onTap: widget.onClearNarrowing,
-                      ),
-                    _FooterAction(
-                      key: const ValueKey('versus_details'),
-                      label: _details ? 'Hide' : 'Details',
-                      semanticsLabel: _details ? 'Hide details' : 'Details',
-                      trailing: AnimatedRotation(
-                        turns: _details ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 200),
-                        child: Icon(
-                          Icons.expand_more_rounded,
-                          size: 16,
-                          color: colors.accentText,
-                        ),
-                      ),
-                      onTap: () {
-                        HapticFeedbackService.selection();
-                        setState(() => _details = !_details);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: _details
-                    ? Padding(
-                        padding: EdgeInsets.fromLTRB(12.w, 0, 12.w, 12.h),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Divider(height: 1, color: colors.divider),
-                            SizedBox(height: 6.h),
-                            _TallyTable(
-                              side: _short(a),
-                              groups: [
-                                [
-                                  for (final pool in versusPools)
-                                    if (score.byPool[pool] case final tally?)
-                                      (_poolNames[pool]!, tally),
-                                ],
-                                [
-                                  ('As White', score.aAsWhite),
-                                  ('As Black', score.aAsBlack),
-                                ],
-                              ],
+          _LockBlur(
+            locked: widget.locked,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (total != null &&
+                    score != null &&
+                    result != null &&
+                    a != null) ...[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 0),
+                    child: _TallyBar(tally: total),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 0),
+                    child: _TallyLegend(tally: total),
+                  ),
+                  if (total.games > 0 || widget.narrowed) ...[
+                    // The count, then Clear (while narrowed) and Details as two
+                    // targets of their own: neither swallows the other.
+                    Padding(
+                      padding: EdgeInsets.only(left: 12.w),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _gamesLine(
+                                total,
+                                of: widget.narrowed ? result.score.total : null,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: discoveryType(
+                                context,
+                                DiscoveryType.meta,
+                                color: colors.textTertiary,
+                                tabular: true,
+                              ),
                             ),
-                          ],
-                        ),
-                      )
-                    : const SizedBox(width: double.infinity),
-              ),
-            ] else
-              SizedBox(height: 12.h),
-          ] else
-            SizedBox(height: 12.h),
+                          ),
+                          if (widget.narrowed)
+                            _FooterAction(
+                              key: const ValueKey('versus_clear_narrowing'),
+                              label: 'Clear',
+                              semanticsLabel: 'Clear search and filters',
+                              onTap: widget.onClearNarrowing,
+                            ),
+                          _FooterAction(
+                            key: const ValueKey('versus_details'),
+                            label: _details ? 'Hide' : 'Details',
+                            semanticsLabel: _details
+                                ? 'Hide details'
+                                : 'Details',
+                            trailing: AnimatedRotation(
+                              turns: _details ? 0.5 : 0,
+                              duration: const Duration(milliseconds: 200),
+                              child: Icon(
+                                Icons.expand_more_rounded,
+                                size: 16,
+                                color: colors.accentText,
+                              ),
+                            ),
+                            onTap: () {
+                              HapticFeedbackService.selection();
+                              setState(() => _details = !_details);
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: _details
+                          ? Padding(
+                              padding: EdgeInsets.fromLTRB(12.w, 0, 12.w, 12.h),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Divider(height: 1, color: colors.divider),
+                                  SizedBox(height: 6.h),
+                                  _TallyTable(
+                                    side: _short(a),
+                                    groups: [
+                                      [
+                                        for (final pool in versusPools)
+                                          if (score.byPool[pool]
+                                              case final tally?)
+                                            (_poolNames[pool]!, tally),
+                                      ],
+                                      [
+                                        ('As White', score.aAsWhite),
+                                        ('As Black', score.aAsBlack),
+                                      ],
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            )
+                          : const SizedBox(width: double.infinity),
+                    ),
+                  ] else
+                    SizedBox(height: 12.h),
+                ] else
+                  SizedBox(height: 12.h),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -966,4 +1128,25 @@ class _TallyTable extends StatelessWidget {
       children: rows,
     );
   }
+}
+
+/// Premium content under a lock: blurred, out of reach of taps and screen
+/// readers. Unlocked, the child as it is.
+class _LockBlur extends StatelessWidget {
+  const _LockBlur({required this.locked, required this.child});
+
+  final bool locked;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => locked
+      ? ExcludeSemantics(
+          child: IgnorePointer(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 9, sigmaY: 9),
+              child: child,
+            ),
+          ),
+        )
+      : child;
 }

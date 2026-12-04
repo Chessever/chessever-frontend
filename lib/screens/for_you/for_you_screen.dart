@@ -336,10 +336,15 @@ const String kDiscoverySearchButtonKey = 'discovery_search_button';
 /// the same corner on each, as the 38.17 search field stood over all three:
 /// it opens Search over Home ([SearchTabScreen.open]). [key] tells the
 /// three apart.
-SearchInkFab homeSearchFab(BuildContext context, {required String key}) =>
-    SearchInkFab(
-      key: ValueKey(key),
-      onTap: () => unawaited(SearchTabScreen.open(context)),
+Widget homeSearchFab(BuildContext context, {required String key}) =>
+    DiscoveryDotAnchor(
+      id: 'home.search',
+      offset: const Offset(-4, 4),
+      message: DiscoveryDotMessage.snack,
+      child: SearchInkFab(
+        key: ValueKey(key),
+        onTap: () => unawaited(SearchTabScreen.open(context)),
+      ),
     );
 
 /// Today's floating buttons, in the thumb's reach where the search field and

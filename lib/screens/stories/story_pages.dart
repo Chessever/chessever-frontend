@@ -306,13 +306,6 @@ abstract final class StoryFrameLayout {
   static double boardBeside(BoxConstraints constraints) =>
       math.max(minBoard, constraints.maxHeight - besideAir).floorToDouble();
 
-  /// Around a board the reader plays on, how far out a finger still counts
-  /// as on it: the page's gutter, so upright the room runs from one edge of
-  /// the screen to the other at the board's height, and half way into the
-  /// players' rows above and below. A finger aimed at an edge square that
-  /// lands just off it is still the reader at the board.
-  static double get boardRoom => _gutter;
-
   /// The width of the words beside a board of [board] and its bar [bar].
   static double sideWidth(
     BoxConstraints constraints,
@@ -442,6 +435,9 @@ enum StoryPuzzleOutcome {
   shown,
 }
 
+/// How a touch on the displayed board participates in story navigation.
+enum StoryBoardTouch { pieceOrMove, left, right }
+
 /// The viewer's side of a position that asks for a move: what the reader
 /// did on it before, the story waiting while they think, and where the
 /// board they play on is (the viewer's taps and holds leave it alone).
@@ -458,19 +454,9 @@ abstract class StoryPuzzleHost {
   /// before it moves on; a tap moves on sooner.
   void settle(String frameId, StoryPuzzleOutcome outcome, {Duration? hold});
 
-  /// A board that asks for a move, for as long as its page lives. [area]
-  /// is asked as each finger comes down: where on the screen a touch is the
-  /// board's just then (the board and the room around it,
-  /// [StoryFrameLayout.boardRoom]), or null while the reader is not playing
-  /// on it. A finger that comes down there never moves the story on and
-  /// never holds it: an empty square, an opponent's piece and a near miss
-  /// beside an edge square are all the reader at the board.
-  void addBoard(Rect? Function() area);
+  void boardTouch(int pointer, StoryBoardTouch target);
 
-  /// The board's page is gone.
-  void removeBoard(Rect? Function() area);
-
-  /// A touch that belongs to the annotations rather than the story.
+  /// Pauses playback while the reader touches a scrollable annotation.
   void wordsTouch(String frameId, int pointer);
 
   /// Holds playback while the reader browses or reads a scrollable comment.
@@ -638,7 +624,9 @@ class StoryCollectionPage extends ConsumerWidget {
       body = const StorySkeleton();
     } else if (frame == null) {
       body = _StoryNotice(
-        text: isMissedChances(collection)
+        text: collection.slug == kBrilliantSlug
+            ? 'No brilliant games today.'
+            : collection.slug == kMissedChancesSlug
             ? 'No missed chances today.'
             : publication == null
             ? 'No games here yet.'
@@ -808,7 +796,6 @@ class StoryCollectionPage extends ConsumerWidget {
 
 /// The second action's words: where it goes.
 String storyCollectionAction(Collection collection) {
-  if (isMissedChances(collection)) return 'Go to event';
   return switch (collection.kind) {
     CollectionKind.event => 'Go to event',
     CollectionKind.book || CollectionKind.analysis => 'View collection',
@@ -974,6 +961,7 @@ class StoryHeader extends StatelessWidget {
     // viewer's way in and out knows to find them ([StoryPageMetrics]); a
     // title grown by a larger text setting runs below it, never clipped.
     final identity = Row(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
@@ -990,12 +978,12 @@ class StoryHeader extends StatelessWidget {
           ),
         ),
         SizedBox(width: _atLeast(10)),
-        Expanded(
-          child: Container(
+        Flexible(
+          child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: band),
-            alignment: AlignmentDirectional.centerStart,
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
@@ -1031,27 +1019,31 @@ class StoryHeader extends StatelessWidget {
       children: [
         SizedBox(width: _gutter),
         Expanded(
-          child: open == null
-              ? identity
-              : Semantics(
-                  button: true,
-                  label: 'Open ${collection.title}',
-                  excludeSemantics: true,
-                  child: GestureDetector(
-                    key: const ValueKey('story_header_open'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: open,
-                    // A press dims it, never scales it: the cover circle
-                    // stays exactly where the viewer's cover lands.
-                    child: PressSpring(
-                      builder: (context, press, child) => Opacity(
-                        opacity: 1 - 0.38 * press.clamp(0.0, 1.0),
-                        child: child,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            heightFactor: 1,
+            child: open == null
+                ? identity
+                : Semantics(
+                    button: true,
+                    label: 'Open ${collection.title}',
+                    excludeSemantics: true,
+                    child: GestureDetector(
+                      key: const ValueKey('story_header_open'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: open,
+                      // A press dims it, never scales it: the cover circle
+                      // stays exactly where the viewer's cover lands.
+                      child: PressSpring(
+                        builder: (context, press, child) => Opacity(
+                          opacity: 1 - 0.38 * press.clamp(0.0, 1.0),
+                          child: child,
+                        ),
+                        child: identity,
                       ),
-                      child: identity,
                     ),
                   ),
-                ),
+          ),
         ),
         Semantics(
           button: true,
@@ -1192,9 +1184,6 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
   int _landingSeq = 0;
   Timer? _timer;
 
-  /// The board block: the eval bar and the board that takes the move.
-  final GlobalKey _blockKey = GlobalKey(debugLabel: 'story_puzzle_block');
-
   /// A find keeps the board the reader's this long ([_playing]): a second
   /// tap on the square just played is never a skip.
   static const Duration _findBeat = Duration(milliseconds: 800);
@@ -1279,7 +1268,6 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
       };
       if (_phase == _Phase.found) _tint = _Tint.found;
       _board = ChessboardController(game: _boardData());
-      widget.puzzles?.addBoard(_boardArea);
       if (_answered) _markAnswer(settle: false, celebrate: false);
       _afterFrame(_report);
       if (_asking) _warmSounds();
@@ -1294,10 +1282,6 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
       widget.progress.addListener(_onProgress);
     }
     _landed = widget.progress.value >= kStorySlideAt;
-    if (oldWidget.puzzles != widget.puzzles && _board != null) {
-      oldWidget.puzzles?.removeBoard(_boardArea);
-      widget.puzzles?.addBoard(_boardArea);
-    }
     if (widget.active && !oldWidget.active && _reading) {
       _afterFrame(_reportReading);
     }
@@ -1317,7 +1301,6 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
     _timer?.cancel();
     _findTimer?.cancel();
     _board?.dispose();
-    widget.puzzles?.removeBoard(_boardArea);
     super.dispose();
   }
 
@@ -1339,21 +1322,6 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
     final host = widget.puzzles;
     if (host == null || !widget.active) return;
     host.prompting(widget.frame.id, _waiting);
-  }
-
-  /// Where on the screen a touch is the board's while the reader plays on
-  /// it ([_playing]): the eval bar and the board, and
-  /// [StoryFrameLayout.boardRoom] around them. Measured as the finger comes
-  /// down, never remembered: it is right however the page stands just then
-  /// (still growing, mid-turn, dragged).
-  Rect? _boardArea() {
-    if (!mounted || !_playing) return null;
-    final box = _blockKey.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return MatrixUtils.transformRect(
-      box.getTransformTo(null),
-      (Offset.zero & box.size).inflate(StoryFrameLayout.boardRoom),
-    );
   }
 
   /// The face turned away: a beat that is running (a miss standing, the
@@ -1444,13 +1412,33 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
     return normal(a).uci == normal(b).uci;
   }
 
-  /// A finger back on the board while a miss stands takes it back at once,
-  /// so a quick second try is never held up. The board goes on to handle
-  /// this same touch on the position given back: a piece of the reader's
-  /// under the finger is picked up. Whose touch it is, the board's or the
-  /// story's, the viewer reads off [_boardArea].
-  void _onTouchedSquare(Square square) {
-    if (_phase == _Phase.wrong && widget.active) _takeBack();
+  void _onBoardPointerDown(
+    PointerDownEvent event,
+    double side, {
+    Square? square,
+    Square? selected,
+  }) {
+    if (!widget.active) return;
+    final board = _board;
+    if (board != null && square != null && _playing) {
+      var occupied = board.pieces.containsKey(square);
+      if (_phase == _Phase.wrong) {
+        // The same touch can pick up a piece returned to its original square.
+        _takeBack();
+        occupied = occupied || board.pieces.containsKey(square);
+      }
+      final move = board.game.validMoves[selected]?.contains(square) ?? false;
+      if (occupied || move || board.pendingPromotion != null) {
+        widget.puzzles?.boardTouch(event.pointer, StoryBoardTouch.pieceOrMove);
+        return;
+      }
+    }
+    widget.puzzles?.boardTouch(
+      event.pointer,
+      event.localPosition.dx < side / 2
+          ? StoryBoardTouch.left
+          : StoryBoardTouch.right,
+    );
   }
 
   void _onMove(Move move, {bool? viaDragAndDrop}) {
@@ -1727,11 +1715,14 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
         revealed: revealed,
       ),
       board: (side, bar) => Row(
-        key: _puzzle == null ? null : _blockKey,
         children: [
           _evalBar(bar, side, orientation, shown),
           if (_puzzle == null)
-            _stillBoard(side, game, segment, orientation)
+            Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (event) => _onBoardPointerDown(event, side),
+              child: _stillBoard(side, game, segment, orientation),
+            )
           else
             _puzzleBoard(side, orientation),
         ],
@@ -1863,7 +1854,6 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
             lastMove: landed ? move : segment.moveBefore,
             boardSize: side,
             orientation: orientation,
-            showCoordinates: false,
             gameStatus: landed && segment.finalPly ? game.gameStatus : null,
             // The board is the story's subject, set flat on its page.
             grounded: false,
@@ -1926,7 +1916,7 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
             controller: board,
             orientation: orientation,
             settings: ChessboardSettings(
-              enableCoordinates: false,
+              enableCoordinates: settings.showCoordinates,
               animationDuration: reduceMotion
                   ? Duration.zero
                   : const Duration(milliseconds: 220),
@@ -1945,7 +1935,13 @@ class _StoryFrameViewState extends ConsumerState<StoryFrameView> {
             landingSquare: markClass != null ? markSquare : null,
             landingKey: markClass != null ? _markSeq : null,
             onMove: _onMove,
-            onTouchedSquare: _onTouchedSquare,
+            onSquarePointerDown: (event, square, selected) =>
+                _onBoardPointerDown(
+                  event,
+                  side,
+                  square: square,
+                  selected: selected,
+                ),
           ),
           if (markSquare != null && markClass != null)
             PuzzleMoveBadge(

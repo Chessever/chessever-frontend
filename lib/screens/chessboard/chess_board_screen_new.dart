@@ -1,6 +1,8 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/toby/toby_board_request.dart';
-import 'package:chessever2/screens/chessboard/video/game_video_submission_screen.dart';
+import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
 import 'package:chessever2/providers/game_video_sources_provider.dart';
+import 'package:chessever2/providers/local_game_videos_provider.dart';
 import 'video/game_analysis_sources.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_game_menu_host.dart';
 import 'package:chessever2/screens/chessboard/board_edge_guard.dart';
@@ -18,7 +20,6 @@ import 'dart:math' as math;
 import 'dart:ui';
 import 'package:chessever2/screens/chessboard/utils/game_list_snapshot.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
-import 'package:chessever2/providers/for_you_games_provider.dart';
 import 'package:chessever2/screens/standings/score_card_screen.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
@@ -107,6 +108,7 @@ import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/screens/chessboard/utils/board_feature_teaching_tracker.dart';
 import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
 import 'package:chessever2/widgets/glass_dialog_route.dart';
+import 'package:chessever2/screens/chessboard/widgets/board_explorer_swipe_cue.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_feature_teaching_host.dart';
 import 'package:chessever2/screens/group_event/providers/countryman_games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -1307,6 +1309,14 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// Optional initial position to show (FEN).
   final String? initialFen;
 
+  /// A shared position belongs to its linked game. Opening-explorer lists
+  /// leave this unset because every game in the list contains the position.
+  final String? initialFenGameId;
+  String? initialFenFor(String gameId) =>
+      initialFenGameId == null || initialFenGameId == gameId
+      ? initialFen
+      : null;
+
   /// Per game id, the move index each game opens on (-1 is the starting
   /// position). Discovery's Missed Chance opens on the position before the
   /// miss; games without an entry keep the default.
@@ -1393,6 +1403,7 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
     this.startAtLastMove = false,
     this.showSaveAnalysisOnLoad = false,
     this.initialFen,
+    this.initialFenGameId,
     this.initialMoveIndexByGameId,
     this.onVisibleGameChanged,
     this.onStudyPositionChanged,
@@ -1485,6 +1496,25 @@ class _GameSwitcherController extends ChangeNotifier {
   Rect get anchor => _anchor;
 
   DateTime? _openedAt;
+  ({String gameId, String label})? _roundNotice;
+  Timer? _roundNoticeTimer;
+
+  void showRound(GamesTourModel game, {String? category}) {
+    final slug = game.roundSlug?.trim() ?? '';
+    final round = slug.isEmpty
+        ? 'Round changed'
+        : StringUtils.formatRoundLabel(slug);
+    _roundNoticeTimer?.cancel();
+    _roundNotice = (
+      gameId: game.gameId,
+      label: category == null ? round : '$category · $round',
+    );
+    notifyListeners();
+    _roundNoticeTimer = Timer(const Duration(milliseconds: 1100), () {
+      _roundNotice = null;
+      notifyListeners();
+    });
+  }
 
   void _onAnimationStatus(AnimationStatus status) {
     // Drop the panel from the tree only once it has finished fading out.
@@ -1536,6 +1566,7 @@ class _GameSwitcherController extends ChangeNotifier {
   @override
   void dispose() {
     if (_isOpen) _ChessBoardPopupState.markClosed();
+    _roundNoticeTimer?.cancel();
     _animationController.removeStatusListener(_onAnimationStatus);
     _animationController.dispose();
     super.dispose();
@@ -1706,7 +1737,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
   bool _checkingWalkthrough = false;
   bool _didShowWalkthrough = false;
-  final _swipeLearningGesture = SwipeLearningGesture();
+  final _gameDrag = BoardPageDrag<GamesTourModel>();
   // Reserve teaching until the board-open swipe/pinch decision has been made.
   bool _walkthroughCheckPending = true;
   bool _pinchTutorialCheckPending = false;
@@ -2051,7 +2082,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       context: context,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       builder: (_) => BoardFeatureTeachingDialog(
-        feature: BoardTeachingFeature.like,
         onDismiss: close,
         onDontShowAgain: () {
           unawaited(tracker.disable(BoardTeachingFeature.like));
@@ -2185,10 +2215,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       return {};
     }
 
-    final features = <BoardTeachingFeature>{
-      if (!ref.read(boardExplorerPanelVisibleProvider))
-        BoardTeachingFeature.notationSwipe,
-    };
+    final features = <BoardTeachingFeature>{};
     final likes = ref.read(likedGamesProvider).valueOrNull;
     final saved = ref
         .read(chessBoardScreenProviderNew(params).notifier)
@@ -2288,21 +2315,13 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       return fallbackGame;
     }
 
-    final liveGames = gamesAsync.valueOrNull?.gamesTourModels;
-    if (liveGames == null || liveGames.isEmpty) {
-      return fallbackGame;
-    }
-
-    for (final game in liveGames) {
-      if (game.gameId == fallbackGame.gameId) {
-        return _preferFresherGameSnapshot(
-          navigationGame: fallbackGame,
-          providerGame: game,
-        );
-      }
-    }
-
-    return fallbackGame;
+    final model = gamesAsync.valueOrNull;
+    final liveIndex = model?.gameIndexById[fallbackGame.gameId];
+    if (model == null || liveIndex == null) return fallbackGame;
+    return _preferFresherGameSnapshot(
+      navigationGame: fallbackGame,
+      providerGame: model.gamesTourModels[liveIndex],
+    );
   }
 
   /// Returns saved analysis data only for the initial page (currentIndex)
@@ -2329,7 +2348,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       index: index,
       savedAnalysisData: _getSavedAnalysisDataForIndex(index),
       startAtLastMove: widget.startAtLastMove,
-      initialFen: widget.initialFen,
+      initialFen: widget.initialFenFor(game.gameId),
       initialMoveIndex: widget.initialMoveIndexByGameId?[game.gameId],
     );
   }
@@ -2383,7 +2402,8 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     // provider already navigates to the move matching widget.initialFen.
     // Skipping the default-position override preserves that target position
     // when the user swipes between games.
-    if (widget.initialFen != null || (initialMove != null && studyMove == null)) {
+    if (widget.initialFenFor(state.game.gameId) != null ||
+        (initialMove != null && studyMove == null)) {
       _syncedLatestPositions.add(state.game.gameId);
       return;
     }
@@ -2760,6 +2780,46 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
         }
       }
     });
+  }
+
+  bool _onGameScroll(ScrollNotification notification) {
+    if (_showTutorialOverlay ||
+        _isProgrammaticPageJump ||
+        _isRouteCovered ||
+        _isLifecycleBackgrounded ||
+        _route?.isCurrent != true) {
+      _gameDrag.reset();
+      return false;
+    }
+    // The route owns page membership. Scroll updates only need identity;
+    // never look up live PGNs or scan the tournament on the drag path.
+    final game = widget.games[_currentPageIndex];
+    final from = _gameDrag.observe(notification, game);
+    if (from == null || from.gameId == game.gameId) return false;
+    unawaited(contextualSwipeCoaching.disable(learned: true));
+    if (from.source != GameSource.supabase ||
+        game.source != GameSource.supabase) {
+      return false;
+    }
+    if (from.tourId == game.tourId) {
+      if (from.roundId != game.roundId) _gameSwitcher.showRound(game);
+    } else {
+      // Each category of a Combined event can have its own “Round 1”.
+      // Use the switcher's category names only when both games belong to it.
+      final pair = [from, game];
+      for (final categories in [
+        if (ref.exists(tourDetailScreenProvider))
+          ref.read(combinedCategoriesProvider),
+        ...ref.read(combinedBoardEventsProvider),
+      ]) {
+        final label = _dropdownCategoryLabels(pair, categories)?[game.tourId];
+        if (label != null) {
+          _gameSwitcher.showRound(game, category: label);
+          break;
+        }
+      }
+    }
+    return false;
   }
 
   void _onPageChanged(int newIndex) {
@@ -3345,9 +3405,10 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     setState(() {
       _currentPageIndex = newIndex;
     });
-    widget.onVisibleGameChanged?.call(_resolveGameForIndex(newIndex).gameId);
+    final selectedGame = _resolveGameForIndex(newIndex);
+    widget.onVisibleGameChanged?.call(selectedGame.gameId);
     _keepBoardProviderAlive(newIndex);
-    unawaited(_syncPipGameSnapshot(_resolveGameForIndex(newIndex)));
+    unawaited(_syncPipGameSnapshot(selectedGame));
 
     // CRITICAL: Update the global provider to track which page is visible
     // This prevents off-screen games from playing audio
@@ -3398,12 +3459,13 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     // This gives more time for the user to settle on a page before triggering
     // expensive evaluation and parsing operations
     _pageSettleTimer = Timer(const Duration(milliseconds: 350), () {
-      if (!mounted) return;
+      if (!mounted || _isRouteCovered || _isLifecycleBackgrounded) return;
       if (_pageSettleGeneration != settleGeneration) return;
-      if (_currentPageIndex != newIndex) return;
+      // Expansion may have moved this same game to another page mid-swipe.
+      final index = _currentPageIndex;
+      if (widget.games[index].gameId != selectedGame.gameId) return;
       try {
-        final newGame = _resolveGameForIndex(newIndex);
-        final params = _createParams(newGame, newIndex);
+        final params = _createParams(_resolveGameForIndex(index), index);
         final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
         unawaited(
           notifier.parseMoves().whenComplete(notifier.evaluateCurrentPosition),
@@ -3664,7 +3726,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   }
 
   void _navigateToGame(int gameIndex) {
-    _swipeLearningGesture.reset();
+    _gameDrag.reset();
     debugPrint(
       '🎯 _navigateToGame called with gameIndex: $gameIndex, current: $_currentPageIndex',
     );
@@ -3765,6 +3827,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       _BoardRouteProbe(onRoute: _onRoute, child: _buildScreen(context));
 
   Widget _buildScreen(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'board');
     // Keep the visit policy alive even if a refresh temporarily replaces the
     // board/notation with a loading surface. It still disposes on route exit.
     if (widget.games.isNotEmpty) {
@@ -3860,20 +3923,12 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       case ChessboardView.countryman:
         gamesAsync = ref.watch(countrymanGamesTourScreenProvider);
         break;
+      case ChessboardView.forYou:
       case ChessboardView.favorites:
       case ChessboardView.smartEvent:
-        // These surfaces already handed over the authoritative filtered and
-        // ordered list. Reading a tournament-wide provider here would widen
-        // the switcher back past the filter the user applied.
+        // The route owns its list, including Home's background expansion.
         gamesAsync = AsyncValue.data(
           GamesScreenModel(gamesTourModels: widget.games, pinnedGamedIs: []),
-        );
-        break;
-      case ChessboardView.forYou:
-        // For "For You" tab, use the converted games from forYouGamesProvider
-        final games = ref.watch(convertedForYouGamesProvider);
-        gamesAsync = AsyncValue.data(
-          GamesScreenModel(gamesTourModels: games, pinnedGamedIs: []),
         );
         break;
     }
@@ -4001,15 +4056,12 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     // This prevents rebuilds when other games in the tournament get updated
     final isTablet = ResponsiveHelper.isTablet;
 
-    final videoLookup = (
-      gameId: currentGame.gameId,
-      pgn:
-          currentGame.gameStatus.isFinished ||
-              currentGame.source != GameSource.supabase
-          ? currentGame.pgn
-          : null,
-    );
+    final videoLookup = _gameVideoLookup(currentGame);
     final analysisSources = ref.watch(gameVideoSourcesProvider(videoLookup));
+    final addedKey = localGameVideoKeyFor(currentGame);
+    final addedVideos = ref.watch(
+      localGameVideosProvider.select((games) => games[addedKey]),
+    );
     // The open event's categories share its stream. A list that spans several
     // of them (the Combined category) must page between their games the way a
     // single category does: without stopping the stream or swapping layouts.
@@ -4031,7 +4083,11 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     return EventVideoHost(
       completed: currentGame.gameStatus.isFinished,
       broadcastStackFrom: broadcastStackTime(currentGame),
-      analysisStreams: gameAnalysisStreams(currentGame, analysisSources),
+      analysisStreams: gameAnalysisStreams(
+        currentGame,
+        analysisSources,
+        added: addedVideos,
+      ),
       metadata: ref.watch(eventVideoMetadataProvider.notifier),
       configuration: ref.watch(eventVideoConfigurationProvider),
       onVideoInteraction: () {
@@ -4095,29 +4151,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                             key: _gameSwitcher.panelSpaceKey,
                             children: [
                               NotificationListener<ScrollNotification>(
-                                onNotification: (notification) {
-                                  if (_showTutorialOverlay ||
-                                      _isProgrammaticPageJump ||
-                                      _isRouteCovered ||
-                                      _isLifecycleBackgrounded ||
-                                      _route?.isCurrent != true) {
-                                    _swipeLearningGesture.reset();
-                                    return false;
-                                  }
-                                  if (_swipeLearningGesture.observe(
-                                    notification,
-                                    _resolveGameForIndex(
-                                      _currentPageIndex,
-                                    ).gameId,
-                                  )) {
-                                    unawaited(
-                                      contextualSwipeCoaching.disable(
-                                        learned: true,
-                                      ),
-                                    );
-                                  }
-                                  return false;
-                                },
+                                onNotification: _onGameScroll,
                                 child: PageView.builder(
                                   key: boardGamesPageViewTestKey,
                                   padEnds: true,
@@ -5482,10 +5516,16 @@ bool _isSnapshotAtFinishedSharePosition({
   }
 }
 
+/// The live broadcast has no PGN for analysis discovery or member attachment.
+/// The board's video lookup: a private game asks Gamebase nothing.
+GameVideoLookup _gameVideoLookup(GamesTourModel game) =>
+    gameVideoRemoteLookup(game);
+
 class _AppBarState extends ConsumerState<_AppBar> {
   BoardGameMenuController? _menuHost;
   bool _boardMenuOpen = false;
   bool _overflowMenuOpen = false;
+  bool _openingAnalysisVideo = false;
 
   @override
   void didChangeDependencies() {
@@ -5494,7 +5534,11 @@ class _AppBarState extends ConsumerState<_AppBar> {
     if (identical(host, _menuHost)) return;
     _menuHost?.detach(this);
     _menuHost = host;
-    host?.attach(this, _openBoardMenu);
+    host?.attach(
+      this,
+      _openBoardMenu,
+      attachAnalysisVideo: _openAttachAnalysisVideo,
+    );
   }
 
   @override
@@ -5521,21 +5565,124 @@ class _AppBarState extends ConsumerState<_AppBar> {
               ?.analysisCleared ??
           false,
       allowCopyPgn: widget.allowGameCopy,
-      allowAttachVideo:
-          ref.read(gameVideoAttachRightProvider(_videoRightKey)).valueOrNull ??
-          false,
+      allowAttachVideo: gameVideoAddOfferedFor(widget.game),
     );
   }
 
-  /// A live broadcast is in nobody's collection yet; only staff attach there.
-  ({String gameId, String? pgn}) get _videoRightKey => (
-    gameId: widget.game.gameId,
-    pgn:
-        widget.game.gameStatus.isFinished ||
-            widget.game.source != GameSource.supabase
-        ? widget.game.pgn
-        : null,
-  );
+  Future<void> _openAttachAnalysisVideo() async {
+    if (!mounted ||
+        _openingAnalysisVideo ||
+        !widget.isActivePage ||
+        widget.isLoading) {
+      return;
+    }
+    final game = widget.game;
+    if (!gameVideoAddOfferedFor(game)) return;
+    bool sameActiveGame() =>
+        mounted && widget.isActivePage && widget.game.gameId == game.gameId;
+
+    _openingAnalysisVideo = true;
+    try {
+      // A video on a game ChessEver provides is also sent for review, which
+      // takes an account: ask once. Declined, the video is still on the
+      // game on this device and is sent once the reader signs in. A private
+      // game's video never leaves the device, so it asks nothing.
+      final sendForReview = gameVideoSendsForReview(game);
+      if (sendForReview) {
+        final user = ref.read(currentUserProvider);
+        if (user == null || user.isAnonymous) {
+          await showAuthUpgradeSheet(
+            context: context,
+            title: 'Sign in to share your video',
+            message:
+                'Signed in, ChessEver can add it to this game for everyone.',
+            completeSignInInSheet: true,
+          );
+          if (!mounted || !sameActiveGame()) return;
+        }
+      }
+      // A sheet over the board: the reader stays on the game. A video to
+      // send is stored as such; the board sends it (_sendUnsentVideos).
+      final added = await showGameVideoSubmissionSheet(
+        context,
+        gameKey: localGameVideoKeyFor(game),
+        sendForReview: sendForReview,
+      );
+      if (added != null && mounted && sameActiveGame()) {
+        await _playAddedVideo(added);
+      }
+    } finally {
+      _openingAnalysisVideo = false;
+    }
+  }
+
+  /// Videos added to this game and still to be sent for review go to
+  /// ChessEver from here, the one sender: just added, or after an earlier
+  /// try failed (no account then, offline, a live game with no moves yet).
+  /// Tried again when the game gets a move or the reader signs in.
+  String? _unsentTriedFor;
+  bool _sendingUnsent = false;
+
+  void _sendUnsentVideos(int unsent) {
+    final game = widget.game;
+    if (unsent == 0 ||
+        !widget.isActivePage ||
+        !gameVideoSendsForReview(game)) {
+      return;
+    }
+    final user = ref.read(currentUserProvider);
+    if (user == null || user.isAnonymous) return;
+    final key = localGameVideoKeyFor(game);
+    final attempt = '$key|${user.id}|$unsent|${game.lastMove}|${game.fen}';
+    // One send at a time: a move landing mid-send waits for the next one.
+    if (_unsentTriedFor == attempt || _sendingUnsent) return;
+    _unsentTriedFor = attempt;
+    _sendingUnsent = true;
+    final container = ProviderScope.containerOf(context, listen: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted) return;
+        final videos = [
+          for (final video
+              in container.read(localGameVideosProvider)[key] ??
+                  const <LocalGameVideo>[])
+            if (video.unsent) video,
+        ];
+        if (videos.isEmpty) return;
+        final pgn = (await _resolveAppBarShareData()).pgn;
+        if (!mounted) return;
+        for (final video in videos) {
+          await sendGameVideoForReview(
+            container,
+            gameKey: key,
+            gameId: game.gameId,
+            pgn: pgn,
+            video: video,
+          );
+        }
+      } catch (_) {
+        // Still marked unsent: the next move or visit tries again.
+      } finally {
+        _sendingUnsent = false;
+      }
+    });
+  }
+
+  /// The video just added is on the game: show the player and play it, the
+  /// way a tap on its flag would. The board takes a frame or two to hand
+  /// the new stream to the session.
+  Future<void> _playAddedVideo(String streamId) async {
+    for (var frame = 0; frame < 6; frame++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final session = EventVideoScope.sessionOf(context);
+      if (session == null) return;
+      if (!session.streams.any((s) => s.id == streamId)) continue;
+      if (!session.visible) session.toggle();
+      session.select(streamId);
+      return;
+    }
+  }
 
   Future<void> _selectMenuAction(String value) async {
     if (!mounted || !widget.isActivePage || widget.isLoading) return;
@@ -5556,19 +5703,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
       case 'copy_pgn':
         if (widget.allowGameCopy) copyPgnBtnClicked();
       case 'attach_video':
-        if (!await requireFullAuthGuard(context) || !mounted) return;
-        final videoLookup = _videoRightKey;
-        final videoGame = await _resolveAppBarShareData();
-        if (!mounted) return;
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => GameVideoSubmissionScreen(
-              gameId: videoLookup.gameId,
-              pgn: videoGame.pgn,
-              videoSourcesPgn: videoLookup.pgn,
-            ),
-          ),
-        );
+        await _openAttachAnalysisVideo();
       case 'watch':
         await _watchInFeed();
       case 'board_settings':
@@ -6038,8 +6173,17 @@ class _AppBarState extends ConsumerState<_AppBar> {
 
   @override
   Widget build(BuildContext context) {
-    // Resolved before the menu opens, so the entry never pops in late.
-    ref.watch(gameVideoAttachRightProvider(_videoRightKey));
+    final unsentKey = localGameVideoKeyFor(widget.game);
+    // A sign-in sends what a guest added.
+    ref.watch(currentUserProvider);
+    _sendUnsentVideos(
+      ref.watch(
+        localGameVideosProvider.select(
+          (games) =>
+              games[unsentKey]?.where((video) => video.unsent).length ?? 0,
+        ),
+      ),
+    );
     // Watch the board state for PGN data
     final params = ChessBoardProviderParams(
       game: widget.game,
@@ -6506,8 +6650,10 @@ class _GameSelectionDropdown extends ConsumerWidget {
     final canOpen = switcher != null && games.length > 1 && !isLoading;
 
     Widget chip(bool isOpen) {
+      final notice = switcher?._roundNotice;
       return BoardGameTitleChipButton(
         label: displayText,
+        roundLabel: notice?.gameId == currentGame.gameId ? notice?.label : null,
         isOpen: isOpen,
         isLoading: isLoading,
         showChevron: games.length > 1,
@@ -8080,6 +8226,10 @@ class _BottomNavBar extends ConsumerWidget {
             ? () => EventVideoScope.sessionOf(context)?.toggle()
             : null,
         videoVisible: hasVideo && video.visible,
+        // No video on this game: the camera-plus adds one.
+        onAddVideo: !hasVideo && gameVideoAddOfferedFor(game)
+            ? () => BoardGameMenuHost.maybeOf(context)?.attachAnalysisVideo()
+            : null,
         isActivePage: isActivePage,
         gameIndex: index,
         coachingGameId:
@@ -8173,6 +8323,25 @@ class _GameBody extends StatelessWidget {
         showGamebaseButton: showGamebaseButton,
         showClock: showClock,
       ),
+    );
+  }
+}
+
+/// "Add Analysis" before the stream flags, on every game that can keep a
+/// video ([gameVideoAddOfferedFor]), live or finished, ChessEver's or the
+/// reader's own. Decided from the game alone, so it is there from the first
+/// frame on the page in view and its neighbours alike: the flags never move
+/// when it arrives.
+class _AddAnalysisVideoButton extends ConsumerWidget {
+  const _AddAnalysisVideoButton({required this.game});
+
+  final GamesTourModel game;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return EventVideoAddChip(
+      onPressed: () =>
+          BoardGameMenuHost.maybeOf(context)?.attachAnalysisVideo(),
     );
   }
 }
@@ -8433,6 +8602,80 @@ bool _hasTobyStrip(ChessBoardStateNew state) {
       );
 }
 
+/// The explorer can walk the variation tree or replay the game's moves to
+/// synchronize its position. Only its position/history inputs can change that
+/// result. Searching Stockfish also updates analysisState.suggestionLines.
+bool _sameExplorer(_BoardPositionExplorer a, _BoardPositionExplorer b) {
+  final x = a.analysis;
+  final y = b.analysis;
+  return a.index == b.index &&
+      identical(a.game, b.game) &&
+      identical(x.position, y.position) &&
+      identical(x.startingPosition, y.startingPosition) &&
+      identical(x.game, y.game) &&
+      identical(x.movePointer, y.movePointer) &&
+      identical(x.allMoves, y.allMoves) &&
+      identical(x.analysisMoves, y.analysisMoves) &&
+      x.branchPointMoveIndex == y.branchPointMoveIndex;
+}
+
+class _BoardPositionExplorer extends ConsumerWidget {
+  const _BoardPositionExplorer({
+    required this.analysis,
+    required this.game,
+    required this.index,
+  });
+
+  final AnalysisBoardState analysis;
+  final GamesTourModel game;
+  final int index;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final explorerLineUcis = resolveExplorerMoveLine(analysis);
+    // Always prefer real game start; force initial fen when it is the
+    // standard start so fromInitial stays true for deep line queries.
+    final rawStart =
+        resolveExplorerStartingFen(analysis) ?? Chess.initial.fen;
+    final explorerStartingFen = isInitialExplorerFen(rawStart)
+        ? Chess.initial.fen
+        : rawStart;
+
+    // Position-search boards use this exact same panel too. A custom
+    // FEN does not need a notation tree: the provider accepts an empty
+    // line, queries that FEN directly, and falls back to the shared
+    // exact-position games view when move aggregates are unavailable.
+    return BoardOpeningExplorerPanel(
+      currentFen: analysis.position.fen,
+      startingFen: explorerStartingFen,
+      lineUcis: explorerLineUcis,
+      onMoveSelected: (uci) {
+        final params = ChessBoardProviderParams(game: game, index: index);
+        final notifier = ref.read(
+          chessBoardScreenProviderNew(params).notifier,
+        );
+        try {
+          if (uci.length < 4) return;
+          final from = Square.fromName(uci.substring(0, 2));
+          final to = Square.fromName(uci.substring(2, 4));
+          Role? promotion;
+          if (uci.length > 4) {
+            promotion = Role.fromChar(uci[4]);
+          }
+          final move = NormalMove(
+            from: from,
+            to: to,
+            promotion: promotion,
+          );
+          notifier.onAnalysisMove(move);
+        } catch (e) {
+          debugPrint('Error making move from UCI: $e');
+        }
+      },
+    );
+  }
+}
+
 class _AnalysisGameBody extends ConsumerWidget {
   final int index;
   final int currentPageIndex;
@@ -8659,51 +8902,15 @@ class _AnalysisGameBody extends ConsumerWidget {
             return LikeNudgeOverlay(pageIndex: index, child: movesDisplay);
           }
 
-          // ── Desktop board_pane (WORKING path) ──────────────────────────
-          // lineUcis = pathFromPointer(chessGame, pointer).map((m) => m.uci)
-          // setPositionWithMoves(currentFen, lineUcis, startingFen: game.startingFen)
-          // resolveExplorerMoveLine == that formula (+ fallbacks if tree lag).
-          final analysis = state.analysisState;
-          final explorerLineUcis = resolveExplorerMoveLine(analysis);
-          // Always prefer real game start; force initial fen when it is the
-          // standard start so fromInitial stays true for deep line queries.
-          final rawStart =
-              resolveExplorerStartingFen(analysis) ?? Chess.initial.fen;
-          final explorerStartingFen = isInitialExplorerFen(rawStart)
-              ? Chess.initial.fen
-              : rawStart;
-
-          // Position-search boards use this exact same panel too. A custom
-          // FEN does not need a notation tree: the provider accepts an empty
-          // line, queries that FEN directly, and falls back to the shared
-          // exact-position games view when move aggregates are unavailable.
-          final gamebaseDisplay = BoardOpeningExplorerPanel(
-            currentFen: analysis.position.fen,
-            startingFen: explorerStartingFen,
-            lineUcis: explorerLineUcis,
-            onMoveSelected: (uci) {
-              final params = ChessBoardProviderParams(game: game, index: index);
-              final notifier = ref.read(
-                chessBoardScreenProviderNew(params).notifier,
-              );
-              try {
-                if (uci.length < 4) return;
-                final from = Square.fromName(uci.substring(0, 2));
-                final to = Square.fromName(uci.substring(2, 4));
-                Role? promotion;
-                if (uci.length > 4) {
-                  promotion = Role.fromChar(uci[4]);
-                }
-                final move = NormalMove(
-                  from: from,
-                  to: to,
-                  promotion: promotion,
-                );
-                notifier.onAnalysisMove(move);
-              } catch (e) {
-                debugPrint('Error making move from UCI: $e');
-              }
-            },
+          // PageView builds this child when the explorer is on screen. An
+          // engine line alone leaves its position and move history unchanged.
+          final gamebaseDisplay = _Keep<_BoardPositionExplorer>(
+            same: _sameExplorer,
+            child: _BoardPositionExplorer(
+              analysis: state.analysisState,
+              game: game,
+              index: index,
+            ),
           );
 
           // Notation (page 0) and Opening Explorer / Position Search (page 1)
@@ -8725,6 +8932,19 @@ class _AnalysisGameBody extends ConsumerWidget {
                 movesDisplay: movesDisplay,
                 gamebaseDisplay: gamebaseDisplay,
                 syncWithGamebaseToggle: showGamebaseButton,
+                // Same audience as the other board lessons (no Explorer, board
+                // editor or local boards) and never over a live game, whose
+                // moves would snap a running peek back.
+                explorerCuePosition: !ResponsiveHelper.isTablet &&
+                        !isTabletLandscape &&
+                        shouldShowChessBoardTeachingsForGame(game) &&
+                        state.game.gameStatus != GameStatus.ongoing &&
+                        !state.isPlaying &&
+                        !state.isPvPreviewActive &&
+                        !state.isThreatsMode &&
+                        state.analysisState.allMoves.isNotEmpty
+                    ? state.analysisState.position
+                    : null,
               ),
             ),
           );
@@ -8748,6 +8968,9 @@ class _AnalysisGameBody extends ConsumerWidget {
             canShow: () => BoardFeatureTeachingHost.allowsContextual(context),
             child: EventVideoGameLayout(
               active: video.isActive(game.gameId),
+              videoFlagsLeading: gameVideoAddOfferedFor(game)
+                  ? _AddAnalysisVideoButton(game: game)
+                  : null,
               sideBySide: isTabletLandscape,
               maxWidth: ResponsiveHelper.isTablet && !isTabletLandscape
                   ? math.min(MediaQuery.sizeOf(context).width * .85, 720.0)
@@ -11226,10 +11449,11 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     // to parent widgets during piece animations and drag operations
 
     final boardState = widget.chessBoardState;
+    final engineDisplayOn = ref.watch(_boardEngineDisplayOnProvider);
     final canDrawArrows = shouldDrawEnginePvArrows(
-      showEngineAnalysis: boardState.showEngineAnalysis &&
+      showEngineAnalysis: engineDisplayOn &&
+          boardState.showEngineAnalysis &&
           boardState.showPrincipalVariations &&
-          ref.watch(_boardEngineDisplayOnProvider) &&
           (!isBroadcast || !shouldHideEventEvaluation(isBroadcastGame: true, spoilerState: spoilerState)),
       showPvArrows: bothArrowSource == null ? showPvArrows : bothArrowSource != BothEngineArrows.off,
       isPvPreviewActive: boardState.isPvPreviewActive,
@@ -11262,12 +11486,13 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
         // shared from a book marks its idea before the first move.
         ? pgnCommentShapes(analysisGame?.rootComments ?? const <String>[])
         : _extractAnnotationShapes(activeMove);
-    // The Toby move tapped in the live prediction, in its own hue. Drawn
-    // whatever the engine arrow settings say: the reader asked for it.
-    final tobyArrow = tobyArrowShape(
-      ref.watch(tobyArrowProvider(widget.game.gameId)),
-      widget.chessBoardState.analysisState.position.fen,
-    );
+    // A tapped Toby move bypasses the automatic arrow setting, not Engine Off.
+    final tobyArrow = engineDisplayOn
+        ? tobyArrowShape(
+            ref.watch(tobyArrowProvider(widget.game.gameId)),
+            widget.chessBoardState.analysisState.position.fen,
+          )
+        : null;
     // chessground v10 takes a plain Set<Shape> (was ISet<Shape>).
     final allShapes = <Shape>{
       ...pvShapes,
@@ -11650,9 +11875,11 @@ class _AnalysisSwipePanels extends ConsumerStatefulWidget {
     required this.movesDisplay,
     required this.gamebaseDisplay,
     required this.syncWithGamebaseToggle,
+    this.explorerCuePosition,
   });
 
   final Widget movesDisplay;
+  final Position? explorerCuePosition;
   final Widget gamebaseDisplay;
   final bool syncWithGamebaseToggle;
   final String gameId;
@@ -11667,6 +11894,8 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
   late final PageController _pageController;
   int _currentPage = 0;
   bool _userPanelDrag = false;
+  bool _learnFromButton = false;
+  final _explorerCue = GlobalKey<BoardExplorerSwipeCueState>();
 
   String get _pageStorageId => 'analysis_panels_page_${widget.gameId}';
 
@@ -11717,6 +11946,60 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
     }
   }
 
+  void _openPanel(
+    int page, {
+    required Duration duration,
+    bool userAction = false,
+    Curve curve = Curves.easeOutCubic,
+  }) {
+    if (!widget.isActivePage || !_pageController.hasClients) return;
+    _explorerCue.currentState?.cancel();
+    _userPanelDrag = false;
+    _learnFromButton = userAction && page == 1;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion) {
+      _pageController.jumpToPage(page);
+      // A reduced-motion jump has no ScrollEnd when it is already at target.
+      if (_learnFromButton && _pageController.page == 1) _recordExplorerUse();
+      return;
+    }
+    unawaited(
+      _pageController.animateToPage(page, duration: duration, curve: curve),
+    );
+  }
+
+  void _recordExplorerUse() {
+    if (!widget.isActivePage || !(_userPanelDrag || _learnFromButton)) return;
+    _userPanelDrag = false;
+    _learnFromButton = false;
+    unawaited(
+      ref.read(boardFeatureTeachingTrackerProvider)
+          .markLearned(BoardTeachingFeature.notationSwipe),
+    );
+  }
+
+  bool _onPanelScroll(ScrollNotification notification) {
+    if (notification.depth != 0 ||
+        notification.metrics.axis != Axis.horizontal ||
+        _explorerCue.currentState?.isPeeking == true) {
+      return false;
+    }
+    if (notification is ScrollStartNotification && notification.dragDetails != null) {
+      _userPanelDrag = true;
+      _learnFromButton = false;
+    } else if (notification is ScrollEndNotification) {
+      // A drag that crosses the midpoint and snaps back to notation did not
+      // actually open Explorer. Store use only after settling on that page.
+      final metrics = notification.metrics;
+      if (metrics is PageMetrics && (metrics.page ?? 0) >= .999) {
+        _recordExplorerUse();
+      }
+      _userPanelDrag = false;
+      _learnFromButton = false;
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     // Learn's "Show me" slides the notation over to the explorer, the way a
@@ -11732,7 +12015,7 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
           _currentPage == 1) {
         return;
       }
-      _pageController.animateToPage(
+      _openPanel(
         1,
         duration: const Duration(milliseconds: 620),
         curve: Curves.easeInOutCubic,
@@ -11745,45 +12028,70 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
       ) {
         if (!widget.isActivePage || !_pageController.hasClients) return;
         final targetPage = _currentPage == 0 ? 1 : 0;
-        _pageController.animateToPage(
+        _openPanel(
           targetPage,
           duration: const Duration(milliseconds: 280),
-          curve: Curves.easeOutCubic,
+          userAction: true,
         );
       });
     }
 
-    return NotificationListener<ScrollStartNotification>(
-      onNotification: (notification) {
-        if (notification.depth == 0 &&
-            notification.metrics.axis == Axis.horizontal) {
-          _userPanelDrag = notification.dragDetails != null;
-        }
-        return false;
-      },
-      child: PageView(
-        controller: _pageController,
-        dragStartBehavior: DragStartBehavior.down,
-        physics: const ClampingScrollPhysics(),
-        onPageChanged: (page) {
-          _currentPage = page;
-          PageStorage.maybeOf(
-            context,
-          )?.writeState(context, page, identifier: _pageStorageId);
-          // Only the active game publishes chrome/arrow ownership. Preloaded
-          // adjacent games must not steal the visible game's focused card.
-          if (widget.isActivePage) {
-            _publishPanelVisibility();
-            if (_userPanelDrag) {
-              unawaited(
-                ref
-                    .read(boardFeatureTeachingTrackerProvider)
-                    .markLearned(BoardTeachingFeature.notationSwipe),
-              );
-            }
-          }
-        },
-        children: [widget.movesDisplay, widget.gamebaseDisplay],
+    final position = widget.explorerCuePosition;
+    final video = EventVideoLayoutScope.maybeOf(context);
+    final videoCoversNotation =
+        video != null && video.showVideo && video.isActive(widget.gameId);
+    final canCue = widget.isActivePage &&
+        _currentPage == 0 &&
+        position != null &&
+        position.fullmoves < 10 &&
+        !videoCoversNotation;
+    return BoardExplorerSwipeCue(
+      key: _explorerCue,
+      controller: _pageController,
+      positionKey: canCue ? position.fen : null,
+      onOpenExplorer: () => _openPanel(
+        1,
+        duration: const Duration(milliseconds: 280),
+        userAction: true,
+      ),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onPanelScroll,
+        child: PageView(
+          key: const ValueKey('board-analysis-swipe-pages'),
+          controller: _pageController,
+          dragStartBehavior: DragStartBehavior.down,
+          // Supply our own PageScrollPhysics so a programmatic peek can pause
+          // past the midpoint without snapping open. Manual swipes still snap.
+          pageSnapping: false,
+          physics: BoardExplorerCuePagePhysics(
+            isPeeking: () => _explorerCue.currentState?.isPeeking ?? false,
+            parent: const ClampingScrollPhysics(),
+          ),
+          onPageChanged: (page) {
+            if (_explorerCue.currentState?.isPeeking == true) return;
+            if (_currentPage == page) return;
+            setState(() => _currentPage = page);
+            PageStorage.maybeOf(
+              context,
+            )?.writeState(context, page, identifier: _pageStorageId);
+            // Only the active game publishes chrome/arrow ownership. Preloaded
+            // adjacent games must not steal the visible game's focused card.
+            if (widget.isActivePage) _publishPanelVisibility();
+          },
+          children: [
+            widget.movesDisplay,
+            // A partial coaching peek must never make an Explorer move
+            // tappable (or readable by a screen reader) behind the demo.
+            IgnorePointer(
+              key: const ValueKey('board-explorer-page-content'),
+              ignoring: _currentPage != 1,
+              child: ExcludeSemantics(
+                excluding: _currentPage != 1,
+                child: widget.gamebaseDisplay,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -11794,11 +12102,13 @@ Widget boardAnalysisSwipePanelsForTesting({
   required String gameId,
   bool isActivePage = true,
   bool syncWithGamebaseToggle = true,
+  Position? explorerCuePosition,
 }) => _AnalysisSwipePanels(
   key: ValueKey('analysis_panels_$gameId'),
   gameId: gameId,
   isActivePage: isActivePage,
   syncWithGamebaseToggle: syncWithGamebaseToggle,
+  explorerCuePosition: explorerCuePosition,
   movesDisplay: const Center(child: Text('Notation fixture')),
   gamebaseDisplay: const Center(child: Text('Explorer fixture')),
 );

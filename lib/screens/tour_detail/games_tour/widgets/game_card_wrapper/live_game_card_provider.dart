@@ -377,9 +377,7 @@ bool shouldHydrateGamebaseCard(GamesTourModel game) {
   return board == 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 }
 
-/// Replaces a virtual Gamebase event card's header-only position data with the
-/// full game PGN used to derive its final board position.
-@visibleForTesting
+/// Uses the supplied full PGN for both the board and the card preview.
 GamesTourModel hydrateGamebaseCardPosition(
   GamesTourModel game,
   String? fullPgn,
@@ -579,10 +577,23 @@ GamesTourModel watchHydratedTourCard(WidgetRef ref, GamesTourModel game) {
     );
     return fen == game.fen ? game : game.copyWith(fen: fen);
   }
-  final snapshot = ref.watch(tourGameSnapshotProvider(game.gameId)).valueOrNull;
+  final snapshotAsync = ref.watch(tourGameSnapshotProvider(game.gameId));
+  // A refresh can carry the previous (still live) snapshot until it succeeds.
+  final snapshot = game.gameStatus.isFinished &&
+          (snapshotAsync.isLoading || snapshotAsync.hasError)
+      ? null
+      : snapshotAsync.valueOrNull;
   if (snapshot == null ||
       snapshot.players == null ||
       snapshot.players!.length < 2) {
+    // The roster may still hold the pairing position while the final row
+    // loads. Keep the moves this card already showed with the new result.
+    if (game.gameStatus.isFinished) {
+      final last = ref.read(baseGameProvider(game.gameId));
+      if (last != null && (_knownPly(last) ?? 0) > (_knownPly(game) ?? 0)) {
+        return last.copyWith(gameStatus: game.gameStatus, isPgnDeferred: true);
+      }
+    }
     return game;
   }
   try {

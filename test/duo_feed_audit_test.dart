@@ -127,7 +127,7 @@ void main() {
             _setWindow(tester, window);
             await _pumpFeed(tester, scale: scale);
             expect(tester.takeException(), isNull);
-            // The bar holds the back button alone: no title, no speaker.
+            // Back floats over the feed without a title or speaker.
             for (final key in ['feed_title', 'feed_sound_toggle']) {
               expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
             }
@@ -680,7 +680,9 @@ Future<_Feed> _pumpFeed(
     ProviderScope(
       overrides: [
         premiumAccessProvider.overrideWithValue(true),
-        feedProvider.overrideWith(() => _FakeFeed(items)),
+        feedProvider.overrideWith(
+          () => _FakeFeed(items, items.isEmpty ? const [] : news),
+        ),
         feedPuzzlesProvider.overrideWith((ref) async => const <FeedPuzzle>[]),
         feedNewsProvider.overrideWith((ref) async => news),
         feedSfxProvider.overrideWithValue(sfx),
@@ -796,8 +798,15 @@ FeedItem _scholarsMate({required String id}) {
 }
 
 class _FakeFeed extends FeedNotifier {
-  _FakeFeed(this._items);
+  _FakeFeed(this._items, this._news);
   final List<FeedItem> _items;
+  final List<FeedNews> _news;
+
+  @override
+  List<FeedEntry> get serverEntries => [
+    for (final item in _items) FeedGameEntry(item),
+    for (final news in _news) FeedNewsEntry(news),
+  ];
 
   @override
   Future<List<FeedItem>> build() async => _items;

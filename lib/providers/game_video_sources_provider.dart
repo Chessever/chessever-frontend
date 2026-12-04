@@ -1,6 +1,8 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repository/gamebase/gamebase_repository.dart';
+import '../screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'local_game_videos_provider.dart';
 import 'auth_state_provider.dart';
 
 /// Changing account clears the old account's private video sources immediately.
@@ -32,24 +34,27 @@ final gameVideoViewerRightsProvider = FutureProvider<GameVideoRights>((
   return ref.read(gamebaseRepositoryProvider).getGameVideoRights();
 });
 
-/// Whether to offer "Attach analysis video" for this game. A game is offered
-/// once it has a finished PGN (live broadcasts pass none: their streams come
-/// first). Every reader is offered it: signed-out readers sign in from the
-/// entry, and any account may send a video for review (Gamebase 1.21.0+).
-/// Against an older Gamebase, which only lets staff and collection owners
-/// submit, the old rule applies.
+/// Readers adding videos to games ("Add Analysis" before the stream flags,
+/// the board menu's "Attach analysis video"). Tests may turn it off.
+bool addAnalysisVideoEnabled = true;
+
+/// Whether to offer adding a video to this game: every game, live or
+/// finished, that has a ChessEver id or a PGN, for every reader. The video
+/// is on the game on the reader's device at once and sent to ChessEver for
+/// review (signed-out readers sign in from the entry); any account may send
+/// one (Gamebase 1.21.0+). Answered from the game alone, so the entry never
+/// waits for the network.
+bool gameVideoAddOffered(({String gameId, String? pgn}) key) =>
+    addAnalysisVideoEnabled &&
+    (key.gameId.isNotEmpty || (key.pgn?.isNotEmpty ?? false));
+
+/// Whether to offer adding a video to [game]: every game the reader can
+/// keep it on ([localGameVideoKeyFor]), live or finished, ChessEver's or
+/// their own.
+bool gameVideoAddOfferedFor(GamesTourModel game) =>
+    addAnalysisVideoEnabled && localGameVideoKeyFor(game).isNotEmpty;
+
 final gameVideoAttachRightProvider = FutureProvider.autoDispose
     .family<bool, ({String gameId, String? pgn})>((ref, key) async {
-      final hasGame = key.pgn != null && key.pgn!.isNotEmpty;
-      final user = ref.watch(currentUserProvider);
-      if (user == null || user.isAnonymous) return hasGame;
-      final viewer = await ref.watch(gameVideoViewerRightsProvider.future);
-      if (viewer.superadmin) return true;
-      if (!hasGame) return false;
-      if (viewer.canSubmit) return true;
-      if (!viewer.ownsCollections) return false;
-      final rights = await ref
-          .read(gamebaseRepositoryProvider)
-          .getGameVideoRights(gameId: key.gameId, pgn: key.pgn);
-      return rights.canAttach;
+      return gameVideoAddOffered(key);
     });

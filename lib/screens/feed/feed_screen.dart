@@ -29,14 +29,15 @@ import 'package:chessever2/screens/feed/widgets/feed_states.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/home/widget/home_nav_dock.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
-import 'package:chessever2/widgets/home_top_bar.dart';
+import 'package:chessever2/widgets/home_top_bar.dart' show HomeTopBarMetrics;
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
-    show PageBackButton;
+    show PageBackButton, SearchHeaderMetrics;
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -73,10 +74,8 @@ import 'package:motor/motor.dart';
 /// block's foot to the screen's edge, under the dock: the posts page over
 /// it, and each post's chart is drawn straight on it.
 ///
-/// A page pushed from For You › Discovery: it follows the app theme (light
-/// or dark surfaces, status bar icons to match) and wears the home bar's
-/// geometry holding only a back button where the tabs keep the avatar. The
-/// board stays the focus. Playback runs only while Feed is actually seen: the app
+/// A pushed Feed uses the same full-screen pager, with one Back control
+/// over the posts. Playback runs only while Feed is actually seen: the app
 /// is in the foreground, no route or menu sits on top, and the viewer is
 /// not on their way out (Back, a back swipe). Leaving stops every Feed sound
 /// at once ([FeedSeen]), not when the page has finished animating away.
@@ -137,12 +136,21 @@ final feedCurrentEntryKeyProvider = StateProvider<String?>((ref) => null);
 final feedShortPlayersBuilderProvider = Provider<FeedShortPlayers Function()>(
   (ref) =>
       () => FeedShortPlayers(
-        origin: EventVideoConfiguration.fromEnvironment()?.embedOrigin,
+        resolveOrigin: EventVideoConfiguration.fromEnvironment() == null
+            ? null
+            : feedShortAppOrigin,
       ),
 );
 
+/// Pager identity is separate from the post widget's own key.
+class _FeedViewportKey extends ValueKey<String> {
+  const _FeedViewportKey(super.value);
+}
+
 class _FeedScreenState extends ConsumerState<FeedScreen>
     with WidgetsBindingObserver, RouteAware {
+  static const double _backTopGap = 4;
+
   late final PageController _pages;
   int _index = 0;
 
@@ -171,11 +179,13 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
   /// The warm players every Short on this screen plays in.
   late final FeedShortPlayers _shorts;
 
-  /// What [_shorts] was last told to hold, the Short in view, and whether
-  /// Feed was seen: they are told again only when one of these changes.
+  /// Latest media window. Native playback and prefetch follow the settled
+  /// page, while the outgoing player pauses as soon as its page is passed.
   List<String> _shortsNear = const [];
   String? _shortInView;
-  bool? _shortsSeen;
+  bool _shortsPending = false;
+  bool _shortsScheduled = false;
+  Set<String> _warmedShortCovers = {};
 
   /// The page of the post Watch opened Feed on ([FeedScreen.lead]), until a
   /// refresh draws a new first page. Told apart from Feed's own pages by
@@ -489,15 +499,22 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     _seen.value = seen;
     // A Short stops with the route change, not at the next frame (in the
     // background there is none).
-    _shortsSeen = seen;
-    _shorts.seen = seen;
-    if (!seen) feedSfxSafely(_sfx.hush);
+    if (seen) {
+      _shortsPending = true;
+      _scheduleShorts();
+    } else {
+      _shorts.seen = false;
+      feedSfxSafely(_sfx.hush);
+    }
   }
 
   /// The system is short of memory: only the Short playing keeps its web
   /// view. The others come back as their pages are reached.
   @override
-  void didHaveMemoryPressure() => _shorts.trim();
+  void didHaveMemoryPressure() {
+    _warmedShortCovers.clear();
+    _shorts.trim();
+  }
 
   /// setState, or right after the frame when a route change lands mid-build.
   void _rebuildSoon() {
@@ -604,7 +621,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
   /// changes are normally reported mid-swipe; this catches the one a swipe
   /// that interrupted the ride home could leave unreported.
   bool _onScrollEnd(ScrollEndNotification end, List<FeedEntry> entries) {
-    if (end.depth != 0 || _homing || !_pages.hasClients) return false;
+    if (end.depth != 0) return false;
+    _scheduleShorts();
+    if (_homing || !_pages.hasClients) return false;
     final page = _pages.page;
     if (page == null) return false;
     final settled = page.round();
@@ -868,7 +887,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
   /// Keeps the Shorts players with the pages around the viewer: the Short
   /// in view plays, the ones next to it are cued, and their covers are
   /// read ahead. Told after the frame, never while the pages build.
-  void _holdShorts(List<FeedEntry> entries, {required bool seen}) {
+  void _holdShorts(List<FeedEntry> entries) {
     final near = feedShortsNear(entries, _index);
     final inView = _index < entries.length
         ? switch (entries[_index]) {
@@ -876,25 +895,43 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
             _ => null,
           }
         : null;
-    if (seen == _shortsSeen &&
-        inView == _shortInView &&
-        listEquals(near, _shortsNear)) {
-      return;
-    }
+    if (inView == _shortInView && listEquals(near, _shortsNear)) return;
     _shortsNear = near;
     _shortInView = inView;
-    _shortsSeen = seen;
+    _shortsPending = true;
+    _scheduleShorts();
+  }
+
+  void _scheduleShorts() {
+    if (!_shortsPending || _shortsScheduled) return;
+    _shortsScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      _shortsScheduled = false;
+      if (!mounted || !_isSeen) return;
+      // A touch can hold a ballistic scroll between two reels. Flutter
+      // reports that hold as idle until the snap resumes.
+      final page = _pages.hasClients ? _pages.page : null;
+      if (page != null &&
+          (_pages.position.isScrollingNotifier.value ||
+              (page - page.round()).abs() >= 0.01)) {
+        final current = _shortInView;
+        if (current == null || _shorts.playerFor(current)?.active != true) {
+          _shorts.seen = false;
+        }
+        return;
+      }
+      _shortsPending = false;
       _shorts
-        ..seen = _shortsSeen ?? true
-        ..hold(_shortsNear, current: _shortInView);
+        ..hold(_shortsNear, current: _shortInView)
+        ..seen = true;
       if (!_shorts.supported) return;
-      for (final id in _shortsNear) {
+      final covers = _shortsNear.take(_shorts.capacity).toSet();
+      for (final id in covers.difference(_warmedShortCovers)) {
         unawaited(
           precacheImage(_shorts.coverOf(id), context, onError: (_, _) {}),
         );
       }
+      _warmedShortCovers = covers;
     });
   }
 
@@ -904,6 +941,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     required List<FeedEntry> entries,
     required FeedMore more,
     required bool visible,
+    required EdgeInsets shortInsets,
   }) {
     if (i >= entries.length) {
       return FeedTail(
@@ -968,6 +1006,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
         key: ValueKey(entry.key),
         short: short,
         players: _shorts,
+        playerInsets: shortInsets,
         onOpened: () =>
             ref.read(feedProvider.notifier).noteShortOpened(short.id),
       ),
@@ -981,7 +1020,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
     final feedPages = ref.watch(feedPagesProvider);
     final entries = _pagesOf(feedPages);
     final visible = _isSeen;
-    _holdShorts(entries, seen: visible);
+    _holdShorts(entries);
     var more = ref.read(feedProvider.notifier).more;
     // Under Watch's lead there is always a page, so the tail stands in for
     // Feed's own first-page states: its skeleton while the first page loads,
@@ -1011,32 +1050,27 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       });
     }
 
-    // In the home shell Feed has no top bar: the pages run under the status
-    // bar's strip and the dock, every page the whole screen, laid out clear
-    // of the strip and the dock as it stands when shown, so nothing of a
-    // post is ever under them at rest, and moved to the middle of what they
-    // leave as the dock goes. Pages flow edge to edge as they turn.
-    // Elsewhere (Feed pushed over another page) the bar with its back
-    // button stands above the pages, as on any page.
-    final chrome = ScrollChromeScope.maybeOf(context);
-    final dock = HomeNavScope.maybeOf(context);
-    final EdgeInsets clear = chrome == null
-        ? EdgeInsets.zero
-        : EdgeInsets.only(
-            top: MediaQuery.viewPaddingOf(context).top,
-            // The shell's dock keeps one slot in the layout and the page
-            // runs under it: the post is laid out clear of the dock as it
-            // stands shown, its capsule's top at the slot's top, whatever
-            // the dock is doing now (the post keeps [FeedLayout.footGap]
-            // over it). Read from the dock's own metrics so a dock moving
-            // away never lays the page out again.
-            bottom: math.max(
-              dock?.extent ?? 0,
-              MediaQuery.paddingOf(context).bottom,
-            ),
-          );
-    // The system's own insets, read from the window: the shell spends the
-    // home indicator's on its dock before the page sees it.
+    final colors = context.colors;
+    final chrome = widget.embedded ? ScrollChromeScope.maybeOf(context) : null;
+    final dock = widget.embedded ? HomeNavScope.maybeOf(context) : null;
+    final safe = MediaQuery.viewPaddingOf(context);
+    // Standalone Feed clears the system edges. In the shell the dock keeps
+    // one fixed slot, so moving it never changes the post's size.
+    final clear = EdgeInsets.only(
+      left: safe.left,
+      top: safe.top,
+      right: safe.right,
+      bottom: dock == null
+          ? safe.bottom
+          : math.max(dock.extent, MediaQuery.paddingOf(context).bottom),
+    );
+    final backTop = clear.top + _backTopGap;
+    final postClear = widget.embedded
+        ? clear
+        : clear.copyWith(top: backTop + SearchHeaderMetrics.backTarget);
+    final shortInView = _shortInView != null;
+    // The shell spends the home indicator's inset on its dock before the
+    // page sees it, so read the window's inset for the dock's travel.
     final system = chrome == null
         ? EdgeInsets.zero
         : MediaQueryData.fromView(View.of(context)).viewPadding;
@@ -1053,17 +1087,27 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       ),
     );
     Widget clearOfBars(Widget page) {
-      if (chrome == null) return page;
-      // Keyed as the page it holds: the pager finds a page by its key.
+      // The Short fills the page. Its player keeps one frame clear of
+      // the system bars, Back and the dock, even as the dock draws in.
+      final key = page.key;
+      final viewportKey = key is ValueKey<String>
+          ? _FeedViewportKey(key.value)
+          : null;
+      if (page is FeedShortPage) {
+        return KeyedSubtree(key: viewportKey, child: page);
+      }
+      final hasCover = page is FeedNewsPage && page.news.imageUrl != null;
       return KeyedSubtree(
-        key: page.key,
+        key: viewportKey,
         child: Padding(
-          padding: clear,
-          child: FeedCentredBetweenBars(
-            chrome: chrome,
-            travel: centring,
-            child: page,
-          ),
+          padding: hasCover ? clear : postClear,
+          child: chrome == null
+              ? page
+              : FeedCentredBetweenBars(
+                  chrome: chrome,
+                  travel: centring,
+                  child: page,
+                ),
         ),
       );
     }
@@ -1097,15 +1141,21 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
             // that is recaptioned (or a list that grows) never restarts a
             // clip.
             findChildIndexCallback: (key) {
-              if (key == _tailKey) return entries.length;
-              if (key is! ValueKey<String>) return null;
+              if (key is! _FeedViewportKey) return null;
+              if (key.value == _tailKey.value) return entries.length;
               final index = entries.indexWhere(
                 (e) => _pageKeyOf(e) == key.value,
               );
               return index < 0 ? null : index;
             },
             itemBuilder: (context, i) => clearOfBars(
-              _page(i, entries: entries, more: more, visible: visible),
+              _page(
+                i,
+                entries: entries,
+                more: more,
+                visible: visible,
+                shortInsets: postClear,
+              ),
             ),
           ),
         ),
@@ -1147,13 +1197,12 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       );
     }
 
-    final colors = context.colors;
     final pages = MediaQuery.withClampedTextScaling(
       maxScaleFactor: HomeTopBarMetrics.maxTextScale,
       child: FeedSeen(
         seen: _seen,
         child: _FeedDeckUnder(
-          clear: clear,
+          clear: postClear,
           chrome: chrome,
           travel: centring,
           // Below the screen's edge by as far as the post rises, so its foot
@@ -1164,52 +1213,54 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       ),
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: context.isLightTheme
+      value: shortInView
+          ? AppTheme.overlayFor(Brightness.dark)
+          : context.isLightTheme
           ? SystemUiOverlayStyle.dark
           : SystemUiOverlayStyle.light,
       child: Scaffold(
         key: e2eKey(E2eIds.feedRoot),
         backgroundColor: colors.background,
         resizeToAvoidBottomInset: false,
-        body: chrome == null
-            // The top inset belongs to the home bar's frame, the same one
-            // every pushed page uses, holding the back button. With no
-            // bottom nav under it, the page clears the home indicator
-            // itself.
-            ? SafeArea(
-                top: false,
-                bottom: !widget.embedded,
-                child: Column(
-                  children: [
-                    _FeedBackBar(showBack: !widget.embedded),
-                    Expanded(child: pages),
-                  ],
-                ),
-              )
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  // The pages place themselves clear of the bars ([clear]);
-                  // the insets they were handed are spent.
-                  MediaQuery.removePadding(
-                    context: context,
-                    removeTop: true,
-                    removeBottom: true,
-                    child: pages,
-                  ),
-                  // The status bar's strip, in the page's own ground, so
-                  // pages turning under it pass behind it and the clock and
-                  // battery never sit on a post.
-                  Positioned(
-                    key: const ValueKey('feed_status_strip'),
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: clear.top,
-                    child: ColoredBox(color: colors.background),
-                  ),
-                ],
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Each page spans the route and spends its own safe-area insets.
+            MediaQuery.removePadding(
+              context: context,
+              removeLeft: true,
+              removeTop: true,
+              removeRight: true,
+              removeBottom: true,
+              child: pages,
+            ),
+            if (!shortInView)
+              Positioned(
+                key: const ValueKey('feed_status_strip'),
+                top: 0,
+                left: 0,
+                right: 0,
+                height: clear.top,
+                child: ColoredBox(color: colors.background),
               ),
+            if (!widget.embedded)
+              PositionedDirectional(
+                top: backTop,
+                start:
+                    (Directionality.of(context) == TextDirection.ltr
+                        ? clear.left
+                        : clear.right) +
+                    SearchHeaderMetrics.leadingInset,
+                child: Material(
+                  // A local backing keeps the chevron readable over video
+                  // and cover art without shading the rest of the post.
+                  color: colors.background.withValues(alpha: 0.92),
+                  shape: const CircleBorder(),
+                  child: const PageBackButton(key: ValueKey('feed_back')),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1259,7 +1310,7 @@ class _FeedDeckUnder extends StatelessWidget {
         } else {
           final l = FeedLayout.resolve(
             BoxConstraints(
-              maxWidth: constraints.maxWidth,
+              maxWidth: constraints.maxWidth - clear.horizontal,
               maxHeight: pageHeight,
             ),
             MediaQuery.textScalerOf(context),
@@ -1281,29 +1332,6 @@ class _FeedDeckUnder extends StatelessWidget {
         }
         return Stack(fit: StackFit.expand, children: [under, child]);
       },
-    );
-  }
-}
-
-/// A pushed Feed's bar: the home bar's frame, holding only the back
-/// chevron where the tabs keep the avatar. No title and no controls: the
-/// post's own header says what it is.
-class _FeedBackBar extends StatelessWidget {
-  const _FeedBackBar({required this.showBack});
-
-  /// A pushed Feed has a back chevron; an embedded one outside the shell
-  /// (a test host) has nowhere to go back to.
-  final bool showBack;
-
-  @override
-  Widget build(BuildContext context) {
-    return HomeTopBarFrame(
-      child: HomeTopBarTitleRow(
-        leading: showBack
-            ? const PageBackButton(key: ValueKey('feed_back'))
-            : null,
-        title: const SizedBox.shrink(),
-      ),
     );
   }
 }

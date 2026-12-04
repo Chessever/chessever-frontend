@@ -125,15 +125,20 @@ class _BoardFeatureTeachingHostState
     try {
       final tracker = ref.read(boardFeatureTeachingTrackerProvider);
       if (_visit == 0) _visit = await tracker.beginVisit();
-      if (!_canShow || _visit == 0) return;
+      const like = BoardTeachingFeature.like;
+      if (!_canShow ||
+          _visit == 0 ||
+          !widget.eligibleFeatures().contains(like)) {
+        return;
+      }
       await tracker.tryShow(
         visit: _visit,
-        eligible: widget.eligibleFeatures(),
-        show: (feature) {
-          if (!_canShow || !widget.eligibleFeatures().contains(feature)) {
+        eligible: const {like},
+        show: (_) {
+          if (!_canShow || !widget.eligibleFeatures().contains(like)) {
             return false;
           }
-          _show(feature);
+          _show();
           return true;
         },
       );
@@ -142,7 +147,7 @@ class _BoardFeatureTeachingHostState
     }
   }
 
-  void _show(BoardTeachingFeature feature) {
+  void _show() {
     final navigator = Navigator.of(context, rootNavigator: true);
     final tracker = ref.read(boardFeatureTeachingTrackerProvider);
     // No fade: the lesson's glass keeps its frost from the first frame, and
@@ -152,10 +157,9 @@ class _BoardFeatureTeachingHostState
       themes: InheritedTheme.capture(from: context, to: navigator.context),
       barrierDismissible: true,
       builder: (_) => BoardFeatureTeachingDialog(
-        feature: feature,
         onDismiss: _close,
         onDontShowAgain: () {
-          unawaited(tracker.disable(feature));
+          unawaited(tracker.disable(BoardTeachingFeature.like));
           _close();
         },
       ),
@@ -260,12 +264,10 @@ class _BoardFeatureTeachingHostState
 class BoardFeatureTeachingDialog extends StatefulWidget {
   const BoardFeatureTeachingDialog({
     super.key,
-    required this.feature,
     required this.onDismiss,
     required this.onDontShowAgain,
   });
 
-  final BoardTeachingFeature feature;
   final VoidCallback onDismiss;
   final VoidCallback onDontShowAgain;
 
@@ -300,10 +302,7 @@ class _BoardFeatureTeachingDialogState extends State<BoardFeatureTeachingDialog>
 
   @override
   Widget build(BuildContext context) {
-    final like = widget.feature == BoardTeachingFeature.like;
     final colors = context.colors;
-    // Reduced motion holds the glyph still, in the middle.
-    final still = MediaQuery.disableAnimationsOf(context);
     final radius = BorderRadius.circular(12);
     final dialog = AlertDialog(
       backgroundColor: Colors.transparent,
@@ -314,7 +313,7 @@ class _BoardFeatureTeachingDialogState extends State<BoardFeatureTeachingDialog>
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       scrollable: true,
       title: Text(
-        like ? 'Keep a game you like' : 'Swipe the notation',
+        'Keep a game you like',
         style: Theme.of(context).textTheme.titleLarge?.copyWith(
           color: colors.textPrimary,
           fontWeight: FontWeight.w600,
@@ -338,18 +337,12 @@ class _BoardFeatureTeachingDialogState extends State<BoardFeatureTeachingDialog>
                         ? 1 - 0.15 * math.sin(phase * 5 * math.pi).abs()
                         : 1.0;
                     return Center(
-                      child: Transform.translate(
-                        offset: Offset(
-                          like || still ? 0 : 36 - 72 * _swipe(phase),
-                          0,
-                        ),
-                        child: Transform.scale(
-                          scale: like ? pulse : 1,
-                          child: Icon(
-                            like ? Icons.favorite_border : Icons.swipe,
-                            size: 32,
-                            color: colors.iconPrimary,
-                          ),
+                      child: Transform.scale(
+                        scale: pulse,
+                        child: Icon(
+                          Icons.favorite_border,
+                          size: 32,
+                          color: colors.iconPrimary,
                         ),
                       ),
                     );
@@ -360,9 +353,7 @@ class _BoardFeatureTeachingDialogState extends State<BoardFeatureTeachingDialog>
           ),
           const SizedBox(height: 12),
           Text(
-            like
-                ? 'Double-tap the same square on the board to like this game. Find it later in My Likes.'
-                : 'Swipe left on the moves to open the Opening Explorer for this position. Swipe right to return to the notation.',
+            'Double-tap the same square on the board to like this game. Find it later in My Likes.',
             style: Theme.of(context).textTheme.bodyLarge?.copyWith(
               color: colors.textPrimary,
               height: 1.45,
@@ -394,15 +385,5 @@ class _BoardFeatureTeachingDialogState extends State<BoardFeatureTeachingDialog>
       borderRadius: radius,
       child: dialog,
     );
-  }
-
-  /// How far across the swipe glyph is at [phase] of a pass: a critically
-  /// damped spring's answer to a step (from rest, no overshoot), settled
-  /// before the pass ends so the glyph rests a beat on the far side.
-  static double _swipe(double phase) {
-    const stiffness = 9.0;
-    final t = stiffness * phase;
-    final end = 1 - (1 + stiffness) * math.exp(-stiffness);
-    return (1 - (1 + t) * math.exp(-t)) / end;
   }
 }

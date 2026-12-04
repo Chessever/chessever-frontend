@@ -247,6 +247,7 @@ void main() {
     await _fling(tester, up: true);
     await _fling(tester, up: true);
     expect(_currentKey(tester), 'game:g2');
+    final shownPostTop = tester.getRect(_page('g2')).top;
 
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     unawaited(FeedScreen.watch(navigator.context, _post('w1')));
@@ -263,10 +264,7 @@ void main() {
     // visit again.
     expect(tester.widget<FeedClip>(_page('fresh0')).isCurrent, isTrue);
     expect(tester.widget<PageView>(_pages).controller!.page, 0);
-    expect(
-      tester.getRect(_page('fresh0')).top,
-      closeTo(tester.getRect(_pages).top, 0.5),
-    );
+    expect(tester.getRect(_page('fresh0')).top, closeTo(shownPostTop, 0.5));
     expect(feed.visible.last, 0);
     expect(_currentKey(tester), 'game:fresh0');
 

@@ -1,8 +1,7 @@
-import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/game_video_sources_provider.dart';
-import 'package:chessever2/repository/authentication/model/app_user.dart';
-import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/providers/local_game_videos_provider.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/chessboard/video/video_stream.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -32,6 +31,9 @@ Map<String, Object?> analysis(
 };
 
 void main() {
+  setUp(() => addAnalysisVideoEnabled = true);
+  tearDown(() => addAnalysisVideoEnabled = true);
+
   test('only an analysis video can be pending', () {
     final streams = EventVideoStream.readList([
       analysis('analysis-mine', 'Me', pending: true),
@@ -44,15 +46,13 @@ void main() {
         'pending': true,
       },
     ]);
-    expect({for (final s in streams) s.id: s.pending}, {
-      'analysis-mine': true,
-      'analysis-theirs': false,
-      'round-stream': false,
-    });
+    expect(
+      {for (final s in streams) s.id: s.pending},
+      {'analysis-mine': true, 'analysis-theirs': false, 'round-stream': false},
+    );
   });
 
-  test("the reader's own video in review leads, ahead of bigger channels",
-      () async {
+  test("the reader's own video ranks like every other one", () async {
     final session = EventVideoSession(
       repository: FakeVideoRepository(fixtureVideos()),
     );
@@ -62,60 +62,239 @@ void main() {
     session.setCompleted(true);
     session.setAnalysisStreams(
       EventVideoStream.readList([
+        analysis('analysis-mine', 'Me', pending: true, video: 'bcdefghijkl'),
         analysis('analysis-big', 'Big Channel', audience: 3000000),
-        analysis(
-          'analysis-mine',
-          'Me',
-          pending: true,
-          video: 'bcdefghijkl',
-        ),
       ]),
     );
     final analyses = session.streams.where((s) => s.isAnalysis).toList();
-    expect(analyses.map((s) => s.id), ['analysis-mine', 'analysis-big']);
+    expect(analyses.map((s) => s.id), ['analysis-big', 'analysis-mine']);
   });
 
-  group('Attach analysis video', () {
-    const finished = (gameId: 'g1', pgn: '1. e4 e5 1-0');
-    const live = (gameId: 'g1', pgn: null);
+  test('a video added here leads the row, newest first, even live', () async {
+    final session = EventVideoSession(
+      repository: FakeVideoRepository(fixtureVideos()),
+    );
+    addTearDown(session.dispose);
+    session.openGame(gameId: 'g1', tourId: 'tour', roundId: 'round');
+    await Future<void>.delayed(Duration.zero);
+    // A live game: its broadcasts lead every other video.
+    expect(session.preferAnalysis, isFalse);
+    final older = LocalGameVideo(
+      youtubeId: 'defghijklmn',
+      url: 'https://www.youtube.com/watch?v=defghijklmn',
+      authorName: 'Small Channel',
+      addedAt: DateTime.utc(2026, 12, 4, 9),
+    );
+    final newer = LocalGameVideo(
+      youtubeId: 'bcdefghijkl',
+      url: 'https://www.youtube.com/watch?v=bcdefghijkl',
+      authorName: 'Chess Coach',
+      addedAt: DateTime.utc(2026, 12, 4, 10),
+    );
+    session.setAnalysisStreams(
+      EventVideoStream.readList(
+        withLocalGameVideos(
+          [analysis('analysis-big', 'Big Channel', audience: 3000000)],
+          [newer, older],
+        ),
+      ),
+    );
+    expect(session.streams.take(2).map((s) => s.id), [
+      'local-bcdefghijkl',
+      'local-defghijklmn',
+    ]);
+    expect(session.streams.length, greaterThan(3));
+    expect(session.streams.last.id, 'analysis-big');
+  });
 
-    Future<bool> offered(
-      ({String gameId, String? pgn}) key, {
-      AppUser? user,
-      GameVideoRights rights = noGameVideoRights,
-    }) async {
-      final container = ProviderContainer(
-        overrides: [
-          currentUserProvider.overrideWithValue(user),
-          gameVideoViewerRightsProvider.overrideWith((ref) async => rights),
-        ],
-      );
+  group('Add video', () {
+    Future<bool> offered(({String gameId, String? pgn}) key) async {
+      final container = ProviderContainer();
       addTearDown(container.dispose);
       return container.read(gameVideoAttachRightProvider(key).future);
     }
 
-    final member = AppUser(id: 'member', createdAt: DateTime(2026));
-    const canSubmit = (
-      superadmin: false,
-      ownsCollections: false,
-      canAttach: false,
-      canSubmit: true,
-      verifiedEmail: true,
+    test(
+      'is offered on every game, live or finished, for every reader',
+      () async {
+        expect(await offered((gameId: 'g1', pgn: '1. e4 e5 1-0')), isTrue);
+        // A live broadcast passes no PGN: its id is enough.
+        expect(await offered((gameId: 'g1', pgn: null)), isTrue);
+        // An imported game with no id is known by its PGN.
+        expect(await offered((gameId: '', pgn: '1. e4 e5 *')), isTrue);
+        expect(await offered((gameId: '', pgn: null)), isFalse);
+      },
     );
 
-    test('is offered on a finished game to signed-out readers, who sign in '
-        'from it', () async {
-      expect(await offered(finished), isTrue);
-      expect(await offered(live), isFalse);
+    test('is offered to nobody while the feature is off', () async {
+      addAnalysisVideoEnabled = false;
+      expect(await offered((gameId: 'g1', pgn: '1. e4 e5 1-0')), isFalse);
+    });
+  });
+
+  group('videos added on this device', () {
+    final added = LocalGameVideo(
+      youtubeId: 'bcdefghijkl',
+      url: 'https://www.youtube.com/watch?v=bcdefghijkl',
+      authorName: 'Chess Coach',
+      addedAt: DateTime.utc(2026, 12, 4, 10),
+    );
+
+    test('read exactly like a Gamebase video', () {
+      final stream = EventVideoStream.readList([added.toStream()]).single;
+      final remote = EventVideoStream.readList([
+        analysis('analysis-x', 'Chess Coach', video: 'cdefghijklm'),
+      ]).single;
+      expect(stream.isAnalysis, isTrue);
+      expect(stream.pending, isFalse);
+      expect(stream.displayName, 'Chess Coach');
+      expect(stream.source.providerName, remote.source.providerName);
+      expect(stream.flagCode, remote.flagCode);
+      expect(stream.id, 'local-bcdefghijkl');
     });
 
-    test('is offered to every member on a finished game', () async {
-      expect(await offered(finished, user: member, rights: canSubmit), isTrue);
-      expect(await offered(live, user: member, rights: canSubmit), isFalse);
+    test('join Gamebase videos once, as the one added here', () {
+      final merged = withLocalGameVideos(
+        [
+          analysis('analysis-mine', 'Me', pending: true, video: 'bcdefghijkl'),
+          analysis('analysis-big', 'Big Channel', video: 'cdefghijklm'),
+        ],
+        [added],
+      );
+      expect(merged.map((s) => s['id']), ['local-bcdefghijkl', 'analysis-big']);
+      expect(withLocalGameVideos(const [], null), isEmpty);
     });
 
-    test('an older Gamebase without canSubmit keeps the old rule', () async {
-      expect(await offered(finished, user: member), isFalse);
+    test('a private game is keyed by its players and moves alone', () {
+      const pgn = '[White "Me"]\n[Black "Friend"]\n\n1. e4 e5 2. Nf3 Nc6 *';
+      final key = privateGameVideoKey(pgn)!;
+      expect(key, startsWith('pgn:'));
+      // Notes, variations, NAGs and the result change nothing.
+      expect(
+        privateGameVideoKey(
+          '[White "Me"]\n[Black "Friend"]\n[Event "Prep"]\n\n'
+          '1. e4 {my idea} e5 \$1 (1... c5 2. Nf3) 2. Nf3 Nc6 1-0',
+        ),
+        key,
+      );
+      // Other moves or other players are another game.
+      expect(privateGameVideoKey(pgn.replaceFirst('Nc6', 'Nf6')), isNot(key));
+      expect(
+        privateGameVideoKey(pgn.replaceFirst('Friend', 'Other')),
+        isNot(key),
+      );
+      expect(privateGameVideoKey('[White "Me"]\n\n*'), isNull);
     });
+
+    test('survive a round trip through storage', () {
+      final back = LocalGameVideo.tryParse(added.toJson())!;
+      expect(back.youtubeId, added.youtubeId);
+      expect(back.url, added.url);
+      expect(back.authorName, added.authorName);
+      expect(back.addedAt, added.addedAt);
+      expect(LocalGameVideo.tryParse({'url': 'https://example.com'}), isNull);
+    });
+  });
+
+  group('which games send their videos to ChessEver', () {
+    GamesTourModel game(GameSource source, {String id = 'g1'}) =>
+        GamesTourModel(
+          gameId: id,
+          source: source,
+          whitePlayer: PlayerCard(
+            name: 'White',
+            federation: '',
+            title: '',
+            rating: 0,
+            countryCode: '',
+            team: null,
+          ),
+          blackPlayer: PlayerCard(
+            name: 'Black',
+            federation: '',
+            title: '',
+            rating: 0,
+            countryCode: '',
+            team: null,
+          ),
+          whiteTimeDisplay: '--:--',
+          blackTimeDisplay: '--:--',
+          whiteClockCentiseconds: 0,
+          blackClockCentiseconds: 0,
+          gameStatus: GameStatus.whiteWins,
+          roundId: 'round-1',
+          tourId: 'tour-1',
+        );
+
+    test('only games ChessEver provides', () {
+      expect(gameVideoSendsForReview(game(GameSource.supabase)), isTrue);
+      expect(gameVideoSendsForReview(game(GameSource.gamebase)), isTrue);
+      expect(gameVideoSendsForReview(game(GameSource.twic)), isTrue);
+      // A line explored on the opening explorer, Prep downloads and imported
+      // PGN, Library and saved copies, collections: private, device only.
+      expect(
+        gameVideoSendsForReview(game(GameSource.openingExplorer)),
+        isFalse,
+      );
+      expect(gameVideoSendsForReview(game(GameSource.boardEditor)), isFalse);
+      expect(gameVideoSendsForReview(game(GameSource.savedAnalysis)), isFalse);
+      expect(gameVideoSendsForReview(game(GameSource.localAnalysis)), isFalse);
+      expect(
+        gameVideoSendsForReview(game(GameSource.supabase, id: '')),
+        isFalse,
+      );
+    });
+
+    test('a private game asks Gamebase nothing when the board opens', () {
+      final private = game(
+        GameSource.boardEditor,
+      ).copyWith(pgn: '[White "Me"]\n[Black "Friend"]\n\n1. e4 e5 *');
+      expect(gameVideoRemoteLookup(private), (gameId: '', pgn: null));
+      // A saved copy of a ChessEver game asks by that game's public id only.
+      final saved = game(GameSource.savedAnalysis).copyWith(
+        sourceGameId: 'broadcast-1',
+        pgn: '[White "Me"]\n\n1. e4 {my notes} *',
+      );
+      expect(gameVideoRemoteLookup(saved), (gameId: 'broadcast-1', pgn: null));
+      // A live broadcast game: its id; a finished one: id and PGN.
+      final live = game(
+        GameSource.supabase,
+      ).copyWith(gameStatus: GameStatus.ongoing, pgn: '1. e4 *');
+      expect(gameVideoRemoteLookup(live), (gameId: 'g1', pgn: null));
+      final finished = game(GameSource.supabase).copyWith(pgn: '1. e4 1-0');
+      expect(gameVideoRemoteLookup(finished), (gameId: 'g1', pgn: '1. e4 1-0'));
+    });
+
+    test('every game can take a video, kept by id or by moves', () {
+      expect(localGameVideoKeyFor(game(GameSource.supabase)), 'g1');
+      final private = game(
+        GameSource.boardEditor,
+      ).copyWith(pgn: '[White "Me"]\n[Black "Friend"]\n\n1. e4 e5 *');
+      expect(localGameVideoKeyFor(private), startsWith('pgn:'));
+      expect(gameVideoAddOfferedFor(private), isTrue);
+      expect(gameVideoAddOfferedFor(game(GameSource.supabase)), isTrue);
+    });
+  });
+
+  test('a link is found in share text and without its scheme', () {
+    expect(
+      youtubeVideoIn('Watch this https://youtu.be/bcdefghijkl !')?.id,
+      'bcdefghijkl',
+    );
+    expect(
+      youtubeVideoIn('youtube.com/watch?v=cdefghijklm')?.id,
+      'cdefghijklm',
+    );
+    expect(
+      youtubeVideoIn('www.youtube.com/live/defghijklmn')?.id,
+      'defghijklmn',
+    );
+    expect(youtubeVideoIn('Gukesh recap'), isNull);
+    expect(
+      youtubeVideoIn('see https://youtu.be/bcdefghijkl.')?.id,
+      'bcdefghijkl',
+    );
+    expect(youtubeVideoIn('http://youtu.be/bcdefghijkl')?.id, 'bcdefghijkl');
+    expect(youtubeVideoIn('fakeyoutube.com/watch?v=bcdefghijkl'), isNull);
   });
 }

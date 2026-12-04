@@ -27,6 +27,11 @@ class ChessBoardBottomNavBar extends ConsumerStatefulWidget {
   final VoidCallback? onVideoToggle;
   final bool videoVisible;
 
+  /// With no video on the game, the camera's place adds one (the camera-plus
+  /// opens the add-video sheet) instead of flipping the board; flipping stays
+  /// in the board menu. Null keeps the flip button.
+  final VoidCallback? onAddVideo;
+
   /// Whether this bar belongs to the currently visible game page. The camera
   /// tooltip only auto-shows on the active page so pre-built adjacent pages
   /// never pop a bubble for a stream the reader is not looking at.
@@ -64,6 +69,7 @@ class ChessBoardBottomNavBar extends ConsumerStatefulWidget {
     required this.onFlip,
     this.onVideoToggle,
     this.videoVisible = false,
+    this.onAddVideo,
     this.isActivePage = true,
     required this.canMoveForward,
     required this.canMoveBackward,
@@ -526,6 +532,30 @@ class _ChessBoardBottomNavBarState extends ConsumerState<ChessBoardBottomNavBar>
                     color: _videoCoachmarkEntry != null || requested
                         ? context.colors.accentText
                         : context.colors.iconPrimary,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else if (widget.onAddVideo case final addVideo?)
+          // The camera toggle's own button, glyph family, size and ink, with
+          // a + in the camera: one icon whether a game has a video or not.
+          SizedBox(
+            width: buttonWidth,
+            child: Semantics(
+              button: true,
+              label: 'Add a video',
+              excludeSemantics: true,
+              onTap: addVideo,
+              child: GestureDetector(
+                onLongPress: addVideo,
+                child: IconButton(
+                  key: const ValueKey('board_add_video'),
+                  onPressed: addVideo,
+                  icon: Icon(
+                    Icons.video_call_outlined,
+                    size: 28.sp,
+                    color: context.colors.iconPrimary,
                   ),
                 ),
               ),

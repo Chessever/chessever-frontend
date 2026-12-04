@@ -7,8 +7,8 @@
 // subscriber opens directly.
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
-import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
@@ -22,6 +22,8 @@ import 'package:chessever2/screens/stories/story_seen_store.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -390,73 +392,107 @@ void main() {
         ProviderScope(
           overrides: [
             storyCoverOverrideProvider.overrideWithValue((_) => cover),
-            boardSettingsProviderNew.overrideWith(DefaultBoard.new),
           ],
           child: MaterialApp(
             home: Center(
-              child: StoryCover(collection: collection, diameter: 64),
+              child: RepaintBoundary(
+                key: const ValueKey('circle_pixels'),
+                child: StoryCover(collection: collection, diameter: 64),
+              ),
             ),
           ),
         ),
       );
       if (cover != null) {
         await tester.runAsync(
-          () => precacheImage(cover, tester.element(find.byType(StoryCover))),
+          () => precacheImage(
+            cover,
+            tester.element(find.byType(StoryCover)),
+            onError: (_, _) {},
+          ),
         );
       }
       await tester.pump();
       await tester.pump();
     }
 
-    testWidgets('the whole cover stands centred, clear of the rim, on a bed '
-        'of its own colours', (tester) async {
-      const cover = AssetImage('assets/pngs/hub_library_editorial.webp');
-      await pumpCircle(tester, book, cover: cover);
-      final circle = tester.getRect(find.byType(StoryCover));
-      final whole = tester.getRect(
-        find.byKey(const ValueKey('story_cover_whole')),
+    Future<ByteData> drawCover(WidgetTester tester, int height) async {
+      final bytes = await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        canvas.drawColor(const Color(0xFFFF0000), BlendMode.src);
+        canvas.drawRect(
+          const Rect.fromLTWH(8, 0, 8, 24),
+          Paint()..color = const Color(0xFF0000FF),
+        );
+        canvas.drawRect(
+          const Rect.fromLTWH(4, 5, 8, 14),
+          Paint()..color = const Color(0xFF00FF00),
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(16, height);
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        picture.dispose();
+        return data!.buffer.asUint8List();
+      });
+      await pumpCircle(tester, book, cover: MemoryImage(bytes!));
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('circle_pixels')),
       );
-      expect(whole.center.dx, moreOrLessEquals(circle.center.dx));
-      expect(whole.center.dy, moreOrLessEquals(circle.center.dy));
-      expect(whole.width, moreOrLessEquals(64 * kStoryCoverShare));
-      expect(whole.height, moreOrLessEquals(64 * kStoryCoverShare));
-      // A 2:3 cover as tall as that box keeps its corners off the rim.
-      final corner = Offset(whole.height / 3, whole.height / 2).distance;
-      expect(corner, lessThan(circle.width / 2 - 1.5));
-      final picture = tester.widget<RawImage>(
-        find.descendant(
-          of: find.byKey(const ValueKey('story_cover_whole')),
-          matching: find.byType(RawImage),
-        ),
-      );
-      expect(picture.fit, BoxFit.contain);
-      final bed = tester.widget<RawImage>(
-        find.descendant(
-          of: find.byKey(const ValueKey('story_cover_bed')),
-          matching: find.byType(RawImage),
-        ),
-      );
-      expect(bed.fit, BoxFit.cover);
+      final pixels = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        image.dispose();
+        return data!;
+      });
+      return pixels!;
+    }
+
+    testWidgets('a portrait cover continues its own edges to the circular '
+        'rim and keeps its center artwork', (tester) async {
+      final pixels = await drawCover(tester, 24);
+      int pixel(int x, int y) => pixels.getUint32(4 * (64 * y + x));
+      expect(pixel(2, 32), 0xFF0000FF);
+      expect(pixel(17, 32), pixel(2, 32));
+      expect(pixel(32, 32), 0x00FF00FF);
+      expect(pixel(61, 32), 0x0000FFFF);
+      expect(pixel(47, 32), pixel(61, 32));
+      expect(pixel(0, 0), 0);
     });
 
-    testWidgets('a collection with no cover keeps its pixel plate, whole', (
+    testWidgets('a square photo fills the diameter; an unreadable replacement '
+        'shows the collection plate', (tester) async {
+      final pixels = await drawCover(tester, 16);
+      // The green area's left edge is one quarter of the photo width.
+      expect(pixels.getUint32(4 * (64 * 32 + 18)), 0x00FF00FF);
+      expect(pixels.getUint32(4 * (64 * 32 + 13)), 0xFF0000FF);
+
+      await pumpCircle(tester, book, cover: MemoryImage(Uint8List(4)));
+      expect(find.byType(CollectionCoverPlate), findsOneWidget);
+    });
+
+    testWidgets('a collection with no cover keeps its pixel plate', (
       tester,
     ) async {
       await pumpCircle(tester, book);
       expect(find.byType(CollectionCoverPlate), findsOneWidget);
-      expect(find.byKey(const ValueKey('story_cover_bed')), findsNothing);
     });
 
-    testWidgets('Missed chances\' mark draws its picture at the same share, '
-        'the board running on to the rim', (tester) async {
-      await pumpCircle(tester, missedChancesCollection(now));
-      final mark = tester.widget<CustomPaint>(
-        find.byKey(const ValueKey('missed_chances_mark')),
-      );
-      expect(
-        (mark.painter! as MissedChancesMarkPainter).share,
-        kStoryCoverShare,
-      );
+    testWidgets('both report circles use one full-size board annotation', (
+      tester,
+    ) async {
+      for (final (report, asset) in [
+        (ReportStory.brilliant, 'assets/svgs/brilliant.svg'),
+        (ReportStory.missedChances, 'assets/svgs/missed_win.svg'),
+      ]) {
+        await pumpCircle(tester, report.collection(now));
+        final mark = find.byType(SvgPicture);
+        final svg = tester.widget<SvgPicture>(mark);
+        expect((svg.bytesLoader as SvgAssetLoader).assetName, asset);
+        expect(svg.fit, BoxFit.cover);
+        expect(tester.getRect(mark), tester.getRect(find.byType(StoryCover)));
+      }
     });
   });
 

@@ -197,6 +197,36 @@ void main() {
     ],
   );
 
+  testWidgets('Game View Engine Off hides a selected Toby arrow', (tester) async {
+    final board = await pumpEngineBoard(tester, const Size(393, 852));
+    final game = board.games.first;
+    final provider = chessBoardScreenProviderNew(
+      ChessBoardProviderParams(game: game, index: 0),
+    );
+    final selection = (
+      fen: board.container.read(provider).requireValue.analysisState.position.fen,
+      uci: 'e2e4',
+      color: Colors.purple,
+    );
+    final expected = tobyArrowShape(selection, selection.fen);
+    Iterable<Arrow> arrows() => tester
+        .widget<Chessboard>(find.byType(Chessboard).first)
+        .shapes
+        .whereType<Arrow>();
+    try {
+      expect(expected, isNotNull);
+      board.container.read(tobyArrowProvider(game.gameId).notifier).state =
+          selection;
+      await tester.pump();
+      expect(arrows(), contains(expected));
+      await tapEngine(tester);
+      expect(find.byKey(e2eKey(E2eIds.boardPvList)), findsNothing);
+      expect(arrows(), isNot(contains(expected)));
+    } finally {
+      await board.dispose();
+    }
+  });
+
   testWidgets('saved Toby preference cannot show predictions without Premium', (
     tester,
   ) async {
@@ -1026,6 +1056,11 @@ void main() {
       expect(primary, findsOneWidget);
       expect(arrows().toSet(), isNot(equals(previous)));
       expect(arrows(), hasLength(3));
+      final enabledArrows = arrows().toSet();
+      await tapEngine(tester);
+      expect(arrows(), isEmpty);
+      await tapEngine(tester);
+      expect(arrows().toSet(), enabledArrows);
       await openEngineSettings(tester);
       final off = find.byKey(const ValueKey('both-arrows-off'));
       await tester.ensureVisible(off);

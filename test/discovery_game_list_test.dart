@@ -419,10 +419,8 @@ void main() {
         );
         final plies = container.read(reportsPaginationProvider).storyPlies;
         expect(plies, {'a': 30, 'b': 1});
-        // The position before the miss: ply 29 is board move 28.
-        expect(missedChanceBoardMoves(plies), {'a': 28, 'b': -1});
-        // Brilliant opens on the move itself: ply 30 is board move 29.
-        expect(brilliantBoardMoves(plies), {'a': 29, 'b': 0});
+        // Both move-focused report tabs open one ply before the move.
+        expect(reportBoardMovesBeforeMoment(plies), {'a': 28, 'b': -1});
 
         await tester.ensureVisible(
           find.byKey(const ValueKey('report_type_comeback')),

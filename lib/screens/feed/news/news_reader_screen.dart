@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/feed/news/feed_news.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart';
 import 'package:chessever2/screens/feed/news/news_cover.dart';
@@ -15,6 +16,7 @@ import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/own_web_page.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show PageBackButton, SearchHeaderMetrics;
@@ -216,7 +218,9 @@ class _NewsReaderScreenState extends ConsumerState<NewsReaderScreen> {
     final messenger = ScaffoldMessenger.maybeOf(context);
     var opened = false;
     try {
-      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      opened = isOwnWebHost(uri)
+          ? await openOwnWebPage(uri)
+          : await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (error) {
       debugPrint('[FeedNews] link failed: $error');
     }
@@ -262,6 +266,7 @@ class _NewsReaderScreenState extends ConsumerState<NewsReaderScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'news');
     final news = widget.news;
     final colors = context.colors;
     final gutter = 20.sp;

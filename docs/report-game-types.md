@@ -224,6 +224,14 @@ the last Brilliant ply, and a Brilliant card opens the board on the first
 Brilliant move. Primary precedence puts it right after Upside Down; the app
 lists it third, after All and Missed Chance.
 
+Today shows up to three verified Brilliant moves from this same filter. When
+the featured game has fewer than three, more games supply the remaining moves.
+The Brilliant circle comes first, followed by Missed chances when available.
+Both use games finished before local midnight. Brilliant asks for the move
+from the position before it was played.
+Opening Reports from the story selects Brilliant, and opening the game uses
+the Reports access gate.
+
 Deadlock is retired from the app (39.17.2): no chip, no feed label. The
 server keeps writing the tag, so older builds keep their Deadlock chip, and
 an old `/app/reports/deadlock` link opens All.
@@ -255,6 +263,16 @@ Chance:
    metadata and Brilliant move evidence. The app's query returned two full
    Brilliant pages, and the legacy Deadlock filter returned a full page.
 4. Release the app.
+
+On December 3, the production audit found 680 additional finished games whose
+current mainlines carried Brilliant moves. Their saved classifications still
+referred to older PGNs. The approved repair recalculated evidence from each
+current PGN and added only Brilliant after validating the existing labels and
+evidence. All 680 returned through the public Reports filter afterward. An
+independent replay verified 713 Brilliant moves across those games, identical
+PGNs and results, and all 458 previously assigned primary labels. The other
+222 gained Brilliant as their first primary label. The filter held 2,360
+games with matching PGN and result bindings at verification.
 
 ## Validation
 

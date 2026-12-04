@@ -1549,6 +1549,29 @@ class GamebaseRepository {
     }
   }
 
+  /// The country archive returns exact score groups and one page of previews.
+  Future<Map<String, dynamic>> getFederationGames(
+    Map<String, dynamic> query,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '$_baseUrl/api/search/query',
+      data: {'resource': 'federationGames', ...query},
+      options: Options(headers: _headers),
+    );
+    final page = response.data;
+    if (page == null ||
+        page['status'] != 'success' ||
+        page['evidencePolicy'] != 'corroborated-v1' ||
+        page['data'] is! List ||
+        (!query.containsKey('after') &&
+            (page['overall'] is! List ||
+                page['tally'] is! List ||
+                page['coveredBroadcastIds'] is! List))) {
+      throw const FormatException('Invalid federation archive response');
+    }
+    return page;
+  }
+
   Future<GamebaseSearchQueryResponse> queryResource({
     required Map<String, dynamic> body,
   }) async {

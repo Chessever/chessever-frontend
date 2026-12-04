@@ -301,7 +301,10 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
 /// Every FIDE federation, by name.
 List<VersusSide> versusCountries() {
   final list = [
-    for (final code in CountryUtils.fideCodeToCountryName.keys)
+    for (final code in {
+      ...CountryUtils.fideCodeToCountryName.keys,
+      ...VersusSide.historicalFederations.keys,
+    })
       VersusSide.country(code),
   ]..sort((a, b) => a.name.compareTo(b.name));
   return list;

@@ -3,6 +3,22 @@ import 'dart:async';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 
+import 'package:chessever2/chat/botvinnik_provider.dart';
+import 'package:chessever2/screens/collections/collection_author_screen.dart';
+import 'package:chessever2/screens/collections/collections_tab_provider.dart';
+import 'package:chessever2/screens/countrymen/countrymen_tab_screen.dart';
+import 'package:chessever2/screens/countrymen/provider/countrymen_mode_provider.dart';
+import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
+import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
+import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
+import 'package:chessever2/screens/learn/learn_screen.dart';
+import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
+import 'package:chessever2/screens/search/search_feeds.dart';
+import 'package:chessever2/screens/search/search_tab_screen.dart';
+import 'package:chessever2/screens/search/sections/search_openings_page.dart';
+import 'package:chessever2/screens/search/sections/search_smart_events_page.dart';
+import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/config/feature_flags.dart';
 import 'package:chessever2/screens/calendar/calendar_screen.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
@@ -112,6 +128,13 @@ Future<bool> openAppDestination(
         : Future.value(false);
 
     switch (destination.kind) {
+      case AppDestinationKind.botvinnik:
+        if (!ref.read(botvinnikTabAvailableProvider) ||
+            !await ref.read(botvinnikEnabledProvider.future)) {
+          return false;
+        }
+        if (context.mounted && canOpen()) _openHome(context, ref, destination);
+      case AppDestinationKind.profile:
       case AppDestinationKind.home:
       // Events and Feed have the dock's slots: they open there, as Home
       // does, never as a second copy pushed over the shell.
@@ -122,7 +145,13 @@ Future<bool> openAppDestination(
       case AppDestinationKind.collections:
         // No dock slot: the Collections page, with its back, over the page
         // the link lands on (Home, from outside the app).
-        push(const CollectionsScreen());
+        push(
+          CollectionsScreen(
+            initialTab: CollectionsTab.values.byName(
+              destination.section ?? 'collections',
+            ),
+          ),
+        );
       case AppDestinationKind.collection:
         // Opens for every reader, as a shared collection link, a collection
         // push and the catalog do: a Premium collection gates when a game in
@@ -132,9 +161,101 @@ Future<bool> openAppDestination(
         try {
           final collection = await repo.fetchCollection(destination.id!);
           if (!canOpen()) return true;
-          push(CollectionScreen(collection: collection));
+          push(
+            CollectionScreen(
+              collection: collection,
+              initialTab: switch (destination.section) {
+                'about' => 0,
+                'players' => 2,
+                _ => 1,
+              },
+            ),
+          );
         } finally {
           release();
+        }
+      case AppDestinationKind.account:
+        push(const MyProfileScreen());
+      case AppDestinationKind.board:
+        if (await requireFullAuthGuard(context)) {
+          push(GamebaseExplorerScreen.scoped());
+        }
+      case AppDestinationKind.learn:
+        push(const LearnScreen());
+      case AppDestinationKind.search:
+        switch (destination.section) {
+          case 'openings':
+            push(const SearchOpeningsPage());
+          case 'smart-events':
+            push(const SearchSmartEventsPage());
+          default:
+            ref.read(searchOpenedProvider.notifier).state = true;
+            push(const SearchTabScreen(), routeName: searchRouteName);
+        }
+      case AppDestinationKind.versus:
+        push(
+          VersusScreen(
+            initialKind: destination.section == 'countries'
+                ? VersusKind.countries
+                : VersusKind.players,
+          ),
+        );
+      case AppDestinationKind.countrymen:
+        final country = destination.query['country'];
+        if (country != null && !CountrymenTabScreen.preselect(ref, country)) {
+          return false;
+        }
+        final hold = ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).listen(selectedCountrymenModeProvider, (_, _) {});
+        ref
+            .read(selectedCountrymenModeProvider.notifier)
+            .state = switch (destination.section) {
+          'rankings' => CountrymenScreenMode.players,
+          'events' => CountrymenScreenMode.events,
+          _ => CountrymenScreenMode.games,
+        };
+        push(CountrymenTabScreen(initialCountryCode: country));
+        unawaited(WidgetsBinding.instance.endOfFrame.then((_) => hold.close()));
+      case AppDestinationKind.smartEvent:
+        final request = searchSmartEventRequests.firstWhere(
+          (request) =>
+              request.tierLabel.toLowerCase().replaceAll(' ', '-') ==
+              destination.id,
+        );
+        push(
+          SmartEventScreen(
+            request: request,
+            initialTab: switch (destination.section) {
+              'about' => 0,
+              'events' => 2,
+              _ => smartEventGamesTab,
+            },
+            showFilters: false,
+          ),
+        );
+      case AppDestinationKind.collectionAuthor:
+        final profile = collectionAuthorProfileProvider((
+          id: destination.id!,
+          name: '',
+          collectionSlug: null,
+        ));
+        // The catalog lookup auto-disposes without a reader. Keep it alive
+        // while navigating even when the network takes more than a frame.
+        final hold = ref.listenManual(profile.future, (_, _) {});
+        try {
+          final author = await hold.read().timeout(const Duration(seconds: 10));
+          if (!canOpen()) return true;
+          if (author == null) return false;
+          push(
+            CollectionAuthorScreen(
+              author: author,
+              initialTab: destination.section == 'about' ? 0 : 1,
+            ),
+          );
+        } finally {
+          hold.close();
         }
       case AppDestinationKind.inbox:
         if (destination.id != null) {
@@ -166,7 +287,9 @@ Future<bool> openAppDestination(
         push(
           ProviderScope(
             overrides: [
-              if (destination.section != null) ...[
+              if (MostLikedPeriod.values.any(
+                (period) => period.name == destination.section,
+              )) ...[
                 mostLikedPeriodProvider.overrideWith(
                   (ref) => MostLikedPeriod.values.byName(destination.section!),
                 ),
@@ -179,7 +302,10 @@ Future<bool> openAppDestination(
               ],
             ],
             child: LikesScreen(
-              initialView: destination.query['view'] == 'players'
+              showAbout: destination.section == 'about',
+              initialView:
+                  (destination.section == 'players' ||
+                      destination.query['view'] == 'players')
                   ? MostLikedView.players
                   : MostLikedView.games,
             ),
@@ -234,7 +360,15 @@ Future<bool> openAppDestination(
           ),
         );
       case AppDestinationKind.myPrep:
-        push(const MyPrepHomeScreen());
+        push(
+          MyPrepHomeScreen(
+            initialTab: switch (destination.section) {
+              'profiles' => 1,
+              'players' => 2,
+              _ => 0,
+            },
+          ),
+        );
       case AppDestinationKind.prepProfile:
         final profile = await _prepProfile(context, destination.id!);
         if (!canOpen()) return true;
@@ -243,7 +377,17 @@ Future<bool> openAppDestination(
         if (account != null && !profile.accounts.any((a) => a.key == account)) {
           return false;
         }
-        push(PrepProfileScreen(profileId: profile.id, accountKey: account));
+        push(
+          PrepProfileScreen(
+            profileId: profile.id,
+            accountKey: account,
+            initialTab: switch (destination.section) {
+              'games' => prepProfileGamesTab,
+              'build-tree' => 2,
+              _ => 0,
+            },
+          ),
+        );
       case AppDestinationKind.library:
         push(
           destination.section == 'databases'
@@ -385,11 +529,22 @@ void _openHome(
       .state = switch (destination.kind) {
     AppDestinationKind.events => BottomNavBarItem.tournaments,
     AppDestinationKind.feed => BottomNavBarItem.feed,
+    AppDestinationKind.botvinnik => BottomNavBarItem.botvinnik,
+    AppDestinationKind.profile => BottomNavBarItem.profile,
     _ => BottomNavBarItem.forYou,
   };
   // Landing on the section already open changes nothing the shell listens
   // to: ask for its bars, or the dock stays scrolled away.
   ref.read(homeChromeRevealRequestProvider.notifier).state++;
+  if (destination.kind == AppDestinationKind.events) {
+    ref.read(eventsListLinkRequestProvider.notifier).state++;
+  }
+  if (destination.kind == AppDestinationKind.events &&
+      destination.section != null) {
+    ref.read(selectedGroupCategoryProvider.notifier).state = GroupEventCategory
+        .values
+        .byName(destination.section!);
+  }
   if (destination.kind == AppDestinationKind.home) {
     ref.read(selectedForYouTabProvider.notifier).select(
       switch (destination.section) {
@@ -401,13 +556,13 @@ void _openHome(
     ref.read(forYouSearchQueryProvider.notifier).state = '';
   }
   final navigator = Navigator.of(context);
-  var foundHome = false;
-  navigator.popUntil((route) {
-    foundHome = route.settings.name == '/home_screen';
-    return foundHome || route.isFirst;
-  });
-  if (!foundHome) {
-    unawaited(navigator.pushNamed('/home_screen'));
+  if (!popToHomeShell(navigator)) {
+    var foundHome = false;
+    navigator.popUntil((route) {
+      foundHome = route.settings.name == '/home_screen';
+      return foundHome || route.isFirst;
+    });
+    if (!foundHome) unawaited(navigator.pushNamed('/home_screen'));
   }
   unawaited(WidgetsBinding.instance.endOfFrame.then((_) => hold.close()));
 }

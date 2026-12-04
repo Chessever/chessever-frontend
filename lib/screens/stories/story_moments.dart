@@ -335,13 +335,17 @@ class StoryPgn {
 /// Reads [pgn] for its stories; null when it holds no playable move.
 StoryPgn? parseStoryPgn(String? pgn) {
   if (pgn == null || pgn.trim().isEmpty) return null;
-  final game = parseFlowPgn(pgn);
+  final PgnGame<PgnNodeData> parsed;
+  try {
+    parsed = PgnGame.parsePgn(pgn.trim());
+  } catch (_) {
+    return null;
+  }
+  final game = readFlowMainline(parsed);
   if (game == null) return null;
   final alternatives = List<StoryAlternative?>.filled(game.moves.length, null);
-  PgnNode<PgnNodeData>? root;
+  final root = parsed.moves;
   try {
-    final parsed = PgnGame.parsePgn(pgn.trim());
-    root = parsed.moves;
     var node = root;
     var i = 0;
     while (node.children.isNotEmpty && i < game.moves.length) {
@@ -927,6 +931,26 @@ List<StorySegment> completeCollectionStory(
     }
   }
   return byIndex.values.toList()..sort((a, b) => a.ply.compareTo(b.ply));
+}
+
+/// The report's own Brilliant verdict on a played mainline move. An
+/// annotator's !!, a sideline sacrifice or a stale hint cannot make a story.
+List<StorySegment> pickBrilliantSegments(StoryPgn story, {int? hint}) {
+  final moves = story.game.moves;
+  final candidates = [
+    for (var i = 0; i < moves.length; i++)
+      if (moves[i].classification == GameMoveClassification.brilliant)
+        _Candidate(
+          index: i,
+          tier: 0,
+          weight: moves[i].ply == hint ? 1 : 0,
+          verdict: _brilliant,
+        ),
+  ];
+  return [
+    for (final c in _spread(candidates, moves.length, kStoryMaxSegments))
+      _segmentOf(story, c, puzzle: true),
+  ];
 }
 
 /// Missed chances in [story]: the moves where the side that did not win

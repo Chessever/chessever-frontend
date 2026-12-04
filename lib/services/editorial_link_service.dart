@@ -15,7 +15,6 @@ import 'package:chessever2/screens/my_likes/my_likes_screen.dart';
 import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart'
     show BottomNavBarItem, openHomeSection;
-import 'package:chessever2/services/app_destination.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/services/webview_link.dart';
 import 'package:chessever2/utils/own_web_page.dart';
@@ -50,7 +49,7 @@ bool _isInternal(Uri uri) =>
     uri.port == 443;
 
 EditorialPage? editorialPageForUri(Uri uri) {
-  if (!_isInternal(uri)) return null;
+  if (!_isInternal(uri) || uri.hasQuery || uri.hasFragment) return null;
   final path = uri.path.replaceFirst(RegExp(r'/$'), '');
   return switch (path) {
     '/feed' || '/app/feed' => EditorialPage.feed,
@@ -207,12 +206,7 @@ final editorialLinkOpenerProvider = Provider<EditorialLinkOpener>((ref) {
       // settings, the calendar...) and every content path (a game, an event,
       // a scorecard, a profile, a book, the share-image shapes). Never the
       // browser, never a reset of Home; dock sections open on the dock.
-      final route = webViewLinkTarget(uri) != null
-          ? uri
-          : newsInAppRoute(uri) ??
-                (_isInternal(uri) && parseAppDestination(uri.toString()) != null
-                    ? uri
-                    : null);
+      final route = webViewLinkTarget(uri) != null ? uri : newsInAppRoute(uri);
       if (route != null) {
         if (!DeepLinkService.instance.openLinkInPlace(route) &&
             (messenger?.mounted ?? false)) {

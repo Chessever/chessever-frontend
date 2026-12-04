@@ -8,6 +8,8 @@
 //
 // Prints one PERF line per surface (median of the runs).
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/gamebase/widgets/board_opening_explorer_panel.dart';
 import 'package:chessever2/utils/foreground_task_scheduler.dart'
     show kForegroundHeavyRefreshDelay;
 import 'package:chessground/chessground.dart' show Chessboard;
@@ -196,6 +198,40 @@ void main() {
   });
 
   tearDownAll(GameAnalysisReportStore.debugResetInstance);
+
+  testWidgets('the explorer only resolves its line when its position changes', (
+    tester,
+  ) async {
+    final board = await pumpSurfacesBoard(tester);
+    try {
+      final game = board.games.first;
+      final panels = find.byKey(ValueKey('analysis_panels_${game.gameId}'));
+      final pager = tester.widget<PageView>(
+        find.descendant(of: panels, matching: find.byType(PageView)).first,
+      );
+      pager.controller!.jumpToPage(1);
+      await tester.pump();
+      await board.settle();
+      final provider = chessBoardScreenProviderNew(
+        ChessBoardProviderParams(game: game, index: 0),
+      );
+      final notifier = board.container.read(provider.notifier);
+      final panel = find.byType(BoardOpeningExplorerPanel);
+      final before = tester.widget<BoardOpeningExplorerPanel>(panel);
+      notifier.flipBoard();
+      await tester.pump();
+      expect(tester.widget<BoardOpeningExplorerPanel>(panel), same(before));
+
+      final nextPly = before.lineUcis.length == 1 ? 1 : 0;
+      await notifier.goToMove(nextPly);
+      await tester.pump();
+      final after = tester.widget<BoardOpeningExplorerPanel>(panel);
+      expect(after.currentFen, isNot(before.currentFen));
+      expect(after.lineUcis, hasLength(nextPly + 1));
+    } finally {
+      await board.dispose();
+    }
+  });
 
   testWidgets('opening every board popup', (tester) async {
     final board = await pumpSurfacesBoard(tester);

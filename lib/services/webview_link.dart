@@ -38,7 +38,7 @@ bool isNativeAppLink(Uri uri) =>
     uri.scheme == 'https' &&
     uri.port == 443 &&
     const {'chessever.com', 'www.chessever.com'}.contains(uri.host) &&
-    uri.pathSegments.firstOrNull == 'app';
+    (uri.path == '/app' || uri.path.startsWith('/app/'));
 
 /// Deliberately an exact host allowlist, never a suffix match. A link to a
 /// partner, arbitrary subdomain, HTTP page or alternate port gets no session.
