@@ -22,6 +22,8 @@ import 'package:chessever2/screens/library/providers/gamebase_database_games_pro
 import 'package:chessever2/screens/library/providers/library_auth_provider.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/my_space_view.dart';
+import 'package:chessever2/screens/my_profile/my_profile_screen.dart'
+    show MyProfileScreen, myProfileIdentityProvider;
 import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
 import 'package:chessever2/screens/my_space/my_prep_screen.dart';
 import 'package:chessever2/screens/my_space/providers/space_home_layout_provider.dart';
@@ -445,6 +447,7 @@ Future<_FakeSpaceShortcuts> _pumpSpace(
   Size screen = const Size(390, 844),
   double textScale = 1,
   bool withAddFab = false,
+  String? repertoireOwner,
 }) async {
   tester.view.physicalSize = Size(screen.width, height);
   tester.view.devicePixelRatio = 1;
@@ -459,6 +462,12 @@ Future<_FakeSpaceShortcuts> _pumpSpace(
         spaceShortcutsProvider.overrideWith(() => shortcuts),
         playerPhotoProvider.overrideWith((ref, fideId) async => null),
         currentUserProvider.overrideWithValue(null),
+        myProfileIdentityProvider.overrideWithValue((
+          displayName: repertoireOwner,
+          email: null,
+          isGuest: repertoireOwner == null,
+        )),
+        profileAvatarUrlProvider.overrideWithValue(null),
         likedGamesProvider.overrideWith(_NoLikes.new),
         favoriteEventsProvider.overrideWith(_NoFavoriteEvents.new),
         spaceHiddenAutoKeysProvider.overrideWith(_Hidden.new),
@@ -817,6 +826,41 @@ class _ChromeHostState extends State<_ChromeHost>
 }
 
 void main() {
+  testWidgets(
+    'repertoire uses the saved Smart Event card with a separate photo action',
+    (tester) async {
+      await _pumpSpace(
+        tester,
+        const [],
+        repertoireOwner: 'Vasif Example',
+        extra: [_subscribed],
+      );
+      final card = find.byKey(const ValueKey('my_space_repertoire_card'));
+      expect(tester.widget(card), isA<SmartEventCard>());
+      expect(
+        find.descendant(of: card, matching: find.text("Vasif's Repertoire")),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: card, matching: find.text('Private')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: card,
+          matching: find.bySemanticsLabel("Star Vasif's Repertoire"),
+        ),
+        findsOneWidget,
+      );
+      final photo = find.descendant(of: card, matching: find.text('Add photo'));
+      expect(photo, findsOneWidget);
+      await tester.tap(photo);
+      await tester.pumpAndSettle();
+      expect(find.byType(MyProfileScreen), findsOneWidget);
+      expect(find.text('Add photo'), findsOneWidget);
+    },
+  );
+
   testWidgets('Edit holds the bars in view: a lifted card\'s autoscroll '
       'never sends them away or brings them back under it', (tester) async {
     late ScrollChromeController chrome;
@@ -1169,7 +1213,9 @@ void main() {
     expect(shown(), [first.title, second.title, opening.title, _folder.title]);
     await _openHomeEdit(tester);
     expect(find.byType(SpaceEditCheck), findsNWidgets(4));
-    final from = tester.getCenter(find.byType(SmartEventCard));
+    final from = tester.getCenter(
+      find.byKey(ValueKey<String>('space_smart_${opening.key}')),
+    );
     final to = tester.getCenter(
       find.ancestor(
         of: find.text(second.title),
@@ -1216,6 +1262,7 @@ void main() {
         kSpaceHomeMyPrep,
         kSpaceHomeLibrary,
         kSpaceHomeLikes,
+        kSpaceHomeRepertoire,
         'a',
         'b',
       ]);
@@ -1223,6 +1270,7 @@ void main() {
         kSpaceHomeMyPrep,
         'a',
         kSpaceHomeLikes,
+        kSpaceHomeRepertoire,
         'b',
         kSpaceHomeLibrary,
       ];
@@ -1230,6 +1278,7 @@ void main() {
       expect(places, [
         (key: kSpaceHomeMyPrep, pinsBefore: 0),
         (key: kSpaceHomeLikes, pinsBefore: 1),
+        (key: kSpaceHomeRepertoire, pinsBefore: 1),
         (key: kSpaceHomeLibrary, pinsBefore: 2),
       ]);
       expect(spaceHomeOrder(['a', 'b'], places), order);
@@ -1238,6 +1287,7 @@ void main() {
         kSpaceHomeMyPrep,
         'a',
         kSpaceHomeLikes,
+        kSpaceHomeRepertoire,
         kSpaceHomeLibrary,
       ]);
     });
@@ -1259,6 +1309,7 @@ void main() {
           (key: kSpaceHomeMyPrep, pinsBefore: 0),
           (key: kSpaceHomeLibrary, pinsBefore: 0),
           (key: kSpaceHomeLikes, pinsBefore: 3),
+          (key: kSpaceHomeRepertoire, pinsBefore: 3),
         ],
       );
     });
@@ -1296,7 +1347,7 @@ void main() {
         of: find.text(a.title),
         matching: find.byType(SpaceSavedRow),
       ),
-      find.byType(SmartEventCard),
+      find.byKey(ValueKey<String>('space_smart_${smart.key}')),
     ];
     final before = [for (final c in cards) tester.getRect(c)];
     // My Prep and Library share the first row, half each.
@@ -1444,6 +1495,7 @@ void main() {
     expect(container.read(spaceHomeLayoutProvider), [
       (key: kSpaceHomeMyPrep, pinsBefore: 0),
       (key: kSpaceHomeLibrary, pinsBefore: 0),
+      (key: kSpaceHomeRepertoire, pinsBefore: 0),
       (key: kSpaceHomeLikes, pinsBefore: 1),
     ]);
     // The pins kept their own order; nothing was removed.
@@ -1661,6 +1713,8 @@ void main() {
     expect(find.text('Library'), findsOneWidget);
     expect(find.text('Likes'), findsOneWidget);
     expect(find.text('No likes yet'), findsOneWidget);
+    expect(find.text('Repertoire'), findsOneWidget);
+    expect(find.byIcon(Icons.account_tree_outlined), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('my_space_likes_card')),
       findsOneWidget,

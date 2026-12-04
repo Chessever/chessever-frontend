@@ -348,6 +348,9 @@ async function processItem(item: OutboxItem) {
 
   try {
     // A smart event's push is about its own games, never a tournament's.
+    if (item.event_type === "repertoire_game_added") {
+      return await sendRepertoireGame(item, sendOneSignal);
+    }
     if (item.event_type === "smart_event_digest") {
       return await sendSmartEventDigest(item, sendOneSignal);
     }
@@ -2542,6 +2545,36 @@ async function filterCollectionRecipients(
   return filtered;
 }
 
+// The user's saved Games feed is the scope; recheck it after the queue delay.
+async function sendRepertoireGame(
+  item: OutboxItem,
+  send: (userIds: string[], notification: NotificationPayload) => Promise<void>,
+) {
+  const user = optionalPayloadString(item.payload, "user_id");
+  const game = optionalPayloadString(item.payload, "game_id");
+  if (!user || !game) {
+    await markSkipped(item.id, "missing_repertoire_game");
+    return { id: item.id, status: "skipped", reason: "missing_repertoire_game" };
+  }
+  const allowed = await runQuery<boolean>("Repertoire game eligibility", () =>
+    supabase.rpc("can_send_repertoire_game", { p_user_id: user, p_game_id: game }),
+  );
+  const eligible = allowed === true ? await filterCollectionRecipients([user]) : [];
+  if (eligible.length === 0) {
+    await markSkipped(item.id, "not_in_repertoire");
+    return { id: item.id, status: "skipped", reason: "not_in_repertoire" };
+  }
+  await send(eligible, {
+    title: "New game in your repertoire",
+    body: "A game matched one of your saved openings.",
+    url: null,
+    data: { type: "repertoire_game_added", game_id: game },
+    androidChannelId: channelForEvent("repertoire_game_added"),
+  });
+  await markSent(item.id);
+  return { id: item.id, status: "sent", recipients: eligible.length };
+}
+
 /**
  * One starred smart event's four-hour push, queued by
  * `public.queue_smart_event_digests` with the games its filter caught.
@@ -3242,6 +3275,7 @@ function channelForEvent(eventType: string) {
     case "prep_games_added":
     case "smart_event_digest":
     case "smart_event_live":
+    case "repertoire_game_added":
       return ANDROID_CHANNELS.favorites;
     case "book_game_added":
     case "book_game_updated":

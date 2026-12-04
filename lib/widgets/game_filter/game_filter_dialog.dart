@@ -20,6 +20,7 @@ Future<GameFilter?> showGameFilterDialog({
   required GameFilter currentFilter,
   bool showFormatFilter = true,
   bool showLiveFilter = true,
+  bool showResultFilter = true,
   bool showTimeControlFilter = true,
   bool showSortSection = false,
   bool showColorFilter = true,
@@ -39,6 +40,7 @@ Future<GameFilter?> showGameFilterDialog({
       initialFilter: currentFilter,
       showFormatFilter: showFormatFilter,
       showLiveFilter: showLiveFilter,
+      showResultFilter: showResultFilter,
       showTimeControlFilter: showTimeControlFilter,
       showSortSection: showSortSection,
       showColorFilter: showColorFilter,
@@ -60,6 +62,7 @@ class GameFilterDialog extends StatefulWidget {
     required this.initialFilter,
     this.showFormatFilter = true,
     this.showLiveFilter = true,
+    this.showResultFilter = true,
     this.showTimeControlFilter = true,
     this.showSortSection = false,
     this.showColorFilter = true,
@@ -76,6 +79,7 @@ class GameFilterDialog extends StatefulWidget {
   final GameFilter initialFilter;
   final bool showFormatFilter;
   final bool showLiveFilter;
+  final bool showResultFilter;
 
   /// Hidden when the surrounding context already pins a time control (e.g. a
   /// smart event generated from a Blitz/Rapid/Classical filter).
@@ -275,31 +279,33 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
                     ],
 
                     // 4. Result (box grid)
-                    _sectionLabel('Result'),
-                    SizedBox(height: 8.h),
-                    _chipGrid<GameResultFilter>(
-                      values: GameResultFilter.values,
-                      selected: _result,
-                      label: (v) =>
-                          v == GameResultFilter.all ? 'All' : v.displayText,
-                      isEnabled: (v) =>
-                          _live != GameLiveFilter.live ||
-                          v == GameResultFilter.all,
-                      onTap: (v) {
-                        HapticFeedbackService.selection();
-                        setState(() => _result = v);
-                      },
-                    ),
-                    if (_live == GameLiveFilter.live) ...[
+                    if (widget.showResultFilter) ...[
+                      _sectionLabel('Result'),
                       SizedBox(height: 8.h),
-                      Text(
-                        'Live games have no final result.',
-                        style: AppTypography.textXsMedium.copyWith(
-                          color: context.colors.textSecondary,
-                        ),
+                      _chipGrid<GameResultFilter>(
+                        values: GameResultFilter.values,
+                        selected: _result,
+                        label: (v) =>
+                            v == GameResultFilter.all ? 'All' : v.displayText,
+                        isEnabled: (v) =>
+                            _live != GameLiveFilter.live ||
+                            v == GameResultFilter.all,
+                        onTap: (v) {
+                          HapticFeedbackService.selection();
+                          setState(() => _result = v);
+                        },
                       ),
+                      if (_live == GameLiveFilter.live) ...[
+                        SizedBox(height: 8.h),
+                        Text(
+                          'Live games have no final result.',
+                          style: AppTypography.textXsMedium.copyWith(
+                            color: context.colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                      SizedBox(height: 20.h),
                     ],
-                    SizedBox(height: 20.h),
 
                     // 5. Color (box grid) — hidden in database/My-Likes
                     // contexts via [showColorFilter].

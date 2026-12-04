@@ -8,6 +8,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
+import 'package:chessever2/widgets/profile_avatar_editor.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -50,12 +51,18 @@ TextScaler _headerScaler(BuildContext context) =>
 
 /// The signed-in user's own page: who they are and their plan.
 class MyProfileScreen extends ConsumerWidget {
-  const MyProfileScreen({super.key});
+  const MyProfileScreen({super.key, this.showPhotoAction = false});
+
+  /// A link such as Repertoire's Add photo lands on Profile with its photo
+  /// action exposed, without opening the editor before the reader asks.
+  final bool showPhotoAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final identity = ref.watch(myProfileIdentityProvider);
+    final hasPhoto = showPhotoAction &&
+        (ref.watch(profileAvatarUrlProvider)?.trim().isNotEmpty ?? false);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
     return Scaffold(
@@ -83,6 +90,14 @@ class MyProfileScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _IdentityBlock(identity: identity),
+                        if (showPhotoAction)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () => showProfileAvatarEditor(context),
+                              child: Text(hasPhoto ? 'Change photo' : 'Add photo'),
+                            ),
+                          ),
                         SizedBox(height: 20.w),
                         const _PlanRow(),
                       ],
@@ -222,9 +237,7 @@ class _ProfileAvatar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final url = ref.watch(
-      currentUserProvider.select((user) => user?.avatarUrl?.trim()),
-    );
+    final url = ref.watch(profileAvatarUrlProvider)?.trim();
     final diameter = _size.w;
 
     final disc = DecoratedBox(

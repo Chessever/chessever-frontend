@@ -13,6 +13,7 @@ import 'package:chessever2/screens/my_likes/my_likes_screen.dart';
 import 'package:chessever2/screens/collections/collection_plate_row.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/my_prep_screen.dart';
+import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/library/library_screen.dart';
 import 'package:chessever2/widgets/hub_context_art.dart';
 // import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
@@ -21,6 +22,8 @@ import 'package:chessever2/screens/my_space/providers/space_home_layout_provider
 import 'package:chessever2/screens/my_space/providers/space_home_card_size_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_hub_providers.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_profile_identity.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/screens/my_space/widgets/space_database.dart';
 import 'package:chessever2/screens/my_space/widgets/space_edit_grid.dart';
 import 'package:chessever2/screens/my_space/widgets/space_edit_tutorial.dart';
@@ -31,6 +34,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 // import 'package:chessever2/widgets/event_card/event_card.dart';
 // import 'package:chessever2/widgets/event_card/event_context_menu.dart'
 //     show eventSpaceDraft;
+import 'package:chessever2/widgets/event_card/smart_event_card.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 // import 'package:chessever2/widgets/hub_tile_art.dart';
 import 'package:chessever2/widgets/hub_tile_captions.dart';
@@ -263,10 +267,12 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
     );
   }
 
-  /// My Prep, Library and My Likes: the page's own cards. Any of them moves
+  /// The page's own cards. Any of them moves
   /// anywhere; none is ever removed.
   Map<String, SpaceEditItem> _fixedCards(BuildContext context) {
     final sizes = ref.watch(spaceHomeCardSizesProvider);
+    final repertoireTitle = ref.watch(repertoireTitleProvider);
+    final editing = ref.watch(spaceEditModeProvider);
     bool small(String key) =>
         spaceHomeCardSizeFor(key, sizes) == SpaceHomeCardSize.small;
     void resize(String key) {
@@ -302,6 +308,29 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
         builder: (_, _) => _MyLikesCard(
           key: const ValueKey<String>('my_space_likes_card'),
           small: small(kSpaceHomeLikes),
+        ),
+      ),
+      kSpaceHomeRepertoire: SpaceEditItem(
+        key: kSpaceHomeRepertoire,
+        label: repertoireTitle,
+        selectable: false,
+        wide: !small(kSpaceHomeRepertoire),
+        onResize: () => resize(kSpaceHomeRepertoire),
+        radius: 8.br,
+        builder: (tileContext, _) => SmartEventCard(
+          key: const ValueKey('my_space_repertoire_card'),
+          tierLabel: repertoireTitle,
+          titleSuffix: '',
+          showMeta: false,
+          star: RepertoireStar(title: repertoireTitle),
+          editing: editing,
+          caption: 'Follow your openings',
+          minElo: 0,
+          liveCount: 0,
+          avgElo: 0,
+          stacked: small(kSpaceHomeRepertoire),
+          plateContent: const RepertoireProfilePhoto(),
+          onTap: () => MyRepertoireScreen.open(tileContext),
         ),
       ),
     };
