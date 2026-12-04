@@ -160,34 +160,34 @@ void main() {
       await tester.pumpWidget(app(hasVideo: false));
       await tester.pump();
       expect(svg(SvgAsset.refresh), findsNothing);
-      expect(svg(SvgAsset.videoAdd), findsOneWidget);
+      final addButton = find.byKey(const ValueKey('board_add_video'));
+      expect(addButton, findsOneWidget);
       expect(find.bySemanticsLabel('Add a video'), findsOneWidget);
-
-      // The same button, box and glyph size as the laptop beside it.
-      final add = tester.getSize(svg(SvgAsset.videoAdd));
-      final laptop = tester.getSize(svg(SvgAsset.laptop));
-      expect(add, laptop);
-      Size glyph(String path) => tester.getSize(
-        find.descendant(of: svg(path), matching: find.byType(SvgWidget)),
+      final addIcon = tester.widget<Icon>(
+        find.byIcon(Icons.video_call_outlined),
       );
-      // The laptop's 25:24 canvas is a touch wider; both draw at one height,
-      // so their ink is the same scale.
-      expect(glyph(SvgAsset.videoAdd).height, glyph(SvgAsset.laptop).height);
-      expect(
-        tester.getCenter(svg(SvgAsset.videoAdd)).dy,
-        tester.getCenter(svg(SvgAsset.laptop)).dy,
-      );
+      final addSize = tester.getSize(addButton);
+      final addCenter = tester.getCenter(addButton).dy;
 
-      await tester.tap(svg(SvgAsset.videoAdd));
-      await tester.longPress(svg(SvgAsset.videoAdd));
+      await tester.tap(addButton);
+      await tester.longPress(addButton);
       expect(adds, 2);
       expect(flips, 0);
 
       // A game with a video shows its camera toggle instead.
       await tester.pumpWidget(app(hasVideo: true));
       await tester.pump();
-      expect(svg(SvgAsset.videoAdd), findsNothing);
-      expect(find.byKey(const ValueKey('board_video_toggle')), findsOneWidget);
+      expect(find.byKey(const ValueKey('board_add_video')), findsNothing);
+      final toggle = find.byKey(const ValueKey('board_video_toggle'));
+      expect(toggle, findsOneWidget);
+      // The add button is the toggle's own camera, size and ink, plus a +.
+      final toggleIcon = tester.widget<Icon>(
+        find.byIcon(Icons.videocam_outlined),
+      );
+      expect(addIcon.size, toggleIcon.size);
+      expect(addIcon.color, toggleIcon.color);
+      expect(addSize, tester.getSize(toggle));
+      expect(addCenter, tester.getCenter(toggle).dy);
       await tester.pumpWidget(const SizedBox());
     },
   );
