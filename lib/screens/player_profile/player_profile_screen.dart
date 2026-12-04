@@ -602,6 +602,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           .read(favoritePlayersProviderNew.notifier)
           .toggleFavorite(
             starFlow: playerStarNotificationFlow(context),
+            analyticsSource: 'player_profile',
             fideId: widget.fideId?.toString(),
             playerName: widget.playerName,
             countryCode: widget.federation,

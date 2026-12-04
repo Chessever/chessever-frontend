@@ -117,6 +117,7 @@ class _Favorites extends FavoritePlayersNotifierNew {
     String? memorialSourceIdentity,
     String? memorialRouteId,
     PlayerStarFlow? starFlow,
+    String analyticsSource = 'player_favorites',
   }) async {
     writes++;
     return false;

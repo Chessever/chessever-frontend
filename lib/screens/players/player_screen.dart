@@ -317,12 +317,6 @@ class _PlayerList extends ConsumerWidget {
   ) async {
     if (!context.mounted) return;
     try {
-      final players = ref.read(playerPaginationProvider).valueOrNull ?? [];
-      final player = players.firstWhere(
-        (p) => p['fideId'].toString() == playerId,
-        orElse: () => <String, dynamic>{},
-      );
-      if (player.isEmpty) return;
       final isFavorite = await ref
           .read(playerPaginationProvider.notifier)
           .toggleFavorite(
@@ -331,18 +325,6 @@ class _PlayerList extends ConsumerWidget {
           );
       if (!context.mounted || isFavorite == null) return;
       ref.read(favoritesVersionProvider.notifier).state++;
-      AnalyticsService.instance.trackEventDetached(
-        'Player Favorite Toggled',
-        properties: {
-          'player_id': playerId,
-          'player_name': player['name'],
-          'country_code': player['fed'],
-          'rating': player['rating'],
-          'title': player['title'],
-          'is_favorited': isFavorite,
-          'source': 'player_list',
-        },
-      );
     } on FavoriteLimitExceededException {
       // Pre-flight `canAddMoreFavorites` already gates the common path; this
       // catches the race where the server-side count is ahead of local state.
