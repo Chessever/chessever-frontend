@@ -13,6 +13,7 @@ import '../../screens/home/widget/bottom_nav_bar.dart';
 import '../analytics/analytics_service.dart';
 import '../deep_link_service.dart';
 import '../editorial_link_service.dart';
+import 'announcement_strip.dart';
 import 'message.dart';
 import 'modal.dart';
 import 'surface.dart';
@@ -412,7 +413,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
     return Column(
       children: [
         if (strip != null)
-          _AnnouncementStrip(
+          InAppAnnouncementStrip(
             message: strip,
             open: (uri) {
               final navigator = widget.navigatorKey.currentState;
@@ -459,63 +460,5 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
     _launchRetry?.cancel();
     _poll?.cancel();
     super.dispose();
-  }
-}
-
-class _AnnouncementStrip extends StatelessWidget {
-  const _AnnouncementStrip({
-    required this.message,
-    required this.open,
-    required this.dismiss,
-  });
-  final InAppMessage message;
-  final ValueChanged<Uri> open;
-  final VoidCallback dismiss;
-
-  @override
-  Widget build(BuildContext context) {
-    final content = message.content;
-    final color = Color(
-      0xff000000 |
-          int.parse((content['color'] as String).substring(1), radix: 16),
-    );
-    final textColor = color.computeLuminance() > .179
-        ? Colors.black
-        : Colors.white;
-    return SafeArea(
-      bottom: false,
-      child: Material(
-        color: color,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: (content['height'] as num).toDouble(),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextButton(
-                  style: TextButton.styleFrom(foregroundColor: textColor),
-                  onPressed: () => open(Uri.parse(content['url'] as String)),
-                  child: Text(
-                    content['text'] as String,
-                    style: const TextStyle(
-                      decoration: TextDecoration.underline,
-                    ),
-                  ),
-                ),
-              ),
-              Semantics(
-                label: 'Dismiss announcement',
-                child: IconButton(
-                  color: textColor,
-                  icon: const Icon(Icons.close),
-                  onPressed: dismiss,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

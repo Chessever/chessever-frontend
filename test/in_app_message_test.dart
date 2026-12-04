@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/in_app_messaging/announcement_strip.dart';
 import 'package:chessever2/services/in_app_messaging/message.dart';
 import 'package:chessever2/services/in_app_messaging/modal.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
@@ -168,6 +169,55 @@ void main() {
       expect(find.byType(Dialog), findsNothing);
     },
   );
+
+  testWidgets(
+    'a strip without a link renders plain text and can be dismissed',
+    (tester) async {
+      Uri? opened;
+      var dismissed = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: InAppAnnouncementStrip(
+              message: stripMessage(''),
+              open: (uri) => opened = uri,
+              dismiss: () => dismissed = true,
+            ),
+          ),
+        ),
+      );
+      final announcement = find.text('Tournament starts today');
+      expect(announcement, findsOneWidget);
+      expect(find.byType(TextButton), findsNothing);
+      expect(tester.widget<Text>(announcement).style?.decoration, isNull);
+      await tester.tap(announcement);
+      expect(opened, isNull);
+      await tester.tap(find.byIcon(Icons.close));
+      expect(dismissed, isTrue);
+    },
+  );
+
+  testWidgets('a linked announcement still opens its configured destination', (
+    tester,
+  ) async {
+    final destination = Uri.parse('https://chessever.com/app/feed');
+    Uri? opened;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InAppAnnouncementStrip(
+            message: stripMessage(destination.toString()),
+            open: (uri) => opened = uri,
+            dismiss: () {},
+          ),
+        ),
+      ),
+    );
+    final button = find.widgetWithText(TextButton, 'Tournament starts today');
+    expect(button, findsOneWidget);
+    await tester.tap(button);
+    expect(opened, destination);
+  });
 }
 
 InAppMessage modalMessage(MessageJson options) => InAppMessage.fromJson({
@@ -205,3 +255,16 @@ Future<Uri?> presentModal(
     onAction: (context, destination) => Navigator.of(context).pop(destination),
   ),
 );
+
+InAppMessage stripMessage(String url) => InAppMessage.fromJson({
+  'id': 'strip',
+  'publication': 'strip-publication',
+  'kind': 'strip',
+  'frequency': 'publication',
+  'content': {
+    'text': 'Tournament starts today',
+    'height': 72,
+    'color': '#224466',
+    'url': url,
+  },
+});
