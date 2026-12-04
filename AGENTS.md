@@ -144,10 +144,16 @@ engine refuses prints `info string CRITICAL ERROR` and answers `go` with
   ended on its clock or node limit.
 - `stockfishEngineFen` is the only gate to `position fen`, and
   `stockfishGoCommand` writes only integers in the engine's range.
-- Stay fully backwards compatible (Berkay, 2026-12-05): an engine change
-  never bumps `gameAnalysisReportSchemaVersion` or `LocalEvalCache`'s version.
-  Stored reports and evals stay readable, and older app versions must read
-  what this one writes; skip a bad entry where it is read instead.
+- Stay fully backwards compatible (Berkay, 2026-12-05): no previous, current
+  or future frontend may break. An engine change never bumps
+  `gameAnalysisReportSchemaVersion` or `LocalEvalCache`'s version. Stored
+  reports and evals stay readable, and older app versions must read what this
+  one writes; skip a bad entry where it is read instead. Report schema 11 is
+  taken (39.31.0 test builds wrote v10's format under it), so a bump that is
+  ever unavoidable goes to 12.
+- Only this app pins the `devberkay/Stockfish` fork, by commit. Desktop and
+  watch use pub.dev `stockfish` 1.8.1 through their lockfiles; never force-push
+  the fork's `sf19` branch, every pinned commit must stay reachable.
 - Replay changes against the recorded engine output in
   `test/fixtures/stockfish_transcripts` (`stockfish_search_info_test.dart`).
 
