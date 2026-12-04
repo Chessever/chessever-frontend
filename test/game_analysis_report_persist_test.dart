@@ -45,6 +45,24 @@ void main() {
         ..['v'] = gameAnalysisReportSchemaVersion - 1;
       expect(gameAnalysisReportFromJson(json), isNull);
     });
+
+    test(
+      'stays backwards compatible: writes v10, reads v10 and 39.31.0 v11',
+      () {
+        // App versions up to 39.30 read only v10, so this version writes it.
+        final json = gameAnalysisReportToJson(_sampleReport());
+        expect(json['v'], 10);
+        expect(gameAnalysisReportFromJson(json), isNotNull);
+        // The 39.31.0 test builds wrote the same payload as v11.
+        final fromTestBuild = Map<String, dynamic>.from(json)..['v'] = 11;
+        expect(
+          gameAnalysisReportFromJson(fromTestBuild)?.fingerprint,
+          _sampleReport().fingerprint,
+        );
+        final newer = Map<String, dynamic>.from(json)..['v'] = 12;
+        expect(gameAnalysisReportFromJson(newer), isNull);
+      },
+    );
   });
 
   group('GameAnalysisReportStore (sqlite-shaped memory backend)', () {

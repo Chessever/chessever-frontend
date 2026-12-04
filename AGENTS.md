@@ -144,6 +144,10 @@ engine refuses prints `info string CRITICAL ERROR` and answers `go` with
   ended on its clock or node limit.
 - `stockfishEngineFen` is the only gate to `position fen`, and
   `stockfishGoCommand` writes only integers in the engine's range.
+- Stay fully backwards compatible (Berkay, 2026-12-05): an engine change
+  never bumps `gameAnalysisReportSchemaVersion` or `LocalEvalCache`'s version.
+  Stored reports and evals stay readable, and older app versions must read
+  what this one writes; skip a bad entry where it is read instead.
 - Replay changes against the recorded engine output in
   `test/fixtures/stockfish_transcripts` (`stockfish_search_info_test.dart`).
 

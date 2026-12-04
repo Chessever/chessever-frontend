@@ -16,10 +16,10 @@ class LocalEvalCache {
   static const _cacheKeyPrefix = 'cloud_eval_';
   static const _versionKey = 'cloud_eval_version';
   // v14: width-honest keys — purge entries claiming more PVs than stored.
-  // v15: purge Stockfish 18 era entries (Stockfish 19 prints another
-  // centipawn scale) and the 39.17.4 to 39.30 entries that show one engine
-  // move on two lines.
-  static const _currentVersion = 15;
+  // Stays 14: existing entries keep being served (backwards compatible). An
+  // entry that shows one engine move on two lines (39.17.4 to 39.30) is
+  // skipped where it is read instead, see [pvsRepeatARootMove].
+  static const _currentVersion = 14;
   /// Prevents concurrent version check/clear operations
   static Completer<void>? _versionCheckCompleter;
   static bool _versionVerified = false;

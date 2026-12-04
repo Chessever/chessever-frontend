@@ -366,11 +366,17 @@ class _MemoryEntry {
 /// (23% or lower, about -3.3).
 /// v9: native confirmation, same-root evidence and critical punishment.
 /// v10: enforce three-position quality at winning boundaries and promotion roots.
-/// v11: phone reports run Stockfish 19, whose centipawn scale differs from
-/// 18's in decided positions, and each position adopts one complete engine
-/// iteration (no line carried over from a later burst, none repeated).
-/// Reports stored under 18 must not be shown beside 19 ones as equals.
-const int gameAnalysisReportSchemaVersion = 11;
+///
+/// Backwards compatible since 39.31.1: reports already stored stay readable,
+/// and older app versions read what this one writes. 39.31.0 (internal test
+/// builds only) wrote the same payload as v11; it is still read, never written.
+const int gameAnalysisReportSchemaVersion = 10;
+
+/// Every payload version [gameAnalysisReportFromJson] reads.
+const Set<int> _readableGameAnalysisReportSchemaVersions = {
+  gameAnalysisReportSchemaVersion,
+  11,
+};
 
 /// Toby's estimate kept beside a report, with the
 /// [TobyPerformanceRequest.basis] of the request it was computed for.
@@ -423,7 +429,9 @@ GameAnalysisReport? gameAnalysisReportFromJson(Map<String, dynamic> json) {
   try {
     // A report written under older classification rules is a miss, not a hit:
     // replaying it would keep showing the labels the new rules just corrected.
-    if ((json['v'] as num?)?.toInt() != gameAnalysisReportSchemaVersion) {
+    if (!_readableGameAnalysisReportSchemaVersions.contains(
+      (json['v'] as num?)?.toInt(),
+    )) {
       return null;
     }
     final fingerprint = json['fingerprint'] as String?;
