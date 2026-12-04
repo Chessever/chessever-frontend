@@ -713,3 +713,101 @@ everything go. One value, the **copy level**, says it:
 - These are client affordances, like §8. The board needs the full PGN to show
   the analysis, so a determined reader with network tools can still read it.
   Say so to authors who ask.
+
+## 11. Every way to offer a book, set by its author, approved by us (addendum, 2026-12-04)
+
+The product owner wants every combination of who reads, who pays and who may
+copy the PGN, set comfortably by the author on every publishing surface, with
+a superadmin approving before readers see it. Affiliates publish too, and see
+their sales.
+
+### 11.1 Modes (five)
+
+| mode | Free readers | Premium members |
+|---|---|---|
+| `free` | read | read |
+| `premium` | Premium popup (ad or subscribe) | read |
+| `premium_or_paid` (new) | buy at `priceTier`, or subscribe | read, nothing to pay |
+| `paid` | buy at `priceTier` | buy at `priceTier` |
+| `paid_discount` | buy at `priceTier` | buy at `premiumPriceTier` (the exclusive Premium price) |
+
+- `premium_or_paid` needs `priceTier` and no `premiumPriceTier`. Gamebase's
+  `collection_access_check` and `collection_offer_check` widen to allow it
+  (additive SQL, `sql/collection-offers-premium-or-paid.sql`). It is a paid
+  mode for ownership (a buyer keeps it), for `offer.price` and for the sales
+  switches; the rule (§2.4) adds `premium_or_paid && premium sub → entitled`
+  before `purchase_required`. Rewarded ads never open it.
+- `access` keeps its legacy meaning: every mode but `free` reads `premium`,
+  so an older app shows the Premium popup for it (a Premium member reads it,
+  nobody can buy it there).
+- Edge functions: `collection_commerce.ts` MODES gains it; `sellable` refuses
+  a Premium subscriber with `409 {code:"premium_included"}` (the popup then
+  opens the book); `viewer_price` is always `full`.
+- Clients: `CollectionMode.premiumOrPaid` (`premium_or_paid`). The popup for
+  a non-Premium reader offers "Buy for $X" and "Get Premium, read free";
+  a Premium reader never sees it. Price labels read
+  "$X, free with Premium".
+
+### 11.2 Copy rules stay as §8 and §10
+
+Who may copy or save (free / premium / buyers, each on or off, buyers may be
+off even for paid books) and what a copy holds (full / moves / none, per book
+and per game) are already the PGN protection; nothing new here. Every
+publishing surface below exposes them next to the mode.
+
+### 11.3 Who sets what
+
+- **The owning publisher may now set `access`, `priceTier` and
+  `premiumPriceTier`** on their own book (superadmins on any). `sortOrder`,
+  `kind` and `owner` stay superadmin-only.
+- **Any change by a publisher to mode or price** of a published book sends it
+  back to review, like other content edits (copy-only edits still keep it
+  published, §10.2). A publisher can never publish; only a superadmin's
+  `POST .../publish` does, with mode, prices and copy rules shown in the
+  review queue item. `COLLECTIONS_PAID_ENABLED` still gates paid modes.
+- Audit: every mode, price and copy change, by whom.
+
+### 11.4 Affiliates publish
+
+- An affiliate whose `public.affiliates.status` is active in the app Supabase
+  is a publisher. gamebase answers `/api/superadmin/me` with
+  `role: "publisher", via: "affiliate"` for a caller the app Supabase RPC
+  `public.my_publisher_eligibility()` (security definer, caller's own row,
+  returns `{affiliate: bool, affiliateCode: text|null}`) says is an active
+  affiliate, cached 60 s. No Google/Apple binding needed: the caller's user id
+  is the identity. An existing `collection_publisher` row still works.
+- Books created this way carry `ownerUserId` = the affiliate's user id, so
+  `collection_purchases.author_user_id` is theirs.
+- partner.chessever.com gets a **Collections** area that reuses the console's
+  book UI (create, import PGN, sections, cover, About, credits, channels,
+  mode and price, copy rules, per-game copy, submit for review), calling
+  gamebase through a server-side proxy with the first-party key and the
+  affiliate's bearer, exactly as chessever.com's console does.
+
+### 11.5 Sales and attribution, counted on every surface
+
+- `collection_purchases` gains `referral_code text` (migration
+  `20261204120000_collection_purchase_attribution.sql`): the buyer's
+  `affiliate_referrals.affiliate_code` at grant time, written by
+  `collection_record_purchase` itself (one place for App Store, Play, Mac App
+  Store and Stripe), never by a client.
+- RPC `public.affiliate_collection_stats(p_from timestamptz, p_to timestamptz)`
+  (security definer, the caller's own data only), returns per collection the
+  caller authored and, separately, for purchases by readers they referred:
+  `purchases`, `refunds`, `gross_usd_cents`, `net_usd_cents`, by `provider`
+  (app_store, play_store, mac_app_store, stripe) and by day; plus views
+  (gamebase `collection_view`) through gamebase `GET /api/superadmin/collections/:id/stats`
+  for the owner. Sandbox rows are excluded.
+- The partner dashboard shows these beside the existing subscription
+  referrals. Amplitude events (`Collection Purchase Started/Completed/Failed`,
+  with `collection_id`, `price_tier`, `price_kind`, `provider`, `surface`)
+  are sent by every client; revenue stays server-side.
+
+### 11.6 The web and desktop buy popup
+
+Redesigned to match the phone's: cover mark, title, author, the price large,
+the Premium line ("$9.99 with Premium" or "Free with Premium"), the Buy plate
+in the app's accent, Get Premium as the second plate, Restore and Not now as
+quiet links, the copy rule in one line ("You can copy the PGN" / "Moves only"
+/ "PGN stays in ChessEver"), and the USD note. Same dark surfaces, radii and
+type as the rest of the desktop shell.
