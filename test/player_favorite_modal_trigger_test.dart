@@ -85,6 +85,78 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(events, hasLength(2));
   });
+
+  test(
+    'explicit favorite actions use the same event as the profile toggle',
+    () async {
+      final container = ProviderContainer(
+        overrides: [favoritePlayersProviderNew.overrideWith(_Favorites.new)],
+      );
+      addTearDown(container.dispose);
+      await container.read(favoritePlayersProviderNew.future);
+      final favorites = container.read(favoritePlayersProviderNew.notifier);
+      for (final source in [
+        'search',
+        'most_liked',
+        'country_rankings',
+        'favorites_player_rankings',
+        'favorites_list',
+        'favorites_games',
+      ]) {
+        final event = AnalyticsService.instance.inAppEvents.firstWhere(
+          (event) => event.name == 'Player Favorite Toggled',
+        );
+        await favorites.setFavorite(
+          isFavorited: true,
+          playerName: 'Test Player',
+          fideId: '1503014',
+          analyticsSource: source,
+        );
+        expect((await event).properties, containsPair('is_favorited', true));
+        expect((await event).properties, containsPair('source', source));
+        await favorites.removeFavorite('Test Player', fideId: '1503014');
+      }
+    },
+  );
+
+  test(
+    'modal filters match the canonical properties sent to Amplitude',
+    () async {
+      final service = AnalyticsService.instance;
+      final event = service.inAppEvents.firstWhere(
+        (event) => event.name == 'Test Analytics',
+      );
+      await service.trackEvent(
+        'Test Analytics',
+        properties: {
+          'playerName': '  Test Player  ',
+          'is-Favorited': true,
+          'ratedAt': DateTime.utc(2026, 12, 4),
+          'optionalField': null,
+        },
+      );
+      final tracked = await event;
+      final message = InAppMessage.fromJson({
+        'id': 'test',
+        'publication': 'test-publication',
+        'kind': 'event',
+        'frequency': 'publication',
+        'content': {
+          'trigger': {
+            'name': 'Test Analytics',
+            'properties': [
+              {'key': 'player_name', 'value': 'Test Player'},
+              {'key': 'is_favorited', 'value': true},
+              {'key': 'rated_at', 'value': '2026-12-04T00:00:00.000Z'},
+              {'key': 'optional_field', 'value': null},
+            ],
+          },
+        },
+      });
+      expect(message.matches(tracked.name, tracked.properties), isTrue);
+      expect(tracked.properties['playerName'], '  Test Player  ');
+    },
+  );
 }
 
 class _Favorites extends FavoritePlayersNotifierNew {

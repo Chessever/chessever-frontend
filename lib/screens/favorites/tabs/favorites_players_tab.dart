@@ -779,7 +779,9 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
           if (!mounted) return;
           await ref
               .read(favoritePlayersProviderNew.notifier)
-              .addFavorite(
+              .setFavorite(
+                isFavorited: true,
+                analyticsSource: 'favorites_player_rankings',
                 starFlow: playerStarNotificationFlow(context),
                 fideId: player.fideId?.toString(),
                 playerName: player.name,

@@ -160,20 +160,23 @@ class AnalyticsService {
     bool forwardToAppsFlyer = true,
   }) async {
     final localProperties = {..._baseEventProperties, ...?properties};
+    final eventProps = _normalizeProperties(localProperties);
     if (!eventName.startsWith('In-app Message ')) {
       _inAppEvents.add((
         name: eventName,
-        properties: Map<String, dynamic>.unmodifiable(localProperties),
+        properties: Map<String, dynamic>.unmodifiable({
+          ...localProperties,
+          // Keep explicit nulls and legacy keys available to published filters.
+          for (final entry in localProperties.entries)
+            if (entry.value == null) _toSnakeCase(entry.key): null,
+          // The canonical keys and values match the Amplitude payload.
+          ...eventProps,
+        }),
       ));
     }
     await _initFuture;
     final client = _client;
     if (client == null) return;
-
-    final eventProps = _normalizeProperties({
-      ..._baseEventProperties,
-      if (properties != null) ...properties,
-    });
 
     final normalizedUserProps = userProperties != null
         ? _normalizeProperties(userProperties)

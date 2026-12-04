@@ -248,7 +248,9 @@ class _PlayerRow extends ConsumerWidget {
             fideId: favorite.fideId,
           );
         } else {
-          await notifier.addFavorite(
+          await notifier.setFavorite(
+            isFavorited: true,
+            analyticsSource: 'most_liked',
             starFlow: playerStarNotificationFlow(context),
             fideId: p.fideId?.toString(),
             playerName: p.name,
