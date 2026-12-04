@@ -36,7 +36,9 @@ Collection _row({
   if (mode != null)
     'offer': {
       'mode': mode,
-      if (mode == 'paid' || mode == 'paid_discount')
+      if (mode == 'paid' ||
+          mode == 'paid_discount' ||
+          mode == 'premium_or_paid')
         'price': {'tier': 3, 'productId': 'col_2999', 'usdCents': 2999},
       if (mode == 'paid_discount')
         'premiumPrice': {'tier': 2, 'productId': 'col_1999', 'usdCents': 1999},
@@ -126,6 +128,95 @@ void main() {
       }
     });
 
+    test('premium_or_paid: Premium opens it; everyone else buys; never an '
+        'ad (contract 11.1)', () {
+      // A free reader sees the buy popup, never the Premium chooser (whose
+      // Watch ad would open it).
+      expect(
+        collectionGateFor(_row(mode: 'premium_or_paid')),
+        CollectionGate.purchase,
+      );
+      expect(
+        collectionGateFor(
+          _row(
+            mode: 'premium_or_paid',
+            locked: true,
+            reason: 'purchase_required',
+          ),
+        ),
+        CollectionGate.purchase,
+      );
+      // A Premium subscriber opens a list row the server has not judged.
+      expect(
+        collectionGateFor(_row(mode: 'premium_or_paid'), subscribed: true),
+        CollectionGate.open,
+      );
+      // The server's verdict still wins: it reads the subscription too.
+      expect(
+        collectionGateFor(
+          _row(
+            mode: 'premium_or_paid',
+            locked: true,
+            reason: 'purchase_required',
+          ),
+          subscribed: true,
+        ),
+        CollectionGate.purchase,
+      );
+      expect(
+        collectionGateFor(_row(mode: 'premium_or_paid', locked: false)),
+        CollectionGate.open,
+      );
+      // A buyer's ledger opens it, subscribed or not.
+      expect(
+        collectionGateFor(_row(mode: 'premium_or_paid'), ownedIds: {'c1'}),
+        CollectionGate.open,
+      );
+      // Premium never opens paid or paid_discount.
+      for (final mode in ['paid', 'paid_discount']) {
+        expect(
+          collectionGateFor(_row(mode: mode), subscribed: true),
+          CollectionGate.purchase,
+          reason: mode,
+        );
+      }
+    });
+
+    test('the reader\'s subscription is read only for premium_or_paid', () {
+      var reads = 0;
+      bool subscribed() {
+        reads++;
+        return true;
+      }
+
+      for (final row in [
+        _row(access: 'free'),
+        _row(),
+        _row(mode: 'paid'),
+        _row(mode: 'paid_discount'),
+        _row(mode: 'premium_or_paid', locked: false),
+        _row(mode: 'premium_or_paid', owned: true),
+      ]) {
+        collectionGateForReader(row, subscribed: subscribed);
+      }
+      expect(reads, 0);
+      expect(
+        collectionGateForReader(
+          _row(mode: 'premium_or_paid'),
+          subscribed: subscribed,
+        ),
+        CollectionGate.open,
+      );
+      expect(reads, 1);
+      expect(
+        collectionGateForReader(
+          _row(mode: 'premium_or_paid'),
+          subscribed: () => false,
+        ),
+        CollectionGate.purchase,
+      );
+    });
+
     test('the reader\'s ledger opens a list row it holds', () {
       expect(
         collectionGateFor(_row(mode: 'paid'), ownedIds: {'c1'}),
@@ -179,6 +270,18 @@ void main() {
         r'Sold separately, $29.99 ($19.99 with Premium)',
       );
       expect(collectionOfferHeadline(_row(mode: 'paid'), {'c1'}), 'Owned');
+      expect(
+        collectionOfferLabel(_row(mode: 'premium_or_paid'), const {}),
+        r'$29.99, free with Premium',
+      );
+      expect(
+        collectionOfferHeadline(_row(mode: 'premium_or_paid'), const {}),
+        r'$29.99, free with Premium',
+      );
+      expect(
+        collectionOfferLabel(_row(mode: 'premium_or_paid'), {'c1'}),
+        'Owned',
+      );
     });
   });
 
@@ -237,6 +340,17 @@ void main() {
       expect(await route(tester, _row(mode: 'paid_discount', locked: true)), [
         'purchase',
       ]);
+      expect(
+        await route(
+          tester,
+          _row(
+            mode: 'premium_or_paid',
+            locked: true,
+            reason: 'purchase_required',
+          ),
+        ),
+        ['purchase'],
+      );
     });
 
     testWidgets('purchase_required without an offer asks the buy popup', (

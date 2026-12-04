@@ -322,6 +322,88 @@ void main() {
     });
   });
 
+  group('premium_or_paid (contract 11.1)', () {
+    const included = <String, Object?>{'mode': 'premium_or_paid'};
+
+    testWidgets('not Premium: Buy, or Get Premium and read free', (
+      tester,
+    ) async {
+      final h = await open(tester, status: included);
+      expect(find.text('Free with Premium, or yours to keep.'), findsOneWidget);
+      expect(find.text('Buy for €29,99'), findsOneWidget);
+      expect(find.text('Get Premium, read free'), findsOneWidget);
+      expect(glyphOf(tester, 'Get Premium, read free'), ChoiceGlyph.premium);
+      // Subscribing in the paywall: the status asked again says Premium
+      // includes it, and the popup opens the book with no purchase.
+      server.status = {...server.status, 'premium_included': true};
+      await tester.tap(find.text('Get Premium, read free'));
+      await tester.pumpAndSettle();
+      expect(h.premiums, ['premium']);
+      expect(h.confirms, ['confirm']);
+      expect(h.outcome(), CollectionPurchaseChoiceOutcome.includedWithPremium);
+      expect(store.bought, isEmpty);
+      expect(find.text("It's yours."), findsNothing);
+    });
+
+    testWidgets('a Premium member never sees a price: it opens', (
+      tester,
+    ) async {
+      final h = await open(
+        tester,
+        status: {...included, 'premium_included': true},
+        subscribed: true,
+      );
+      expect(h.confirms, ['confirm']);
+      expect(h.outcome(), CollectionPurchaseChoiceOutcome.includedWithPremium);
+      expect(server.actions, ['status']);
+    });
+
+    testWidgets('a 409 premium_included on Buy opens it after a refresh', (
+      tester,
+    ) async {
+      server.intent = const CollectionPurchaseReply(409, {
+        'code': 'premium_included',
+      });
+      final h = await open(tester, status: included);
+      await tester.tap(find.text('Buy for €29,99'));
+      await tester.pumpAndSettle();
+      expect(store.bought, isEmpty);
+      expect(h.confirms, ['confirm']);
+      expect(h.outcome(), CollectionPurchaseChoiceOutcome.includedWithPremium);
+    });
+
+    testWidgets('a server that has not caught up keeps the popup', (
+      tester,
+    ) async {
+      final h = await open(
+        tester,
+        status: {...included, 'premium_included': true},
+        confirmOpens: false,
+        settle: false,
+      );
+      expect(h.outcome(), isNull);
+      expect(
+        find.text('Premium includes this collection. It opens in a moment.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('sales paused: Premium is still a way in', (tester) async {
+      await open(tester, status: {...included, 'sales_open': false});
+      expect(find.text('Free with Premium. Sales are paused.'), findsOneWidget);
+      expect(find.textContaining('Buy'), findsNothing);
+      expect(find.text('Get Premium, read free'), findsOneWidget);
+    });
+
+    testWidgets('a reader the app knows as Premium is not offered Premium', (
+      tester,
+    ) async {
+      await open(tester, status: included, subscribed: true);
+      expect(find.textContaining('Get Premium'), findsNothing);
+      expect(find.text('Buy for €29,99'), findsOneWidget);
+    });
+  });
+
   testWidgets('a credit is offered first and spent without the store', (
     tester,
   ) async {

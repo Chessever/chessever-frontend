@@ -167,6 +167,21 @@ void main() {
       expect(paused.buy, isNull);
     });
 
+    test('premium_or_paid: one price; a Premium member\'s status asks the '
+        'store for nothing', () async {
+      server.status = {...server.status, 'mode': 'premium_or_paid'};
+      final quote = await flow.quote(_book);
+      expect(quote.forSale, isTrue);
+      expect(quote.includedWithPremium, isTrue);
+      expect(quote.discount, isFalse);
+      expect(quote.premiumIncluded, isFalse);
+      expect(quote.buy!.priceString, '€29,99');
+      server.status = {...server.status, 'premium_included': true};
+      final member = await flow.quote(_book);
+      expect(member.premiumIncluded, isTrue);
+      expect(member.buy, isNull);
+    });
+
     test('a product the store does not list is a retry', () async {
       store.prices.clear();
       expect((await flow.quote(_book)).storeUnavailable, isTrue);
@@ -227,6 +242,31 @@ void main() {
         eventNames().where((e) => e == kCollectionPurchaseFailed),
         hasLength(2),
       );
+    });
+
+    test('premium_or_paid: a Premium member\'s 409 premium_included opens '
+        'it, nothing bought', () async {
+      final quote = await flow.quote(_book);
+      server.intent = const CollectionPurchaseReply(409, {
+        'code': 'premium_included',
+      });
+      expect(await flow.buy(_book, quote), CollectionBuyResult.premiumIncluded);
+      expect(store.bought, isEmpty);
+      expect(await ledger.unclaimed('u1'), isEmpty);
+      expect(events.last.$1, kCollectionPurchaseFailed);
+      expect(events.last.$2['reason'], 'premium_included');
+    });
+
+    test('the funnel carries price_tier, price_kind, provider and surface '
+        '(contract 11.5)', () async {
+      await flow.buy(_book, await flow.quote(_book));
+      final started = events.first.$2;
+      expect(started['collection_id'], 'c1');
+      expect(started['price_tier'], 3);
+      expect(started['price_kind'], 'full');
+      expect(started['provider'], 'play_store');
+      expect(started['surface'], 'collection_purchase');
+      expect(events.last.$2['price_tier'], 3);
     });
 
     test('a new price buys what the server asks for', () async {
@@ -487,6 +527,16 @@ void main() {
         ),
         isA<CollectionStorePending>(),
       );
+    });
+
+    test('the analytics tier of a product id', () {
+      expect(collectionTierOfProduct('col_0999'), 1);
+      expect(collectionTierOfProduct('col_2999'), 3);
+      expect(collectionTierOfProduct('mac_col_39999'), 40);
+      expect(collectionTierOfProduct('col_40999'), isNull);
+      expect(collectionTierOfProduct('col_1000'), isNull);
+      expect(collectionTierOfProduct('premium_monthly'), isNull);
+      expect(collectionTierOfProduct(null), isNull);
     });
 
     test('only ladder products are collection products', () {

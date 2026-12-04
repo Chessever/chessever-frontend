@@ -56,8 +56,8 @@ Future<CollectionPurchaseReply> supabaseCollectionPurchaseTransport(
 }
 
 /// A refusal of the function, by its `code`: `already_owned`,
-/// `not_for_sale`, `sales_closed`, `sign_in_required`, or `network` when no
-/// answer arrived.
+/// `not_for_sale`, `premium_included`, `sales_closed`, `sign_in_required`,
+/// or `network` when no answer arrived.
 @immutable
 class CollectionPurchaseException implements Exception {
   const CollectionPurchaseException(this.code, {this.status, this.message});
@@ -69,6 +69,10 @@ class CollectionPurchaseException implements Exception {
   bool get alreadyOwned => code == 'already_owned';
   bool get notForSale => code == 'not_for_sale';
   bool get salesClosed => code == 'sales_closed';
+
+  /// A Premium member asked to buy a premium_or_paid collection: their
+  /// subscription already opens it (CONTRACT §11.1).
+  bool get premiumIncluded => code == 'premium_included';
   bool get signInRequired => code == 'sign_in_required';
 
   /// No answer, or one a retry may change (a server error, a rate limit).
@@ -166,6 +170,7 @@ class CollectionPurchaseStatus {
     required this.owned,
     required this.salesOpen,
     required this.premiumEligible,
+    this.premiumIncluded = false,
     this.viewerPrice,
     this.productId,
     this.usdCents,
@@ -185,6 +190,11 @@ class CollectionPurchaseStatus {
 
   /// A paid, active Premium subscription: the discount applies.
   final bool premiumEligible;
+
+  /// A premium_or_paid collection this reader's Premium already opens: there
+  /// is nothing to buy (CONTRACT §11.1). False from a function that does not
+  /// say; its intent then answers 409 `premium_included`.
+  final bool premiumIncluded;
   final CollectionViewerPrice? viewerPrice;
 
   /// The product this reader buys, at [usdCents].
@@ -203,6 +213,7 @@ class CollectionPurchaseStatus {
         owned: json['owned'] == true,
         salesOpen: json['sales_open'] == true,
         premiumEligible: json['premium_eligible'] == true,
+        premiumIncluded: json['premium_included'] == true,
         viewerPrice: CollectionViewerPrice.tryParse(json['viewer_price']),
         productId: _text(json['product_id']),
         usdCents: _int(json['usd_cents']),

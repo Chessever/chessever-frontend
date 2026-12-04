@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
@@ -69,7 +70,11 @@ Future<void> unlockCollection(
   required VoidCallback onEntitled,
 }) async {
   HapticFeedbackService.buttonPress();
-  switch (collectionGateFor(collection)) {
+  final gate = collectionGateForReader(
+    collection,
+    subscribed: () => ref.read(subscriptionProvider).isSubscribed,
+  );
+  switch (gate) {
     case CollectionGate.open:
       onEntitled();
     case CollectionGate.purchase:

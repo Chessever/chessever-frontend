@@ -40,12 +40,15 @@ enum CollectionGate {
 
 /// [collection]'s gate. A `purchase_required` verdict always means the buy
 /// popup, even on a row that carried no offer (a Feed row). A paid
-/// collection never opens for Premium or an ad. [ownedIds] (the reader's
-/// own ledger) opens a list row the server has not judged yet; the server
-/// still judges every read.
+/// collection never opens for an ad, and for Premium only when its mode is
+/// [CollectionMode.premiumOrPaid] (CONTRACT §11.1). [ownedIds] (the
+/// reader's own ledger) and [subscribed] (a Premium subscription, never a
+/// rewarded session) open a list row the server has not judged yet; the
+/// server still judges every read.
 CollectionGate collectionGateFor(
   Collection collection, {
   Set<String> ownedIds = const {},
+  bool subscribed = false,
 }) {
   if (collection.lockedForPurchase) return CollectionGate.purchase;
   final mode = collection.mode;
@@ -55,11 +58,31 @@ CollectionGate collectionGateFor(
     final owned =
         collection.owned == true ||
         (collection.id.isNotEmpty && ownedIds.contains(collection.id));
-    return owned && collection.contentLocked == null
-        ? CollectionGate.open
-        : CollectionGate.purchase;
+    if (collection.contentLocked != null) return CollectionGate.purchase;
+    if (owned) return CollectionGate.open;
+    if (subscribed && mode.includedWithPremium) return CollectionGate.open;
+    return CollectionGate.purchase;
   }
   return CollectionGate.premium;
+}
+
+/// [collectionGateFor] for this reader: their Premium subscription is read
+/// ([subscribed]) only for a collection Premium opens with nothing to pay,
+/// and only when nothing else opened it.
+CollectionGate collectionGateForReader(
+  Collection collection, {
+  Set<String> ownedIds = const {},
+  required bool Function() subscribed,
+}) {
+  final gate = collectionGateFor(collection, ownedIds: ownedIds);
+  if (gate != CollectionGate.purchase || !collection.mode.includedWithPremium) {
+    return gate;
+  }
+  return collectionGateFor(
+    collection,
+    ownedIds: ownedIds,
+    subscribed: subscribed(),
+  );
 }
 
 /// Whether [collection] is sold separately, by its offer or by the server's
@@ -103,7 +126,11 @@ Future<bool> requestCollectionAccess(
 ) async {
   if (!context.mounted) return false;
   final container = ProviderScope.containerOf(context, listen: false);
-  return switch (collectionGateFor(collection)) {
+  final gate = collectionGateForReader(
+    collection,
+    subscribed: () => container.read(subscriptionProvider).isSubscribed,
+  );
+  return switch (gate) {
     CollectionGate.open => true,
     CollectionGate.premium => container.read(collectionPremiumRequestProvider)(
       context,
@@ -201,6 +228,7 @@ Future<bool> showCollectionPurchaseFor(
       );
       return context.mounted;
     case CollectionPurchaseChoiceOutcome.owned:
+    case CollectionPurchaseChoiceOutcome.includedWithPremium:
       _refreshAccess(container, collection.slug);
       return true;
     case CollectionPurchaseChoiceOutcome.notForSale:
@@ -209,7 +237,11 @@ Future<bool> showCollectionPurchaseFor(
       try {
         final fresh = await repository.fetchCollection(collection.slug);
         if (!context.mounted) return false;
-        switch (collectionGateFor(fresh)) {
+        final gate = collectionGateForReader(
+          fresh,
+          subscribed: () => container.read(subscriptionProvider).isSubscribed,
+        );
+        switch (gate) {
           case CollectionGate.open:
             return true;
           case CollectionGate.premium:
@@ -237,20 +269,31 @@ bool collectionOwnedBy(Collection collection, Set<String> ownedIds) =>
     (collection.id.isNotEmpty && ownedIds.contains(collection.id));
 
 /// The catalog's plain meta for a collection sold separately: "Owned", or
-/// its list price ("$29.99"). Null for every other collection.
+/// its list price ("$29.99"), or "$29.99, free with Premium" when Premium
+/// opens it (CONTRACT §11.1). Null for every other collection.
 String? collectionOfferLabel(Collection collection, Set<String> ownedIds) {
   if (!collection.isPaid) return null;
   if (collectionOwnedBy(collection, ownedIds)) return 'Owned';
-  return collection.offer?.price?.usdText;
+  final price = collection.offer?.price?.usdText;
+  if (collection.mode.includedWithPremium) {
+    return price == null ? 'Free with Premium' : '$price, free with Premium';
+  }
+  return price;
 }
 
-/// The About header's line: "Owned", "Sold separately, $29.99", or with a
-/// Premium discount "Sold separately, $29.99 ($19.99 with Premium)".
+/// The About header's line: "Owned", "Sold separately, $29.99", with a
+/// Premium discount "Sold separately, $29.99 ($19.99 with Premium)", and
+/// "$29.99, free with Premium" when Premium opens it.
 String? collectionOfferHeadline(Collection collection, Set<String> ownedIds) {
   if (!collection.isPaid) return null;
   if (collectionOwnedBy(collection, ownedIds)) return 'Owned';
   final offer = collection.offer;
   final price = offer?.price;
+  if (collection.mode.includedWithPremium) {
+    return price == null
+        ? 'Free with Premium'
+        : '${price.usdText}, free with Premium';
+  }
   if (price == null) return 'Sold separately';
   final premium = offer?.premiumPrice;
   return premium == null

@@ -62,21 +62,33 @@ enum CollectionMode {
   /// Premium members, or a watched ad. The default.
   premium,
 
+  /// Premium members read it; everyone else may buy it at one price, or
+  /// subscribe (CONTRACT §11.1). Never opened by an ad.
+  premiumOrPaid,
+
   /// Buyers only, at one price, Premium members included.
   paid,
 
   /// Buyers only, with a lower price for Premium members.
   paidDiscount;
 
-  /// The wire value (`paid_discount`).
+  /// The wire value (`premium_or_paid`, `paid_discount`).
   String get apiValue => switch (this) {
+    CollectionMode.premiumOrPaid => 'premium_or_paid',
     CollectionMode.paidDiscount => 'paid_discount',
     _ => name,
   };
 
-  /// Sold separately: bought, never opened by Premium or an ad.
+  /// Sold separately: it has a price, a buyer keeps it, and an ad never
+  /// opens it. [premiumOrPaid] is one of these, but a Premium subscriber
+  /// reads it without buying ([includedWithPremium]).
   bool get isPaid =>
-      this == CollectionMode.paid || this == CollectionMode.paidDiscount;
+      this == CollectionMode.paid ||
+      this == CollectionMode.paidDiscount ||
+      this == CollectionMode.premiumOrPaid;
+
+  /// A Premium subscription opens it with nothing to pay.
+  bool get includedWithPremium => this == CollectionMode.premiumOrPaid;
 
   /// Null for a value this build does not know: the caller keeps the legacy
   /// access, which reads anything unknown as Premium.
@@ -84,6 +96,7 @@ enum CollectionMode {
       switch (raw?.toString().trim().toLowerCase()) {
         'free' => CollectionMode.free,
         'premium' => CollectionMode.premium,
+        'premium_or_paid' => CollectionMode.premiumOrPaid,
         'paid' => CollectionMode.paid,
         'paid_discount' => CollectionMode.paidDiscount,
         _ => null,
@@ -605,7 +618,8 @@ class Collection {
           ? CollectionMode.free
           : CollectionMode.premium);
 
-  /// Sold separately (paid or paid with a Premium discount).
+  /// Sold separately (paid, paid with a Premium discount, or free with
+  /// Premium and sold to everyone else).
   bool get isPaid => mode.isPaid;
 
   /// The server kept this collection's games from the viewer because they

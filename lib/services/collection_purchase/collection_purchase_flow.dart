@@ -91,21 +91,34 @@ void amplitudeCollectionPurchaseAnalytics(
   String event,
   Map<String, Object?> properties,
 ) {
+  final cleaned = {
+    for (final e in properties.entries)
+      if (e.value != null) e.key: e.value,
+  };
   unawaited(
     AnalyticsService.instance.trackEvent(
       event,
-      properties: {
-        for (final e in properties.entries)
-          if (e.value != null) e.key: e.value,
-      },
+      properties: cleaned,
       forwardToAppsFlyer: false,
     ),
   );
+  // CONTRACT §11.5 names the funnel's end "Completed", as desktop sends it;
+  // "Collection Purchased" (§4) stays for the dashboards built on it.
+  if (event == kCollectionPurchased) {
+    unawaited(
+      AnalyticsService.instance.trackEvent(
+        kCollectionPurchaseCompleted,
+        properties: cleaned,
+        forwardToAppsFlyer: false,
+      ),
+    );
+  }
 }
 
 const String kCollectionPurchasePopupShown = 'Collection Purchase Popup Shown';
 const String kCollectionPurchaseStarted = 'Collection Purchase Started';
 const String kCollectionPurchased = 'Collection Purchased';
+const String kCollectionPurchaseCompleted = 'Collection Purchase Completed';
 const String kCollectionPurchaseFailed = 'Collection Purchase Failed';
 
 /// What the buy popup shows: the server's status with the store's prices.
@@ -139,6 +152,12 @@ class CollectionPurchaseQuote {
   bool get hasCredit => status.credit != null;
   bool get discount => status.mode == CollectionMode.paidDiscount;
 
+  /// Premium opens it free; the popup offers Get Premium beside Buy.
+  bool get includedWithPremium => status.mode == CollectionMode.premiumOrPaid;
+
+  /// This reader's Premium already opens it: nothing to buy.
+  bool get premiumIncluded => status.premiumIncluded;
+
   /// The server charges this reader the Premium price.
   bool get premiumPrice => status.viewerPrice == CollectionViewerPrice.premium;
 }
@@ -168,6 +187,10 @@ enum CollectionBuyResult {
   /// The collection is no longer sold separately.
   notForSale,
 
+  /// The reader's Premium already opens it (premium_or_paid): nothing was
+  /// bought, and the collection opens.
+  premiumIncluded,
+
   /// The reader needs a permanent account first.
   signInRequired,
 
@@ -188,6 +211,7 @@ class CollectionPurchaseFlow {
     required this.channel,
     required this.userId,
     this.analytics = amplitudeCollectionPurchaseAnalytics,
+    this.surface = 'collection_purchase',
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -199,6 +223,9 @@ class CollectionPurchaseFlow {
   /// The signed-in account, or null for a guest.
   final String? Function() userId;
   final CollectionPurchaseAnalytics analytics;
+
+  /// Where the purchase began, for the funnel's `surface` (CONTRACT §11.5).
+  final String surface;
   final DateTime Function() _now;
 
   /// The key the function knows the collection by.
@@ -210,8 +237,14 @@ class CollectionPurchaseFlow {
         'collection_slug': c.slug,
         'mode': (quote?.status.mode ?? c.mode).apiValue,
         'channel': channel.apiValue,
+        // The ledger's provider: a phone buys through its own store.
+        'provider': channel.apiValue,
+        'surface': surface,
         if (quote != null) ...{
           'product_id': quote.status.productId,
+          'price_tier':
+              collectionTierOfProduct(quote.status.productId) ??
+              c.offer?.price?.tier,
           'price_kind': quote.status.viewerPrice?.name,
           'usd_cents': quote.status.usdCents,
         },
@@ -221,7 +254,10 @@ class CollectionPurchaseFlow {
   /// product the popup names.
   Future<CollectionPurchaseQuote> quote(Collection c) async {
     final status = await client.status(keyOf(c), channel);
-    if (!status.isForSale || status.owned || !status.salesOpen) {
+    if (!status.isForSale ||
+        status.owned ||
+        status.premiumIncluded ||
+        !status.salesOpen) {
       return CollectionPurchaseQuote(status: status);
     }
     final buyId = status.productId;
@@ -266,6 +302,9 @@ class CollectionPurchaseFlow {
       if (e.alreadyOwned) {
         analytics(kCollectionPurchased, {...props, 'via': 'already_owned'});
         return CollectionBuyResult.granted;
+      }
+      if (e.premiumIncluded) {
+        return fail(e.code, CollectionBuyResult.premiumIncluded);
       }
       if (e.salesClosed) return fail(e.code, CollectionBuyResult.salesClosed);
       if (e.notForSale) return fail(e.code, CollectionBuyResult.notForSale);
@@ -409,4 +448,15 @@ class CollectionPurchaseFlow {
     if (result.credits > 0) return CollectionBuyResult.creditAvailable;
     return CollectionBuyResult.nothingToRestore;
   }
+}
+
+/// The ladder tier of a store product id (`col_2999` → 3, `mac_col_0999` →
+/// 1), or null off the ladder. For analytics only: the server prices.
+int? collectionTierOfProduct(String? productId) {
+  final match = RegExp(r'^(?:mac_)?col_(\d{4,5})$').firstMatch(productId ?? '');
+  if (match == null) return null;
+  final cents = int.parse(match.group(1)!);
+  if (cents < 999 || (cents - 999) % 1000 != 0) return null;
+  final tier = (cents - 999) ~/ 1000 + 1;
+  return tier <= 40 ? tier : null;
 }

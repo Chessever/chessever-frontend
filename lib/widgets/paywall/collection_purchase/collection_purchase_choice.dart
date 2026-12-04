@@ -23,6 +23,10 @@ enum CollectionPurchaseChoiceOutcome {
   /// The reader already owned it: the open resumes, with no celebration.
   owned,
 
+  /// The reader's Premium opens it (premium_or_paid, CONTRACT §11.1): the
+  /// open resumes, with no celebration.
+  includedWithPremium,
+
   /// The collection is no longer sold separately: the caller reads it again
   /// and takes the way in its mode asks for.
   notForSale,
@@ -39,9 +43,10 @@ void debugResetCollectionPurchaseChoice() => _choiceOpen = false;
 /// Opens the buy popup for [collection]. [cover] is drawn as its hero;
 /// [confirmAccess] re-reads the collection until the server opens it (step
 /// 7); [signIn] asks a guest for an account ("Sign in to buy");
-/// [getPremium] opens the Premium paywall for a discount's second plate.
+/// [getPremium] opens the Premium paywall for the second plate (a
+/// discount's lower price, or premium_or_paid's free read).
 /// [subscribed] is whether the app already knows the reader as Premium (the
-/// discount's Get Premium plate is then never offered).
+/// Get Premium plate is then never offered).
 Future<CollectionPurchaseChoiceOutcome> showCollectionPurchaseChoice(
   BuildContext context, {
   required Collection collection,
@@ -156,6 +161,10 @@ class _CollectionPurchaseChoiceState extends State<CollectionPurchaseChoice> {
         _close(CollectionPurchaseChoiceOutcome.owned);
         return;
       }
+      if (quote.premiumIncluded) {
+        await _openIncluded();
+        return;
+      }
       if (!quote.forSale) {
         _snack('This collection is no longer sold separately.');
         _close(CollectionPurchaseChoiceOutcome.notForSale);
@@ -196,6 +205,26 @@ class _CollectionPurchaseChoiceState extends State<CollectionPurchaseChoice> {
       _signingIn = false;
     });
     if (signedIn && !_guest) await _load();
+  }
+
+  /// The server says this reader's Premium opens the collection: re-read it
+  /// (holding fresh access) and open it, with no purchase and no
+  /// celebration. A server that has not caught up keeps the popup.
+  Future<void> _openIncluded() async {
+    setState(() => _busy = _Busy.confirming);
+    var open = false;
+    try {
+      open = await widget.confirmAccess();
+    } catch (_) {
+      open = false;
+    }
+    if (!mounted) return;
+    if (open) {
+      _close(CollectionPurchaseChoiceOutcome.includedWithPremium);
+      return;
+    }
+    setState(() => _busy = _Busy.none);
+    _snack('Premium includes this collection. It opens in a moment.');
   }
 
   /// Step 7, and the popup's end on a grant.
@@ -334,6 +363,8 @@ class _CollectionPurchaseChoiceState extends State<CollectionPurchaseChoice> {
       case CollectionBuyResult.notForSale:
         _snack('This collection is no longer sold separately.');
         _close(CollectionPurchaseChoiceOutcome.notForSale);
+      case CollectionBuyResult.premiumIncluded:
+        await _openIncluded();
       case CollectionBuyResult.signInRequired:
         await _signInThenLoad();
       case CollectionBuyResult.nothingToRestore ||
@@ -370,6 +401,10 @@ class _CollectionPurchaseChoiceState extends State<CollectionPurchaseChoice> {
           'confirms it.';
     } else if (_loadFailed) {
       subtitle = 'Could not load the price. Please try again.';
+    } else if (quote != null && quote.includedWithPremium && !quote.hasCredit) {
+      subtitle = quote.salesOpen
+          ? 'Free with Premium, or yours to keep.'
+          : 'Free with Premium. Sales are paused.';
     } else if (quote != null && !quote.salesOpen) {
       subtitle = 'Sales are paused. Please try again later.';
     } else if (quote != null && quote.hasCredit) {
@@ -430,17 +465,23 @@ class _CollectionPurchaseChoiceState extends State<CollectionPurchaseChoice> {
         _busy == _Busy.purchasing ||
         _busy == _Busy.confirming;
 
-    // A discount's second way in, for a reader who is not Premium yet.
+    // The second way in, for a reader who is not Premium yet: a discount's
+    // lower price, or a premium_or_paid read with nothing to pay (offered
+    // even while sales are paused, since Premium still opens it).
     final offerPremium =
         !guest &&
         !_awaiting &&
         quote != null &&
-        quote.salesOpen &&
-        quote.discount &&
-        !quote.premiumPrice &&
         !quote.hasCredit &&
         !widget.subscribed &&
-        premiumPrice != null;
+        (quote.includedWithPremium ||
+            (quote.salesOpen &&
+                quote.discount &&
+                !quote.premiumPrice &&
+                premiumPrice != null));
+    final premiumLabel = quote != null && quote.includedWithPremium
+        ? 'Get Premium, read free'
+        : 'Get Premium, pay $premiumPrice';
 
     return PopScope(
       canPop: canLeave,
@@ -522,7 +563,7 @@ class _CollectionPurchaseChoiceState extends State<CollectionPurchaseChoice> {
                 if (offerPremium) ...[
                   const SizedBox(height: 10),
                   ChoicePlate(
-                    label: 'Get Premium, pay $premiumPrice',
+                    label: premiumLabel,
                     busyLabel: 'Opening…',
                     glyph: ChoiceGlyph.premium,
                     tone: ChoicePlateTone.watch(colors, light: light),

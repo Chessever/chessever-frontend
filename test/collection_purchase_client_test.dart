@@ -78,6 +78,59 @@ void main() {
     },
   );
 
+  test(
+    'status: premium_or_paid and premium_included (contract 11.1)',
+    () async {
+      Future<CollectionPurchaseStatus> read(bool included) => _client(
+        _Transport(
+          (_, _) => CollectionPurchaseReply(200, {
+            'mode': 'premium_or_paid',
+            'owned': false,
+            'sales_open': true,
+            'premium_eligible': false,
+            'premium_included': included,
+            'viewer_price': 'full',
+            'product_id': 'col_2999',
+            'usd_cents': 2999,
+            'full': {'product_id': 'col_2999', 'usd_cents': 2999},
+            'premium': null,
+            'credit': null,
+          }),
+        ),
+      ).status('x', CollectionSalesChannel.appStore);
+      final free = await read(false);
+      expect(free.mode, CollectionMode.premiumOrPaid);
+      expect(free.isForSale, isTrue);
+      expect(free.premiumIncluded, isFalse);
+      expect(free.premium, isNull);
+      expect((await read(true)).premiumIncluded, isTrue);
+      // A function from before 11.1 does not say: not included.
+      final old = await _client(
+        _Transport(
+          (_, _) => const CollectionPurchaseReply(200, {'mode': 'paid'}),
+        ),
+      ).status('x', CollectionSalesChannel.appStore);
+      expect(old.premiumIncluded, isFalse);
+    },
+  );
+
+  test('a premium_included refusal says so', () async {
+    final t = _Transport(
+      (_, _) =>
+          const CollectionPurchaseReply(409, {'code': 'premium_included'}),
+    );
+    await expectLater(
+      _client(t).intent('x', CollectionSalesChannel.appStore),
+      throwsA(
+        isA<CollectionPurchaseException>().having(
+          (e) => e.premiumIncluded,
+          'premiumIncluded',
+          isTrue,
+        ),
+      ),
+    );
+  });
+
   test('intent: a store purchase to make, or a grant from a credit', () async {
     var credit = false;
     final t = _Transport(
@@ -112,7 +165,12 @@ void main() {
   });
 
   test('a 409 is thrown with its code', () async {
-    for (final code in ['already_owned', 'not_for_sale', 'sales_closed']) {
+    for (final code in [
+      'already_owned',
+      'not_for_sale',
+      'sales_closed',
+      'premium_included',
+    ]) {
       final t = _Transport(
         (_, _) => CollectionPurchaseReply(409, {'code': code}),
       );

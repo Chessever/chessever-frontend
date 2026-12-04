@@ -149,6 +149,46 @@ void main() {
       );
     });
 
+    test('premium_or_paid: a paid mode with one price that Premium opens '
+        '(contract 11.1)', () {
+      final c = Collection.fromJson({
+        'id': 'c1',
+        'slug': 'pop',
+        'kind': 'book',
+        'title': 'Premium or paid',
+        // Legacy access reads Premium: an older app shows the Premium popup.
+        'access': 'premium',
+        'offer': {
+          'mode': 'premium_or_paid',
+          'price': {'tier': 3, 'productId': 'col_2999', 'usdCents': 2999},
+          'premiumPrice': {
+            'tier': 2,
+            'productId': 'col_1999',
+            'usdCents': 1999,
+          },
+        },
+      });
+      expect(c.mode, CollectionMode.premiumOrPaid);
+      expect(c.mode.apiValue, 'premium_or_paid');
+      expect(c.isPaid, isTrue);
+      expect(c.mode.includedWithPremium, isTrue);
+      expect(c.isPremium, isTrue);
+      expect(c.offer!.price!.usdCents, 2999);
+      // Only paid_discount has a Premium price.
+      expect(c.offer!.premiumPrice, isNull);
+      expect(CollectionMode.tryParse('PREMIUM_OR_PAID'), c.mode);
+      for (final mode in CollectionMode.values) {
+        expect(CollectionMode.tryParse(mode.apiValue), mode);
+        expect(
+          mode.includedWithPremium,
+          mode == CollectionMode.premiumOrPaid,
+          reason: mode.name,
+        );
+      }
+      expect(CollectionMode.paid.includedWithPremium, isFalse);
+      expect(CollectionMode.premium.isPaid, isFalse);
+    });
+
     test('an unknown mode falls back to the legacy access', () {
       final c = Collection.fromJson({
         'id': 'c1',

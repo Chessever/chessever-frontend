@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/open_collection_game.dart';
@@ -226,9 +227,11 @@ class _FeedCollectionPageState extends ConsumerState<FeedCollectionPage> {
     // without Premium to upgrade, one sold separately names its price until
     // the reader owns it. A Feed row may carry no offer; the server's
     // purchase_required then routes the open to the buy popup.
-    final gate = collectionGateFor(
+    final gate = collectionGateForReader(
       collection,
       ownedIds: ref.watch(ownedCollectionIdsProvider).valueOrNull ?? const {},
+      subscribed: () =>
+          ref.watch(subscriptionProvider.select((s) => s.isSubscribed)),
     );
     final needsUpgrade =
         gate == CollectionGate.premium && !ref.watch(premiumAccessProvider);
