@@ -17,13 +17,13 @@ ReportGameType? feedReportType(Object? metadata, String pgn, String result) {
   // Story precedence mirrors the report classifier. Length is a fallback.
   for (final type in const [
     ReportGameType.upsideDown,
+    ReportGameType.brilliant,
     ReportGameType.comeback,
     ReportGameType.greatEscape,
     ReportGameType.missedChance,
     ReportGameType.oneBlunder,
     ReportGameType.squeeze,
     ReportGameType.domination,
-    ReportGameType.deadlock,
     ReportGameType.miniature,
     ReportGameType.marathon,
   ]) {

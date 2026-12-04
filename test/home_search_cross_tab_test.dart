@@ -209,6 +209,7 @@ void main() {
       // 1. Events (from Profile): search carlsen, then back.
       app.page.value = _Page.events;
       await tester.pump();
+      await _openEventsSearch(tester);
       await _type(tester, e2eKey(E2eIds.eventsSearchField), 'carlsen');
       expect(app.read(searchTabQueryProvider), 'carlsen');
       app.page.value = _Page.search;
@@ -231,12 +232,13 @@ void main() {
   );
 
   testWidgets(
-    'one letter on Events keeps the dropdown off "No results found"',
+    'one letter on Events keeps its search off "No results found"',
     (tester) async {
       final app = await _pump(tester);
       app.page.value = _Page.events;
       await tester.pump();
 
+      await _openEventsSearch(tester);
       await _type(tester, e2eKey(E2eIds.eventsSearchField), 'k');
 
       expect(find.text('No results found'), findsNothing);
@@ -425,14 +427,23 @@ void main() {
       await app.dispose();
     });
 
-    testWidgets('Recent: a row of the things last opened (a face, or the '
-        'plate its card leads with, and a short name), then the queries; '
-        'every name on one line', (tester) async {
-      final najdorf = searchOpeningSuggestions('Najdorf', limit: 1).single;
+    testWidgets('Recent: a row of equal-height tiles above the queries', (
+      tester,
+    ) async {
+      final ruyLopez = searchOpeningSuggestions('Ruy Lopez', limit: 1).single;
       final picks = [
-        SearchRecentPick.player(_topPlayers[1]),
+        SearchRecentPick.player(
+          const SearchPlayer(
+            id: 'giri-fixture',
+            name: 'Giri, Anish',
+            title: 'GM',
+            fed: 'NED',
+            tournamentId: 'player_search',
+            tournamentName: 'Player Search',
+          ),
+        ),
         SearchRecentPick.event(_event),
-        SearchRecentPick.opening(najdorf.selection),
+        SearchRecentPick.opening(ruyLopez.selection),
         SearchRecentPick.smartEvent(kSuperGmSmartPreset),
         SearchRecentPick.collection(_collection),
         SearchRecentPick.news(_story),
@@ -440,7 +451,7 @@ void main() {
       final app = await _pump(
         tester,
         recentPicks: picks,
-        recentQueries: ['nakamura', 'najdorf'],
+        recentQueries: ['giri', 'ruy lopez'],
       );
       await tester.tap(field());
       await tester.pump();
@@ -476,31 +487,50 @@ void main() {
       }
       // Short names: a surname, a level.
       expect(
-        find.descendant(of: tile(picks[0]), matching: find.text('Nakamura')),
+        find.descendant(of: tile(picks[0]), matching: find.text('Giri')),
         findsOneWidget,
       );
       expect(
         find.descendant(of: tile(picks[3]), matching: find.text('Super GM')),
         findsOneWidget,
       );
-      // Pictures one height, names on one line.
-      final tops = {
-        for (final pick in picks.take(4))
-          tester
-              .getTopLeft(
-                find
-                    .descendant(of: tile(pick), matching: find.byType(Text))
-                    .last,
-              )
-              .dy
-              .toStringAsFixed(1),
-      };
-      expect(tops, hasLength(1));
+      Finder caption(SearchRecentPick pick) => find.descendant(
+        of: tile(pick),
+        matching: find.text(SearchRecentTile.shortName(pick)),
+      );
+
+      void expectAlignedTiles() {
+        final first = tester.getRect(tile(picks.first));
+        final captionTop = tester.getTopLeft(caption(picks.first)).dy;
+        for (final pick in picks) {
+          final bounds = tester.getRect(tile(pick));
+          final label = tester.getRect(caption(pick));
+          expect(bounds.top, closeTo(first.top, 0.01), reason: pick.name);
+          expect(bounds.height, closeTo(first.height, 0.01), reason: pick.name);
+          expect(label.top, closeTo(captionTop, 0.01), reason: pick.name);
+          expect(label.bottom, lessThanOrEqualTo(bounds.bottom + 0.01));
+        }
+        expect(
+          tester.getSize(caption(picks[2])).height,
+          closeTo(2 * tester.getSize(caption(picks[0])).height, 1),
+        );
+      }
+
+      expectAlignedTiles();
+      final defaultHeight = tester.getSize(tile(picks.first)).height;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pump();
+      expectAlignedTiles();
+      expect(
+        tester.getSize(tile(picks.first)).height,
+        greaterThan(defaultHeight),
+      );
 
       // The queries, newest first, under the row.
-      final nakamura = tester.getTopLeft(find.text('nakamura')).dy;
-      expect(nakamura, lessThan(tester.getTopLeft(find.text('najdorf')).dy));
-      expect(nakamura, greaterThan(tester.getRect(tile(picks[0])).bottom));
+      final giri = tester.getTopLeft(find.text('giri')).dy;
+      expect(giri, lessThan(tester.getTopLeft(find.text('ruy lopez')).dy));
+      expect(giri, greaterThan(tester.getRect(tile(picks[0])).bottom));
       await app.dispose();
     });
 
@@ -516,9 +546,10 @@ void main() {
       );
       await tester.tap(field());
       await tester.pump();
-      await tester.tap(
+      final tile = tester.getRect(
         find.byKey(ValueKey('search-recent-pick-${event.identity}')),
       );
+      await tester.tapAt(tile.bottomLeft + const Offset(3, -2));
       await tester.pump();
       await tester.binding.delayed(Duration.zero);
       final navigation =
@@ -3056,6 +3087,15 @@ bool _fieldHasFocus(WidgetTester tester) => tester
 Future<void> _showMorePlayers(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('search-players-more')));
   await tester.pump();
+}
+
+/// Opens the Events page's search from its floating button: the field
+/// arrives with the morph.
+Future<void> _openEventsSearch(WidgetTester tester) async {
+  await tester.tap(find.byKey(e2eKey(E2eIds.eventsSearchButton)));
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
 }
 
 /// Types into the search field, then waits out every debounce on the path

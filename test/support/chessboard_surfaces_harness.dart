@@ -96,6 +96,7 @@ Future<SurfacesBoard> pumpSurfacesBoard(
     showEngineAnalysis: false,
     showEngineGauge: false,
   ),
+  GameSource gameSource = GameSource.supabase,
 }) async {
   tester.view.devicePixelRatio = dpr;
   tester.view.physicalSize = size * dpr;
@@ -119,7 +120,12 @@ Future<SurfacesBoard> pumpSurfacesBoard(
     for (var i = 0; i < 4; i++)
       _finishedGame(id: 'game-$i', board: i + 1, plies: i == 0 ? plies : 12),
   ];
-  final games = raws.map(GamesTourModel.fromGame).toList();
+  final games = [
+    for (final game in raws.map(GamesTourModel.fromGame))
+      gameSource == GameSource.supabase
+          ? game
+          : game.copyWith(source: gameSource),
+  ];
   final clock = StreamController<DateTime>.broadcast();
   final container = ProviderContainer(
     observers: observers,

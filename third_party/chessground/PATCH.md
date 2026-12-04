@@ -160,3 +160,11 @@ handlers ignore a consumed hold, and double-tap-to-like counts released taps
 rather than pointer-down events. Regression coverage is in
 `test/board_long_press_test.dart` and `test/board_watch_surfaces_test.dart` at the
 app root.
+
+## Story board taps
+
+`Chessboard.onSquarePointerDown` exposes the primary pointer, the touched
+square and the current selection before tap-to-move updates the position.
+Stories uses that snapshot to keep piece taps and legal moves on the board
+and route other taps to the story viewer. The app covers both board
+orientations in `test/collection_stories_test.dart`.

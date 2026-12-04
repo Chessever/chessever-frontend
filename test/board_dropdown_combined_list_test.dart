@@ -235,6 +235,19 @@ void main() {
     expect(tester.widget<PageView>(pages).controller!.page, 3);
     expect(find.byKey(boardGameDropdownContentTestKey), findsNothing);
 
+    // The same round name means a different board section across categories.
+    await tester.drag(pages, const Offset(240, 0));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.widget<PageView>(pages).controller!.page, 2);
+    expect(find.text('B · Round 1'), findsOneWidget);
+    await tester.drag(pages, const Offset(-240, 0));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('A · Round 1'), findsOneWidget);
+
     // Swipe on to the next game.
     await tester.drag(pages, const Offset(-220, 0));
     for (var i = 0; i < 12; i++) {

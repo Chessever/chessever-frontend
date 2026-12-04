@@ -82,6 +82,49 @@ class LearnGestureMark extends StatelessWidget {
   );
 }
 
+/// The bullet before a lesson's step: the tap mark made small, a touch
+/// point inside the set's open ring, so a step reads as one of the marks.
+class LearnStepBullet extends StatelessWidget {
+  const LearnStepBullet({super.key, this.size = 12, this.color});
+
+  final double size;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: Size.square(size),
+    painter: _BulletPainter(
+      color ?? context.colors.textPrimary.withValues(alpha: 0.72),
+    ),
+  );
+}
+
+class _BulletPainter extends CustomPainter {
+  _BulletPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final c = Offset(s / 2, s / 2);
+    canvas.drawCircle(c, s * 0.16, Paint()..color = color);
+    _openRing(
+      canvas,
+      c,
+      s * 0.4,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1.2, s * 0.11)
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BulletPainter old) => old.color != color;
+}
+
 class _MarkPainter extends CustomPainter {
   _MarkPainter(this.gesture, this.color);
 

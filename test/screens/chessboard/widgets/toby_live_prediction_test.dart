@@ -409,6 +409,64 @@ void main() {
       );
     });
 
+    testWidgets('network rows hold the outcome bar in place until it lands', (
+      tester,
+    ) async {
+      ResponsiveHelper.initFromSize(const Size(390, 844));
+      final finalTokens = tokens();
+      // The network stage: the same moves with no per-move outcome yet.
+      final networkTokens = [
+        for (final token in finalTokens)
+          TobyPredictionToken(
+            rank: token.rank,
+            uci: token.uci,
+            chance: token.chance,
+            san: token.san,
+            move: token.move,
+            hue: token.hue,
+            sideToMove: token.sideToMove,
+          ),
+      ];
+      Future<void> show(List<TobyPredictionToken> rows, bool pending) =>
+          tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Scaffold(
+                body: Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 358,
+                    child: TobyPredictsLine(
+                      tokens: rows,
+                      compactEngineStrip: true,
+                      outcomesPending: pending,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+      final bars = find.byType(TobyOutcomeBar);
+
+      await show(networkTokens, true);
+      await tester.pumpAndSettle();
+      expect(find.text('—'), findsNothing);
+      expect(bars, findsNWidgets(3));
+      final pendingRects = [
+        for (var i = 0; i < 3; i++) tester.getRect(bars.at(i)),
+      ];
+
+      await show(finalTokens, false);
+      await tester.pumpAndSettle();
+      expect(bars, findsNWidgets(3));
+      for (var i = 0; i < 3; i++) {
+        expect(tester.getRect(bars.at(i)), pendingRects[i]);
+      }
+      // The final reading has no outcome for c5: its bar says so.
+      expect(find.text('—'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('fits large text in a narrow phone panel', (tester) async {
       await pump(tester, width: 240, textScale: 2, onSettingsTap: () {});
       expect(find.text('24…Qxd4'), findsOneWidget);

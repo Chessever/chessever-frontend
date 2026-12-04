@@ -379,6 +379,16 @@ when exactly one exists. Otherwise record it as a credit.
   `stripe_payment_intent_id`, with `collection_id` null and status `refunded` or
   `disputed`. A later grant of that payment intent is then refused.
 
+- **Tester promotion codes (2026-12-02).** A Checkout Session for a reader in
+  `COLLECTION_SANDBOX_USER_IDS` sets `allow_promotion_codes`; nobody else's
+  does. A completed session with `amount_total` 0, `payment_status`
+  `paid` (what Stripe sends for a fully discounted session) or
+  `no_payment_required`, and a discount (`total_details.amount_discount` > 0),
+  for such a reader, is granted as a sandbox purchase (`is_sandbox`, expires
+  after 7 days), with no payment intent (`isStripeTestGrant`). Every other $0
+  session is still refused. Testers use a 100% promotion code restricted to
+  their Stripe customer.
+
 ### 3.4 `revenuecat-webhook`: the collection branch
 
 - **Entry point:** a branch placed before `syncSubscriptionEvent`. When the
@@ -527,7 +537,7 @@ when exactly one exists. Otherwise record it as a credit.
   amounts for manual payouts.
 - Play Voided Purchases job.
 - Stripe Tax.
-- Per-collection copy and save rules.
+- Per-collection copy and save rules (added after v1: §8 and §10).
 - The Feed worker (source not in reach). It gets `purchase_required` from gamebase
   and routes to the popup.
 
@@ -610,3 +620,96 @@ that edition, as in §2.2.
   - Map pending and already-purchased the same way the phone does.
 - **Scripts.** `create_asc_collection_iaps.py --app mas` (ASC app 6824524785,
   `mac_` ids) and `create_revenuecat_collection_products.py --app mas`.
+
+## 10. What a copy holds, per collection and per game (addendum, 2026-12-02)
+
+§8 decides **who** may copy or save a collection's games. Authors also want to
+decide **what** leaves the board, for the whole collection or game by game:
+some books keep their analysis in the app, some keep one game back, some let
+everything go. One value, the **copy level**, says it:
+
+| level | What Copy PGN, share, export, save to Library and like carry |
+|---|---|
+| `full` | The game as published: moves, comments, variations, NAGs. Today's behaviour. |
+| `moves` | The headers and the main line only. No comments (command comments such as `[%clk]` and `[%eval]` included), no variations, no NAGs, and no `ChessEverReport` or `ChessEverClassification` header (analysis written as a header). |
+| `none` | Nothing. Copy and save are off for this game for every reader. |
+
+- **Collection level.** `copyRules.analysis`, `"full"` or `"moves"`, default
+  `"full"`. Stored in `collection.metadata.copyRules.analysis` beside the §8
+  groups. `none` is not a collection level: turning the groups off says that.
+- **Game level.** `collection.metadata.gameCopy`, a map from
+  `collection_game.id` to `"full" | "moves" | "none"`. A game with no entry
+  follows the collection's `analysis`. A game entry may widen (`full` in a
+  `moves` book) or narrow; it never changes **who** (§8 groups stay per
+  collection). Entries for deleted games are ignored and dropped on the next
+  write.
+- **Effective level of a game** = `gameCopy[id] ?? copyRules.analysis ?? "full"`.
+  It is the same for every viewer.
+
+### 10.1 Wire (gamebase, additive)
+
+- **Every game card** gamebase returns (`/:slug/games`, the catalog-wide
+  `/games`, stories, for-opening, search, Feed reads) carries
+  `"copy": "full" | "moves" | "none"`, the effective level.
+- **`GET /:slug/games/:id/pgn`** answers with the header
+  `X-Collection-Copy: full | moves | none`, listed in the CORS
+  `Access-Control-Expose-Headers` so browser builds can read it.
+- **The detail's `copyRules`** gains `analysis` (defaults filled in).
+- An old server sends none of these. Clients then use `full`, and §8's
+  `canCopy` / `canSave` still gate, which is today's behaviour.
+
+### 10.2 Who sets it
+
+- **Authors set their own rules.** The owning publisher (primary project) may
+  now set `copyRules` (all of §8 and `analysis`) and `gameCopy` on their own
+  collections; a superadmin on any. This replaces §8's "Only superadmins may
+  set it": the product owner wants authors in control of their PGN. Every
+  change goes through the audit log. Library publication never writes either.
+- **A copy-only edit keeps the book published.** Any other publisher edit
+  sends a book back to draft; a body holding only `copyRules` and/or
+  `gameCopy` keeps its status and review place (gamebase 1.19.0).
+- **`PATCH /api/superadmin/collections/:id`** (the route publishers already
+  use for their own books) accepts:
+  - `copyRules`: the §8 whole object, plus optional `analysis`
+    (`"full" | "moves"`). Leaving `analysis` out keeps the stored value, so
+    the 0.48.0 console's six-boolean body still works.
+  - `gameCopy`: an object of at most 500 entries, `collection_game.id` to
+    `"full" | "moves" | "none"` or `null` (null removes the entry). It is
+    merged into the stored map. An id that is not a game of this collection
+    is a 400 `validation` error and nothing is written.
+- **Console reads.** Admin summaries and details return `copyRules` with
+  `analysis`. The admin games list returns, per game, `copy` (effective) and
+  `copyOverride` (`"full" | "moves" | "none"` or null).
+
+### 10.3 Console (chessever.com)
+
+- The "Copy and save" block gains a third row, **A copy includes**, with two
+  options: "Moves and analysis" and "Moves only".
+- The book's games list gains a per-game **Copy** control: "Book default
+  (…)", "Moves and analysis", "Moves only", "Not copyable". It writes
+  `gameCopy` for that one game. A bulk action applies one choice to the
+  selected games.
+- Publishers now edit both for their own books. Plain labels, the console's
+  own components.
+
+### 10.4 Phone, desktop and app.chessever.com
+
+- A board opened from a collection resolves the level **per game** (from the
+  card's `copy`, else the PGN route's header, else `full`):
+  - Copy is offered when `canCopy` and the level is not `none`.
+  - Save to Library and like are offered when `canSave` and the level is not
+    `none`.
+  - At `moves`, everything that leaves the board carries the moves-only PGN
+    (one shared helper per codebase, `movesOnlyPgn`): Copy PGN, share,
+    export, the saved or liked copy. The board itself still shows the full
+    analysis.
+- Swiping to another game of the collection re-reads its level; one game's
+  answer never applies to another.
+- Phone and desktop read the level from the cards (`include=pgn`) and never
+  call the PGN route, so they do not read `X-Collection-Copy`. A browser
+  client that does must have the gamebase proxy forward that header.
+- A list mixing games of many collections (the phone's published games list)
+  has no reader's `canCopy` / `canSave`, so copy and save stay off there.
+- These are client affordances, like §8. The board needs the full PGN to show
+  the analysis, so a determined reader with network tools can still read it.
+  Say so to authors who ask.

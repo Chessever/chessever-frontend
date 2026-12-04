@@ -12,7 +12,6 @@ import 'package:chessever2/screens/collections/collections_screen.dart'
 import 'package:chessever2/screens/collections/open_collection_game.dart'
     show resolvePlayableCollectionGames;
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
-import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart'
     show reportsGameTypeProvider;
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
@@ -26,6 +25,7 @@ import 'package:chessever2/screens/stories/story_seen_store.dart';
 import 'package:chessever2/screens/stories/story_short_player.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/deep_link_service.dart';
+import 'package:chessever2/services/editorial_link_service.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -38,7 +38,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
@@ -68,21 +67,19 @@ Future<void> openCollectionStories(
 }
 
 /// The page a story's collection opens on: the collection's own screen, as
-/// its card opens it; for Missed chances, Reports on its Missed Chance
-/// topic. Tests hand in a page of their own.
+/// its card opens it; for a daily report, Reports on its own topic. Tests hand in a page of their own.
 final storyCollectionPageProvider =
     Provider<Widget Function(Collection collection)>(
-      (ref) =>
-          (collection) => isMissedChances(collection)
-          ? ProviderScope(
-              overrides: [
-                reportsGameTypeProvider.overrideWith(
-                  (ref) => ReportGameType.missedChance,
-                ),
-              ],
-              child: const ReportsScreen(),
-            )
-          : CollectionScreen(collection: collection),
+      (ref) => (collection) {
+        final report = ReportStory.fromSlug(collection.slug);
+        if (report == null) return CollectionScreen(collection: collection);
+        return ProviderScope(
+          overrides: [
+            reportsGameTypeProvider.overrideWith((ref) => report.topic),
+          ],
+          child: const ReportsScreen(),
+        );
+      },
     );
 
 /// Opens a story's game on the board at a move ([moveIndex], the board's
@@ -103,9 +100,7 @@ final storyGameOpenerProvider = Provider<StoryGameOpener>(
   (ref) => openStoryGame,
 );
 
-/// Opens a story game's event over the stories (Missed chances' second
-/// action) through the app's own links; true once it is on its way. Tests
-/// hand in their own.
+/// Opens a daily report's event through the app's own links.
 typedef StoryEventOpener =
     Future<bool> Function({String? tourId, String? roundId});
 
@@ -132,14 +127,14 @@ final storyPremiumChooserProvider = Provider<StoryPremiumChooser>(
 /// is what asks a reader without Premium for it, with the same chooser its
 /// games open with. A collection sold separately opens on its page, the
 /// storefront everyone may read (its cover, About and contents); its games
-/// ask for the purchase. Missed chances opens Reports, which anyone may
+/// ask for the purchase. The daily topics open Reports, which anyone may
 /// browse.
 Future<bool> ensureStoryCollectionAccess(
   BuildContext context,
   WidgetRef ref,
   Collection collection,
 ) async {
-  if (isMissedChances(collection)) return true;
+  if (ReportStory.fromSlug(collection.slug) != null) return true;
   switch (collectionGateFor(collection)) {
     case CollectionGate.open:
     case CollectionGate.purchase:
@@ -156,6 +151,8 @@ Future<bool> ensureStoryCollectionAccess(
 /// reader (Collection.canCopy, Collection.canSave), given only for a
 /// collection's games. Left null (a PGN or broadcast story), the board keeps
 /// the PGN in and has no save button, as before, and keeps its likes.
+/// `copyLevels` is each collection game's copy level by game id (contract
+/// section 10); null keeps every game at full.
 /// Tests hand in their own.
 typedef StoryBoardOpener =
     Future<void> Function(
@@ -166,6 +163,7 @@ typedef StoryBoardOpener =
       required Map<String, int> moves,
       bool? allowCopy,
       bool? allowSave,
+      Map<String, CollectionCopyLevel>? copyLevels,
     });
 
 final storyBoardOpenerProvider = Provider<StoryBoardOpener>(
@@ -180,6 +178,7 @@ Future<void> _openStoryBoard(
   required Map<String, int> moves,
   bool? allowCopy,
   bool? allowSave,
+  Map<String, CollectionCopyLevel>? copyLevels,
 }) async {
   ref.read(chessboardViewFromProviderNew.notifier).state = ChessboardView.tour;
   await Navigator.of(context).push(
@@ -193,6 +192,7 @@ Future<void> _openStoryBoard(
         allowGameExport: false,
         allowGameCopy: allowCopy,
         allowGameSave: allowSave,
+        gameCopyLevels: copyLevels,
         initialMoveIndexByGameId: moves,
       ),
     ),
@@ -226,7 +226,7 @@ Future<void> openStoryGame(
     );
     return;
   }
-  if (isMissedChances(collection)) {
+  if (ReportStory.fromSlug(collection.slug) != null) {
     // As Reports: the stories are for everyone, the game behind the gate.
     if (!await ensureGameReportAccess(context) || !context.mounted) return;
     final index = batch.orderedIndexOf(story.id);
@@ -250,6 +250,7 @@ Future<void> openStoryGame(
       context.mounted && ref.read(currentUserProvider)?.id == owner;
   try {
     Collection? resolved;
+    Map<String, CollectionCopyLevel>? copyLevels;
     final games = await resolvePlayableCollectionGames(
       repository: ref.read(collectionsRepositoryProvider),
       slug:
@@ -258,6 +259,7 @@ Future<void> openStoryGame(
           collection.slug,
       visibleIds: [for (final game in previews) game.gameId],
       onResolved: (detail) => resolved = detail,
+      onCopyLevels: (levels) => copyLevels = levels,
       requestAccess: (detail) =>
           ref.read(storyPremiumChooserProvider)(context, detail),
       stillCurrent: current,
@@ -293,6 +295,7 @@ Future<void> openStoryGame(
       // does not say.
       allowCopy: verdict?.canCopy ?? false,
       allowSave: verdict?.canSave ?? false,
+      copyLevels: copyLevels,
     );
   } catch (error) {
     if (!context.mounted || !current()) return;
@@ -552,6 +555,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   bool _paging = false;
   bool _userPaging = false;
   bool _away = false;
+  bool _routeCurrent = true;
   bool _background = false;
   bool _settled = true;
 
@@ -630,6 +634,16 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A shared-link resolver may push after the tap handler completes.
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current == _routeCurrent) return;
+    _routeCurrent = current;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _background = state != AppLifecycleState.resumed;
     _sync();
@@ -647,6 +661,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
       !_dragging &&
       !_paging &&
       !_away &&
+      _routeCurrent &&
       !_background &&
       _settled &&
       !_prompting &&
@@ -889,30 +904,15 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     _shortBuffering = false;
   }
 
-  /// The boards that ask for a move, each saying where the reader plays on
-  /// it just now, if they do ([StoryPuzzleHost.addBoard]). Only the face in
-  /// view ever does.
-  final _boards = <Rect? Function()>{};
+  int? _primaryPointer;
+  StoryBoardTouch? _boardTouch;
 
   @override
-  void addBoard(Rect? Function() area) => _boards.add(area);
-
-  @override
-  void removeBoard(Rect? Function() area) => _boards.remove(area);
-
-  /// The last finger came down on a board the reader is playing on, or in
-  /// the room around it: its tap or hold is the reader's, never the
-  /// story's. Whatever is under it, a piece, an empty square or the edge
-  /// beside one, it is a move being made, tried or aimed, and the story
-  /// stays where it is. Decided as the finger comes down, so it holds even
-  /// once the move it made has answered the question.
-  bool _downOnBoard = false;
-
-  bool _onPlayedBoard(Offset position) {
-    for (final area in _boards) {
-      if (area()?.contains(position) ?? false) return true;
-    }
-    return false;
+  void boardTouch(int pointer, StoryBoardTouch target) {
+    // The board receives the down event before the viewer's Listener.
+    if (_primaryPointer != null) return;
+    _primaryPointer = pointer;
+    _boardTouch = target;
   }
 
   @override
@@ -1129,9 +1129,14 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   /// Records how the surface's own space stands to the screen's under a
   /// new finger ([_touchScale]).
   void _onPointerDown(PointerDownEvent event) {
+    if (_primaryPointer == null) {
+      _primaryPointer = event.pointer;
+      _boardTouch = null;
+    } else if (_primaryPointer != event.pointer) {
+      return;
+    }
     _downOnWords = _wordsPointers.contains(event.pointer);
     if (_downOnWords) _sync();
-    _downOnBoard = _onPlayedBoard(event.position);
     final toLocal = event.transform;
     if (toLocal == null) {
       _touchScale = 1;
@@ -1144,17 +1149,22 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   }
 
   void _onPointerEnd(PointerEvent event) {
+    if (_primaryPointer == event.pointer) _primaryPointer = null;
     if (_wordsPointers.remove(event.pointer)) _sync();
   }
 
   void _onTapDown(TapDownDetails details) {
-    if (!_takesTouches || _downOnBoard || _downOnWords) return;
+    if (!_takesTouches ||
+        _boardTouch == StoryBoardTouch.pieceOrMove ||
+        _downOnWords) {
+      return;
+    }
     _pressing = true;
     _sync();
   }
 
-  /// The third of the story nearest where reading starts goes back; the
-  /// rest goes on.
+  /// The leading half goes back. A board uses its own halves in
+  /// landscape, where the board sits beside the story text.
   void _onTapUp(TapUpDetails details) {
     if (!_takesTouches) {
       _pressing = false;
@@ -1165,11 +1175,13 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
       unawaited(_close());
       return;
     }
-    if (_downOnBoard || _downOnWords) return;
-    final x = details.localPosition.dx;
-    final back = Directionality.of(context) == TextDirection.rtl
-        ? x > _size.width * 2 / 3
-        : x < _size.width / 3;
+    if (_boardTouch == StoryBoardTouch.pieceOrMove) return;
+    final left = switch (_boardTouch) {
+      StoryBoardTouch.left => true,
+      StoryBoardTouch.right => false,
+      _ => details.localPosition.dx < _size.width / 2,
+    };
+    final back = Directionality.of(context) == TextDirection.ltr ? left : !left;
     back ? _previous() : _next();
     _sync();
   }
@@ -1195,7 +1207,12 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   /// A finger that rests on the story holds it, even one that came down
   /// while the surface was still growing: the story waits under it.
   void _onHoldStart(LongPressStartDetails details) {
-    if (_closing || _away || _downOnBoard || _downOnWords) return;
+    if (_closing ||
+        _away ||
+        _boardTouch == StoryBoardTouch.pieceOrMove ||
+        _downOnWords) {
+      return;
+    }
     _setHolding(true);
   }
 
@@ -1518,8 +1535,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     }
   }
 
-  /// The game's event, from a Missed chances story: the event page over the
-  /// stories, which wait until it is popped.
+  /// Opens the report game's event above the paused story.
   Future<void> _openEvent() async {
     final batch = _activeBatch;
     final index = _story[_activeSlug] ?? 0;
@@ -1592,9 +1608,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
           ),
         );
       } else if ((media.link ?? media.shortUrl) case final link?) {
-        if (!await launchUrl(link, mode: LaunchMode.externalApplication)) {
-          throw StateError('Link unavailable');
-        }
+        await ref.read(editorialLinkOpenerProvider)(context, link);
       }
     } catch (_) {
       if (mounted) {
@@ -1774,7 +1788,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
                   ),
                 ),
                 onOpenCollection: () => unawaited(_openCollection()),
-                onOpenEvent: isMissedChances(collection)
+                onOpenEvent: ReportStory.fromSlug(collection.slug) != null
                     ? () => unawaited(_openEvent())
                     : null,
                 onRetry: () => _retry(collection.slug),

@@ -1,5 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../providers/local_game_videos_provider.dart';
 import '../../tour_detail/games_tour/models/games_tour_model.dart';
 import 'video_stream.dart';
 
@@ -32,14 +33,21 @@ DateTime? broadcastStackTime(GamesTourModel game) {
 ///
 /// Discovery only adds videos, so a failed lookup is silent: the board keeps
 /// the game's attached videos and says nothing, as round streams do.
+///
+/// [added] are the videos the reader added on this device: on the game at
+/// once, whatever the lookup is doing, and shown like every other video.
 List<EventVideoStream> gameAnalysisStreams(
   GamesTourModel game,
-  AsyncValue<List<Map<String, dynamic>>> discovery,
-) {
+  AsyncValue<List<Map<String, dynamic>>> discovery, {
+  List<LocalGameVideo>? added,
+}) {
   final remote = EventVideoStream.readList(
-    discovery.isLoading || discovery.hasError
-        ? const []
-        : discovery.valueOrNull ?? const [],
+    withLocalGameVideos(
+      discovery.isLoading || discovery.hasError
+          ? const []
+          : discovery.valueOrNull ?? const [],
+      added,
+    ),
   );
   final urls = remote.map((stream) => stream.source.url).toSet();
   return [

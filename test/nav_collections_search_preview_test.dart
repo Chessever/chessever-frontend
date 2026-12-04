@@ -7,6 +7,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -37,11 +38,10 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
+import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
-import 'package:chessever2/widgets/search/enhanced_rounded_search_bar.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show PageBackButton;
-import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/search/enhanced_group_broadcast_local_storage.dart';
 import 'package:chessever2/widgets/search/recent_searches_provider.dart';
 import 'package:dio/dio.dart';
@@ -450,8 +450,8 @@ void main() {
       await _shot(tester, 'today_search_fab', light);
     });
 
-    _scene('the dock\'s Events: its bar, no way back, Live first over the '
-        'dock, $theme', (tester) async {
+    _scene('the dock\'s Events: its bar, no way back, Search over the '
+        'dock and Live first above it, $theme', (tester) async {
       await _pump(
         tester,
         light: light,
@@ -463,14 +463,22 @@ void main() {
       expect(find.text('Tata Steel Masters'), findsWidgets);
       // A root: no back.
       expect(find.byKey(const ValueKey('events_back')), findsNothing);
-      // Live first where Home's main button stands over the dock: 16 above
-      // the full capsule's top, on the 16 gutter.
+      // No field at rest: the search is the button where Home's main
+      // button stands over the dock, 16 above the full capsule's top, on the
+      // 16 gutter; Live first, while offered, one step above it.
+      expect(find.byKey(e2eKey(E2eIds.eventsSearchField)), findsNothing);
       final dock = tester.getRect(find.byKey(const ValueKey('home-nav-dock')));
-      final fab = tester.getRect(
-        find.byKey(const ValueKey(kHomeLiveFirstButtonKey)),
+      final search = tester.getRect(
+        find.byKey(e2eKey(E2eIds.eventsSearchButton)),
       );
-      expect(fab.right, closeTo(393 - 16, 0.5));
-      expect(fab.bottom, closeTo(dock.top - 16, 0.5));
+      expect(search.right, closeTo(393 - 16, 0.5));
+      expect(search.bottom, closeTo(dock.top - 16, 0.5));
+      final liveFirst = find.byKey(const ValueKey(kHomeLiveFirstButtonKey));
+      if (liveFirst.evaluate().isNotEmpty) {
+        final fab = tester.getRect(liveFirst);
+        expect(fab.right, closeTo(393 - 16, 0.5));
+        expect(fab.bottom, closeTo(search.top - InkFabStack.step, 0.5));
+      }
       await _shot(tester, 'events_section', light);
     });
 
@@ -487,7 +495,7 @@ void main() {
       );
       final dock = tester.widget<HomeNavDock>(find.byType(HomeNavDock));
       final chrome = dock.chrome! as ScrollChromeController;
-      final field = find.byType(EnhancedRoundedSearchBar);
+      final field = find.byType(ForYouPageTabs);
       final shown = tester.getRect(field);
       expect(chrome.value, 1);
 
@@ -538,15 +546,13 @@ void main() {
           body: GroupEventScreen(root: true, pageBuilder: _eventsPage),
         ),
       );
-      final segments = tester.widget<SegmentedSwitcher>(
-        find.byType(SegmentedSwitcher),
-      );
-      expect(segments.options, ['Past', 'Current', 'Upcoming']);
-      for (var i = 0; i < segments.options.length; i++) {
-        expect(segments.longPressFor!(i), isNotNull);
+      final tabs = tester.widget<ForYouPageTabs>(find.byType(ForYouPageTabs));
+      expect(tabs.labels, ['Past', 'Current', 'Upcoming']);
+      expect(tabs.onHold, isNotNull);
+      for (var i = 0; i < tabs.labels.length; i++) {
         expect(
-          segments.longPressHint!(i),
-          'Make Events → ${segments.options[i]} the start screen',
+          tabs.holdHint!(i),
+          'Make Events → ${tabs.labels[i]} the start screen',
         );
       }
     });

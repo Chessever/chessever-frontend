@@ -694,7 +694,9 @@ class _CountrymenPlayersTabState extends ConsumerState<CountrymenPlayersTab>
           if (!mounted) return;
           await ref
               .read(favoritePlayersProviderNew.notifier)
-              .addFavorite(
+              .setFavorite(
+                isFavorited: true,
+                analyticsSource: 'country_rankings',
                 starFlow: playerStarNotificationFlow(context),
                 fideId: player.fideId?.toString(),
                 playerName: player.name,

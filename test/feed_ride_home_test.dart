@@ -32,8 +32,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The Feed tab's re-tap: from anywhere down the feed it rides back to the
 /// first post on a spring, silently, visiting nothing on the way. Feed has
-/// no title to tap and no speaker: a pushed Feed's bar holds only its back
-/// chevron. Turning a page makes no sound.
+/// no title to tap and no speaker. A pushed Feed keeps a Back control over
+/// the pager. Turning a page makes no sound.
 void main() {
   testWidgets('from far down, the re-tap rides back to the first post and '
       'visits nothing on the way', (tester) async {
@@ -154,24 +154,32 @@ void main() {
     await _tearDown(tester);
   });
 
-  testWidgets('a pushed Feed\'s bar holds only its back chevron: no title, '
-      'no speaker', (tester) async {
+  testWidgets('a pushed Feed fills the route with only a floating Back', (
+    tester,
+  ) async {
+    tester.view
+      ..padding = const FakeViewPadding(top: 177, bottom: 102)
+      ..viewPadding = const FakeViewPadding(top: 177, bottom: 102);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
     await _pump(tester, games: 1, pushed: true);
     expect(find.byKey(const ValueKey('feed_title')), findsNothing);
     expect(find.text('Feed'), findsNothing);
     expect(find.byKey(const ValueKey('feed_sound_toggle')), findsNothing);
     expect(find.bySemanticsLabel('Move sounds'), findsNothing);
     final back = tester.getRect(find.byKey(const ValueKey('feed_back')));
-    // Every pushed page's back: the one chevron at the one x, from the
-    // bar's own start edge, as tall as the bar's controls.
-    final bar = tester.getRect(find.byType(HomeTopBarFrame));
+    final root = tester.getRect(find.byType(FeedScreen));
+    expect(find.byType(HomeTopBarFrame), findsNothing);
+    expect(tester.getRect(_pages), root);
     expect(
-      back.center.dx - bar.left,
+      back.center.dx - root.left,
       closeTo(SearchHeaderMetrics.backGlyphCenter, 0.5),
     );
-    expect(back.height, closeTo(HomeTopBarMetrics.controlExtent, 0.5));
-    // The page starts under the bar.
-    expect(tester.getRect(_pages).top, closeTo(bar.bottom, 0.5));
+    expect(back.size, const Size.square(SearchHeaderMetrics.backTarget));
+    expect(back.top, greaterThanOrEqualTo(59));
+    final post = tester.getRect(_post('g0'));
+    expect(post.top, greaterThanOrEqualTo(back.bottom));
+    expect(post.bottom, root.bottom - 34);
     await _tearDown(tester);
   });
 }

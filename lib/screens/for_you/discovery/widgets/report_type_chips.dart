@@ -18,25 +18,28 @@ class ReportTypeChips extends StatelessWidget {
   final ValueChanged<ReportGameType?> onSelected;
   final void Function(BuildContext context, ReportGameType? type)? onLongPress;
 
-  /// All leads the row, then Missed Chance, then the remaining stories.
+  /// All leads the row, then Missed Chance and Brilliant, then the rest.
   static final List<ReportGameType?> order = [
     null,
     ReportGameType.missedChance,
+    ReportGameType.brilliant,
     for (final type in ReportGameType.values)
-      if (type != ReportGameType.missedChance) type,
+      if (type != ReportGameType.missedChance &&
+          type != ReportGameType.brilliant)
+        type,
   ];
 
   static IconData iconFor(ReportGameType? type) => switch (type) {
     null => Icons.assessment_rounded,
     // The heartbreak My Likes and the board play for an unlike.
     ReportGameType.missedChance => Icons.heart_broken_rounded,
+    ReportGameType.brilliant => Icons.diamond_rounded,
     ReportGameType.upsideDown => Icons.swap_vert_rounded,
     ReportGameType.comeback => Icons.u_turn_right_rounded,
     ReportGameType.oneBlunder => Icons.priority_high_rounded,
     ReportGameType.greatEscape => Icons.directions_run_rounded,
     ReportGameType.domination => Icons.castle_rounded,
     ReportGameType.squeeze => Icons.compress_rounded,
-    ReportGameType.deadlock => Icons.balance_rounded,
     ReportGameType.miniature => Icons.bolt_rounded,
     ReportGameType.marathon => Icons.route_rounded,
   };

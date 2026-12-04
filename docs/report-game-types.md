@@ -5,9 +5,10 @@ rollout is recorded below; the frontend UI ships with the next app release.
 
 ## Behavior
 
-Reports has one horizontal choice-chip row: Missed Chance, All, Upside Down,
-Comeback, One Blunder, Great Escape, Domination, Squeeze, Deadlock, Miniature,
-Marathon. Missed Chance leads the row, ahead of All. The marks use the existing
+Reports has one horizontal choice-chip row: All, Missed Chance, Brilliant,
+Upside Down, Comeback, One Blunder, Great Escape, Domination, Squeeze,
+Miniature, Marathon. (Deadlock left the row for Brilliant in 39.17.2; see
+below.) The marks use the existing
 rounded Material icon language and theme tokens; Missed Chance wears the
 heartbreak the app plays for an unlike. Under Missed Chance a card opens the
 board on the position before the miss, where the winning move was still
@@ -18,8 +19,8 @@ the first matching page and ignores responses from the previous type.
 
 Types can overlap. A game can match Upside Down and Comeback, and independently
 match Miniature or Marathon. A primary story is stored with precedence:
-Upside Down, Comeback, Great Escape, Missed Chance, One Blunder, Squeeze,
-Domination, Deadlock.
+Upside Down, Brilliant, Comeback, Great Escape, Missed Chance, One Blunder,
+Squeeze, Domination, Deadlock.
 The existing card layout stays intact; the chips filter every matching report
 in the database, not only the pages loaded on the phone.
 
@@ -212,6 +213,66 @@ Authorized by the user for Supabase `oelbsuggrzyqwzmvidju`, the live
   hash of the tags old apps can see, were identical before and after.
 - 1,642 games carry Missed Chance (42 from new reports), every one with an
   evidence ply, all served by `report_games_by_type('missed_chance')`.
+
+## Brilliant replaces Deadlock: 2026-12-02
+
+Brilliant is a move-level story: a finished game in which the report marks
+at least one mainline move Brilliant (`$240`). The classifier reads the
+report's own verdict and never re-derives it; a foreign `!!` (`$3`) earns
+nothing. It needs no evaluation coverage. Evidence runs from the first to
+the last Brilliant ply, and a Brilliant card opens the board on the first
+Brilliant move. Primary precedence puts it right after Upside Down; the app
+lists it third, after All and Missed Chance.
+
+Today shows up to three verified Brilliant moves from this same filter. When
+the featured game has fewer than three, more games supply the remaining moves.
+The Brilliant circle comes first, followed by Missed chances when available.
+Both use games finished before local midnight. Brilliant asks for the move
+from the position before it was played.
+Opening Reports from the story selects Brilliant, and opening the game uses
+the Reports access gate.
+
+Deadlock is retired from the app (39.17.2): no chip, no feed label. The
+server keeps writing the tag, so older builds keep their Deadlock chip, and
+an old `/app/reports/deadlock` link opens All.
+
+Calibration, read-only, 2026-12-02: 2,331 of 62,257 classified finished
+games (3.7%) carry a `$240` somewhere in their PGN, an upper bound since
+variations count there and not in the story.
+
+Rollout order, production only with explicit authorization, as for Missed
+Chance:
+
+1. Apply `supabase/migrations/20261201222701_report_game_brilliant.sql`
+   (writer allowlist), then
+   `supabase/manual/20261201222701_report_game_brilliant_index_concurrently.sql`
+   outside a transaction. A Worker emitting the tag first would have every
+   game with a Brilliant move rejected, losing all its labels. **Done in
+   production, 2026-12-02**: the writer accepts `brilliant` and still
+   `deadlock`, grants unchanged; the partial index took the Brilliant filter
+   from 1,066 ms to 0.05 ms a page, other types keep their plan.
+2. Deploy the analysis Worker at algorithm `44-brilliant-story`, which includes
+   the live reporting support from `43-live-reports`. **Done in production,
+   2026-12-02**: Worker version `aa1ed500-eb25-4ff3-b80a-b16b2fc4b0ef`.
+   Cloudflare reported all four container instances healthy after rollout.
+3. Run the guarded backfill with `--revisit --story=brilliant` (dry run, then
+   `--write --batch-write`). It adds Brilliant to matching finished reports.
+   It preserves their PGNs, existing tags and evidence, and any set primary.
+   **Done in production, 2026-12-02**: 62,841 reports checked and all 1,669
+   proposed updates written. Every Brilliant report had current PGN and result
+   metadata and Brilliant move evidence. The app's query returned two full
+   Brilliant pages, and the legacy Deadlock filter returned a full page.
+4. Release the app.
+
+On December 3, the production audit found 680 additional finished games whose
+current mainlines carried Brilliant moves. Their saved classifications still
+referred to older PGNs. The approved repair recalculated evidence from each
+current PGN and added only Brilliant after validating the existing labels and
+evidence. All 680 returned through the public Reports filter afterward. An
+independent replay verified 713 Brilliant moves across those games, identical
+PGNs and results, and all 458 previously assigned primary labels. The other
+222 gained Brilliant as their first primary label. The filter held 2,360
+games with matching PGN and result bindings at verification.
 
 ## Validation
 

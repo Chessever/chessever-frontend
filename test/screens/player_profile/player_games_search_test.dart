@@ -142,33 +142,17 @@ void main() {
   });
 
   group('Games tab and its search', () {
-    testWidgets('filters and layout sit on the Games list without searching, '
-        'and the search button wears no count of its own', (tester) async {
+    testWidgets('the profile list opens without a toolbar or filter button', (
+      tester,
+    ) async {
       final pages = _Pages();
       await _pumpProfile(tester, pages);
 
-      final toolbar = find.byType(PlayerGamesListToolbar);
-      expect(toolbar, findsOneWidget);
-      expect(
-        find.descendant(of: toolbar, matching: find.byType(BoardViewGlyph)),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: toolbar,
-          matching: find.byType(SearchModeFilterButton),
-        ),
-        findsOneWidget,
-      );
-      expect(_toolbarSays('3 games'), findsOneWidget);
+      expect(find.byType(PlayerGamesListToolbar), findsNothing);
+      expect(find.byType(BoardViewGlyph), findsNothing);
+      expect(find.byType(SearchModeFilterButton), findsNothing);
       expect(find.byKey(_fieldKey), findsNothing);
-      expect(
-        find.descendant(
-          of: find.byKey(_fabKey),
-          matching: find.byType(SearchCountBadge),
-        ),
-        findsNothing,
-      );
+      expect(find.byKey(_fabKey).hitTestable(), findsOneWidget);
     });
 
     testWidgets('opening and closing the search keeps the list: no '
@@ -176,7 +160,7 @@ void main() {
       final pages = _Pages();
       final harness = await _pumpProfile(tester, pages);
       final listState = tester.state(_gamesList);
-      final toolbarTop = tester.getTopLeft(find.byType(PlayerGamesListToolbar));
+      final listTop = tester.getTopLeft(_gamesList);
       final back = tester.getCenter(find.byTooltip('Back'));
 
       await tester.tap(find.byKey(_fabKey));
@@ -194,24 +178,10 @@ void main() {
         ),
         findsNothing,
       );
-      // Filters and the board view stand at the search header's end while
-      // it is open, as on every searched list; the list's toolbar keeps
-      // only its count, and the hidden button no count of its own.
-      expect(
-        find.byKey(const ValueKey('player_games_search_filters')).hitTestable(),
-        findsOneWidget,
-      );
-      expect(
-        find
-            .descendant(
-              of: find.byType(PlayerGamesListToolbar),
-              matching: find.byType(SearchModeFilterButton),
-            )
-            .hitTestable(),
-        findsNothing,
-      );
-      // X's row: the field from the gutter, the list's controls outside
-      // it with Filters last, then Cancel, its word ending on the gutter.
+      final filter = find.byKey(e2eKey(E2eIds.playerGamesFilterButton));
+      expect(filter.hitTestable(), findsOneWidget);
+      expect(find.byType(BoardViewGlyph).hitTestable(), findsOneWidget);
+      expect(find.byType(PlayerGamesListToolbar), findsNothing);
       final gutter = SearchHeaderMetrics.gutter;
       final field = tester.getRect(
         find.descendant(
@@ -219,10 +189,7 @@ void main() {
           matching: find.byType(SearchFieldFill),
         ),
       );
-      final filters = tester.getRect(
-        find.byKey(const ValueKey('player_games_search_filters')),
-      );
-      final cancel = tester.getRect(find.byKey(_closeKey));
+      final filters = tester.getRect(filter);
       final word = tester.getRect(
         find.descendant(
           of: find.byKey(_closeKey),
@@ -230,15 +197,13 @@ void main() {
         ),
       );
       expect(field.left, closeTo(gutter, 0.01));
-      expect(field.right, lessThanOrEqualTo(filters.left + 0.01));
-      expect(filters.right, closeTo(cancel.left, 0.01));
+      expect(field.contains(filters.topLeft), isTrue);
+      expect(filters.right, lessThan(field.right));
+      expect(filters.bottom, lessThanOrEqualTo(field.bottom));
       expect(word.right, closeTo(393 - gutter, 0.01));
       expect(word.center.dy, closeTo(field.center.dy, 0.01));
       expect(tester.state(_gamesList), same(listState));
-      expect(_toolbarSays('3 games'), findsOneWidget);
-      final searchToolbarTop = tester.getTopLeft(
-        find.byType(PlayerGamesListToolbar),
-      );
+      final searchListTop = tester.getTopLeft(_gamesList);
 
       pages.hold = true;
       await tester.enterText(find.byKey(_fieldKey), 'carl');
@@ -246,23 +211,19 @@ void main() {
       await tester.pump();
 
       // Asked, not answered yet: the whole list stays under a quiet line,
-      // and the toolbar does not move for the query.
+      // and its position stays steady during the query.
       expect(harness.read().searchQuery, 'carl');
       expect(harness.read().isLoading, isTrue);
       expect(find.text('Loading games...'), findsNothing);
       expect(find.byKey(playerGamesSkeletonKey), findsNothing);
       expect(find.byKey(const ValueKey('live_gamebase_b1')), findsOneWidget);
       expect(tester.state(_gamesList), same(listState));
-      expect(
-        tester.getTopLeft(find.byType(PlayerGamesListToolbar)),
-        searchToolbarTop,
-      );
+      expect(tester.getTopLeft(_gamesList), searchListTop);
 
       pages.release();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('live_gamebase_a2')), findsOneWidget);
       expect(find.byKey(const ValueKey('live_gamebase_b1')), findsNothing);
-      expect(_toolbarSays('1 game'), findsOneWidget);
       final asked = pages.requests.length;
 
       await tester.tap(find.byKey(_closeKey));
@@ -274,12 +235,8 @@ void main() {
       expect(pages.requests, hasLength(asked));
       expect(find.text('Loading games...'), findsNothing);
       expect(find.byKey(const ValueKey('live_gamebase_b1')), findsOneWidget);
-      expect(_toolbarSays('3 games'), findsOneWidget);
       expect(tester.state(_gamesList), same(listState));
-      expect(
-        tester.getTopLeft(find.byType(PlayerGamesListToolbar)),
-        toolbarTop,
-      );
+      expect(tester.getTopLeft(_gamesList), listTop);
       // The page's chevron is back where it was, in reach.
       expect(tester.getCenter(find.byTooltip('Back').hitTestable()), back);
     });
@@ -331,7 +288,6 @@ void main() {
       expect(find.text('No matches for "zzz"'), findsOneWidget);
       expect(find.text('Clear search'), findsOneWidget);
       expect(find.text('This player has no recorded games yet.'), findsNothing);
-      expect(_toolbarSays('0 games'), findsOneWidget);
 
       pages.hold = true;
       await tester.enterText(find.byKey(_fieldKey), 'zzzz');
@@ -345,7 +301,6 @@ void main() {
       expect(find.byKey(playerGamesSkeletonKey), findsNothing);
       expect(find.text('Loading games...'), findsNothing);
       expect(find.text('Searching games...'), findsOneWidget);
-      expect(_toolbarSays('0 games'), findsOneWidget);
       expect(tester.state(_gamesList), same(listState));
 
       pages.release();
@@ -365,7 +320,6 @@ void main() {
         findsNothing,
       );
       expect(find.byKey(const ValueKey('live_gamebase_b1')), findsOneWidget);
-      expect(_toolbarSays('3 games'), findsOneWidget);
       expect(tester.state(_gamesList), same(listState));
     });
 
@@ -386,15 +340,6 @@ void main() {
       await tester.pump();
       expect(find.byKey(playerGamesSkeletonKey), findsNothing);
       expect(find.text('Searching games...'), findsOneWidget);
-      // The count the reader last saw stays beside the filters.
-      expect(
-        find.descendant(
-          of: find.byType(PlayerGamesListToolbar),
-          matching: find.textContaining('2 filters · 0 games'),
-        ),
-        findsOneWidget,
-      );
-
       pages.release();
       await tester.pumpAndSettle();
       expect(find.byType(PlayerGamesNoMatches), findsOneWidget);
@@ -446,12 +391,10 @@ void main() {
       expect(tester.getSize(end).height, lessThan(closed));
     });
 
-    testWidgets('the search floats in the floating stack, and the list\'s '
-        'toolbar heads the list instead of snapping back as a second header', (
+    testWidgets('the search floats and the Games list has no second header', (
       tester,
     ) async {
-      final pages = _Pages();
-      await _pumpProfile(tester, pages);
+      await _pumpProfile(tester, _Pages());
       expect(
         find.ancestor(
           of: find.byKey(_fabKey),
@@ -459,15 +402,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      final bar = tester.widget<SliverAppBar>(
-        find.ancestor(
-          of: find.byType(PlayerGamesListToolbar),
-          matching: find.byType(SliverAppBar),
-        ),
-      );
-      expect(bar.floating, isFalse);
-      expect(bar.snap, isFalse);
-      expect(bar.pinned, isFalse);
+      expect(find.byType(SliverAppBar), findsNothing);
     });
 
     testWidgets('a first page that leaves the list\'s end in view asks '
@@ -510,12 +445,6 @@ final Finder _gamesList = find
       matching: find.byType(Scrollable),
     )
     .first;
-
-/// [text] on the list's toolbar (the sections' stats count games too).
-Finder _toolbarSays(String text) => find.descendant(
-  of: find.byType(PlayerGamesListToolbar),
-  matching: find.text(text),
-);
 
 List<String> _ids(PlayerProfileGamesState state) =>
     state.allGames.map((game) => game.gameId).toList();

@@ -1,5 +1,9 @@
 import 'dart:convert';
 
+import 'package:chessever2/services/app_destination.dart';
+import 'package:chessever2/screens/feed/news/news_content.dart'
+    show publicContentRoute;
+
 const discoveryNudgeLabelMax = 8;
 const discoveryNudgeMessageMax = 140;
 const discoveryNudgeMessagesMax = 5;
@@ -29,19 +33,24 @@ DiscoveryNudgeMessage? _readMessage(Object? raw) {
       body.runes.length > discoveryNudgeMessageMax) {
     return null;
   }
-  final link = raw['action_url'];
-  final uri = link is String ? Uri.tryParse(link.trim()) : null;
   return DiscoveryNudgeMessage(
     body: body.trim(),
-    actionUrl:
-        uri != null &&
-            uri.scheme == 'https' &&
-            uri.host.contains('.') &&
-            uri.userInfo.isEmpty &&
-            uri.port == 443
-        ? uri
-        : null,
+    actionUrl: _nudgeAction(raw['action_url']),
   );
+}
+
+Uri? _nudgeAction(Object? value) {
+  if (value is! String) return null;
+  final uri = Uri.tryParse(value.trim());
+  if (uri == null) return null;
+  if (uri.scheme == 'https') {
+    return uri.host.contains('.') && uri.userInfo.isEmpty && uri.port == 443
+        ? uri
+        : null;
+  }
+  // Older campaign rows hold complete HTTPS links; a relative app route
+  // from an editor or the app's own scheme uses the same destinations.
+  return linkedAppDestination(value)?.uri ?? publicContentRoute(uri);
 }
 
 /// One remotely published "look here" dot.
@@ -187,6 +196,10 @@ DiscoveryDot? _readDot(
 /// and opens from Discovery's first tile, reached through Home's Discovery
 /// page.
 const _movedDiscoveryAnchors = {
+  'home.nav.search': ['home.nav.home', 'home.search'],
+  'prep.tab.my_games': ['prep.tab.games'],
+  'prep.tab.opponents': ['prep.tab.profiles'],
+  'prep.tab.favorites': ['prep.tab.players'],
   'home.nav.collections': [
     'home.nav.home',
     'home.tab.discovery',
@@ -197,10 +210,10 @@ const _movedDiscoveryAnchors = {
 /// Anchors no surface of this build carries, with nowhere to go.
 /// `drawer.desktop`: the side menu's Desktop row left with the side menu
 /// (38.18).
-const _retiredDiscoveryAnchors = {'drawer.desktop'};
+const _retiredDiscoveryAnchors = {'drawer.desktop', 'versus.tab.about'};
 
 /// The dock's Events slot. Events was a Profile row from 38.18 to 39.2.12,
-/// so the catalog still leads to it through Profile (`home.menu`).
+/// so published trails may lead to it through Profile (`home.menu`).
 const _eventsSlotAnchor = 'home.nav.events';
 const _profileSlotAnchor = 'home.menu';
 

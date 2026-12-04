@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:chessever2/screens/feed/news/news_links.dart';
-import 'package:chessever2/services/app_destination.dart';
+import 'package:chessever2/screens/feed/news/news_content.dart'
+    show newsInAppRoute;
 import 'package:chessever2/services/webview_link.dart';
 
 /// A push in OneSignal's format (docs/deep_links.md, O6).
@@ -143,17 +143,5 @@ bool _routableChesseverLink(Uri uri) {
     final target = webViewLinkTarget(uri);
     return target != null && isExternalWebViewTarget(target);
   }
-  if (parseAppDestination(uri.toString()) != null) return true;
-  if (NewsLink.parse(uri) != null) return true;
-  final path = uri.pathSegments.where((s) => s.isNotEmpty).toList();
-  return path.length >= 2 &&
-      const {
-        'games',
-        'broadcast',
-        'player',
-        'books',
-        'databases',
-        'folders',
-        'collections',
-      }.contains(path.first);
+  return newsInAppRoute(uri) != null;
 }

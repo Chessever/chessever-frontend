@@ -8,10 +8,12 @@ class YoutubeVideoFields extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.urlLabel = 'YouTube video URL (optional)',
   });
   final String value;
   final ValueChanged<String> onChanged;
   final bool enabled;
+  final String urlLabel;
   @override
   State<YoutubeVideoFields> createState() => _YoutubeVideoFieldsState();
 }
@@ -25,20 +27,29 @@ class _YoutubeVideoFieldsState extends State<YoutubeVideoFields> {
   bool _autoplay = false, _muted = false, _loop = false, _captions = false;
   bool _advanced = false;
   String? _error;
-  String _lastEmitted = '';
+  String _lastValue = '';
 
   @override
   void initState() {
     super.initState();
-    _read(widget.value);
+    _lastValue = widget.value;
+    _read(_lastValue);
   }
 
   @override
   void didUpdateWidget(covariant YoutubeVideoFields oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.value != oldWidget.value && widget.value != _lastEmitted) {
-      _read(widget.value);
-    }
+    final value = widget.value;
+    if (value == oldWidget.value || value == _lastValue) return;
+    // Updating a TextFormField controller notifies its enclosing Form. Apply
+    // external picks after the Form has finished building for this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.value != value || value == _lastValue) return;
+      setState(() {
+        _lastValue = value;
+        _read(value);
+      });
+    });
   }
 
   void _read(String value) {
@@ -82,13 +93,13 @@ class _YoutubeVideoFieldsState extends State<YoutubeVideoFields> {
       final value = _value();
       _error = null;
       if (!fromUrl) _url.text = value;
-      _lastEmitted = value;
+      _lastValue = value;
       widget.onChanged(value);
     } on FormatException catch (e) {
       _error = e.message;
       // Keep invalid URL drafts visible; the parent Form refuses submission.
       if (fromUrl) {
-        _lastEmitted = _url.text;
+        _lastValue = _url.text;
         widget.onChanged(_url.text);
       }
     }
@@ -135,7 +146,7 @@ class _YoutubeVideoFieldsState extends State<YoutubeVideoFields> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _field(_url, 'YouTube video URL (optional)', url: true),
+      _field(_url, widget.urlLabel, url: true),
       const SizedBox(height: 12),
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,

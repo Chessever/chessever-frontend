@@ -18,8 +18,13 @@ import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart
     show EvaluationBarWidget;
 import 'package:chessever2/screens/feed/providers/feed_eval_provider.dart'
     show FeedEval, feedCachedEvalProvider;
+import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
+import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
+import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/stories/story_models.dart';
 import 'package:chessever2/screens/stories/story_pages.dart';
+import 'package:chessever2/screens/stories/story_publications.dart';
+import 'package:chessever2/services/editorial_link_service.dart';
 import 'package:chessever2/screens/stories/story_row.dart';
 import 'package:chessever2/screens/stories/story_row_access.dart';
 import 'package:chessever2/screens/stories/story_row_prefs.dart';
@@ -31,7 +36,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessground/chessground.dart'
-    show Arrow, Chessboard, ChessboardController, PlayerSide;
+    show Arrow, Chessboard, ChessboardController, PlayerSide, StaticChessboard;
 import 'package:dartchess/dartchess.dart'
     show NormalMove, Position, Rule, Setup, Side, Square;
 import 'package:flutter/material.dart';
@@ -60,6 +65,12 @@ const _puzzlePgn = '''[Event "Test"]
 [Result "1-0"]
 
 1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7#!! 1-0''';
+
+// Ordinary punctuation and a Brilliant sideline must be ignored.
+const _brilliantPgn = r'''[Event "Report"]
+[Result "1-0"]
+
+1. e4!! (1. d4 $240) e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# $240 1-0''';
 
 /// The Opera game as a book annotates it: words, arrows, glyphs, and the
 /// mate at the end.
@@ -293,6 +304,36 @@ class _CollectionPage extends StatelessWidget {
   );
 }
 
+class _DailyReports implements DiscoveryRepository {
+  _DailyReports([this.pages]);
+  final List<AnalyzedGamesPage>? pages;
+  final requests = <(ReportGameType?, DateTime?)>[];
+  final cursors = <AnalyzedGamesCursor?>[];
+
+  @override
+  Future<AnalyzedGamesPage> fetchAnalyzedGamesPage({
+    int pageSize = 30,
+    AnalyzedGamesCursor? after,
+    DateTime? since,
+    DateTime? until,
+    ReportGameType? gameType,
+  }) async {
+    requests.add((gameType, until));
+    cursors.add(after);
+    if (pages case final pages?) return pages[requests.length - 1];
+    return AnalyzedGamesPage(
+      items: [
+        _game('unmarked').game.copyWith(pgn: _puzzlePgn),
+        _game('marked').game.copyWith(pgn: _brilliantPgn),
+      ],
+      storyPlies: const {'marked': 7, 'unmarked': 7},
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _StorySubscription extends StateNotifier<SubscriptionState>
     implements SubscriptionNotifier {
   _StorySubscription(bool subscribed)
@@ -466,33 +507,21 @@ Color _showInk(WidgetTester tester) => tester
 
 /// Plays [from] to [to] on a board turned for Black.
 Future<void> _playBlack(WidgetTester tester, String from, String to) async {
-  Offset at(String name) {
-    final rect = tester.getRect(
-      find.byKey(const ValueKey('story_puzzle_board')),
-    );
-    final square = Square.fromName(name);
-    final s = rect.width / 8;
-    return Offset(
-      rect.left + (7 - square.file + 0.5) * s,
-      rect.top + (square.rank + 0.5) * s,
-    );
-  }
-
-  await tester.tapAt(at(from));
+  await tester.tapAt(_square(tester, from, black: true));
   await tester.pump(const Duration(milliseconds: 80));
-  await tester.tapAt(at(to));
+  await tester.tapAt(_square(tester, to, black: true));
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 16));
 }
 
-/// The center of [square] on the puzzle board, White at the bottom.
-Offset _square(WidgetTester tester, String name) {
+/// The center of [square] on the puzzle board in its displayed orientation.
+Offset _square(WidgetTester tester, String name, {bool black = false}) {
   final rect = tester.getRect(find.byKey(const ValueKey('story_puzzle_board')));
   final square = Square.fromName(name);
   final s = rect.width / 8;
   return Offset(
-    rect.left + (square.file + 0.5) * s,
-    rect.top + (7 - square.rank + 0.5) * s,
+    rect.left + ((black ? 7 - square.file : square.file) + 0.5) * s,
+    rect.top + ((black ? square.rank : 7 - square.rank) + 0.5) * s,
   );
 }
 
@@ -792,6 +821,115 @@ void main() {
       expect(seen.watchedGames('a'), {'g9', next.games.single.id});
     });
 
+    test(
+      'Brilliant reads its own Reports topic and asks for the played move',
+      () async {
+        final reports = _DailyReports();
+        final container = ProviderContainer(
+          overrides: [
+            discoveryRepositoryProvider.overrideWithValue(reports),
+            storyAnalyzerProvider.overrideWithValue(
+              (jobs) async => analyzeStoryJobs(jobs),
+            ),
+            storyClockProvider.overrideWithValue(() => _now),
+            storySeenStorageProvider.overrideWithValue(_MemoryStorage()),
+          ],
+        );
+        addTearDown(container.dispose);
+        final batch = await container.read(
+          storyBatchProvider(kBrilliantSlug).future,
+        );
+        expect(reports.requests, [
+          (ReportGameType.brilliant, DateTime(2026, 11, 21)),
+        ]);
+        expect(batch.ordered.single.gameId, 'marked');
+        final move = batch.games.single.segments.single;
+        expect(move.ply, 7);
+        expect(move.moveClass, MoveClass.brilliant);
+        expect(move.puzzle!.answerSan, 'Qxf7#');
+        expect(move.puzzle!.answerFen, move.fenAfter);
+        expect(move.puzzle!.solver, Side.white);
+        expect(move.boardMoveIndex(before: false), 6);
+        expect(
+          batch.signature,
+          storySignature(ReportStory.brilliant.collection(_now)),
+        );
+
+        final noMainlineMark = _brilliantPgn.replaceFirst(
+          r'Qxf7# $240',
+          'Qxf7#!!',
+        );
+        expect(
+          pickBrilliantSegments(parseStoryPgn(noMainlineMark)!, hint: 1),
+          isEmpty,
+        );
+        final legacy = _brilliantPgn.replaceFirst(
+          r'Qxf7# $240',
+          'Qxf7# {[%chessever_annotation brilliant]}',
+        );
+        expect(
+          pickBrilliantSegments(parseStoryPgn(legacy)!, hint: 1).single.ply,
+          7,
+        );
+      },
+    );
+
+    test(
+      'Brilliant fills three slides with genuine moves across Reports pages',
+      () async {
+        const cursor = (lastMoveTime: '2026-11-20T12:00:00Z', gameId: 'g2');
+        final marked = _game('g1').game.copyWith(pgn: _brilliantPgn);
+        final reports = _DailyReports([
+          AnalyzedGamesPage(
+            items: [
+              marked,
+              _game('g2').game.copyWith(pgn: _puzzlePgn),
+            ],
+            nextCursor: cursor,
+          ),
+          AnalyzedGamesPage(
+            items: [
+              marked,
+              _game('g3').game.copyWith(pgn: _brilliantPgn),
+              _game('g4').game.copyWith(pgn: _brilliantPgn),
+              _game('g5').game.copyWith(pgn: _brilliantPgn),
+            ],
+          ),
+        ]);
+        final container = ProviderContainer(
+          overrides: [
+            discoveryRepositoryProvider.overrideWithValue(reports),
+            storyAnalyzerProvider.overrideWithValue(
+              (jobs) async => analyzeStoryJobs(jobs),
+            ),
+            storyClockProvider.overrideWithValue(() => _now),
+            storySeenStorageProvider.overrideWithValue(_MemoryStorage()),
+          ],
+        );
+        addTearDown(container.dispose);
+        final collection = ReportStory.brilliant.collection(_now);
+        final batch = await container.read(
+          storyBatchProvider(collection.slug).future,
+        );
+        expect(reports.cursors, [null, cursor]);
+        expect(batch.storyCount, 3);
+        expect(batch.storyIds.toSet(), hasLength(3));
+        final seen = container.read(storySeenProvider.notifier);
+        for (final (index, frame) in batch.frames.indexed) {
+          expect(seen.resumeIndex(collection, batch), index);
+          expect(frame.position.moveClass, MoveClass.brilliant);
+          expect(frame.position.puzzle!.answerSan, 'Qxf7#');
+          expect(
+            batch.ordered[batch.orderedIndexOf(frame.storyId)].gameId,
+            frame.game.id,
+          );
+          expect(frame.storyId, isNot('g2'));
+          seen.markSeen(collection, batch, frame.storyId);
+          expect(seen.isSeen(collection), index == 2);
+        }
+      },
+    );
+
     test('Missed Chances features one game with a win to find', () {
       final analysis = <String, StoryAnalysis>{};
       final games = <GamesTourModel>[];
@@ -805,14 +943,10 @@ void main() {
             : pickMissedChanceSegments(parseStoryPgn(_missedPgn)!);
         analysis[game.gameId] = StoryAnalysis(segments: segments, event: 'E');
       }
-      final stories = chooseMissedChanceStories(
-        games,
-        analysis,
-        day: '2026-11-21',
-      );
+      final stories = chooseReportStories(games, analysis, day: '2026-11-21');
       expect(stories.single.id, isNot('m0'));
       expect(stories.single.caption, 'E');
-      final next = chooseMissedChanceStories(
+      final next = chooseReportStories(
         games,
         analysis,
         day: '2026-11-21',
@@ -1129,6 +1263,54 @@ void main() {
         expect(_ringColor(tester, s), AppColors.dark.dividerStrong);
       }
     });
+
+    testWidgets(
+      'Brilliant leads Missed chances and each of its three slides opens its own game',
+      (tester) async {
+        final games = [for (var n = 1; n <= 3; n++) _game('brilliant-$n').game];
+        final brilliant = StoryBatch(
+          games: [
+            for (final game in games)
+              StoryGame(
+                game: game,
+                segments: pickBrilliantSegments(parseStoryPgn(_brilliantPgn)!),
+              ),
+          ],
+          ordered: games,
+          signature: storySignature(ReportStory.brilliant.collection(_now)),
+        );
+        final harness = await _pumpRow(
+          tester,
+          collections: [_collection('book')],
+          batches: {
+            'book': _batch('book', 1),
+            kBrilliantSlug: brilliant,
+            kMissedChancesSlug: _batch('missed', 1),
+          },
+        );
+        expect(
+          tester.getTopLeft(_circle(kBrilliantSlug)).dx,
+          lessThan(tester.getTopLeft(_circle(kMissedChancesSlug)).dx),
+        );
+        expect(
+          tester.getTopLeft(_circle(kMissedChancesSlug)).dx,
+          lessThan(tester.getTopLeft(_circle('book')).dx),
+        );
+        await _open(tester, kBrilliantSlug);
+        for (final game in games) {
+          expect(find.byKey(const ValueKey('story_prompt')), findsOneWidget);
+          expect(find.text('Go to event'), findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey('story_open_game')));
+          await tester.pump();
+          // Each unsolved question opens its own position before 4.Qxf7#.
+          expect(harness.opened.last, (kBrilliantSlug, game.gameId, 5));
+          if (game != games.last) {
+            await _tapAside(tester, 0.8);
+            await tester.pump(const Duration(milliseconds: 400));
+          }
+        }
+      },
+    );
 
     testWidgets('the Missed chances circle wears its own mark and opens its '
         'day; with no game that day it is not there', (tester) async {
@@ -1550,8 +1732,8 @@ void main() {
       },
     );
 
-    testWidgets('a tap on the right two thirds is the next position, on the '
-        'left third the previous one; each position its own bar, a wider '
+    testWidgets('tapping either half steps through the positions; '
+        'each position has its own bar, with a wider '
         'gap before each game', (tester) async {
       final games = [_game('a0'), _game('a1')];
       final batch = StoryBatch(
@@ -1577,9 +1759,13 @@ void main() {
       expect(find.byKey(const ValueKey('story_move')), findsOneWidget);
       expect(find.text('The queen eyes f7 and b7 at once.'), findsOneWidget);
       expect(find.text('Paris Opera 1858'), findsNothing);
-      await _tapAside(tester, 0.8);
+      final comment = tester.getRect(
+        find.byKey(const ValueKey('story_comment')),
+      );
+      await tester.tapAt(Offset(210, comment.center.dy));
+      await tester.pump();
       expect(find.byKey(const ValueKey('story_frame_a0#1')), findsOneWidget);
-      await _tapAside(tester, 0.15);
+      await _tapAside(tester, 0.45);
       expect(find.byKey(const ValueKey('story_frame_a0#0')), findsOneWidget);
     });
 
@@ -1599,6 +1785,13 @@ void main() {
         find.byKey(const ValueKey('story_board')),
       );
       expect(board.fen, segment.fenAfter);
+      final staticBoard = tester.widget<StaticChessboard>(
+        find.descendant(
+          of: find.byKey(const ValueKey('story_board')),
+          matching: find.byType(StaticChessboard),
+        ),
+      );
+      expect(staticBoard.settings.enableCoordinates, isTrue);
       expect(find.byKey(const ValueKey('story_result_white')), findsOneWidget);
       expect(_labelText(tester), 'Checkmate');
       await tester.pump(run * 0.9 - const Duration(milliseconds: 300));
@@ -1625,6 +1818,74 @@ void main() {
         segment.fenAfter,
       );
     });
+
+    testWidgets(
+      'a story link opens the editorial destination and waits under it',
+      (tester) async {
+        final feed = Uri.parse('https://chessever.com/app/feed');
+        final opened = <Uri>[];
+        await _pumpRow(
+          tester,
+          collections: [_collection('a')],
+          batches: {
+            'a': StoryBatch(
+              games: const [],
+              ordered: const [],
+              publishedFrames: [
+                StoryFrame.media(
+                  story: 0,
+                  publicationId: 'first',
+                  media: StoryEditorialMedia(
+                    kind: 'announcement',
+                    title: 'First story',
+                    link: feed,
+                  ),
+                ),
+                const StoryFrame.media(
+                  story: 1,
+                  publicationId: 'next',
+                  media: StoryEditorialMedia(
+                    kind: 'announcement',
+                    title: 'Next story',
+                  ),
+                ),
+              ],
+            ),
+          },
+          overrides: [
+            editorialLinkOpenerProvider.overrideWithValue((context, uri) async {
+              opened.add(uri);
+              unawaited(
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const Scaffold(body: Text('Destination')),
+                  ),
+                ),
+              );
+            }),
+          ],
+        );
+        await _open(tester, 'a');
+        final title = tester.getRect(find.text('First story'));
+        await tester.tapAt(Offset(250, title.center.dy));
+        await tester.pump();
+        expect(find.text('Next story'), findsOneWidget);
+        await tester.tapAt(Offset(140, title.center.dy));
+        await tester.pump();
+        expect(find.text('First story'), findsOneWidget);
+        await tester.tap(find.text('Open link'));
+        await _run(tester, const Duration(milliseconds: 500));
+        expect(opened, [feed]);
+        expect(find.text('Destination'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 10));
+        Navigator.of(tester.element(find.text('Destination'))).pop();
+        await _run(tester, const Duration(milliseconds: 500));
+        expect(find.text('First story'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pump();
+        expect(find.text('Next story'), findsOneWidget);
+      },
+    );
 
     testWidgets('holding pauses and hides the chrome; letting go resumes', (
       tester,
@@ -1864,6 +2125,11 @@ void main() {
     ) async {
       final harness = await pumpMissed(tester);
       expect(find.text('Black missed a win here'), findsOneWidget);
+      final puzzleBoard = tester.widget<Chessboard>(
+        find.byKey(const ValueKey('story_puzzle_board')),
+      );
+      expect(puzzleBoard.orientation, Side.black);
+      expect(puzzleBoard.settings.enableCoordinates, isTrue);
       expect(_bar(tester).evaluation, -3.3);
       await _playBlack(tester, 'g5', 'g2');
       await tester.pump(const Duration(milliseconds: 300));
@@ -1971,7 +2237,7 @@ void main() {
       expect(harness.sounds.played.single, ('Qxh7', MoveClass.mistake));
       // A finger back on the board takes the miss back at once, and never
       // moves the story on.
-      await tester.tapAt(_square(tester, 'a3'));
+      await tester.tapAt(_square(tester, 'f6'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 16));
       expect(_story('a0'), findsOneWidget);
@@ -2446,81 +2712,45 @@ void main() {
       );
       await _open(tester, 'a');
       expect(find.byKey(const ValueKey('story_frame_a0#0')), findsOneWidget);
-      final board = tester.getRect(find.byKey(const ValueKey('story_board')));
-      await tester.tapAt(
-        Offset(board.left + board.width * 0.75, board.center.dy),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 16));
-      expect(find.byKey(const ValueKey('story_frame_a0#1')), findsOneWidget);
-      expect(find.byKey(const ValueKey('story_board')), findsOneWidget);
-      await tester.tapAt(Offset(board.left + 20, board.center.dy));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 16));
-      expect(find.byKey(const ValueKey('story_frame_a0#0')), findsOneWidget);
+      for (final size in [const Size(393, 852), const Size(852, 393)]) {
+        tester.view.physicalSize = size * 3;
+        await tester.pump();
+        final board = tester.getRect(find.byKey(const ValueKey('story_board')));
+        await tester.tapAt(Offset(board.right - 20, board.center.dy));
+        await _run(tester, const Duration(milliseconds: 16));
+        expect(find.byKey(const ValueKey('story_frame_a0#1')), findsOneWidget);
+        await tester.tapAt(Offset(board.left + 20, board.center.dy));
+        await _run(tester, const Duration(milliseconds: 16));
+        expect(find.byKey(const ValueKey('story_frame_a0#0')), findsOneWidget);
+      }
     });
 
-    testWidgets('on a board asking for a move, no tap on the board moves the '
-        'story: an empty square on either side, an opponent\'s piece, the '
-        'edge beside an edge square; a tap clear of the board still does', (
-      tester,
-    ) async {
+    testWidgets('empty squares, the eval bar and the header gap navigate; '
+        'pieces and legal destinations stay on the board', (tester) async {
       await _pumpRow(
         tester,
         collections: [_collection('a')],
         batches: {'a': _batch('a', 3, pgn: _puzzlePgn)},
       );
       await _open(tester, 'a');
-      // The middle story: a tap that went back or on would show.
-      await _tapAside(tester, 0.8);
-      expect(_story('a1'), findsOneWidget);
-      expect(find.byKey(const ValueKey('story_prompt')), findsOneWidget);
-      final board = tester.getRect(
-        find.byKey(const ValueKey('story_puzzle_board')),
-      );
-      final bar = tester.getRect(find.byKey(const ValueKey('story_eval_bar')));
-      final touches = {
-        // Empty squares, where the story's taps go on and back, and on both
-        // edge files.
-        'f3': _square(tester, 'f3'),
-        'a3': _square(tester, 'a3'),
-        'h3': _square(tester, 'h3'),
-        'a6': _square(tester, 'a6'),
-        'h6': _square(tester, 'h6'),
-        // An opponent's piece.
-        'f6': _square(tester, 'f6'),
-        // Aimed at the a-file, landing on the eval bar beside it; at the
-        // h-file, landing in the page's gutter.
-        'left of a4': Offset(bar.center.dx, _square(tester, 'a4').dy),
-        'left of the bar': Offset(bar.left - 6, _square(tester, 'a4').dy),
-        'right of h4': Offset(board.right + 6, _square(tester, 'h4').dy),
-        // Aimed at the back ranks, landing on the gap beside them.
-        'over e8': Offset(board.center.dx, board.top - 6),
-        'under a1': Offset(board.left + 10, board.bottom + 6),
-      };
-      for (final MapEntry(key: name, value: at) in touches.entries) {
+      Future<void> tap(Offset at, String story) async {
         await tester.tapAt(at);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 16));
-        expect(_story('a1'), findsOneWidget, reason: name);
-        expect(
-          find.byKey(const ValueKey('story_prompt')),
-          findsOneWidget,
-          reason: name,
-        );
+        await _run(tester, const Duration(milliseconds: 16));
+        expect(_story(story), findsOneWidget);
       }
-      // Clear of the board a tap is the story's, as on any page.
-      await _tapAside(tester, 0.1);
-      expect(_story('a0'), findsOneWidget);
-      await _tapAside(tester, 0.8);
-      expect(_story('a1'), findsOneWidget);
-      // The queen picked up, then put down on d3, no square it reaches.
-      await tester.tapAt(_square(tester, 'h5'));
-      await tester.pump(const Duration(milliseconds: 80));
-      await tester.tapAt(_square(tester, 'd3'));
-      await tester.pump(const Duration(milliseconds: 80));
-      expect(_story('a1'), findsOneWidget);
-      expect(find.byKey(const ValueKey('story_prompt')), findsOneWidget);
+
+      await tap(_square(tester, 'h3'), 'a1');
+      await tap(_square(tester, 'a3'), 'a0');
+      await tap(_square(tester, 'f3'), 'a1');
+      await tap(_square(tester, 'f6'), 'a1'); // Opponent's knight.
+      final bar = tester.getRect(find.byKey(const ValueKey('story_eval_bar')));
+      await tap(bar.center, 'a0');
+      final close = tester.getRect(find.byKey(const ValueKey('story_close')));
+      await tap(Offset(close.left - 5, close.center.dy), 'a1');
+      // A selected queen cannot reach a3. That empty edge still goes back.
+      await tap(_square(tester, 'h5'), 'a1');
+      await tap(_square(tester, 'a3'), 'a0');
+      await tap(_square(tester, 'h3'), 'a1');
       // Picked up and played: the puzzle's move.
       await _play(tester, 'h5', 'f7');
       await tester.pump(const Duration(milliseconds: 300));
@@ -2541,10 +2771,8 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    testWidgets('a board turned for Black is the reader\'s too, edge to '
-        'edge: every square of the edge files and the files next to them', (
-      tester,
-    ) async {
+    testWidgets('a Black puzzle in landscape navigates by the visible edge '
+        'and accepts moves to an empty edge square', (tester) async {
       final games = [
         for (final id in ['m0', 'm1', 'm2']) _game(id).game,
       ];
@@ -2569,42 +2797,23 @@ void main() {
           ),
         },
       );
+      tester.view.physicalSize = const Size(852, 393) * 3;
+      await tester.pump();
       await _open(tester, kMissedChancesSlug);
-      await tester.pump(const Duration(milliseconds: 400));
-      // The middle story: a tap that went back or on would show.
-      await _tapAside(tester, 0.8);
-      await tester.pump(const Duration(milliseconds: 400));
+      final right = _square(tester, 'a4', black: true);
+      final left = _square(tester, 'h4', black: true);
+      expect(left.dx, lessThan(right.dx));
+      await tester.tapAt(right);
+      await _run(tester, const Duration(milliseconds: 16));
       expect(_story('m1'), findsOneWidget);
-      expect(find.text('Black missed a win here'), findsOneWidget);
-      final board = tester.getRect(
-        find.byKey(const ValueKey('story_puzzle_board')),
-      );
-      final cell = board.width / 8;
-      for (final column in [0, 1, 6, 7]) {
-        for (var row = 0; row < 8; row++) {
-          await tester.tapAt(
-            Offset(
-              board.left + (column + 0.5) * cell,
-              board.top + (row + 0.5) * cell,
-            ),
-          );
-          await tester.pump();
-          await tester.pump(const Duration(milliseconds: 16));
-          expect(
-            _story('m1'),
-            findsOneWidget,
-            reason: 'column $column, row $row',
-          );
-          // A move tried on the way stands its beat and goes back before
-          // the next touch: the question still stands.
-          await tester.pump(const Duration(milliseconds: 700));
-          expect(
-            find.byKey(const ValueKey('story_show_answer')),
-            findsOneWidget,
-            reason: 'column $column, row $row',
-          );
-        }
-      }
+      await tester.tapAt(left);
+      await _run(tester, const Duration(milliseconds: 16));
+      expect(_story('m0'), findsOneWidget);
+      // Black can play ...Qh4 here. Its empty destination on the left edge
+      // is part of the move once the queen has been picked up.
+      await _playBlack(tester, 'g5', 'h4');
+      expect(_headline(tester), 'Not this one · try again');
+      expect(_story('m0'), findsOneWidget);
       await tester.pump(const Duration(seconds: 2));
     });
   });
@@ -2634,7 +2843,7 @@ void main() {
           .value;
       expect(chrome(), 1);
       // The reader thinks with a finger on the board: nothing goes.
-      final rest = await tester.startGesture(_square(tester, 'f3'));
+      final rest = await tester.startGesture(_square(tester, 'f6'));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pump(const Duration(milliseconds: 400));
       expect(chrome(), 1);

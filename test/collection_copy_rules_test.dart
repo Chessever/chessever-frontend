@@ -18,15 +18,23 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// them (Save to Library, like). A board opened from the collection offers
 /// exactly that; a server that does not say keeps both off, as before.
 
-CollectionGameCard _card(String id) => CollectionGameCard(
-  id: id,
-  white: CollectionPlayerSide(name: 'Fischer $id', key: 'name:f$id'),
-  black: CollectionPlayerSide(name: 'Spassky $id', key: 'name:s$id'),
-  event: 'World Championship 1972',
-  playedOn: DateTime(1972, 7, 11),
-);
+CollectionGameCard _card(String id, [CollectionCopyLevel? copy]) =>
+    CollectionGameCard(
+      id: id,
+      copy: copy,
+      white: CollectionPlayerSide(name: 'Fischer $id', key: 'name:f$id'),
+      black: CollectionPlayerSide(name: 'Spassky $id', key: 'name:s$id'),
+      event: 'World Championship 1972',
+      playedOn: DateTime(1972, 7, 11),
+    );
 
-final _cards = [_card('g1'), _card('g2'), _card('g3')];
+/// Section 10: one game kept back, one moves only, one with no level of its
+/// own (it follows the collection's `analysis`).
+final _cards = [
+  _card('g1', CollectionCopyLevel.none),
+  _card('g2', CollectionCopyLevel.moves),
+  _card('g3'),
+];
 
 Map<String, dynamic> _detailJson({
   bool? locked,
@@ -56,14 +64,22 @@ Collection _detail({
   String? reason,
   Object? canCopy,
   Object? canSave,
+  Object? copyRules,
 }) => Collection.fromJson(
   _detailJson(
     locked: locked,
     reason: reason,
     canCopy: canCopy,
     canSave: canSave,
+    copyRules: copyRules,
   ),
 );
+
+const _movesBook = {
+  'copy': {'free': true, 'premium': true, 'buyers': true},
+  'save': {'free': true, 'premium': true, 'buyers': true},
+  'analysis': 'moves',
+};
 
 class _Server implements CollectionsRepository {
   _Server(this.detail);
@@ -177,6 +193,83 @@ void main() {
       );
     });
 
+    test('copyRules.analysis reads full or moves, anything else is full', () {
+      CollectionCopyLevel analysis(Object? raw) =>
+          CollectionCopyRules.fromJson({'analysis': raw})!.analysis;
+      expect(analysis('moves'), CollectionCopyLevel.moves);
+      expect(analysis(' Moves '), CollectionCopyLevel.moves);
+      expect(analysis('full'), CollectionCopyLevel.full);
+      // `none` is not a collection level: the section 8 groups say that.
+      expect(analysis('none'), CollectionCopyLevel.full);
+      expect(analysis('everything'), CollectionCopyLevel.full);
+      expect(analysis(null), CollectionCopyLevel.full);
+      expect(
+        CollectionCopyRules.fromJson({})!.analysis,
+        CollectionCopyLevel.full,
+      );
+      expect(
+        CollectionCopyRules.fromJson({'analysis': 'moves'}),
+        isNot(CollectionCopyRules.fromJson({'analysis': 'full'})),
+      );
+    });
+
+    test('a card reads its copy level; missing or unknown is null', () {
+      CollectionCopyLevel? copy(Object? raw) =>
+          CollectionGameCard.fromJson({'id': 'g', 'copy': raw}).copy;
+      expect(copy('full'), CollectionCopyLevel.full);
+      expect(copy('moves'), CollectionCopyLevel.moves);
+      expect(copy('none'), CollectionCopyLevel.none);
+      expect(copy('NONE'), CollectionCopyLevel.none);
+      expect(copy('partial'), isNull);
+      expect(copy(1), isNull);
+      expect(CollectionGameCard.fromJson({'id': 'g'}).copy, isNull);
+      // A browse copy keeps the level.
+      expect(
+        CollectionGameCard.fromJson({
+          'id': 'g',
+          'copy': 'none',
+        }).withoutPgn().copy,
+        CollectionCopyLevel.none,
+      );
+    });
+
+    test('a game\'s level: its card, else the collection\'s, else full', () {
+      final moves = _detail(copyRules: _movesBook);
+      final full = _detail(copyRules: {..._movesBook, 'analysis': 'full'});
+      final legacy = _detail();
+      expect(
+        collectionGameCopyLevel(_card('a', CollectionCopyLevel.full), moves),
+        CollectionCopyLevel.full,
+      );
+      expect(
+        collectionGameCopyLevel(_card('a', CollectionCopyLevel.none), full),
+        CollectionCopyLevel.none,
+      );
+      expect(
+        collectionGameCopyLevel(_card('a'), moves),
+        CollectionCopyLevel.moves,
+      );
+      expect(
+        collectionGameCopyLevel(_card('a'), full),
+        CollectionCopyLevel.full,
+      );
+      expect(
+        collectionGameCopyLevel(_card('a'), legacy),
+        CollectionCopyLevel.full,
+      );
+      expect(collectionGameCopyLevel(_card('a')), CollectionCopyLevel.full);
+      expect(collectionGameCopyLevels(_cards, moves), {
+        'g1': CollectionCopyLevel.none,
+        'g2': CollectionCopyLevel.moves,
+        'g3': CollectionCopyLevel.moves,
+      });
+      expect(collectionGameCopyLevels(_cards), {
+        'g1': CollectionCopyLevel.none,
+        'g2': CollectionCopyLevel.moves,
+        'g3': CollectionCopyLevel.full,
+      });
+    });
+
     test('withVerdict keeps the answers, and replaces them when given', () {
       final open = _detail(canCopy: true, canSave: true);
       final locked = open.withVerdict(
@@ -231,6 +324,66 @@ void main() {
       expect(board(export: false, save: false).allowGameLike, isFalse);
       expect(board(export: false, save: true).allowGameLike, isTrue);
       expect(board(save: false).allowGameLike, isFalse);
+    });
+
+    test('with no levels every game copies and saves as the flags say', () {
+      final b = board();
+      expect(b.gameCopyLevels, isNull);
+      expect(b.copyLevelFor('g1'), CollectionCopyLevel.full);
+      expect(b.allowCopyFor('g1'), isTrue);
+      expect(b.allowSaveFor('g1'), isTrue);
+      expect(b.allowLikeFor('g1'), isTrue);
+      expect(b.movesOnlyExportFor('g1'), isFalse);
+      final closed = board(export: false, save: false);
+      expect(closed.allowCopyFor('g1'), isFalse);
+      expect(closed.allowSaveFor('g1'), isFalse);
+      expect(closed.allowLikeFor('g1'), isFalse);
+    });
+
+    test('each game resolves its own level', () {
+      final b = ChessBoardScreenNew(
+        currentIndex: 0,
+        games: const [],
+        viewSource: ChessboardView.tour,
+        allowGameExport: false,
+        allowGameCopy: true,
+        allowGameSave: true,
+        gameCopyLevels: const {
+          'g1': CollectionCopyLevel.none,
+          'g2': CollectionCopyLevel.moves,
+          'g3': CollectionCopyLevel.full,
+        },
+      );
+      // none: nothing leaves the board, whatever the reader's rights.
+      expect(b.allowCopyFor('g1'), isFalse);
+      expect(b.allowSaveFor('g1'), isFalse);
+      expect(b.allowLikeFor('g1'), isFalse);
+      // moves: offered, and what leaves is the moves-only PGN.
+      expect(b.allowCopyFor('g2'), isTrue);
+      expect(b.allowSaveFor('g2'), isTrue);
+      expect(b.allowLikeFor('g2'), isTrue);
+      expect(b.movesOnlyExportFor('g2'), isTrue);
+      // full, and a game with no entry: as published.
+      for (final id in ['g3', 'unlisted']) {
+        expect(b.allowCopyFor(id), isTrue);
+        expect(b.allowSaveFor(id), isTrue);
+        expect(b.movesOnlyExportFor(id), isFalse);
+      }
+    });
+
+    test('a level never widens the reader\'s rights', () {
+      final b = ChessBoardScreenNew(
+        currentIndex: 0,
+        games: const [],
+        viewSource: ChessboardView.tour,
+        allowGameExport: false,
+        allowGameCopy: false,
+        allowGameSave: false,
+        gameCopyLevels: const {'g3': CollectionCopyLevel.full},
+      );
+      expect(b.allowCopyFor('g3'), isFalse);
+      expect(b.allowSaveFor('g3'), isFalse);
+      expect(b.allowLikeFor('g3'), isFalse);
     });
 
     test('each flag overrides the default on its own', () {
@@ -306,8 +459,37 @@ void main() {
         expect(board.allowGameCopy, copy);
         expect(board.allowGameSave, save);
         expect(board.games.map((g) => g.gameId), ['g1', 'g2', 'g3']);
+        // A legacy detail has no analysis: g3 is full.
+        expect(board.gameCopyLevels, {
+          'g1': CollectionCopyLevel.none,
+          'g2': CollectionCopyLevel.moves,
+          'g3': CollectionCopyLevel.full,
+        });
       });
     }
+
+    testWidgets('passes each game\'s copy level, the book\'s analysis for a '
+        'game with none of its own', (tester) async {
+      final (board, _) = await openBook(
+        tester,
+        _detail(
+          locked: false,
+          canCopy: true,
+          canSave: true,
+          copyRules: _movesBook,
+        ),
+      );
+      expect(board!.gameCopyLevels, {
+        'g1': CollectionCopyLevel.none,
+        'g2': CollectionCopyLevel.moves,
+        'g3': CollectionCopyLevel.moves,
+      });
+      expect(board.allowCopyFor('g1'), isFalse);
+      expect(board.allowSaveFor('g1'), isFalse);
+      expect(board.allowCopyFor('g2'), isTrue);
+      expect(board.movesOnlyExportFor('g2'), isTrue);
+      expect(board.movesOnlyExportFor('g3'), isTrue);
+    });
 
     testWidgets('a server that does not say keeps both off', (tester) async {
       final (board, server) = await openBook(tester, _detail(locked: false));
@@ -319,7 +501,10 @@ void main() {
   });
 
   group('a story opened from a collection', () {
-    Future<(List<(bool?, bool?)>, _Server)> openStory(
+    Future<
+      (List<(bool?, bool?)>, List<Map<String, CollectionCopyLevel>?>, _Server)
+    >
+    openStoryWithLevels(
       WidgetTester tester, {
       required Collection detail,
       Collection? afterPurchase,
@@ -327,6 +512,7 @@ void main() {
     }) async {
       final server = _Server(detail);
       final rights = <(bool?, bool?)>[];
+      final levels = <Map<String, CollectionCopyLevel>?>[];
       final previews = _previews;
       final batch = StoryBatch(games: const [], ordered: previews);
       final story = StoryGame(
@@ -358,8 +544,10 @@ void main() {
               required moves,
               allowCopy,
               allowSave,
+              copyLevels,
             }) async {
               rights.add((allowCopy, allowSave));
+              levels.add(copyLevels);
             }),
           ],
           child: MaterialApp(
@@ -381,8 +569,54 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
+      return (rights, levels, server);
+    }
+
+    Future<(List<(bool?, bool?)>, _Server)> openStory(
+      WidgetTester tester, {
+      required Collection detail,
+      Collection? afterPurchase,
+      StoryBoardSource? source,
+    }) async {
+      final (rights, _, server) = await openStoryWithLevels(
+        tester,
+        detail: detail,
+        afterPurchase: afterPurchase,
+        source: source,
+      );
       return (rights, server);
     }
+
+    testWidgets('a collection story passes each game\'s copy level', (
+      tester,
+    ) async {
+      final (rights, levels, _) = await openStoryWithLevels(
+        tester,
+        detail: _detail(
+          locked: false,
+          canCopy: true,
+          canSave: true,
+          copyRules: _movesBook,
+        ),
+      );
+      expect(rights, [(true, true)]);
+      expect(levels, [
+        {
+          'g1': CollectionCopyLevel.none,
+          'g2': CollectionCopyLevel.moves,
+          'g3': CollectionCopyLevel.moves,
+        },
+      ]);
+    });
+
+    testWidgets('a PGN story passes no levels', (tester) async {
+      final (_, levels, _) = await openStoryWithLevels(
+        tester,
+        detail: _detail(locked: false, canCopy: true, canSave: true),
+        source: StoryBoardSource.pgn,
+      );
+      expect(levels, [null]);
+    });
 
     testWidgets('an owner gets the detail\'s answers', (tester) async {
       final (rights, _) = await openStory(

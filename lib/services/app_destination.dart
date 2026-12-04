@@ -8,6 +8,16 @@ import 'package:dartchess/dartchess.dart';
 enum AppDestinationKind {
   home,
   events,
+  profile,
+  account,
+  botvinnik,
+  search,
+  versus,
+  board,
+  learn,
+  countrymen,
+  smartEvent,
+  collectionAuthor,
   collections,
   collection,
   inbox,
@@ -78,14 +88,86 @@ AppDestination? parseAppDestination(String raw) {
   }
 }
 
-AppDestination? _parseAppDestination(String raw) {
-  if (raw.isEmpty ||
-      raw.length > 4096 ||
-      _controlCharacters.hasMatch(raw) ||
-      _invalidPercent.hasMatch(raw) ||
-      _dotPathSegment.hasMatch(raw.split('?').first.split('#').first)) {
+/// A configured attachment may use the app catalog or an existing public
+/// hub/article URL. Keep catalog validation strict even for /app/news.
+AppDestination? linkedAppDestination(String raw) {
+  try {
+    return _linkedAppDestination(raw.trim());
+  } on FormatException {
+    return null;
+  } on ArgumentError {
     return null;
   }
+}
+
+AppDestination? _linkedAppDestination(String input) {
+  if (!_validRawAddress(input)) return null;
+  final destination = parseAppDestination(input);
+  if (destination != null) return destination;
+  final uri = Uri.tryParse(
+    input.startsWith('/') && !input.startsWith('//')
+        ? 'https://chessever.com$input'
+        : input,
+  );
+  if (uri == null ||
+      uri.path == '/app' ||
+      uri.path.startsWith('/app/') ||
+      (uri.scheme == 'com.chessever.app' && uri.host == 'app')) {
+    return null;
+  }
+  final hub = _publicHubDestination(uri);
+  if (hub != null) return hub;
+  final article = NewsLink.parse(uri);
+  return article == null ? null : parseAppDestination('/app${article.path}');
+}
+
+/// Only unambiguous public hub paths alias a destination. Entity URLs use
+/// the public site's own resolver, including its slugs and round URLs.
+AppDestination? _publicHubDestination(Uri uri) {
+  final custom = uri.scheme == 'com.chessever.app' && !uri.hasPort;
+  final web =
+      uri.scheme == 'https' &&
+      uri.port == 443 &&
+      const {'chessever.com', 'www.chessever.com'}.contains(uri.host);
+  if ((!web && !custom) || uri.userInfo.isNotEmpty || uri.hasFragment) {
+    return null;
+  }
+  final path = (custom ? '/${uri.host}${uri.path}' : uri.path).replaceFirst(
+    RegExp(r'/$'),
+    '',
+  );
+  final route = switch (path) {
+    '/discovery' => '/app/home/discovery',
+    '/analysis' => '/app/board',
+    '/feed' ||
+    '/events' ||
+    '/news' ||
+    '/likes' ||
+    '/miniatures' ||
+    '/reports' ||
+    '/my-prep' ||
+    '/library' ||
+    '/my-likes' ||
+    '/collections' ||
+    '/inbox' ||
+    '/rankings' ||
+    '/calendar' ||
+    '/board' => '/app$path',
+    _ => null,
+  };
+  if (route == null) return null;
+  return parseAppDestination(uri.hasQuery ? '$route?${uri.query}' : route);
+}
+
+bool _validRawAddress(String raw) =>
+    raw.isNotEmpty &&
+    raw.length <= 4096 &&
+    !_controlCharacters.hasMatch(raw) &&
+    !_invalidPercent.hasMatch(raw) &&
+    !_dotPathSegment.hasMatch(raw.split('?').first.split('#').first);
+
+AppDestination? _parseAppDestination(String raw) {
+  if (!_validRawAddress(raw)) return null;
   final parsed = Uri.tryParse(raw);
   if (parsed == null || parsed.hasFragment || parsed.userInfo.isNotEmpty) {
     return null;
@@ -154,6 +236,12 @@ AppDestination? _parseAppDestination(String raw) {
   if (path.length == 1 && query.isEmpty) {
     final kind = switch (root) {
       'home' => AppDestinationKind.home,
+      'profile' => AppDestinationKind.profile,
+      'botvinnik' => AppDestinationKind.botvinnik,
+      'search' => AppDestinationKind.search,
+      'learn' => AppDestinationKind.learn,
+      'board' => AppDestinationKind.board,
+      'versus' => AppDestinationKind.versus,
       'events' => AppDestinationKind.events,
       'collections' => AppDestinationKind.collections,
       'inbox' => AppDestinationKind.inbox,
@@ -172,6 +260,77 @@ AppDestination? _parseAppDestination(String raw) {
     if (kind != null) return target(kind);
   }
   switch (root) {
+    case 'profile':
+      if (path.length == 2 && path[1] == 'account' && query.isEmpty) {
+        return target(AppDestinationKind.account);
+      }
+    case 'rankings':
+      if (path.length == 1 && query.isEmpty) {
+        return target(AppDestinationKind.favorites, section: 'players');
+      }
+    case 'search':
+      if (path.length == 2 &&
+          query.isEmpty &&
+          const {'openings', 'smart-events'}.contains(path[1])) {
+        return target(AppDestinationKind.search, section: path[1]);
+      }
+    case 'events':
+      if (path.length == 2 &&
+          query.isEmpty &&
+          const {'past', 'current', 'upcoming'}.contains(path[1])) {
+        return target(AppDestinationKind.events, section: path[1]);
+      }
+    case 'versus':
+      if (path.length == 2 &&
+          query.isEmpty &&
+          const {'players', 'countries'}.contains(path[1])) {
+        return target(AppDestinationKind.versus, section: path[1]);
+      }
+    case 'countrymen':
+      if ((path.length == 1 ||
+              (path.length == 2 &&
+                  const {'events', 'games', 'rankings'}.contains(path[1]))) &&
+          only({'country'}) &&
+          (query['country'] == null ||
+              RegExp(r'^[A-Za-z]{2,3}$').hasMatch(query['country']!))) {
+        return target(
+          AppDestinationKind.countrymen,
+          section: path.elementAtOrNull(1),
+        );
+      }
+    case 'collection-authors':
+      if (path.length == 2 &&
+          RegExp(r'^(?:account|credit):[a-f0-9]{32}$').hasMatch(path[1]) &&
+          only({'tab'}) &&
+          (query['tab'] == null ||
+              const {'about', 'collections'}.contains(query['tab']))) {
+        return target(
+          AppDestinationKind.collectionAuthor,
+          id: path[1],
+          section: query['tab'],
+        );
+      }
+    case 'smart-events':
+      if (path.length == 2 &&
+          const {
+            'super-gm',
+            'gm',
+            'im',
+            'fm',
+            'cm',
+            'classical',
+            'rapid',
+            'blitz',
+          }.contains(path[1]) &&
+          only({'tab'}) &&
+          (query['tab'] == null ||
+              const {'about', 'games', 'events'}.contains(query['tab']))) {
+        return target(
+          AppDestinationKind.smartEvent,
+          id: path[1],
+          section: query['tab'],
+        );
+      }
     case 'my-space':
       if (query.isEmpty) {
         if (path.length == 1) {
@@ -189,6 +348,11 @@ AppDestination? _parseAppDestination(String raw) {
         }
       }
     case 'likes':
+      if (path.length == 2 &&
+          query.isEmpty &&
+          const {'about', 'games', 'players'}.contains(path[1])) {
+        return target(AppDestinationKind.likes, section: path[1]);
+      }
       if (path.length == 2 &&
           const {'today', 'week', 'month', 'year'}.contains(path[1]) &&
           only({'date', 'view'}) &&
@@ -208,10 +372,17 @@ AppDestination? _parseAppDestination(String raw) {
     case 'reports':
       if (path.length == 2 &&
           (path[1] == 'all' ||
+              kRetiredReportGameTypeKeys.contains(path[1]) ||
               ReportGameType.values.any((type) => type.key == path[1])) &&
           only({'date'}) &&
           _validDate(query['date'])) {
-        return target(AppDestinationKind.reports, section: path[1]);
+        // A retired type's link still opens Reports, on All.
+        return target(
+          AppDestinationKind.reports,
+          section: kRetiredReportGameTypeKeys.contains(path[1])
+              ? 'all'
+              : path[1],
+        );
       }
     case 'news':
       final link = NewsLink.parse(normalized);
@@ -233,12 +404,36 @@ AppDestination? _parseAppDestination(String raw) {
         return target(AppDestinationKind.inbox, id: path[1]);
       }
     case 'collections':
-      if (path.length == 2 && query.isEmpty) {
-        return target(AppDestinationKind.collection, id: path[1]);
+      if (path.length == 1 &&
+          only({'tab'}) &&
+          const {'about', 'collections', 'authors'}.contains(query['tab'])) {
+        return target(AppDestinationKind.collections, section: query['tab']);
+      }
+      if (path.length == 2 &&
+          only({'tab'}) &&
+          (query['tab'] == null ||
+              const {'about', 'games', 'players'}.contains(query['tab']))) {
+        return target(
+          AppDestinationKind.collection,
+          id: path[1],
+          section: query['tab'],
+        );
       }
     case 'my-prep':
-      if (path.length == 2 && only({'account'})) {
-        return target(AppDestinationKind.prepProfile, id: path[1]);
+      if (path.length == 1 &&
+          only({'tab'}) &&
+          const {'games', 'profiles', 'players'}.contains(query['tab'])) {
+        return target(AppDestinationKind.myPrep, section: query['tab']);
+      }
+      if (path.length == 2 &&
+          only({'account', 'tab'}) &&
+          (query['tab'] == null ||
+              const {'about', 'games', 'build-tree'}.contains(query['tab']))) {
+        return target(
+          AppDestinationKind.prepProfile,
+          id: path[1],
+          section: query['tab'],
+        );
       }
     case 'library':
       if (path.length == 2 && path[1] == 'database' && only({'event'})) {
@@ -358,7 +553,7 @@ AppDestination? _parseAppDestination(String raw) {
       if (path.length == 5 &&
           query.isEmpty &&
           ((path[3] == 'player' && _validFideId(path[4])) ||
-              path[3] == 'team')) {
+              (path[3] == 'team' || path[3] == 'round'))) {
         return target(AppDestinationKind.legacy, legacy: true);
       }
   }

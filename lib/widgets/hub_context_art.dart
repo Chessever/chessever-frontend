@@ -19,6 +19,7 @@ enum HubScene {
   myPrep,
   collections,
   events,
+  versus,
 }
 
 /// A [HubScene]'s picture as a hub tile's full artwork. Each scene has a

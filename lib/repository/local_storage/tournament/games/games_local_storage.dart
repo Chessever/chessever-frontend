@@ -198,6 +198,8 @@ class GamesLocalStorage {
     Future<void> Function()? afterPriorityRound,
     bool rethrowErrors = false,
   }) async {
+    // The board can close during the network read or the cache write.
+    final cacheLifetime = ref.keepAlive();
     try {
       ref.read(loggerProvider).logInfo('Fetching games for tourId: $tourId');
 
@@ -212,20 +214,25 @@ class GamesLocalStorage {
 
       _rememberRecentTourFetch(tourId, games);
 
-      // Compress + save entirely in a background isolate — zero main-thread work
-      compute(_encodeAndCompress, games).then((compressed) async {
-        try {
-          final db = ref.read(appDatabaseProvider);
-          await db.setCache(key: _getCacheKey(tourId), value: compressed);
-        } catch (e) {
-          ref
-              .read(loggerProvider)
-              .logError('Failed to save games to cache: $e', null);
-        }
-      });
+      // Return the games now and release storage after compression and SQLite.
+      unawaited(
+        compute(_encodeAndCompress, games)
+            .then(
+              (compressed) => ref
+                  .read(appDatabaseProvider)
+                  .setCache(key: _getCacheKey(tourId), value: compressed),
+            )
+            .catchError((Object error, StackTrace stack) {
+              ref
+                  .read(loggerProvider)
+                  .logError('Failed to cache games: $error', stack);
+            })
+            .whenComplete(cacheLifetime.close),
+      );
 
       return games;
     } catch (error, st) {
+      cacheLifetime.close();
       ref.read(loggerProvider).logError(error, st);
       if (rethrowErrors) rethrow;
       return <Games>[];

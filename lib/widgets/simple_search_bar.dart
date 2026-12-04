@@ -54,9 +54,6 @@ class SimpleSearchBar extends StatefulWidget {
   /// Each one is drawn in a 20pt glyph's box, so the field never changes
   /// height, and takes a 44pt tap in a home top bar. They give way to the
   /// text while the field has focus, the way the bar's avatar does.
-  ///
-  /// Filters are never one of them: as X sets its search row, Filters sit
-  /// outside the field, between it and Cancel.
   final List<Widget>? actions;
 
   /// The clear button inside the field, shown while it holds text.

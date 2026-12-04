@@ -618,7 +618,9 @@ Future<void> toggleSearchPlayerFavorite(
         memorialSourceIdentity: player.memorialSourceIdentity,
       );
     } else {
-      await favorites.addFavorite(
+      await favorites.setFavorite(
+        isFavorited: true,
+        analyticsSource: 'search',
         starFlow: playerStarNotificationFlow(context),
         fideId: player.fideId?.toString(),
         playerName: player.name,

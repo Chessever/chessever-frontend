@@ -5,6 +5,11 @@ which code sends it there, what an older build does with it, and which test
 pins it. Read it before changing a route, a push payload, a share URL, the
 Android intent filters, the web's apple-app-site-association, or the dock.
 
+For the December 2026 shell and editorial changes, see the
+[current attachment catalog and cross-platform routing matrix](mobile-app-routes.md)
+and the [current nudge placement inventory](discovery_nudges.md). Those cover
+Stories, News, Inbox, push and nudge actions, including the Feed dock tab.
+
 Audited 2026-11-22 against:
 
 - mobile: `stable` at 93ac88f8 (39.2.6+3935) plus the uncommitted deep-link

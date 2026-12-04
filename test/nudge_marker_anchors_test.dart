@@ -53,6 +53,9 @@ import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/home/widget/home_nav_dock.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
+import 'package:chessever2/screens/search/sections/search_section_pages.dart';
+import 'package:chessever2/screens/search/search_landing_section.dart';
+import 'package:chessever2/screens/search/search_carousel.dart';
 import 'package:chessever2/screens/library/providers/gamebase_database_games_provider.dart';
 import 'package:chessever2/screens/library/providers/library_auth_provider.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
@@ -164,6 +167,8 @@ const _moved = {'home.nav.collections': 'discovery.tile.collections'};
 /// The shell's placements: what the dock, Home's pages and Profile hold.
 bool _isShell(String id) =>
     id == 'home.menu' ||
+    id == 'home.search' ||
+    id.startsWith('search.section.') ||
     [
       'home.nav.',
       'home.tab.',
@@ -466,6 +471,37 @@ Future<Set<String>> _shellAnchors(WidgetTester tester) async {
   ids.addAll(_anchors(tester));
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(const Duration(seconds: 1));
+  // Search is opened by the same FAB on all three Home pages. Build each
+  // real section heading using the slug supplied by the Search landing.
+  await _pump(
+    tester,
+    section: BottomNavBarItem.forYou,
+    body: Builder(
+      builder: (context) => Column(
+        children: [
+          homeSearchFab(context, key: kForYouSearchButtonKey),
+          Expanded(
+            child: CustomScrollView(
+              scrollCacheExtent: const ScrollCacheExtent.pixels(3000),
+              slivers: [
+                for (final section in SearchSectionId.values)
+                  SearchLandingSection<int>(
+                    id: section.slug,
+                    title: section.title,
+                    items: const [],
+                    card: (_, _, _) => const SizedBox.shrink(),
+                    sizing: SearchCarouselSizing.fixed((_, _) => 48),
+                    onOpen: () {},
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  ids.addAll(_anchors(tester));
+  await tester.pumpWidget(const SizedBox.shrink());
   return ids;
 }
 
@@ -562,7 +598,7 @@ void main() {
     expect(ids['home.nav.feed']?.builds, 'NEW_SHELL');
     expect(ids['home.tab.my_space']?.group, 'Home');
     expect(ids['prep_profile.tab.build_tree']?.group, 'Inside a Prep profile');
-    expect(ids['collections.tab.authors']?.builds, 'OLD_SHELL');
+    expect(ids['collections.tab.authors']!.builds, isNull);
     expect(ids.length, catalog.length, reason: 'no id listed twice');
   });
 

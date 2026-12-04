@@ -10,6 +10,7 @@ import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/widgets/toby_live_prediction.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
@@ -173,9 +174,11 @@ void main() {
     bool both = false,
     int lineIndex = 2,
     EngineSource source = EngineSource.toby,
+    GameSource gameSource = GameSource.supabase,
     List<Override> extraOverrides = const [],
   }) => pumpSurfacesBoard(
     tester,
+    gameSource: gameSource,
     size: size,
     safeArea: const EdgeInsets.only(top: 30, bottom: 18),
     wrap: (app) => RepaintBoundary(key: _captureKey, child: app),
@@ -364,7 +367,7 @@ void main() {
       );
       final pvList = find.byKey(e2eKey(E2eIds.boardPvList));
       try {
-        expect(board.container.read(boardTobyLockedProvider(true)), isTrue);
+        expect(board.container.read(boardTobyLockedProvider), isTrue);
         expect(pvList, findsNothing);
         expect(panel, findsNothing);
 
@@ -384,13 +387,13 @@ void main() {
           await tester.pump(const Duration(milliseconds: 170));
         }
         expect(reward.attempts, 1);
-        expect(board.container.read(boardTobyLockedProvider(true)), isFalse);
+        expect(board.container.read(boardTobyLockedProvider), isFalse);
         expect(pvList, findsWidgets);
         expect(find.descendant(of: pvList.first, matching: panel), findsOneWidget);
 
         reward.expire();
         await tester.pump();
-        expect(board.container.read(boardTobyLockedProvider(true)), isTrue);
+        expect(board.container.read(boardTobyLockedProvider), isTrue);
         expect(pvList, findsNothing);
         expect(
           board.container.read(engineSettingsProviderNew).requireValue.engineSource,
@@ -799,6 +802,21 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('45%'), findsOneWidget);
+      final stockfishBadge = find.descendant(
+        of: stockfish,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Container && widget.child is Text,
+        ),
+      ).first;
+      final firstPrediction = tester.widget<TobyPredictsLine>(toby).tokens.first;
+      final tobyMove = find.descendant(
+        of: toby,
+        matching: find.text(firstPrediction.move),
+      );
+      expect(
+        tester.getTopLeft(tobyMove).dx,
+        closeTo(tester.getTopLeft(stockfishBadge).dx, 0.01),
+      );
       expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsOneWidget);
       expect(
         find.byKey(const ValueKey('toby-position-outcomes')),
@@ -821,6 +839,55 @@ void main() {
       await board.dispose();
     }
   });
+
+  // Both used to count only on broadcast rows. A game opened from a player
+  // profile (TWIC rows), Likes, the Library, search or a collection ran one
+  // engine: Toby alone when Toby was chosen before Both.
+  for (final source in const [
+    GameSource.twic,
+    GameSource.savedAnalysis,
+    GameSource.gamebase,
+  ]) {
+    testWidgets('Both runs Stockfish and Toby on a ${source.name} game', (
+      tester,
+    ) async {
+      final board = await pumpEngineBoard(
+        tester,
+        const Size(393, 1100),
+        both: true,
+        gameSource: source,
+      );
+      try {
+        final params = ChessBoardProviderParams(
+          game: board.games.first,
+          index: 0,
+        );
+        expect(board.games.first.source, source);
+        expect(
+          board.container
+              .read(chessBoardScreenProviderNew(params).notifier)
+              .usesTobyOnBoard,
+          isFalse,
+        );
+        expect(
+          find.byKey(const ValueKey('board-engine-stack')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('board-stacked-stockfish-lines')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('board-stacked-toby-lines')),
+          findsOneWidget,
+        );
+        expect(find.byKey(e2eKey(E2eIds.boardEvalBar)), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await board.dispose();
+      }
+    });
+  }
 
   testWidgets(
     'Engine power restores the enabled lines and rails independently',

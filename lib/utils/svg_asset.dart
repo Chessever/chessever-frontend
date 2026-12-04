@@ -70,6 +70,9 @@ class SvgAsset {
   static const laptop = 'assets/svgs/laptop.svg';
 
   static const refresh = 'assets/svgs/refresh.svg';
+
+  /// A camera with a plus in its body: add a video to the game (the board
+  /// bar, on the laptop icon's 24pt grid and 2px stroke).
   static const left_arrow = 'assets/svgs/left_arrow.svg';
 
   static const right_arrow = 'assets/svgs/right_arrows.svg';

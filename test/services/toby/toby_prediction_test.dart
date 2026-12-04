@@ -114,6 +114,63 @@ ProviderContainer _container(_FakeGamebase repo, {bool premium = true}) {
 }
 
 void main() {
+  test(
+    'live refresh debits only the next player from the post-move clocks',
+    () {
+      const at = 1000000;
+      final request = TobyRequest(
+        moves: const ['e2e4'],
+        timeControl: '40/5400+30:1800+30',
+        clocks: (whiteMs: 1840000, blackMs: 1520000),
+        liveClock: (at: at, whiteToMove: false),
+      );
+      final first = tobyClockCheckpoint(request, at + 599999);
+      expect(first.request, same(request));
+      expect(first.nextAt, at + 600000);
+      final refreshed = tobyClockCheckpoint(request, at + 600000);
+      expect(refreshed.request.clocks, (whiteMs: 1840000, blackMs: 920000));
+      expect(refreshed.nextAt, at + 1200000);
+      expect(
+        refreshed.request.toBody(session: 'test-session', have: TobyHave.none),
+        isNot(contains('liveClock')),
+      );
+    },
+  );
+
+  test(
+    'rapid refreshes every three minutes, while blitz and what-if do not',
+    () {
+      const at = 1000000;
+      final rapid = TobyRequest(
+        moves: const ['e2e4', 'e7e5'],
+        category: 'Rapid',
+        clocks: (whiteMs: 600000, blackMs: 450000),
+        liveClock: (at: at, whiteToMove: true),
+      );
+      expect(tobyClockCheckpoint(rapid, at).nextAt, at + 180000);
+      expect(tobyClockCheckpoint(rapid, at + 200000).request.clocks, (
+        whiteMs: 420000,
+        blackMs: 450000,
+      ));
+      expect(
+        tobyClockCheckpoint(
+          rapid.copyWith(cadenceOverride: TobyCadence.classical),
+          at,
+        ).nextAt,
+        isNull,
+      );
+      final blitz = TobyRequest(
+        moves: rapid.moves,
+        category: 'Blitz',
+        clocks: rapid.clocks,
+        liveClock: rapid.liveClock,
+      );
+      expect(tobyClockCheckpoint(blitz, at + 200000).request, same(blitz));
+      expect(tobyClockCheckpoint(blitz, at + 200000).nextAt, isNull);
+      expect(tobyClockCheckpoint(rapid, at + 600000).nextAt, isNull);
+    },
+  );
+
   setUp(tobyReadingCache.clear);
 
   group('the reading loop', () {

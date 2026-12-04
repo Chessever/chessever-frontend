@@ -635,7 +635,10 @@ void main() {
         route('https://chessever.com/api/og/player?fideId=1503014'),
         Uri.parse('https://chessever.com/player/1503014'),
       );
-      expect(route('/calendar'), isNull);
+      expect(
+        route('/calendar'),
+        Uri.parse('https://chessever.com/app/calendar'),
+      );
       expect(route('https://lichess.org/broadcast/x/y'), isNull);
     });
 

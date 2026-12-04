@@ -237,9 +237,6 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
   /// this board.
   bool _refused = false;
 
-  String? _requestFen;
-  TobyRequest? _request;
-
   /// Clears a tapped move's arrow on its own after [_arrowLife].
   Timer? _arrowTimer;
   static const Duration _arrowLife = Duration(seconds: 6);
@@ -251,18 +248,6 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
   void dispose() {
     _arrowTimer?.cancel();
     super.dispose();
-  }
-
-  TobyRequest? _requestFor(String fen) {
-    if (_requestFen == fen) return _request;
-    _requestFen = fen;
-    final state = ref.read(chessBoardScreenProviderNew(widget.params));
-    final board = state.valueOrNull;
-    final request = board == null
-        ? null
-        : buildTobyRequestFromBoardState(board, targetFen: fen);
-    _request = request != null && request.isSupported ? request : null;
-    return _request;
   }
 
   void _setVisible(bool visible) {
@@ -321,15 +306,30 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
       );
     }
 
-    final request = _requestFor(liveFen);
-    if (request == null) return _hidden();
-
-    final session = ref
-        .read(chessBoardScreenProviderNew(widget.params).notifier)
-        .tobySession;
-    final reading = ref.watch(
-      tobyReadingProvider(TobyQuery(request: request, session: session)),
+    final board = chessBoardScreenProviderNew(widget.params);
+    final request = ref.watch(
+      board.select((async) {
+        final state = async.valueOrNull;
+        return state == null
+            ? null
+            : buildTobyRequestFromBoardState(state, targetFen: liveFen);
+      }),
     );
+    if (request == null || !request.isSupported) return _hidden();
+
+    final notifier = ref.read(board.notifier);
+    final visible = ref.watch(
+      currentlyVisiblePageIndexProvider.select(
+        (index) => index == notifier.index,
+      ),
+    );
+    final reading = visible
+        ? ref.watch(
+            tobyReadingProvider(
+              TobyQuery(request: request, session: notifier.tobySession),
+            ),
+          )
+        : const TobyReadingState(TobyStatus.thinking);
 
     TobyReading? shown;
     var waiting = true;
@@ -368,6 +368,7 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
       tokens: tokens,
       waiting: waiting,
       muted: shown != null && !shown.isFinal,
+      outcomesPending: reading.status == TobyStatus.network,
       selectedUci: selectedUci,
       onMoveTap: (token) => _toggle(token, liveFen),
       onSettingsTap: widget.onSettingsTap,
@@ -408,7 +409,9 @@ class TobyPredictsLine extends StatelessWidget {
     this.onMoveLongPress,
     this.playOnMoveTap = false,
     this.compactEngineStrip = false,
+    this.moveLeftInset,
     this.engineRowCount,
+    this.outcomesPending = false,
     this.onSettingsTap,
   });
 
@@ -431,12 +434,22 @@ class TobyPredictsLine extends StatelessWidget {
   final ValueChanged<TobyPredictionToken>? onMoveLongPress;
   final bool playOnMoveTap;
   final bool compactEngineStrip;
+  final double? moveLeftInset;
   final int? engineRowCount;
+
+  /// The rows come from Toby's quick network stage and the final reading,
+  /// which carries each move's outcome, is still on its way. A move with no
+  /// outcome then holds an empty bar of the same size, so the bar fills in
+  /// place instead of replacing a dash.
+  final bool outcomesPending;
   final VoidCallback? onSettingsTap;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final fade = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
     final quiet = AppTypography.textSmMedium.copyWith(
       color: context.textInk(0.65),
       fontSize: 11.sp,
@@ -454,6 +467,7 @@ class TobyPredictsLine extends StatelessWidget {
         final moveWidth = math.min(compactEngineStrip ? 136.0 : 104.sp,
           constraints.maxWidth * (compactEngineStrip ? .43 : .33));
         final chanceWidth = math.min(68.sp, constraints.maxWidth * .25);
+        final leftInset = moveLeftInset ?? 6.0;
         const chanceInset = 0.0;
         final rowHeight = compactEngineStrip ? engineRowHeight(context) : _rowHeight(context);
 
@@ -490,7 +504,7 @@ class TobyPredictsLine extends StatelessWidget {
                       message: tobyChanceExplanation(wdl?.percentages),
                       label: 'About Toby. $kTobyAttribution',
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 6),
+                        padding: EdgeInsets.only(left: leftInset),
                         child: cellText('Toby', value.copyWith(fontSize: 14.sp)),
                       ),
                     ),
@@ -566,12 +580,15 @@ class TobyPredictsLine extends StatelessWidget {
                                           CrossAxisAlignment.stretch,
                                       children: [
                                         Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 6,
+                                          padding: EdgeInsets.only(
+                                            left: leftInset,
                                             right: 7,
                                           ),
                                           child: SizedBox(
-                                            width: math.max(0, moveWidth - 13),
+                                            width: math.max(
+                                              0,
+                                              moveWidth - leftInset - 7,
+                                            ),
                                             child: Align(
                                               alignment: Alignment.centerLeft,
                                               child: FittedBox(
@@ -615,25 +632,31 @@ class TobyPredictsLine extends StatelessWidget {
                                     child: cellText(token.chance, value, width: chanceWidth, leftInset: chanceInset),
                                   ),
                                 Expanded(
-                                  child: outcome == null
-                                      ? cellText('—', quiet)
-                                      : _TobyTapHint(
-                                          message: _candidateOutcomeMessage(
-                                            outcome,
-                                            token.sideToMove,
-                                          ),
-                                          label: 'Outcomes for ${token.move}',
-                                          child: Padding(
-                                            padding: const EdgeInsets.only(
-                                              right: 6,
-                                            ),
-                                            child: Center(
-                                              child: TobyOutcomeBar(
-                                                outcome: outcome,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: Center(
+                                      // Same slab before and after the final
+                                      // reading: the bar fades in, nothing moves.
+                                      child: AnimatedSwitcher(
+                                        duration: fade,
+                                        child: outcome == null
+                                            ? TobyOutcomeBar(
+                                                key: const ValueKey('toby-outcome-empty'),
+                                                outcome: null,
+                                                pending: outcomesPending,
+                                              )
+                                            : _TobyTapHint(
+                                                key: const ValueKey('toby-outcome'),
+                                                message: _candidateOutcomeMessage(
+                                                  outcome,
+                                                  token.sideToMove,
+                                                ),
+                                                label: 'Outcomes for ${token.move}',
+                                                child: TobyOutcomeBar(outcome: outcome),
                                               ),
-                                            ),
-                                          ),
-                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -642,7 +665,7 @@ class TobyPredictsLine extends StatelessWidget {
                       )
                     : i == 0
                     ? Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        padding: EdgeInsets.only(left: leftInset, right: 6),
                         child: Row(
                           children: [
                             Expanded(
@@ -695,11 +718,16 @@ class TobyOutcomeBar extends StatelessWidget {
     required this.outcome,
     this.axis = Axis.horizontal,
     this.whiteFirst = true,
+    this.pending = false,
   });
 
   final TobyWdl? outcome;
   final Axis axis;
   final bool whiteFirst;
+
+  /// With no [outcome]: an empty slab while one is expected, instead of the
+  /// dash that says there is none.
+  final bool pending;
 
   @override
   Widget build(BuildContext context) {
@@ -741,7 +769,9 @@ class TobyOutcomeBar extends StatelessWidget {
         color: context.colors.surfaceRecessed,
         borderRadius: radius,
       ),
-      child: split == null
+      child: split == null && pending
+          ? null
+          : split == null
           ? Center(
               child: Text(
                 '—',
@@ -831,6 +861,7 @@ class _TobySegmentValue extends StatelessWidget {
 
 class _TobyTapHint extends StatelessWidget {
   const _TobyTapHint({
+    super.key,
     required this.message,
     required this.label,
     required this.child,

@@ -1,5 +1,7 @@
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game_navigator.dart';
+import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
+import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -161,6 +163,93 @@ void main() {
 
       expect(appended, isFalse);
       expect(sans(navigator.state.game.mainline), ['e4', 'e5']);
+    });
+  });
+
+  // Live games alternate the ingester's raw PGN and, 1-3 s later, our
+  // analysis service's annotated copy of the same moves.
+  group('live report annotations', () {
+    const raw =
+        '1. e4 { [%clk 1:59:50] } e5 { [%clk 1:59:40] } '
+        '2. Nf3 { [%clk 1:59:30] }';
+    const annotated =
+        '1. e4 \$1 \$242 { [%eval 0.30] [%clk 1:59:50] } '
+        'e5 \$247 { [%eval 0.25] [%clk 1:59:40] } '
+        '2. Nf3 \$242 { [%eval 0.31] [%clk 1:59:30] }';
+
+    Map<int, GameMoveClassification> badges(ChessGameNavigator navigator) =>
+        chesseverClassificationsFromMainline(navigator.state.game);
+
+    test('an annotated write brings badges and evals to a raw board', () {
+      final navigator = boardOn(live(raw))..goToMovePointerUnchecked([1]);
+
+      navigator.updateWithLatestGame(live(annotated));
+
+      expect(badges(navigator), {
+        0: GameMoveClassification.bestMove,
+        1: GameMoveClassification.bookMove,
+        2: GameMoveClassification.bestMove,
+      });
+      final mainline = navigator.state.game.mainline;
+      expect(mainline[0].nags, [1, 242]);
+      expect(mainline[0].eval, '0.30');
+      expect(mainline[2].clockTime, live(raw).mainline[2].clockTime);
+      expect(navigator.state.movePointer, [1]);
+    });
+
+    test('the next raw write keeps old badges and adds the new move bare', () {
+      final navigator = boardOn(live(annotated));
+
+      navigator.updateWithLatestGame(
+        live('$raw Nc6 { [%clk 1:59:20] }'),
+        goToTail: true,
+      );
+
+      expect(sans(navigator.state.game.mainline), ['e4', 'e5', 'Nf3', 'Nc6']);
+      expect(badges(navigator), {
+        0: GameMoveClassification.bestMove,
+        1: GameMoveClassification.bookMove,
+        2: GameMoveClassification.bestMove,
+      });
+      final mainline = navigator.state.game.mainline;
+      expect(mainline[1].eval, '0.25');
+      expect(mainline[3].nags, isNull);
+      expect(mainline[3].eval, isNull);
+      expect(navigator.state.movePointer, [3]);
+    });
+
+    test('a newer annotated write replaces the old annotations', () {
+      final navigator = boardOn(live(annotated));
+
+      navigator.updateWithLatestGame(
+        live(
+          '1. e4 \$6 \$244 { [%eval -0.40] [%clk 1:59:50] } '
+          'e5 \$247 { [%eval 0.25] [%clk 1:59:40] } '
+          '2. Nf3 \$242 { [%eval 0.31] [%clk 1:59:30] }',
+        ),
+      );
+
+      expect(badges(navigator)[0], GameMoveClassification.inaccuracy);
+      expect(navigator.state.game.mainline[0].nags, [6, 244]);
+      expect(navigator.state.game.mainline[0].eval, '-0.40');
+    });
+
+    test("the reader's variations survive the annotated write", () {
+      final navigator = boardOn(live(raw))
+        ..goToMovePointerUnchecked([1])
+        ..makeOrGoToMove('b1c3');
+      final pointer = List.of(navigator.state.movePointer);
+
+      navigator.updateWithLatestGame(live(annotated));
+
+      final mainline = navigator.state.game.mainline;
+      expect(sans(mainline), ['e4', 'e5', 'Nf3']);
+      expect(mainline[1].variations?.map(sans), [
+        ['Nc3'],
+      ]);
+      expect(mainline[1].nags, [247]);
+      expect(navigator.state.movePointer, pointer);
+      expect(navigator.state.currentMove?.san, 'Nc3');
     });
   });
 }

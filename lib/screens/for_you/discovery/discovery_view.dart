@@ -10,6 +10,7 @@ import 'package:chessever2/screens/for_you/discovery/news_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
+import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/todays_miniatures_section.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart'
     show openEventsScreen;
@@ -22,7 +23,7 @@ import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Discovery is a set of destinations: three paired rows, then Events across
+/// Discovery is a set of destinations in four paired rows, Versus and Events
 /// the last. Each destination owns its loading, empty and retry states, and
 /// stays available if its preview fails.
 enum DiscoverySection { tiles, likes, news, reports, miniatures }
@@ -174,24 +175,28 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                         ),
                       ),
                     ),
-                    // Events closes the hub across the whole row: a seventh
-                    // destination has no partner, and a full row keeps the
-                    // grid's edges square. Its picture keeps the right
-                    // column's width, under Likes, Feed and Miniatures. It
+                    // Versus and Events close the hub. Events keeps the
+                    // right column, under Likes, Feed and Miniatures. It
                     // opens the dock's Events section, never a second copy
                     // pushed over Home (a pushed page only with no dock
-                    // under Discovery). No hold-to-share: /app/events has no page on the web
-                    // yet (test/app_share_url_contract_test.dart).
-                    Padding(
-                      padding: EdgeInsets.only(bottom: HubTileRow.spacing),
-                      child: HubTile(
+                    // under Discovery). Neither has hold-to-share: neither
+                    // has a page on the web yet
+                    // (test/app_share_url_contract_test.dart).
+                    HubTileRow(
+                      left: HubTile(
+                        key: const ValueKey('discovery_versus_tile'),
+                        dotId: 'discovery.tile.versus',
+                        title: 'Head to Head',
+                        caption: 'Players and countries',
+                        artwork: const HubSceneBackdrop(scene: HubScene.versus),
+                        onTap: () => VersusScreen.open(context),
+                      ),
+                      right: HubTile(
                         key: const ValueKey('discovery_events_tile'),
                         dotId: 'discovery.tile.events',
                         title: 'Events',
                         caption: 'Current, upcoming and past',
-                        artwork: const HubRowSceneBackdrop(
-                          scene: HubScene.events,
-                        ),
+                        artwork: const HubSceneBackdrop(scene: HubScene.events),
                         onTap: () => openEventsScreen(
                           context,
                           navigationType: 'discovery',

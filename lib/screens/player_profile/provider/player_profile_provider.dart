@@ -14,6 +14,7 @@ import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart'
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/player_profile_metadata.dart';
+import 'package:chessever2/screens/player_profile/utils/gamebase_player_game_preview.dart';
 import 'package:chessever2/screens/player_profile/utils/player_game_recency.dart';
 import 'package:chessever2/screens/player_profile/utils/twic_event_identity.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -772,7 +773,7 @@ Future<List<GamesTourModel>> _getTwicGamesViaDedicatedEndpoint(
         final opening = row['opening']?.toString();
         final variation = row['variation']?.toString();
         final event = (row['event']?.toString() ?? 'Gamebase').trim();
-        final canonicalEvent = _canonicalTwicEventFromGamebaseRow(row, event);
+        final canonicalEvent = canonicalTwicEventFromGamebaseRow(row, event);
 
         final whiteName = (row['white']?.toString() ?? 'White').trim();
         final blackName = (row['black']?.toString() ?? 'Black').trim();
@@ -857,32 +858,6 @@ Future<List<GamesTourModel>> _getTwicGamesViaDedicatedEndpoint(
   games.sort(comparePlayerProfileGamesNewestFirst);
 
   return games;
-}
-
-String? _trimmedTwicRowString(Map<String, dynamic> row, String key) {
-  final value = row[key]?.toString().trim();
-  return (value == null || value.isEmpty || value == '?') ? null : value;
-}
-
-String _canonicalTwicEventFromGamebaseRow(
-  Map<String, dynamic> row,
-  String rawEvent,
-) {
-  final explicit = _trimmedTwicRowString(row, 'canonicalEvent');
-  if (explicit != null && !isTwicRoundDisplayTitle(explicit)) {
-    return explicit;
-  }
-
-  return preferredTwicEventTitle(
-    pgnEvent: rawEvent,
-    tourSlug: _trimmedTwicRowString(row, 'tourSlug'),
-    tourId:
-        _trimmedTwicRowString(row, 'tour_id') ??
-        _trimmedTwicRowString(row, 'tournament_id') ??
-        _trimmedTwicRowString(row, 'canonicalKey'),
-    site: _trimmedTwicRowString(row, 'site'),
-    fallback: rawEvent.isNotEmpty ? rawEvent : 'Gamebase',
-  );
 }
 
 Future<List<GamesTourModel>> _getTwicGamesFromGamebase(
@@ -985,7 +960,7 @@ Future<List<GamesTourModel>> _getTwicGamesFromGamebase(
 
         final event = (row['event']?.toString() ?? 'Gamebase').trim();
         final site = row['site']?.toString();
-        final canonicalEvent = _canonicalTwicEventFromGamebaseRow(row, event);
+        final canonicalEvent = canonicalTwicEventFromGamebaseRow(row, event);
         final eco = row['eco']?.toString();
         final opening = row['opening']?.toString();
         final variation = row['variation']?.toString();
@@ -1646,17 +1621,16 @@ List<PlayerEventData> buildMemorialPlayerEventsFromRows(
   final byIdentity = <String, _MemorialEventAccumulator>{};
 
   for (final row in rows) {
-    final rawEvent = _trimmedTwicRowString(row, 'event');
-    final canonicalEvent = _trimmedTwicRowString(row, 'canonicalEvent');
+    final rawEvent = twicRowText(row, 'event');
+    final canonicalEvent = twicRowText(row, 'canonicalEvent');
     final title = canonicalEvent ?? rawEvent;
     if (title == null || title.isEmpty) continue;
 
     final date = _parsePlayerEventDateTime(row['date']);
-    final canonicalKey = _trimmedTwicRowString(row, 'canonicalKey');
-    final site = _trimmedTwicRowString(row, 'site');
+    final canonicalKey = twicRowText(row, 'canonicalKey');
+    final site = twicRowText(row, 'site');
     final broadcastSlug =
-        _trimmedTwicRowString(row, 'broadcastSlug') ??
-        broadcastSlugFromSite(site);
+        twicRowText(row, 'broadcastSlug') ?? broadcastSlugFromSite(site);
     final fallbackYear = date?.year.toString() ?? 'undated';
     final normalizedTitle = title
         .toLowerCase()
@@ -1729,7 +1703,7 @@ class _MemorialEventAccumulator {
 
   void add(Map<String, dynamic> row, {required DateTime? date}) {
     games += 1;
-    switch (_trimmedTwicRowString(row, 'outcome')?.toLowerCase()) {
+    switch (twicRowText(row, 'outcome')?.toLowerCase()) {
       case 'win':
         score += 1;
         scoredGames += 1;
@@ -1745,7 +1719,7 @@ class _MemorialEventAccumulator {
     startDate = _earlierDate(startDate, date);
     endDate = _laterDate(endDate, date);
 
-    final timeControl = _trimmedTwicRowString(row, 'timeControl');
+    final timeControl = twicRowText(row, 'timeControl');
     if (timeControl != null) {
       _timeControls.update(
         timeControl,
@@ -3688,7 +3662,12 @@ class PlayerProfileGamesNotifier
 
     final gamebasePlayersById = await _fetchGamebasePlayersByIds(rows, repo);
     var games = rows
-        .map((row) => _gamePreviewRowToModel(row, gamebasePlayersById))
+        .map(
+          (row) => gamebasePlayerGamePreview(
+            row,
+            gamebasePlayersById: gamebasePlayersById,
+          ),
+        )
         .toList(growable: false);
     final fideIds = collectFideIdsFromGames(games);
     if (fideIds.isNotEmpty) {
@@ -3844,7 +3823,12 @@ class PlayerProfileGamesNotifier
 
     final gamebasePlayersById = await _fetchGamebasePlayersByIds(rows, repo);
     var games = rows
-        .map((row) => _globalSearchRowToModel(row, gamebasePlayersById))
+        .map(
+          (row) => gamebasePlayerGamePreview(
+            row,
+            gamebasePlayersById: gamebasePlayersById,
+          ),
+        )
         .toList(growable: false);
     final fideIds = collectFideIdsFromGames(games);
     if (fideIds.isNotEmpty) {
@@ -3854,170 +3838,6 @@ class PlayerProfileGamesNotifier
       games = enrichGamesWithChessPlayers(games, playersByFideId);
     }
     return games;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Row → GamesTourModel converters
-  // ---------------------------------------------------------------------------
-
-  /// Convert a player-games endpoint row to GamesTourModel.
-  GamesTourModel _gamePreviewRowToModel(
-    Map<String, dynamic> row, [
-    Map<String, GamebasePlayer> gamebasePlayersById = const {},
-  ]) {
-    final id = (row['id']?.toString().trim());
-    final safeId = (id != null && id.isNotEmpty) ? id : 'unknown';
-    final result = row['result']?.toString() ?? '*';
-    final timeControl = row['timeControl']?.toString();
-    final date = _parseDate(row['date']);
-    final eco = row['eco']?.toString();
-    final opening = row['opening']?.toString();
-    final variation = row['variation']?.toString();
-    final event = (row['event']?.toString() ?? 'Gamebase').trim();
-
-    final whiteName =
-        (row['white']?.toString() ?? row['whiteName']?.toString() ?? 'White')
-            .trim();
-    final blackName =
-        (row['black']?.toString() ?? row['blackName']?.toString() ?? 'Black')
-            .trim();
-
-    final whitePlayerId = row['whitePlayerId']?.toString().trim();
-    final blackPlayerId = row['blackPlayerId']?.toString().trim();
-    final whitePlayer = (whitePlayerId != null && whitePlayerId.isNotEmpty)
-        ? gamebasePlayersById[whitePlayerId]
-        : null;
-    final blackPlayer = (blackPlayerId != null && blackPlayerId.isNotEmpty)
-        ? gamebasePlayersById[blackPlayerId]
-        : null;
-    final rowFen =
-        row['fen']?.toString() ??
-        row['finalFen']?.toString() ??
-        row['positionFen']?.toString();
-    final rowLastMove = row['lastMove']?.toString();
-    final rowSite = row['site']?.toString();
-    final whiteEloRaw = (row['whiteElo'] as num?)?.toInt() ?? 0;
-    final blackEloRaw = (row['blackElo'] as num?)?.toInt() ?? 0;
-
-    // TWIC broadcast games carry a per-pairing label in `event`
-    // ("Round 6: A - B") and the real parent event only in the `site` Lichess
-    // broadcast slug. Recover the canonical event name (same logic the other
-    // TWIC builders + library use) so cards show the event, not the round, and
-    // games group under one event instead of one-per-pairing.
-    final canonicalEvent = _canonicalTwicEventFromGamebaseRow(row, event);
-    final canonicalTourId =
-        (row['tour_id']?.toString() ??
-                row['tournament_id']?.toString() ??
-                canonicalEvent)
-            .trim();
-
-    final pgn = buildHeaderOnlyPgn(
-      whiteName: whiteName,
-      blackName: blackName,
-      result: result,
-      event: canonicalEvent,
-      site: rowSite,
-      date: date,
-      eco: eco,
-      opening: opening,
-      variation: variation,
-      fen: rowFen,
-    );
-
-    final whiteCard = PlayerCard(
-      name: whiteName,
-      federation: '',
-      title: ChessTitleUtils.listRowTitle(
-        row,
-        isWhite: true,
-        fallback: whitePlayer?.title,
-      ),
-      rating: whiteEloRaw > 0
-          ? whiteEloRaw
-          : _ratingFor(whitePlayer, timeControl),
-      countryCode: (row['whiteFed']?.toString().trim().isNotEmpty ?? false)
-          ? row['whiteFed'].toString().trim()
-          : (whitePlayer?.fed ?? ''),
-      team: null,
-      fideId:
-          _parseFide(row['whiteFideId']) ??
-          int.tryParse(whitePlayer?.fideId ?? ''),
-      gamebasePlayerId: (whitePlayerId != null && whitePlayerId.isNotEmpty)
-          ? whitePlayerId
-          : whitePlayer?.id,
-    );
-
-    final blackCard = PlayerCard(
-      name: blackName,
-      federation: '',
-      title: ChessTitleUtils.listRowTitle(
-        row,
-        isWhite: false,
-        fallback: blackPlayer?.title,
-      ),
-      rating: blackEloRaw > 0
-          ? blackEloRaw
-          : _ratingFor(blackPlayer, timeControl),
-      countryCode: (row['blackFed']?.toString().trim().isNotEmpty ?? false)
-          ? row['blackFed'].toString().trim()
-          : (blackPlayer?.fed ?? ''),
-      team: null,
-      fideId:
-          _parseFide(row['blackFideId']) ??
-          int.tryParse(blackPlayer?.fideId ?? ''),
-      gamebasePlayerId: (blackPlayerId != null && blackPlayerId.isNotEmpty)
-          ? blackPlayerId
-          : blackPlayer?.id,
-    );
-
-    return GamesTourModel(
-      gameId: safeId,
-      source: GameSource.twic,
-      whitePlayer: whiteCard,
-      blackPlayer: blackCard,
-      whiteTimeDisplay: '--:--',
-      blackTimeDisplay: '--:--',
-      whiteClockCentiseconds: 0,
-      blackClockCentiseconds: 0,
-      gameStatus: GameStatus.fromString(result),
-      roundId: playerProfileRoundLabel(row, fallback: 'twic_profile'),
-      roundSlug: playerProfileRoundLabel(
-        row,
-        fallback: (eco != null && eco.trim().isNotEmpty)
-            ? eco.trim()
-            : (timeControl ?? ''),
-      ),
-      tourId: canonicalTourId.isNotEmpty ? canonicalTourId : canonicalEvent,
-      tourSlug: canonicalEvent,
-      lastMove: rowLastMove,
-      fen: rowFen,
-      pgn: pgn,
-      lastMoveTime: date,
-      eco: (eco != null && eco.trim().isNotEmpty) ? eco.trim() : null,
-      openingName: (opening != null && opening.trim().isNotEmpty)
-          ? opening.trim()
-          : null,
-      timeControl: timeControl,
-      isOnline: row['isOnline'] == true,
-    );
-  }
-
-  /// Convert a globalSearch row to GamesTourModel (same as existing _getTwicGamesFromGamebase).
-  GamesTourModel _globalSearchRowToModel(
-    Map<String, dynamic> row, [
-    Map<String, GamebasePlayer> gamebasePlayersById = const {},
-  ]) {
-    return _gamePreviewRowToModel(row, gamebasePlayersById);
-  }
-
-  static DateTime? _parseDate(Object? raw) {
-    if (raw == null) return null;
-    return DateTime.tryParse(raw.toString());
-  }
-
-  static int? _parseFide(Object? raw) {
-    if (raw == null) return null;
-    return int.tryParse(raw.toString());
   }
 
   Future<Map<String, GamebasePlayer>> _fetchGamebasePlayersByIds(
@@ -4042,20 +3862,6 @@ class PlayerProfileGamesNotifier
       byId[player.id] = player;
     }
     return byId;
-  }
-
-  static int _ratingFor(GamebasePlayer? player, String? timeControl) {
-    if (player == null) return 0;
-    final tc = (timeControl ?? '').toUpperCase();
-    switch (tc) {
-      case 'RAPID':
-        return player.ratingRapid ?? player.highestRating ?? 0;
-      case 'BLITZ':
-        return player.ratingBlitz ?? player.highestRating ?? 0;
-      case 'CLASSICAL':
-      default:
-        return player.ratingClassical ?? player.highestRating ?? 0;
-    }
   }
 
   Future<void> loadMore() async {

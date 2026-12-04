@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/feed/news/news_group_card.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -170,6 +171,7 @@ class _NewsScreenState extends ConsumerState<NewsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'news');
     final colors = context.colors;
     return Scaffold(
       backgroundColor: colors.background,

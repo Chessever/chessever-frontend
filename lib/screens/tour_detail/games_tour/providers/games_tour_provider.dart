@@ -13,6 +13,8 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -460,7 +462,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
               _resultRevision++;
               state = AsyncValue.data([
                 for (var i = 0; i < games.length; i++)
-                  i == index ? fresh.mergeInto(games[i]) : games[i],
+                  i == index ? _mergeResult(games[i], fresh) : games[i],
               ]);
               _refreshSourceStandings();
             },
@@ -566,7 +568,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         if (fresh.differsFrom(current)) {
           hasChanges = true;
         }
-        mergedGames.add(fresh.mergeInto(current));
+        mergedGames.add(_mergeResult(current, fresh));
       }
 
       if (hasChanges && _isRefreshActive(generation)) {
@@ -609,20 +611,44 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         .map((fresh) {
           final current = currentById[fresh.id];
           if (current == null) return fresh;
-          return TourGameSafetyNetSnapshot(
-            id: fresh.id,
-            roundId: fresh.roundId,
-            roundSlug: fresh.roundSlug,
-            status: fresh.status,
-            players: fresh.players,
-            boardNr: fresh.boardNr,
-          ).mergeInto(current);
+          return _mergeResult(
+            current,
+            TourGameSafetyNetSnapshot(
+              id: fresh.id,
+              roundId: fresh.roundId,
+              roundSlug: fresh.roundSlug,
+              status: fresh.status,
+              players: fresh.players,
+              boardNr: fresh.boardNr,
+            ),
+            freshGame: fresh,
+          );
         })
         .toList(growable: false);
     state = AsyncValue.data(
       retainGamesAcrossTransientEmptyRefresh(currentGames, mergedGames),
     );
     _refreshSourceStandings();
+  }
+
+  Games _mergeResult(
+    Games current,
+    TourGameSafetyNetSnapshot update, {
+    Games? freshGame,
+  }) {
+    if (update.status != null && update.status != current.status) {
+      // A mounted card's snapshot predates the result (or its correction).
+      final snapshot = tourGameSnapshotProvider(current.id);
+      if (ref.exists(snapshot)) ref.invalidate(snapshot);
+      if (GameStatus.fromString(update.status).isFinished &&
+          !GameStatus.fromString(current.status).isFinished) {
+        // The result-only poll can finish a pairing still at move zero in
+        // the roster. Let visible cards fetch the played position.
+        return freshGame ??
+            update.mergeInto(current).copyWith(isPgnDeferred: true);
+      }
+    }
+    return update.mergeInto(current);
   }
 
   Future<List<Games>> waitForCompleteCatalog() async {

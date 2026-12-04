@@ -228,6 +228,31 @@ class CollectionGroupRule {
   int get hashCode => Object.hash(free, premium, buyers);
 }
 
+/// What a copy of a collection game holds (contract section 10): what Copy
+/// PGN, share, export, save to Library and like carry off the board. The
+/// same for every reader; who may copy or save at all is section 8's
+/// [Collection.canCopy] and [Collection.canSave].
+enum CollectionCopyLevel {
+  /// The game as published: moves, comments, variations, NAGs.
+  full,
+
+  /// The headers and the main line only (`movesOnlyPgn`).
+  moves,
+
+  /// Nothing: copy and save are off for this game for every reader.
+  none;
+
+  /// `"full"`, `"moves"` or `"none"`; null for anything else (a server
+  /// that does not say, or a level this build does not know).
+  static CollectionCopyLevel? parse(Object? raw) =>
+      switch (raw is String ? raw.trim().toLowerCase() : null) {
+        'full' => CollectionCopyLevel.full,
+        'moves' => CollectionCopyLevel.moves,
+        'none' => CollectionCopyLevel.none,
+        _ => null,
+      };
+}
+
 /// Who may copy a collection's games (Copy PGN, share or export the PGN)
 /// and who may save them (like, save to Library): `copyRules` on a detail,
 /// with the server's defaults filled in. The app shows it; what this reader
@@ -237,10 +262,15 @@ class CollectionCopyRules {
   const CollectionCopyRules({
     this.copy = CollectionGroupRule.buyersOnly,
     this.save = CollectionGroupRule.buyersOnly,
+    this.analysis = CollectionCopyLevel.full,
   });
 
   final CollectionGroupRule copy;
   final CollectionGroupRule save;
+
+  /// What a copy of a game with no level of its own holds: `full` or
+  /// `moves` (`none` is not a collection level, and reads as `full`).
+  final CollectionCopyLevel analysis;
 
   /// Null when the server sent no rules (an older gamebase, or a list row).
   static CollectionCopyRules? fromJson(Object? raw) {
@@ -248,16 +278,42 @@ class CollectionCopyRules {
     return CollectionCopyRules(
       copy: CollectionGroupRule.fromJson(raw['copy']),
       save: CollectionGroupRule.fromJson(raw['save']),
+      analysis:
+          CollectionCopyLevel.parse(raw['analysis']) ==
+              CollectionCopyLevel.moves
+          ? CollectionCopyLevel.moves
+          : CollectionCopyLevel.full,
     );
   }
 
   @override
   bool operator ==(Object other) =>
-      other is CollectionCopyRules && other.copy == copy && other.save == save;
+      other is CollectionCopyRules &&
+      other.copy == copy &&
+      other.save == save &&
+      other.analysis == analysis;
 
   @override
-  int get hashCode => Object.hash(copy, save);
+  int get hashCode => Object.hash(copy, save, analysis);
 }
+
+/// The copy level of [card] in [collection]: the card's own `copy` (the
+/// server's effective level), else the collection's `copyRules.analysis`,
+/// else `full` (an older server, which says neither).
+CollectionCopyLevel collectionGameCopyLevel(
+  CollectionGameCard card, [
+  Collection? collection,
+]) => card.copy ?? collection?.copyRules?.analysis ?? CollectionCopyLevel.full;
+
+/// [collectionGameCopyLevel] for each of [cards], by game id: the map a
+/// collection's board resolves each game's copy level from.
+Map<String, CollectionCopyLevel> collectionGameCopyLevels(
+  Iterable<CollectionGameCard> cards, [
+  Collection? collection,
+]) => {
+  for (final card in cards)
+    if (card.id.isNotEmpty) card.id: collectionGameCopyLevel(card, collection),
+};
 
 /// What a node of a collection's section tree stands for.
 enum CollectionSectionKind {
@@ -1111,6 +1167,7 @@ class CollectionGameCard {
     this.pgn,
     this.collectionSlug,
     this.collectionTitle,
+    this.copy,
   });
 
   final String id;
@@ -1150,6 +1207,11 @@ class CollectionGameCard {
   final String? collectionSlug;
   final String? collectionTitle;
 
+  /// The game's effective copy level as the server sends it (`copy`,
+  /// contract section 10.1). Null from a server that does not say: see
+  /// [collectionGameCopyLevel] for the fallback.
+  final CollectionCopyLevel? copy;
+
   /// Copy of the structured browse metadata without protected PGN.
   CollectionGameCard withoutPgn() => CollectionGameCard(
     videoKey: videoKey,
@@ -1180,6 +1242,7 @@ class CollectionGameCard {
     updatedAt: updatedAt,
     collectionSlug: collectionSlug,
     collectionTitle: collectionTitle,
+    copy: copy,
   );
 
   /// Whether [playerKey] (a [CollectionPlayer.key]) played this game.
@@ -1225,6 +1288,7 @@ class CollectionGameCard {
       pgn: pgn is String && pgn.trim().isNotEmpty ? pgn : null,
       collectionSlug: _nullableString(json['collectionSlug']),
       collectionTitle: _nullableString(json['collectionTitle']),
+      copy: CollectionCopyLevel.parse(json['copy']),
     );
   }
 }

@@ -96,12 +96,14 @@ class BoardGameTitleChipButton extends StatelessWidget {
     super.key,
     required this.label,
     required this.isOpen,
+    this.roundLabel,
     this.onTap,
     this.isLoading = false,
     this.showChevron = true,
   });
 
   final String label;
+  final String? roundLabel;
   final bool isOpen;
   final bool isLoading;
   final bool showChevron;
@@ -146,17 +148,26 @@ class BoardGameTitleChipButton extends StatelessWidget {
             // Game label ("Surname vs Surname"): one fixed size; a label too
             // wide for the chip fades at its end, never an ellipsis.
             Flexible(
-              child: Text(
-                label,
-                style: AppTypography.textXsMedium.copyWith(
-                  color: isOpen
-                      ? context.colors.accentText
-                      : context.colors.textPrimary,
+              child: AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 140),
+                child: Text(
+                  roundLabel ?? label,
+                  key: ValueKey(roundLabel),
+                  semanticsLabel: roundLabel == null
+                      ? null
+                      : '$label, $roundLabel',
+                  style: AppTypography.textXsMedium.copyWith(
+                    color: isOpen
+                        ? context.colors.accentText
+                        : context.colors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                  textAlign: TextAlign.center,
                 ),
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
-                textAlign: TextAlign.center,
               ),
             ),
             if (showChevron) ...[

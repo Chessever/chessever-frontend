@@ -13,7 +13,7 @@
   { "hub": "reports", "section": "great_escape", "date": "2028-02-29", "path": "/app/reports/great_escape?date=2028-02-29" },
   { "hub": "reports", "section": "domination", "date": null, "path": "/app/reports/domination" },
   { "hub": "reports", "section": "squeeze", "date": "2026-10-28", "path": "/app/reports/squeeze?date=2026-10-28" },
-  { "hub": "reports", "section": "deadlock", "date": null, "path": "/app/reports/deadlock" },
+  { "hub": "reports", "section": "brilliant", "date": "2026-12-02", "path": "/app/reports/brilliant?date=2026-12-02" },
   { "hub": "reports", "section": "miniature", "date": "2026-10-28", "path": "/app/reports/miniature?date=2026-10-28" },
   { "hub": "reports", "section": "marathon", "date": null, "path": "/app/reports/marathon" }
 ]

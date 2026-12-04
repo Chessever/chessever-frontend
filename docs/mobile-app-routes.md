@@ -1,16 +1,53 @@
-# Mobile notification destinations
+# Editorial attachment routes
 
-Notifications may carry `data.route` as an explicit mobile destination. An inbox
-publication without an override carries `inbox_message_id` and opens that exact
-published message. A valid explicit route takes precedence over the attached
-inbox message. An unsupported route falls back to the attached message, then
-Home. Dismissing a Premium prompt consumes the route without another navigation.
+Use the same HTTPS address in News, Inbox, Stories, nudge messages and push
+notifications. For Feed use `https://chessever.com/app/feed`. On the phone it
+selects the Feed dock tab, including when the reader is inside a message or
+article. A pushed detail page opens over the current page when followed in-app.
+A dock destination returns to the shell and selects that tab.
 
-Use `/app/...` or `https://chessever.com/app/...`. The mobile parser also accepts
-the `www.chessever.com` HTTPS host, explicit HTTPS port 443, and
-`com.chessever.app://app/...`. Every accepted route normalizes to the canonical
-HTTPS URL. Existing notification `url` links for games, broadcasts, books,
-databases and players continue to work.
+Push payloads can use a path such as `{"route":"/app/feed"}` inside `data`.
+A valid explicit route takes precedence over an Inbox message ID. Without one,
+an Inbox push opens its attached publication. Canceling an access prompt
+consumes the tap. Dedicated favorite-player News pushes use their article ID.
+
+The canonical origin is `https://chessever.com`. Mobile also recognizes
+`www.chessever.com` over HTTPS, explicit port 443, and the
+`com.chessever.app://app/...` scheme. Use HTTPS in published copy so the same
+link also works from a browser or desktop.
+
+## Where attachments land
+
+The December 2026 audit exercised all 82 mobile presets from the publisher.
+The website served 77 pages and redirected five to their canonical destination.
+Desktop routes 53 presets to workspace views and 29 to public pages or phone
+handoffs. Editors can also paste links with an entity ID, tab, date or position.
+
+| Surface | Phone | Desktop and browser |
+| --- | --- | --- |
+| Feed | Feed in the dock | The public page offers the exact Feed link for a phone, including a QR code. |
+| News and individual articles | Native catalog or the published article | The public News page or the same article. Partner links retain the publisher and article ID. |
+| Home, Today, Discovery, My Space | Selects the corresponding Home page | Home and Today open the desktop broadcast workspace. Discovery opens the public Discovery page. My Space has a phone handoff. Its Prep, Library and Likes components open the matching workspace. |
+| Events, broadcasts, games and players | Opens the chosen list, event, round, game, scorecard or player view | Opens the corresponding workspace or public detail where available. Upcoming Events and phone-only views retain their exact mobile link. |
+| Likes, Miniatures and Reports | Opens the requested tab, period or day. Reports asks for Premium. | Likes and Miniatures open in the workspace, including the selected period or day. Reports preserves the selected type and day in a phone handoff. |
+| Library, Collections, Prep and Smart Events | Opens the hub, selected tab or identified item | Workspace views are offered where the selection is implemented. A phone-only filter, component or account uses the mobile handoff. Private data still requires the recipient's own access. |
+| Inbox, Profile, Search, Board, Rankings, How to and Settings | Opens the named page or selected section | Workspace routes cover matching pages, including an identified Inbox message. Phone-specific subsections keep the full address in the handoff. |
+| Botvinnik, Head to Head and Countrymen | Opens the selected feature or tab subject to availability | Botvinnik and Countrymen have workspace views. Head to Head uses the phone handoff. |
+| Play, board editor, game search and broadcast search in the web app | Opens the HTTPS workspace URL | Publisher presets link to those pages directly on `app.chessever.com`. |
+
+The public handoff keeps the full mobile destination in its QR code and phone
+action. In addition to Feed and Reports, it serves the mobile My Space overview,
+Head to Head, Upcoming Events, account details, the Openings and Smart Events
+search sections, date-specific Calendar links, Prep Games or Players lists,
+account-filtered Prep profiles, a single event in the Library database, and
+mobile-only settings sections. An unfiltered Calendar link can open the public
+calendar. The desktop Watch placeholder and the disabled mobile Streaks feature
+are omitted from the publisher presets.
+
+Nudge **placement** identifies a control in the mobile UI. The **destination**
+of its See action is a separate link. A marker on the dock's Feed tab can link
+to a particular article, for example. See [Discovery Nudges](discovery_nudges.md)
+for placement IDs and compatibility with previously published campaigns.
 
 ## Catalog
 
@@ -29,9 +66,9 @@ Notification payloads can set `data.route` to a plain HTTP(S) URL or one of the
 WebView wrappers. An explicit route takes precedence over `inbox_message_id`.
 `data.url` also opens ordinary web URLs in the WebView, while existing native
 ChessEver destinations (games, events, news, `/app/...`, etc.) retain their native
-routing. Use a wrapper or a plain URL in `data.route` to force a native page into
-the WebView. An inbox publication without an explicit route still opens its
-message, regardless of its article action URL.
+routing, including when supplied as `data.route`. Use an explicit WebView wrapper
+to open a recognized native page as web content. An Inbox publication without
+an explicit route still opens its message, regardless of its article action URL.
 
 Signed-in production users automatically share their Supabase session with
 `https://chessever.com`, `https://www.chessever.com`, and
@@ -64,14 +101,22 @@ segments; a FIDE ID is a positive integer of at most 12 digits.
 | `/app/my-space/library` | My Space Library component (databases only) | None |
 | `/app/my-space/likes` | My Space Likes component | None |
 | `/app/home/discovery` | Home, Discovery | None |
-| `/app/events` | Events main tab | None |
+| `/app/events`, `/app/events/<current, past or upcoming>` | Events dock tab and selected list | None |
+| `/app/profile`, `/app/profile/account` | Profile dock tab or My Profile | None |
+| `/app/botvinnik` | Botvinnik dock tab when available and enabled | None |
+| `/app/search`, `/app/search/openings`, `/app/search/smart-events` | Search or its full section | None |
+| `/app/board`, `/app/rankings`, `/app/learn` | Board (sign-in guard), Rankings, How to | None |
+| `/app/versus`, `/app/versus/players`, `/app/versus/countries` | Head to Head | None |
+| `/app/countrymen[/<events, games or rankings>]` | Countrymen on the selected tab | `country`, a recognized country code |
+| `/app/smart-events/<preset>` | Smart Event | `tab=about\|games\|events` |
+| `/app/collection-authors/<author-id>` | Published collection author | `tab=about\|collections` |
 | `/app/inbox` | Inbox list | None |
 | `/app/inbox/<message-id>` | Exact visible inbox publication | None |
 | `/app/feed` | Feed | None |
 | `/app/news` | Discovery News | None |
 | `/app/news/<id>[/<slug>]` | Published ChessEver article in the shared reader | None |
 | `/app/news/partners/<source>/<id>[/<slug>]` | Published partner article in the shared reader | None |
-| `/app/likes` | Public most-liked games | None |
+| `/app/likes`, `/app/likes/<about, games or players>` | Public most-liked games and hub tabs | None |
 | `/app/likes/<period>` | Likes on `today`, `week`, `month`, or `year` | `date=YYYY-MM-DD`, `view=games` or `players` |
 | `/app/my-likes` | The reader's liked games | None |
 | `/app/miniatures` | Miniatures | None |
@@ -79,12 +124,12 @@ segments; a FIDE ID is a positive integer of at most 12 digits.
 | `/app/miniatures/games` | Miniatures Games, optionally filtered to one PGN calendar day | `date=YYYY-MM-DD` |
 | `/app/reports` | Game Reports, behind its existing Premium gate | None |
 | `/app/reports/<type>` | Selected report-type tab, with the same Premium gate | `date=YYYY-MM-DD` |
-| `/app/my-prep` | My Prep | None |
-| `/app/my-prep/<profile-id>` | Existing local Prep profile | `account` |
+| `/app/my-prep` | My Prep | `tab=games\|profiles\|players` |
+| `/app/my-prep/<profile-id>` | Existing local Prep profile | `account`, `tab=about\|games\|build-tree` |
 | `/app/library` | Library | None |
 | `/app/library/database` | ChessEver Database | `event`, exact database event name |
-| `/app/collections` | Published collections | None |
-| `/app/collections/<collection-id>` | Collection, with fresh access and Premium checks | None |
+| `/app/collections` | Published collections | `tab=about\|collections\|authors` |
+| `/app/collections/<collection-id>` | Published collection with fresh access information | `tab=about\|games\|players` |
 | `/app/calendar` | Calendar, optionally on one day | `date=YYYY-MM-DD` |
 | `/app/favorites` | Favorites games | None |
 | `/app/favorites/games` | Favorites games | None |
@@ -113,8 +158,13 @@ segments; a FIDE ID is a positive integer of at most 12 digits.
 | `/app/player/<name-slug>/<route-id>` | Existing FIDE or Memorial profile resolver | None |
 | `/app/broadcast/<event-id>` | Existing broadcast resolver | `tab` |
 | `/app/broadcast/<slug>/<event-id>` | Existing broadcast resolver | `tab` |
+| `/app/broadcast/<slug>/<event-id>/round/<round-id>` | The specified broadcast round | None |
 | `/app/broadcast/<slug>/<event-id>/player/<fide-id>` | Event player scorecard | None |
 | `/app/broadcast/<slug>/<event-id>/team/<team-name>` | Event team scorecard | None |
+
+The Smart Event presets are `super-gm`, `gm`, `im`, `fm`, `cm`, `classical`,
+`rapid` and `blitz`. A collection author ID starts with `account:` or `credit:`
+and ends in its 32-character hexadecimal catalog identifier.
 
 `account` is the exact existing Prep account key, such as `lichess:username`;
 the profile and account must exist on the receiving device. These local IDs
@@ -123,7 +173,8 @@ are appropriate for a known recipient, not a general campaign.
 `color` is `white`, `black`, or `all`. `tc` is `standard`, `rapid`, or `blitz`.
 `tab` is `about`, `games`, `standings`, `bracket`, or `players`; the existing
 event screen normalizes tabs to the selected event's actual layout. Streaks
-destinations respect the app's feature flag.
+links are reserved for builds with the Streaks feature enabled. The current mobile
+release has it switched off and the publisher omits it from the presets.
 
 `ECO` is an uppercase code from A00 to E99 with a playable bundled catalog
 line. `fen` must describe a valid standard-chess position. `moves` is a
@@ -152,8 +203,9 @@ batch. Partner original URLs remain separate from ChessEver share URLs.
 
 `test/fixtures/news-links.json` is mirrored in `chessever_web_frontend`; both
 test suites verify the same identity and slug contract. The website owns the
-iOS association file and the `/api/og/news` previews. Android already claims
-all paths on both ChessEver HTTPS hosts.
+iOS association file and the `/api/og/news` previews. Android claims the app namespace and selected public content and hub paths
+on both ChessEver HTTPS hosts. The public site serves a fallback when the OS
+does not open an installed app.
 
 The whole route is limited to 4,096 characters and each decoded path segment
 to 200. Empty segments, dot traversal, backslashes, decoded slashes, controls,
@@ -166,6 +218,15 @@ The parser lives in `lib/services/app_destination.dart`. The executor in
 their access checks. It delegates exact Inbox loading and existing content
 resolution back to DeepLinkService. Adding a destination requires an explicit
 parser branch, executor, tests, and a matching admin validator/catalog change.
+
+## Release and device verification
+
+Ship the phone, desktop workspace and website routes before publishing campaigns
+that rely on new destinations. The published content can use a single HTTPS
+link across platforms. Older clients can only open routes they implement. A
+specific Prep profile requires local data, and Botvinnik requires an enabled
+tab. Real device verification covers OS link association, cold start, warm
+taps and cancellation of access prompts.
 
 ## Examples
 
@@ -233,8 +294,9 @@ work through HTTPS links, the app scheme and notification `data.route`/`data.url
 ## Reports sharing
 
 Long-press a Reports type chip or date heading, then choose Share. `<type>` is
-`all`, `upside_down`, `comeback`, `one_blunder`, `great_escape`, `domination`,
-`squeeze`, `deadlock`, `miniature` or `marathon`. A date link preserves the type
+`all`, `missed_chance`, `upside_down`, `comeback`, `one_blunder`, `great_escape`, `domination`,
+`squeeze`, `brilliant`, `miniature` or `marathon`. Legacy `deadlock` links open All
+Reports and retain the date. A date link preserves the type
 and filters the paginated query to that UTC calendar day, using inclusive
 midnight and exclusive next midnight. Undated type links browse all days.
 The linked screen owns its type/date state, preserving an already-open Reports

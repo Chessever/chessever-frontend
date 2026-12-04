@@ -21,6 +21,7 @@ import 'package:chessever2/repository/gamebase/search/gamebase_search_models_ext
 import 'package:chessever2/repository/gamebase/memorial_player.dart';
 
 import 'explorer_query.dart';
+import 'youtube_video_search.dart';
 
 part 'gamebase_repository.mapper.dart';
 
@@ -1199,7 +1200,11 @@ class GamebaseRepository {
   /// values in [queryParameters] repeat their key (`?tour=a&tour=b`).
   /// [fresh] sends `Cache-Control: no-cache` (and `Pragma` for proxies that
   /// only read that), which gamebase takes as "check my Premium again".
-  Future<void> submitGameAnalysisVideo({
+  /// Sends a video for review (Gamebase 1.21.0+: any signed-in account with a
+  /// verified email). Answers the row as stored; [existing] when the reader
+  /// had already sent this video for the game. A refusal throws a
+  /// [CollectionsRequestException] carrying Gamebase's own message.
+  Future<({String id, String status, bool existing})> submitGameAnalysisVideo({
     required String gameId,
     required String pgn,
     required String url,
@@ -1221,17 +1226,84 @@ class GamebaseRepository {
     final options = Options(
       headers: {..._headers, 'Authorization': 'Bearer $token'},
     );
-    final response = submissionId == null
-        ? await _dio.post(path, data: data, options: options)
-        : await _dio.put(path, data: data, options: options);
-    unwrapCollectionsEnvelope(response.data, statusCode: response.statusCode);
+    final Response<dynamic> response;
+    try {
+      response = submissionId == null
+          ? await _dio.post(path, data: data, options: options)
+          : await _dio.put(path, data: data, options: options);
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      if (body is Map && body['status'] == 'error') {
+        unwrapCollectionsEnvelope(body, statusCode: e.response?.statusCode);
+      }
+      rethrow;
+    }
+    final result = unwrapCollectionsEnvelope(
+      response.data,
+      statusCode: response.statusCode,
+    );
+    final row = result is Map ? result : const {};
+    return (
+      id: row['id'] is String ? row['id'] as String : (submissionId ?? ''),
+      status: row['status'] is String ? row['status'] as String : 'pending',
+      existing: row['existing'] == true,
+    );
   }
 
-  /// Who may attach analysis: superadmins anywhere, collection owners on
-  /// games in their own collections. Gamebase enforces the same rule on submit.
-  Future<({bool superadmin, bool ownsCollections, bool canAttach})>
-  getGameVideoRights({String gameId = '', String? pgn}) async {
-    const none = (superadmin: false, ownsCollections: false, canAttach: false);
+  /// Searches YouTube through Gamebase (1.22.0); the key never ships in the
+  /// app. With no [query] Gamebase searches the game's players and event,
+  /// and answers the words it used. Refusals (a search limit, search off,
+  /// YouTube down) throw a [CollectionsRequestException] with Gamebase's own
+  /// message; an older Gamebase answers 404.
+  Future<YoutubeSearchAnswer> searchGameAnalysisVideos({
+    String? query,
+    required String pgn,
+  }) async {
+    final token = Supabase.instance.client.auth.currentSession?.accessToken;
+    if (token == null) {
+      throw const CollectionsRequestException(
+        'Sign in to search for videos.',
+        statusCode: 401,
+        code: 'auth_required',
+      );
+    }
+    final asked = query?.trim();
+    final headers = youtubeSearchPgnHeaders(pgn);
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post(
+        '$_baseUrl/api/collections/videos/search',
+        data: {
+          if (asked != null && asked.isNotEmpty) 'q': asked,
+          if (headers.isNotEmpty) 'pgn': headers,
+        },
+        options: Options(
+          headers: {..._headers, 'Authorization': 'Bearer $token'},
+        ),
+      );
+    } on DioException catch (e) {
+      final body = e.response?.data;
+      if (body is Map && body['status'] == 'error') {
+        unwrapCollectionsEnvelope(body, statusCode: e.response?.statusCode);
+      }
+      rethrow;
+    }
+    return readYoutubeSearchAnswer(
+      unwrapCollectionsEnvelope(response.data, statusCode: response.statusCode),
+      asked,
+    );
+  }
+
+  /// Who may attach analysis. [canAttach]: superadmins anywhere, collection
+  /// owners on games in their own collections. [canSubmit] (Gamebase
+  /// 1.21.0+): every signed-in account may send a video for review;
+  /// [verifiedEmail] says whether the submit will be taken yet. An older
+  /// Gamebase sends neither, which reads as false.
+  Future<GameVideoRights> getGameVideoRights({
+    String gameId = '',
+    String? pgn,
+  }) async {
+    const none = noGameVideoRights;
     final token = Supabase.instance.client.auth.currentSession?.accessToken;
     if (token == null) return none;
     final response = await _dio.post(
@@ -1253,6 +1325,8 @@ class GamebaseRepository {
       superadmin: data['superadmin'] == true,
       ownsCollections: data['ownsCollections'] == true,
       canAttach: data['canAttach'] == true,
+      canSubmit: data['canSubmit'] == true,
+      verifiedEmail: data['verifiedEmail'] == true,
     );
   }
 
@@ -1473,6 +1547,29 @@ class GamebaseRepository {
     } catch (e) {
       throw Exception('Failed to load search metadata: $e');
     }
+  }
+
+  /// The country archive returns exact score groups and one page of previews.
+  Future<Map<String, dynamic>> getFederationGames(
+    Map<String, dynamic> query,
+  ) async {
+    final response = await _dio.post<Map<String, dynamic>>(
+      '$_baseUrl/api/search/query',
+      data: {'resource': 'federationGames', ...query},
+      options: Options(headers: _headers),
+    );
+    final page = response.data;
+    if (page == null ||
+        page['status'] != 'success' ||
+        page['evidencePolicy'] != 'corroborated-v1' ||
+        page['data'] is! List ||
+        (!query.containsKey('after') &&
+            (page['overall'] is! List ||
+                page['tally'] is! List ||
+                page['coveredBroadcastIds'] is! List))) {
+      throw const FormatException('Invalid federation archive response');
+    }
+    return page;
   }
 
   Future<GamebaseSearchQueryResponse> queryResource({
@@ -2554,3 +2651,19 @@ final gamebaseRepositoryProvider = Provider<GamebaseRepository>((ref) {
   dio.interceptors.add(RewardedSafeLogInterceptor(logarte));
   return GamebaseRepository(dio);
 });
+
+typedef GameVideoRights = ({
+  bool superadmin,
+  bool ownsCollections,
+  bool canAttach,
+  bool canSubmit,
+  bool verifiedEmail,
+});
+
+const GameVideoRights noGameVideoRights = (
+  superadmin: false,
+  ownsCollections: false,
+  canAttach: false,
+  canSubmit: false,
+  verifiedEmail: false,
+);

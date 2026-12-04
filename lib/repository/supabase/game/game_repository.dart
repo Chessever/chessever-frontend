@@ -1737,6 +1737,45 @@ class GameRepository extends BaseRepository {
     return result.games;
   }
 
+  /// One page of broadcast games between two sides, newest first, for
+  /// Versus. Exactly one of [fideIds] (two players, both in the game:
+  /// `player_fide_ids @> {a,b}`) and [federations] (two FIDE federation
+  /// codes, one on each side: `player_feds @> {A,B}`) is given. Lean rows:
+  /// no PGN, which the board fetches when a game is opened.
+  ///
+  /// [rawFetched] is the number of rows read before duplicates were merged:
+  /// a page is the last when it is under [limit].
+  Future<({List<Games> games, int rawFetched})> getHeadToHeadGamesPage({
+    List<int>? fideIds,
+    List<String>? federations,
+    required int limit,
+    required int offset,
+  }) async {
+    assert((fideIds == null) != (federations == null));
+    return handleApiCall(() async {
+      var query = supabase.from('games').select(_gameListPreviewSelectColumns);
+      if (fideIds != null) {
+        query = query.contains('player_fide_ids', fideIds);
+      } else {
+        query = query.contains('player_feds', [
+          for (final code in federations!) _normalizeCountryCode(code),
+        ]);
+      }
+      final response = await query
+          .eq('is_mirror', false)
+          .order('date_start', ascending: false, nullsFirst: false)
+          .order('last_move_time', ascending: false, nullsFirst: false)
+          .order('id', ascending: true)
+          .range(offset, offset + limit - 1);
+      final jsonList = (response as List).cast<Map<String, dynamic>>().toList();
+      final games = await compute(_decodeGamesInIsolate, jsonList);
+      return (
+        games: [for (final game in games) game.copyWith(isPgnDeferred: true)],
+        rawFetched: jsonList.length,
+      );
+    });
+  }
+
   /// Get live games for specific players (favorited players who are currently playing)
   Future<List<Games>> getLiveGamesForPlayers({
     required List<String> fideIds,

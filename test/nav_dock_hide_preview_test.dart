@@ -25,7 +25,6 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search/recent_searches_provider.dart';
-import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -178,7 +177,7 @@ Widget _eventsPage(
   ScrollController c,
 ) => ListView(
   controller: c,
-  padding: EdgeInsets.zero,
+  padding: EdgeInsets.only(top: HomeTopBarMetrics.contentGap),
   children: [SizedBox(height: 120, child: Text('events:${category.name}'))],
 );
 
@@ -392,8 +391,7 @@ void main() {
       );
       expect(chrome.value, 1);
       final eventsLine = firstLine(tester);
-      // Its first content: the segments, on the line Home's first card is.
-      final eventsFirst = tester.getTopLeft(find.byType(SegmentedSwitcher)).dy;
+      final eventsFirst = tester.getTopLeft(find.text('events:current')).dy;
       expect(eventsLine, closeTo(homeLine, 0.5));
       expect(eventsFirst, closeTo(homeFirst, 0.5));
       expect(eventsFirst, closeTo(eventsLine, 0.5));

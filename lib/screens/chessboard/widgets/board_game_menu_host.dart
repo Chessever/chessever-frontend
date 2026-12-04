@@ -5,19 +5,28 @@ import 'package:flutter/widgets.dart';
 class BoardGameMenuController {
   Object? _owner;
   ValueChanged<Offset>? _open;
+  VoidCallback? _attachAnalysisVideo;
 
-  void attach(Object owner, ValueChanged<Offset> open) {
+  void attach(
+    Object owner,
+    ValueChanged<Offset> open, {
+    VoidCallback? attachAnalysisVideo,
+  }) {
     _owner = owner;
     _open = open;
+    _attachAnalysisVideo = attachAnalysisVideo;
   }
 
   void detach(Object owner) {
     if (!identical(owner, _owner)) return;
     _owner = null;
     _open = null;
+    _attachAnalysisVideo = null;
   }
 
   void showAt(Offset globalPosition) => _open?.call(globalPosition);
+
+  void attachAnalysisVideo() => _attachAnalysisVideo?.call();
 }
 
 class BoardGameMenuHost extends StatefulWidget {

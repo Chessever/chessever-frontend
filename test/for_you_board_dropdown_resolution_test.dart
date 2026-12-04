@@ -114,6 +114,62 @@ void main() {
     expect(games[index].gameId, 'r1-b2');
   });
 
+  test(
+    'a WCH preview already in the cache discovers other published rounds',
+    () async {
+      final rounds = [
+        for (var n = 1; n <= 3; n++)
+          _makeGame(id: 'wch-$n', roundSlug: 'game-$n', boardNr: 1),
+      ];
+      final opened = GamesTourModel.fromGame(rounds[1]);
+      final container = containerWithCache([
+        rounds[1],
+        // A scheduled game existed when the cache was written, before play.
+        _makeGame(
+          id: 'wch-3',
+          roundSlug: 'game-3',
+          boardNr: 1,
+        ).copyWith(lastMove: ''),
+      ], network: rounds);
+      addTearDown(container.dispose);
+
+      final navigation = container.read(gameCardWrapperProvider);
+      final (games, index) = await navigation.debugResolveForYouNavigation(
+        orderedGames: [opened],
+        gameIndex: 0,
+      );
+      expect(games.map((game) => game.gameId), ['wch-3', 'wch-2', 'wch-1']);
+      expect(index, 1);
+      final linked = await container
+          .read(gameCardWrapperProvider)
+          .expandLinkedGame(opened, ChessboardView.tour);
+      expect(
+        linked.games.map((game) => game.gameId),
+        games.map((game) => game.gameId),
+      );
+      expect(linked.index, index);
+    },
+  );
+
+  test(
+    'a single cached round remains swipeable when its refresh fails',
+    () async {
+      final cached = fullEventRawGames()
+          .where((game) => game.roundId == 'round-2')
+          .toList();
+      final container = containerWithCache(cached, failFetch: true);
+      addTearDown(container.dispose);
+      final (games, index) = await container
+          .read(gameCardWrapperProvider)
+          .debugResolveForYouNavigation(
+            orderedGames: [modelFor('r2-b2')],
+            gameIndex: 0,
+          );
+      expect(games.map((game) => game.gameId), ['r2-b1', 'r2-b2']);
+      expect(index, 1);
+    },
+  );
+
   test('cold cache fetches the full event once, then expands', () async {
     // Nothing cached (the For You feed never warmed the games cache), but the
     // network has the full event.

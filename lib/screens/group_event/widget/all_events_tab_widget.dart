@@ -18,7 +18,9 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
     this.isLoadingMore = false,
     this.paged = false,
     this.scrollController,
+    this.topPadding = 0,
     this.clearsFloatingButtons = false,
+    this.regularButtonsAbove = 0,
   });
   final List<GroupEventCardModel> filteredEvents;
   final ValueChanged<GroupEventCardModel> onSelect;
@@ -34,11 +36,16 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
   /// under it.
   static double get pageSlot => 36 + 8.sp;
   final ScrollController? scrollController;
+  final double topPadding;
 
   /// The list floats under the page's buttons (the Events lists' Live
   /// first): its end stays clear of their reach ([InkFabStack.reach]), so
   /// no button ever covers the last card.
   final bool clearsFloatingButtons;
+
+  /// Full-size buttons stacked over the main one (Live first over the
+  /// search), which the list's end also clears ([InkFabStack.reach]).
+  final int regularButtonsAbove;
 
   /// How far the list's last card stays above the bottom edge.
   ///
@@ -48,6 +55,7 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
   static double endClearance(
     BuildContext context, {
     required bool clearsFloatingButtons,
+    int regularButtonsAbove = 0,
   }) {
     final viewInset = MediaQuery.viewPaddingOf(context).bottom;
     if (!clearsFloatingButtons) return viewInset + 12.sp;
@@ -55,7 +63,8 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
       0.0,
       MediaQuery.paddingOf(context).bottom - viewInset,
     );
-    return InkFabStack.reach(context) + barShare;
+    return InkFabStack.reach(context, regularAbove: regularButtonsAbove) +
+        barShare;
   }
 
   @override
@@ -95,6 +104,7 @@ class _AllEventsTabWidgetState extends ConsumerState<AllEventsTabWidget> {
     final endClearance = AllEventsTabWidget.endClearance(
       context,
       clearsFloatingButtons: widget.clearsFloatingButtons,
+      regularButtonsAbove: widget.regularButtonsAbove,
     );
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -145,6 +155,7 @@ class _AllEventsTabWidgetState extends ConsumerState<AllEventsTabWidget> {
       slivers: [
         SliverPadding(
           padding: EdgeInsets.only(
+            top: widget.topPadding,
             left: horizontalPadding,
             right: horizontalPadding,
             // With the page slot below, it carries the list's end.
