@@ -28,6 +28,10 @@ class InAppMessage {
   final bool deviceLocal;
   final MessageJson content;
 
+  bool get showCloseButton => content['showCloseButton'] != false;
+  double? get modalWidth => (content['width'] as num?)?.toDouble();
+  double? get modalHeight => (content['height'] as num?)?.toDouble();
+
   bool activeAt(DateTime now) =>
       !(startsAt?.isAfter(now) ?? false) && (endsAt?.isAfter(now) ?? true);
 

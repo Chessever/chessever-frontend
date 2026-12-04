@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:chessever2/services/in_app_messaging/message.dart';
+import 'package:chessever2/services/in_app_messaging/modal.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,4 +102,106 @@ void main() {
       expect(observer.isPageCurrent, isTrue);
     },
   );
+
+  testWidgets(
+    'shows the default close control and dismisses on an outside tap',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+      );
+      final message = modalMessage({});
+      unawaited(presentModal(navigator, message));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close message'), findsOneWidget);
+      await tester.tapAt(const Offset(8, 8));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'hides close, keeps the configured size, and opens a destination from HTML',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+      );
+      final message = modalMessage({
+        'showCloseButton': false,
+        'width': 280,
+        'height': 300,
+      });
+      final result = presentModal(navigator, message);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close message'), findsNothing);
+      final modalSurface = find
+          .descendant(of: find.byType(Dialog), matching: find.byType(Material))
+          .first;
+      expect(tester.getSize(modalSurface), const Size(280, 300));
+      await tester.tapAt(const Offset(8, 8));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.text('Old separate action'), findsNothing);
+      await tester.tap(find.widgetWithText(FilledButton, 'Open Feed'));
+      await tester.pumpAndSettle();
+      expect(await result, Uri.parse('https://chessever.com/app/feed'));
+      expect(find.byType(Dialog), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'supports an HTML close button when the corner control is hidden',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+      );
+      final result = presentModal(
+        navigator,
+        modalMessage({'showCloseButton': false}),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Done'));
+      await tester.pumpAndSettle();
+      expect(await result, isNull);
+      expect(find.byType(Dialog), findsNothing);
+    },
+  );
 }
+
+InAppMessage modalMessage(MessageJson options) => InAppMessage.fromJson({
+  'id': 'modal',
+  'publication': 'modal-publication',
+  'kind': 'launch',
+  'frequency': 'publication',
+  'content': {
+    'markup': [
+      {
+        'tag': 'a',
+        'button': true,
+        'url': 'https://chessever.com/app/feed',
+        'children': ['Open Feed'],
+      },
+      {
+        'tag': 'button',
+        'children': ['Done'],
+      },
+    ],
+    'buttons': [
+      {'label': 'Old separate action', 'action': 'close'},
+    ],
+    ...options,
+  },
+});
+
+Future<Uri?> presentModal(
+  GlobalKey<NavigatorState> navigator,
+  InAppMessage message,
+) => navigator.currentState!.push<Uri?>(
+  inAppMessageDialogRoute(
+    context: navigator.currentContext!,
+    message: message,
+    onAction: (context, destination) => Navigator.of(context).pop(destination),
+  ),
+);
