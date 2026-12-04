@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'message.dart';
@@ -28,44 +30,56 @@ class InAppAnnouncementStrip extends StatelessWidget {
     final textColor = color.computeLuminance() > .179
         ? Colors.black
         : Colors.white;
+    final height = math.min(
+      (content['height'] as num).toDouble(),
+      math.max(
+        0.0,
+        MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top,
+      ),
+    );
     final stripText = _AnnouncementText(
       text: text,
       color: textColor,
+      fontSize: (content['textSize'] as num?)?.toDouble(),
       linked: destination != null,
       allowScroll: !reduceMotion && content['textMode'] != 'multiline',
     );
     return SafeArea(
+      left: false,
+      right: false,
       bottom: false,
       child: Material(
         color: color,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: (content['height'] as num).toDouble(),
-          ),
+        child: SizedBox(
+          height: height,
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
                 child: destination == null
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
+                    ? stripText
+                    : Semantics(
+                        link: true,
+                        child: InkWell(
+                          onTap: () => open(destination),
+                          child: stripText,
                         ),
-                        child: stripText,
-                      )
-                    : TextButton(
-                        style: TextButton.styleFrom(foregroundColor: textColor),
-                        onPressed: () => open(destination),
-                        child: stripText,
                       ),
               ),
               if (content['showCloseButton'] != false)
-                Semantics(
-                  label: 'Dismiss announcement',
-                  child: IconButton(
-                    color: textColor,
-                    icon: const Icon(Icons.close),
-                    onPressed: dismiss,
+                SizedBox(
+                  width: math.min(height, 44),
+                  child: Semantics(
+                    label: 'Dismiss announcement',
+                    button: true,
+                    child: InkWell(
+                      onTap: dismiss,
+                      child: Icon(
+                        Icons.close,
+                        color: textColor,
+                        size: math.min(height, 24),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -80,22 +94,34 @@ class _AnnouncementText extends StatelessWidget {
   const _AnnouncementText({
     required this.text,
     required this.color,
+    required this.fontSize,
     required this.linked,
     required this.allowScroll,
   });
 
   final String text;
   final Color color;
+  final double? fontSize;
   final bool linked;
   final bool allowScroll;
 
   @override
   Widget build(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style.copyWith(
+    final defaultStyle = linked
+        ? Theme.of(context).textTheme.labelLarge ??
+              DefaultTextStyle.of(context).style
+        : DefaultTextStyle.of(context).style;
+    final style = defaultStyle.copyWith(
       color: color,
+      fontSize: fontSize,
       decoration: linked ? TextDecoration.underline : TextDecoration.none,
     );
-    final label = Text(text, textAlign: TextAlign.center, style: style);
+    final label = Center(
+      child: SingleChildScrollView(
+        primary: false,
+        child: Text(text, textAlign: TextAlign.center, style: style),
+      ),
+    );
     if (!allowScroll ||
         MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context)) {
@@ -121,7 +147,8 @@ class _AnnouncementText extends StatelessWidget {
           key: ValueKey(text),
           text: text,
           style: style,
-          width: width,
+          textWidth: width,
+          viewportWidth: constraints.maxWidth,
           height: height,
         );
       },
@@ -133,14 +160,16 @@ class _ScrollingAnnouncementText extends StatefulWidget {
   const _ScrollingAnnouncementText({
     required this.text,
     required this.style,
-    required this.width,
+    required this.textWidth,
+    required this.viewportWidth,
     required this.height,
     super.key,
   });
 
   final String text;
   final TextStyle style;
-  final double width;
+  final double textWidth;
+  final double viewportWidth;
   final double height;
 
   @override
@@ -150,11 +179,10 @@ class _ScrollingAnnouncementText extends StatefulWidget {
 
 class _ScrollingAnnouncementTextState extends State<_ScrollingAnnouncementText>
     with SingleTickerProviderStateMixin {
-  static const double _gap = 32;
   static const double _pixelsPerSecond = 36;
   late final AnimationController _motion;
 
-  double get _distance => widget.width + _gap;
+  double get _distance => widget.textWidth + widget.viewportWidth;
 
   @override
   void initState() {
@@ -174,7 +202,10 @@ class _ScrollingAnnouncementTextState extends State<_ScrollingAnnouncementText>
   @override
   void didUpdateWidget(covariant _ScrollingAnnouncementText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.width != widget.width) _start();
+    if (oldWidget.textWidth != widget.textWidth ||
+        oldWidget.viewportWidth != widget.viewportWidth) {
+      _start();
+    }
   }
 
   @override
@@ -194,33 +225,29 @@ class _ScrollingAnnouncementTextState extends State<_ScrollingAnnouncementText>
     return Semantics(
       label: widget.text,
       child: ExcludeSemantics(
-        child: SizedBox(
-          width: double.infinity,
-          height: widget.height,
-          child: Stack(
-            clipBehavior: Clip.hardEdge,
-            children: [
-              Positioned(
-                left: -_distance,
-                top: 0,
-                child: AnimatedBuilder(
-                  animation: _motion,
-                  builder: (context, child) => Transform.translate(
-                    offset: Offset(_motion.value * _distance, 0),
-                    child: child,
+        child: Center(
+          child: SizedBox(
+            width: widget.viewportWidth,
+            height: widget.height,
+            child: ClipRect(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    left: -widget.textWidth,
+                    top: 0,
+                    child: AnimatedBuilder(
+                      animation: _motion,
+                      builder: (context, child) => Transform.translate(
+                        offset: Offset(_motion.value * _distance, 0),
+                        child: child,
+                      ),
+                      child: label,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    textDirection: TextDirection.ltr,
-                    children: [
-                      label,
-                      const SizedBox(width: _gap),
-                      label,
-                    ],
-                  ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

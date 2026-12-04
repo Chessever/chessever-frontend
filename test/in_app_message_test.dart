@@ -188,7 +188,10 @@ void main() {
       );
       final announcement = find.text('Tournament starts today');
       expect(announcement, findsOneWidget);
-      expect(find.byType(TextButton), findsNothing);
+      expect(
+        find.ancestor(of: announcement, matching: find.byType(InkWell)),
+        findsNothing,
+      );
       expect(
         tester.widget<Text>(announcement).style?.decoration,
         isNot(TextDecoration.underline),
@@ -216,7 +219,7 @@ void main() {
         ),
       ),
     );
-    final button = find.widgetWithText(TextButton, 'Tournament starts today');
+    final button = find.widgetWithText(InkWell, 'Tournament starts today');
     expect(button, findsOneWidget);
     await tester.tap(button);
     expect(opened, destination);
@@ -285,13 +288,38 @@ void main() {
         ),
       ),
     );
-    await tester.pumpWidget(preview(220));
+    await tester.pumpWidget(
+      preview(
+        220,
+        options: {'showCloseButton': false, 'height': 19.5, 'textSize': 10.5},
+      ),
+    );
     await tester.pump();
     final copies = find.text(text);
-    expect(copies, findsNWidgets(2));
-    final left = tester.getTopLeft(copies.last).dx;
+    expect(copies, findsOneWidget);
+    final strip = find.byType(InAppAnnouncementStrip);
+    expect(tester.getSize(strip), const Size(220, 19.5));
+    expect(tester.widget<Text>(copies).style?.fontSize, 10.5);
+    expect(
+      tester.getTopRight(copies).dx,
+      closeTo(tester.getTopLeft(strip).dx, 1),
+    );
+    final left = tester.getTopLeft(copies).dx;
     await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.getTopLeft(copies.last).dx, greaterThan(left));
+    expect(tester.getTopLeft(copies).dx, greaterThan(left));
+    final ticker = find.descendant(
+      of: strip,
+      matching: find.byType(AnimatedBuilder),
+    );
+    final motion =
+        tester.widget<AnimatedBuilder>(ticker).listenable
+            as AnimationController;
+    motion.value = 1;
+    await tester.pump();
+    expect(
+      tester.getTopLeft(copies).dx,
+      closeTo(tester.getTopRight(strip).dx, 1),
+    );
     await tester.pumpWidget(preview(800));
     expect(copies, findsOneWidget);
     final stationary = tester.getTopLeft(copies).dx;
