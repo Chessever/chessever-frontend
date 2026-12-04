@@ -4020,10 +4020,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
     final videoLookup = _gameVideoLookup(currentGame);
     final analysisSources = ref.watch(gameVideoSourcesProvider(videoLookup));
-    final addedKey = localGameVideoKey(
-      gameId: videoLookup.gameId,
-      pgn: videoLookup.pgn,
-    );
+    final addedKey = localGameVideoKeyFor(currentGame);
     final addedVideos = ref.watch(
       localGameVideosProvider.select((games) => games[addedKey]),
     );
@@ -5482,12 +5479,9 @@ bool _isSnapshotAtFinishedSharePosition({
 }
 
 /// The live broadcast has no PGN for analysis discovery or member attachment.
-GameVideoLookup _gameVideoLookup(GamesTourModel game) => (
-  gameId: game.gameId,
-  pgn: game.gameStatus.isFinished || game.source != GameSource.supabase
-      ? game.pgn
-      : null,
-);
+/// The board's video lookup: a private game asks Gamebase nothing.
+GameVideoLookup _gameVideoLookup(GamesTourModel game) =>
+    gameVideoRemoteLookup(game);
 
 class _AppBarState extends ConsumerState<_AppBar> {
   BoardGameMenuController? _menuHost;
@@ -5533,13 +5527,9 @@ class _AppBarState extends ConsumerState<_AppBar> {
               ?.analysisCleared ??
           false,
       allowCopyPgn: widget.allowGameCopy,
-      allowAttachVideo:
-          ref.read(gameVideoAttachRightProvider(_videoRightKey)).valueOrNull ??
-          false,
+      allowAttachVideo: gameVideoAddOfferedFor(widget.game),
     );
   }
-
-  GameVideoLookup get _videoRightKey => _gameVideoLookup(widget.game);
 
   Future<void> _openAttachAnalysisVideo() async {
     if (!mounted ||
@@ -5548,30 +5538,37 @@ class _AppBarState extends ConsumerState<_AppBar> {
         widget.isLoading) {
       return;
     }
-    final lookup = _videoRightKey;
-    if (!gameVideoAddOffered(lookup)) return;
+    final game = widget.game;
+    if (!gameVideoAddOfferedFor(game)) return;
     bool sameActiveGame() =>
-        mounted && widget.isActivePage && widget.game.gameId == lookup.gameId;
+        mounted && widget.isActivePage && widget.game.gameId == game.gameId;
 
     _openingAnalysisVideo = true;
     try {
-      final user = ref.read(currentUserProvider);
-      if (user == null || user.isAnonymous) {
-        final signedIn = await showAuthUpgradeSheet(
-          context: context,
-          title: 'Sign in to add a video',
-          completeSignInInSheet: true,
-        );
-        if (!signedIn || !sameActiveGame()) return;
+      // A video on a game ChessEver provides is also sent for review, which
+      // takes an account: ask once. Declined, the video is still on the
+      // game on this device and is sent once the reader signs in. A private
+      // game's video never leaves the device, so it asks nothing.
+      final sendForReview = gameVideoSendsForReview(game);
+      if (sendForReview) {
+        final user = ref.read(currentUserProvider);
+        if (user == null || user.isAnonymous) {
+          await showAuthUpgradeSheet(
+            context: context,
+            title: 'Sign in to share your video',
+            message:
+                'Signed in, ChessEver can add it to this game for everyone.',
+            completeSignInInSheet: true,
+          );
+          if (!mounted || !sameActiveGame()) return;
+        }
       }
-      final videoGame = await _resolveAppBarShareData();
-      if (!mounted || !sameActiveGame()) return;
-      // A sheet over the board: the reader stays on the game.
+      // A sheet over the board: the reader stays on the game. A video to
+      // send is stored as such; the board sends it (_sendUnsentVideos).
       final added = await showGameVideoSubmissionSheet(
         context,
-        gameId: lookup.gameId,
-        pgn: videoGame.pgn,
-        videoSourcesPgn: lookup.pgn,
+        gameKey: localGameVideoKeyFor(game),
+        sendForReview: sendForReview,
       );
       if (added != null && mounted && sameActiveGame()) {
         await _playAddedVideo(added);
@@ -5579,6 +5576,58 @@ class _AppBarState extends ConsumerState<_AppBar> {
     } finally {
       _openingAnalysisVideo = false;
     }
+  }
+
+  /// Videos added to this game and still to be sent for review go to
+  /// ChessEver from here, the one sender: just added, or after an earlier
+  /// try failed (no account then, offline, a live game with no moves yet).
+  /// Tried again when the game gets a move or the reader signs in.
+  String? _unsentTriedFor;
+  bool _sendingUnsent = false;
+
+  void _sendUnsentVideos(int unsent) {
+    final game = widget.game;
+    if (unsent == 0 ||
+        !widget.isActivePage ||
+        !gameVideoSendsForReview(game)) {
+      return;
+    }
+    final user = ref.read(currentUserProvider);
+    if (user == null || user.isAnonymous) return;
+    final key = localGameVideoKeyFor(game);
+    final attempt = '$key|${user.id}|$unsent|${game.lastMove}|${game.fen}';
+    // One send at a time: a move landing mid-send waits for the next one.
+    if (_unsentTriedFor == attempt || _sendingUnsent) return;
+    _unsentTriedFor = attempt;
+    _sendingUnsent = true;
+    final container = ProviderScope.containerOf(context, listen: false);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted) return;
+        final videos = [
+          for (final video
+              in container.read(localGameVideosProvider)[key] ??
+                  const <LocalGameVideo>[])
+            if (video.unsent) video,
+        ];
+        if (videos.isEmpty) return;
+        final pgn = (await _resolveAppBarShareData()).pgn;
+        if (!mounted) return;
+        for (final video in videos) {
+          await sendGameVideoForReview(
+            container,
+            gameKey: key,
+            gameId: game.gameId,
+            pgn: pgn,
+            video: video,
+          );
+        }
+      } catch (_) {
+        // Still marked unsent: the next move or visit tries again.
+      } finally {
+        _sendingUnsent = false;
+      }
+    });
   }
 
   /// The video just added is on the game: show the player and play it, the
@@ -6081,8 +6130,17 @@ class _AppBarState extends ConsumerState<_AppBar> {
 
   @override
   Widget build(BuildContext context) {
-    // Resolved before the menu opens, so the entry never pops in late.
-    ref.watch(gameVideoAttachRightProvider(_videoRightKey));
+    final unsentKey = localGameVideoKeyFor(widget.game);
+    // A sign-in sends what a guest added.
+    ref.watch(currentUserProvider);
+    _sendUnsentVideos(
+      ref.watch(
+        localGameVideosProvider.select(
+          (games) =>
+              games[unsentKey]?.where((video) => video.unsent).length ?? 0,
+        ),
+      ),
+    );
     // Watch the board state for PGN data
     final params = ChessBoardProviderParams(
       game: widget.game,
@@ -8125,6 +8183,10 @@ class _BottomNavBar extends ConsumerWidget {
             ? () => EventVideoScope.sessionOf(context)?.toggle()
             : null,
         videoVisible: hasVideo && video.visible,
+        // No video on this game: the camera-plus adds one.
+        onAddVideo: !hasVideo && gameVideoAddOfferedFor(game)
+            ? () => BoardGameMenuHost.maybeOf(context)?.attachAnalysisVideo()
+            : null,
         isActivePage: isActivePage,
         gameIndex: index,
         coachingGameId:
@@ -8222,23 +8284,19 @@ class _GameBody extends StatelessWidget {
   }
 }
 
-/// "Add Analysis" before the stream flags. It is there from the first frame
-/// on every finished game, on the page in view and its neighbours alike, so
-/// the flags never move when it arrives: every reader may send a video for
-/// review (Gamebase 1.21.0+). Only a resolved "no" (an older Gamebase's
-/// staff-only rule) takes it away; staff also get it on live games once
-/// their rights are read.
+/// "Add Analysis" before the stream flags, on every game that can keep a
+/// video ([gameVideoAddOfferedFor]), live or finished, ChessEver's or the
+/// reader's own. Decided from the game alone, so it is there from the first
+/// frame on the page in view and its neighbours alike: the flags never move
+/// when it arrives.
 class _AddAnalysisVideoButton extends ConsumerWidget {
-  const _AddAnalysisVideoButton({required this.lookup, required this.live});
+  const _AddAnalysisVideoButton({required this.game});
 
-  final GameVideoLookup lookup;
-
-  /// The page in view. Neighbours draw the chip without asking anything.
-  final bool live;
+  final GamesTourModel game;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!gameVideoAddOffered(lookup)) return const SizedBox.shrink();
+    if (!gameVideoAddOfferedFor(game)) return const SizedBox.shrink();
     return EventVideoAddChip(
       onPressed: () =>
           BoardGameMenuHost.maybeOf(context)?.attachAnalysisVideo(),
@@ -8856,10 +8914,7 @@ class _AnalysisGameBody extends ConsumerWidget {
             child: EventVideoGameLayout(
               active: video.isActive(game.gameId),
               videoFlagsLeading: addAnalysisVideoEnabled
-                  ? _AddAnalysisVideoButton(
-                      lookup: _gameVideoLookup(game),
-                      live: isVisiblePage,
-                    )
+                  ? _AddAnalysisVideoButton(game: game)
                   : null,
               sideBySide: isTabletLandscape,
               maxWidth: ResponsiveHelper.isTablet && !isTabletLandscape

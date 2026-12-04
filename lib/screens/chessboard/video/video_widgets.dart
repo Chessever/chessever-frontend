@@ -6,6 +6,8 @@ import 'dart:math' as math;
 import 'package:country_flags/country_flags.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
+import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -674,10 +676,12 @@ class EventVideoAddChip extends StatelessWidget {
                     height: 20,
                     child: OverflowBox(
                       maxHeight: 30,
-                      child: Icon(
-                        Icons.video_call_outlined,
-                        size: 30,
-                        color: ink,
+                      // The board bar's camera-plus, at the chip's size.
+                      child: SvgWidget(
+                        SvgAsset.videoAdd,
+                        width: 30,
+                        height: 30,
+                        colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
                       ),
                     ),
                   ),

@@ -10,14 +10,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../providers/game_video_sources_provider.dart';
 import '../../../providers/local_game_videos_provider.dart';
-import '../../../repository/gamebase/collections/collections_models.dart';
 import '../../../repository/gamebase/gamebase_repository.dart';
 import '../../../theme/app_colors.dart';
 import '../../../utils/haptic_feedback_service.dart';
+import '../../../utils/pgn_export_utils.dart';
 import '../../../utils/responsive_helper.dart';
 import '../../../utils/youtube_video.dart';
 import '../../../widgets/app_button.dart';
-import '../../../widgets/app_snack.dart';
 import '../../../widgets/smooth_bottom_sheet.dart';
 import '../../my_space/sheets/space_add_sheet.dart'
     show SpaceMetricsSheet, SpaceSheetDoneButton, SpaceSheetSearchField;
@@ -26,63 +25,56 @@ import '../../my_space/widgets/space_tile_content.dart' show spaceText;
 /// Opens the add-video sheet over the board (the reader never leaves the
 /// game) and answers the board stream id of the video added, if any.
 ///
-/// The video is on the game on this device at once ([localGameVideosProvider]),
-/// shown like every other video, and sent to ChessEver for review
-/// (admin.chessever.com); once approved it is on the game for everyone.
+/// The video is on the game on this device at once ([localGameVideosProvider],
+/// under [gameKey]), shown like every other video. With [sendForReview] (a
+/// game ChessEver provides, [gameVideoSendsForReview]) it is stored as still
+/// to be sent, and the board sends it to ChessEver for review
+/// (admin.chessever.com), quietly, again on a new move or a sign-in if that
+/// fails; once approved it is on the game for everyone. Otherwise nothing
+/// leaves the device.
 Future<String?> showGameVideoSubmissionSheet(
   BuildContext context, {
-  required String gameId,
-  required String pgn,
-  required String? videoSourcesPgn,
-}) {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final container = ProviderScope.containerOf(context, listen: false);
-  return showSmoothBottomSheet<String>(
-    context: context,
-    builder: (_) => GameVideoSubmissionSheet(
-      gameId: gameId,
-      pgn: pgn,
-      videoSourcesPgn: videoSourcesPgn,
-      submit: (video) => _sendForReview(
-        container,
-        messenger,
-        gameId: gameId,
-        pgn: pgn,
-        video: video,
-      ),
-    ),
-  );
-}
+  required String gameKey,
+  required bool sendForReview,
+}) => showSmoothBottomSheet<String>(
+  context: context,
+  builder: (_) =>
+      GameVideoSubmissionSheet(gameKey: gameKey, sendForReview: sendForReview),
+);
 
-/// Sends an added video to Gamebase's review queue. It stays on the game on
-/// this device whatever the answer; only a refusal is worth a word.
-Future<void> _sendForReview(
-  ProviderContainer container,
-  ScaffoldMessengerState? messenger, {
+/// Sends an added video to Gamebase's review queue, silently: it is on the
+/// game on this device whatever the answer. Sent (or already there), it is
+/// marked sent; otherwise (no account, offline, a live game with no moves
+/// yet, a limit) it stays marked unsent and the board tries again on a later
+/// visit. Answers whether it was sent.
+Future<bool> sendGameVideoForReview(
+  ProviderContainer container, {
+  required String gameKey,
   required String gameId,
   required String pgn,
   required LocalGameVideo video,
 }) async {
+  final user = Supabase.instance.client.auth.currentUser;
+  if (user == null || user.isAnonymous || pgn.trim().isEmpty) return false;
   try {
     await container
         .read(gamebaseRepositoryProvider)
         .submitGameAnalysisVideo(
           gameId: gameId,
-          pgn: pgn,
+          // The game's moves only: never the reader's own notes and lines.
+          pgn: movesOnlyPgn(pgn),
           url: video.url,
           authorName: video.authorName,
           language: '',
         );
-    container.invalidate(gameVideoSourcesProvider);
-  } catch (error) {
-    if (messenger == null || !messenger.mounted) return;
-    showAppSnackOn(
-      messenger,
-      error is CollectionsRequestException
-          ? "The video is on this game, but it couldn't be sent to ChessEver: ${error.message}"
-          : "The video is on this game, but it couldn't be sent to ChessEver. Add it again later to retry.",
-    );
+  } catch (_) {
+    return false;
   }
+  await container
+      .read(localGameVideosProvider.notifier)
+      .setUnsent(gameKey, video.youtubeId, false);
+  container.invalidate(gameVideoSourcesProvider);
+  return true;
 }
 
 /// What YouTube says about a video (oEmbed: no key, no quota).
@@ -118,18 +110,17 @@ Future<YoutubeVideoInfo?> readYoutubeVideoInfo(String url) async {
 class GameVideoSubmissionSheet extends ConsumerStatefulWidget {
   const GameVideoSubmissionSheet({
     super.key,
-    required this.gameId,
-    required this.pgn,
-    required this.videoSourcesPgn,
-    required this.submit,
+    required this.gameKey,
+    required this.sendForReview,
     this.readInfo = readYoutubeVideoInfo,
   });
 
-  final String gameId, pgn;
-  final String? videoSourcesPgn;
+  /// Where the game's added videos are kept ([localGameVideoKeyFor]).
+  final String gameKey;
 
-  /// Sends an added video for review; runs on after the sheet closes.
-  final Future<void> Function(LocalGameVideo video) submit;
+  /// A game ChessEver provides: the video is stored as still to be sent,
+  /// and the board sends it. False for a private game: it stays here.
+  final bool sendForReview;
   final YoutubeVideoInfoReader readInfo;
 
   @override
@@ -146,6 +137,7 @@ class _GameVideoSubmissionSheetState
   YoutubeVideo? _video;
   YoutubeVideoInfo? _info;
   String? _infoFor;
+  Future<YoutubeVideoInfo?>? _infoReading;
   String? _notice;
   bool _adding = false;
 
@@ -164,15 +156,8 @@ class _GameVideoSubmissionSheetState
   }
 
   void _read() {
-    final text = _controller.text.trim();
-    YoutubeVideo? video;
-    if (text.isNotEmpty) {
-      try {
-        video = YoutubeVideo.parse(text);
-      } on FormatException {
-        video = null;
-      }
-    }
+    // A link, share text around one, or a link with no scheme.
+    final video = youtubeVideoIn(_controller.text);
     if (video?.id == _video?.id && _notice == null) return;
     setState(() {
       _video = video;
@@ -182,8 +167,9 @@ class _GameVideoSubmissionSheetState
     if (id == null || _infoFor == id) return;
     _infoFor = id;
     _info = null;
+    final reading = _infoReading = widget.readInfo(video!.url.toString());
     unawaited(
-      widget.readInfo(video!.url.toString()).then((info) {
+      reading.then((info) {
         if (mounted && _infoFor == id) setState(() => _info = info);
       }),
     );
@@ -200,11 +186,6 @@ class _GameVideoSubmissionSheetState
     }
     _controller.text = text;
     _controller.selection = TextSelection.collapsed(offset: text.length);
-  }
-
-  String get _readerName {
-    final metadata = Supabase.instance.client.auth.currentUser?.userMetadata;
-    return (metadata?['full_name'] ?? metadata?['name'] ?? '').toString();
   }
 
   static String _fit(String name) {
@@ -227,26 +208,33 @@ class _GameVideoSubmissionSheetState
       );
       return;
     }
-    _adding = true;
-    // Credited to the channel when YouTube names it, else to the reader.
-    var author = _fit(_info?.channel ?? '');
-    if (author.length < 2) author = _fit(_readerName);
-    if (author.length < 2) author = 'YouTube';
-    final added = LocalGameVideo(
-      youtubeId: video.id,
-      url: video.url.toString(),
-      authorName: author,
-      addedAt: DateTime.now(),
-    );
-    HapticFeedbackService.success();
-    await ref
-        .read(localGameVideosProvider.notifier)
-        .add(
-          localGameVideoKey(gameId: widget.gameId, pgn: widget.videoSourcesPgn),
-          added,
-        );
-    unawaited(widget.submit(added));
-    if (mounted) Navigator.of(context).pop(added.toStream()['id'] as String);
+    setState(() => _adding = true);
+    try {
+      // Credited to the channel, as YouTube names it: wait for YouTube's
+      // answer if it is still on its way (it gives up after six seconds).
+      var info = _infoFor == video.id ? _info : null;
+      final reading = _infoReading;
+      if (info == null && _infoFor == video.id && reading != null) {
+        info = await reading;
+        if (!mounted) return;
+      }
+      var author = _fit(info?.channel ?? '');
+      if (author.length < 2) author = 'YouTube';
+      final added = LocalGameVideo(
+        youtubeId: video.id,
+        url: video.url.toString(),
+        authorName: author,
+        addedAt: DateTime.now(),
+        unsent: widget.sendForReview,
+      );
+      HapticFeedbackService.success();
+      await ref
+          .read(localGameVideosProvider.notifier)
+          .add(widget.gameKey, added);
+      if (mounted) Navigator.of(context).pop(added.toStream()['id'] as String);
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
   }
 
   void _close() => Navigator.of(context).maybePop();
@@ -272,7 +260,7 @@ class _GameVideoSubmissionSheetState
                   child: Semantics(
                     header: true,
                     child: Text(
-                      'Add Video',
+                      'Add Analysis',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: spaceText(
@@ -346,6 +334,8 @@ class _GameVideoSubmissionSheetState
             child: AppButton.primary(
               key: const ValueKey('video_add_button'),
               text: 'Add',
+              // Waiting for YouTube to name the channel.
+              isLoading: _adding,
               onPressed: _add,
             ),
           ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/providers/local_game_videos_provider.dart';
 import 'package:chessever2/repository/gamebase/youtube_video_search.dart';
 import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
@@ -40,14 +42,16 @@ void main() {
   });
 
   late ProviderContainer container;
-  late List<LocalGameVideo> sent;
   late List<Object?> popped;
 
-  Future<void> pumpSheet(WidgetTester tester) async {
+  Future<void> pumpSheet(
+    WidgetTester tester, {
+    bool shares = true,
+    YoutubeVideoInfoReader? readInfo,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     container = ProviderContainer();
     addTearDown(container.dispose);
-    sent = [];
     popped = [];
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -65,14 +69,14 @@ void main() {
                           MaterialPageRoute(
                             builder: (_) => Scaffold(
                               body: GameVideoSubmissionSheet(
-                                gameId: 'g1',
-                                pgn: _gamePgn,
-                                videoSourcesPgn: null,
-                                submit: (video) async => sent.add(video),
-                                readInfo: (url) async => (
-                                  title: 'Game 4 analysis',
-                                  channel: 'Chess Coach',
-                                ),
+                                gameKey: 'g1',
+                                sendForReview: shares,
+                                readInfo:
+                                    readInfo ??
+                                    (url) async => (
+                                      title: 'Game 4 analysis',
+                                      channel: 'Chess Coach',
+                                    ),
                               ),
                             ),
                           ),
@@ -96,7 +100,7 @@ void main() {
     tester,
   ) async {
     await pumpSheet(tester);
-    expect(find.text('Add Video'), findsOneWidget);
+    expect(find.text('Add Analysis'), findsOneWidget);
 
     await tester.enterText(
       find.byType(TextField),
@@ -113,7 +117,8 @@ void main() {
     final local = container.read(localGameVideosProvider)['g1']!;
     expect(local.single.youtubeId, 'bcdefghijkl');
     expect(local.single.authorName, 'Chess Coach');
-    expect(sent.single.youtubeId, 'bcdefghijkl');
+    // Marked unsent until Gamebase takes it (the board retries otherwise).
+    expect(local.single.unsent, isTrue);
     expect(popped, ['local-bcdefghijkl']);
   });
 
@@ -154,7 +159,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('That is not a YouTube video link.'), findsOneWidget);
     expect(container.read(localGameVideosProvider), isEmpty);
-    expect(sent, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a private game keeps the video on the device and sends nothing',
+    (tester) async {
+      await pumpSheet(tester, shares: false);
+      await tester.enterText(
+        find.byType(TextField),
+        'https://youtu.be/bcdefghijkl',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('video_add_button')));
+      await tester.pumpAndSettle();
+      final local = container.read(localGameVideosProvider)['g1']!.single;
+      expect(local.youtubeId, 'bcdefghijkl');
+      expect(local.unsent, isFalse);
+    },
+  );
+
+  testWidgets('Add waits for YouTube to name the channel, never the reader', (
+    tester,
+  ) async {
+    final answer = Completer<YoutubeVideoInfo?>();
+    await pumpSheet(tester, readInfo: (url) => answer.future);
+    await tester.enterText(
+      find.byType(TextField),
+      'https://youtu.be/bcdefghijkl',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('video_add_button')));
+    await tester.pump();
+    expect(container.read(localGameVideosProvider), isEmpty);
+    answer.complete((title: 'Recap', channel: 'Chess Coach'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(localGameVideosProvider)['g1']!.single.authorName,
+      'Chess Coach',
+    );
+  });
+
+  testWidgets('with no answer from YouTube the channel reads "YouTube"', (
+    tester,
+  ) async {
+    await pumpSheet(tester, readInfo: (url) async => null);
+    await tester.enterText(
+      find.byType(TextField),
+      'https://youtu.be/bcdefghijkl',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video_add_button')));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(localGameVideosProvider)['g1']!.single.authorName,
+      'YouTube',
+    );
   });
 }

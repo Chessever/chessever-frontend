@@ -1,6 +1,8 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repository/gamebase/gamebase_repository.dart';
+import '../screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'local_game_videos_provider.dart';
 import 'auth_state_provider.dart';
 
 /// Changing account clears the old account's private video sources immediately.
@@ -45,6 +47,12 @@ bool addAnalysisVideoEnabled = true;
 bool gameVideoAddOffered(({String gameId, String? pgn}) key) =>
     addAnalysisVideoEnabled &&
     (key.gameId.isNotEmpty || (key.pgn?.isNotEmpty ?? false));
+
+/// Whether to offer adding a video to [game]: every game the reader can
+/// keep it on ([localGameVideoKeyFor]), live or finished, ChessEver's or
+/// their own.
+bool gameVideoAddOfferedFor(GamesTourModel game) =>
+    addAnalysisVideoEnabled && localGameVideoKeyFor(game).isNotEmpty;
 
 final gameVideoAttachRightProvider = FutureProvider.autoDispose
     .family<bool, ({String gameId, String? pgn})>((ref, key) async {

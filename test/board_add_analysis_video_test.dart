@@ -121,14 +121,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
       if (guest) {
-        expect(find.text('Sign in to add a video'), findsOneWidget);
+        expect(find.text('Sign in to share your video'), findsOneWidget);
         expect(find.byType(GameVideoSubmissionSheet), findsNothing);
       } else {
         final screen = tester.widget<GameVideoSubmissionSheet>(
           find.byType(GameVideoSubmissionSheet),
         );
-        expect(screen.gameId, 'game-0');
-        expect(screen.pgn, contains('[Event "Norway Chess 2026"]'));
+        // A broadcast game: kept by its id, and sent for review.
+        expect(screen.gameKey, 'game-0');
+        expect(screen.sendForReview, isTrue);
 
         // A long press opens the same sheet over the board.
         await tester.tap(find.bySemanticsLabel('Done'));
