@@ -12,6 +12,7 @@ import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.da
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/report_type_chips.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -269,6 +270,9 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
                           games: games,
                           index: start + column,
                           streamEnabled: false,
+                          // The day heads the group: the strip names the event
+                          // and its opening code instead of final clocks.
+                          finishedFooter: FinishedFooterStyle.eventOnly,
                           onOpen: (games, index) =>
                               unawaited(_openReport(games, index)),
                         )

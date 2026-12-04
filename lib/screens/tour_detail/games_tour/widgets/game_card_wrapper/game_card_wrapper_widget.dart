@@ -46,6 +46,11 @@ class GameCardWrapperWidget extends ConsumerWidget {
   /// no clock and no last move so the footer strip would otherwise be blank.
   final String? footerDetail;
 
+  /// Names a finished game in its strip (event, code, date — or what the list
+  /// around it does not already say) rather than leaving its final clocks and
+  /// last move there.
+  final FinishedFooterStyle? finishedFooter;
+
   /// Passed through to [GameCard] and [ChessBoardFromFENNew]: drops the
   /// long-press Pin item where there is no pin target (archive lists stub
   /// [onPinToggle] out).
@@ -73,6 +78,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
     this.comparison = MatchComparison.sameOrder,
     this.showPieceColorMarks = false,
     this.footerDetail,
+    this.finishedFooter,
     this.showPin = true,
     this.menuActions,
   });
@@ -189,6 +195,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
                 onShare: (game) => showGameShareOverlay(context, ref, game),
                 allowStockfishFallback: effectiveAllowStockfishFallback,
                 footerDetail: footerDetail,
+                finishedFooter: finishedFooter,
                 showPin: showPin,
                 menuActions: menuActions,
                 onTap: navigateToGame,

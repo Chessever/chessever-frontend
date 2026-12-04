@@ -19,6 +19,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/board_like_heart.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
@@ -529,6 +530,9 @@ class _PageBody extends ConsumerWidget {
           ),
           badgeFor: (i, boardSize) => _heart(visible[i], boardSize),
           rowLabelFor: (i) => _likesMeta(visible[i]),
+          // The event is named over each row: the strip carries what it does
+          // not — the opening and the day it was played.
+          finishedFooter: FinishedFooterStyle.opening,
           streamEnabled: isCurrent,
           liveBatchKeyFor: (i) => batches[games[i].gameId],
           allowStockfishFallback: false,

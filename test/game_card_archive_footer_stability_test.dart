@@ -52,6 +52,7 @@ GamesTourModel _archiveGame() {
 Future<void> _pumpCard(
   WidgetTester tester, {
   String? footerDetail,
+  FinishedFooterStyle? finishedFooter,
   GamesTourModel? game,
   bool showEngineGauge = true,
 }) {
@@ -80,6 +81,7 @@ Future<void> _pumpCard(
                   onPinToggle: (_) {},
                   onTap: () {},
                   footerDetail: footerDetail,
+                  finishedFooter: finishedFooter,
                 ),
               ),
             );
@@ -228,9 +230,166 @@ void main() {
     await _pumpCard(tester);
     await _settle(tester);
     expect(find.text('Paris Opera  ·  C41  ·  17 moves'), findsNothing);
+    // A card whose list asks for no finished line keeps the strip it always
+    // had (tournament archive, saved analysis, Today shells).
+    expect(find.text('Paris Opera'), findsNothing);
+    expect(find.text('C41'), findsNothing);
 
     await _pumpCard(tester, footerDetail: 'Paris Opera  ·  C41  ·  17 moves');
     await _settle(tester);
     expect(find.text('Paris Opera  ·  C41  ·  17 moves'), findsOneWidget);
   });
+
+  testWidgets('a finished broadcast names the game instead of its clocks', (
+    tester,
+  ) async {
+    // A broadcast keeps final clocks on its strip; a list that asks for the
+    // finished line gets the event and its code there instead of a clock pair
+    // whose numbers no longer mean anything.
+    await _pumpCard(
+      tester,
+      finishedFooter: FinishedFooterStyle.event,
+      game: _archiveGame().copyWith(
+        source: GameSource.gamebase,
+        whiteClockSeconds: 300,
+        blackClockSeconds: 300,
+        whiteTimeDisplay: '05:00',
+        blackTimeDisplay: '05:00',
+        lastMove: 'Qh5#',
+        lastMoveTime: DateTime(2026, 12, 1),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Paris Opera'), findsOneWidget);
+    expect(find.text('C41'), findsOneWidget);
+    expect(find.text('01/12/2026'), findsOneWidget);
+    expect(find.text('05:00'), findsNothing);
+    expect(find.text('Qh5#'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('with the event over the row the strip leads with the opening', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      finishedFooter: FinishedFooterStyle.opening,
+      game: _archiveGame().copyWith(
+        source: GameSource.gamebase,
+        openingName: 'Sicilian Defense',
+        whiteClockSeconds: 300,
+        blackClockSeconds: 300,
+        whiteTimeDisplay: '05:00',
+        blackTimeDisplay: '05:00',
+        lastMoveTime: DateTime(2026, 12, 1),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Sicilian Defense'), findsOneWidget);
+    expect(find.text('01/12/2026'), findsOneWidget);
+    expect(find.text('C41'), findsNothing);
+    expect(find.text('Paris Opera'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the day heading the group leaves the date off the strip', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      finishedFooter: FinishedFooterStyle.eventOnly,
+      game: _archiveGame().copyWith(
+        source: GameSource.gamebase,
+        whiteClockSeconds: 300,
+        blackClockSeconds: 300,
+        whiteTimeDisplay: '05:00',
+        blackTimeDisplay: '05:00',
+        lastMoveTime: DateTime(2026, 12, 1),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Paris Opera'), findsOneWidget);
+    expect(find.text('C41'), findsOneWidget);
+    expect(find.text('01/12/2026'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a broadcast slug is spelled out in the strip', (tester) async {
+    await _pumpCard(
+      tester,
+      finishedFooter: FinishedFooterStyle.eventOnly,
+      game: _archiveGame().copyWith(
+        source: GameSource.gamebase,
+        tourId: '3-0-thursday-december-03-2026-second',
+        eco: 'B40',
+        whiteClockSeconds: 300,
+        blackClockSeconds: 300,
+        whiteTimeDisplay: '05:00',
+        blackTimeDisplay: '05:00',
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('3+0 Thursday December 03 2026 Second'), findsOneWidget);
+    expect(find.text('B40'), findsOneWidget);
+    expect(find.text('3-0-thursday-december-03-2026-second'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a card that passes no style keeps its last move', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      game: _archiveGame().copyWith(
+        lastMove: 'Qh5#',
+        lastMoveTime: DateTime(2026, 12, 1),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Paris Opera'), findsNothing);
+    expect(find.text('01/12/2026'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an unfinished game keeps its strip even when a style is set', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      finishedFooter: FinishedFooterStyle.event,
+      game: _archiveGame().copyWith(
+        gameStatus: GameStatus.ongoing,
+        lastMoveTime: DateTime(2026, 12, 1),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Paris Opera'), findsNothing);
+    expect(find.text('01/12/2026'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final placeholder in ['?', 'import_preview', 'opening_explorer']) {
+    testWidgets('placeholder event "$placeholder" is never printed', (
+      tester,
+    ) async {
+      await _pumpCard(
+        tester,
+        finishedFooter: FinishedFooterStyle.eventOnly,
+        game: _archiveGame().copyWith(tourId: placeholder),
+      );
+      await _settle(tester);
+
+      expect(find.text(placeholder), findsNothing);
+      expect(find.text('Import Preview'), findsNothing);
+      expect(find.text('Opening Explorer'), findsNothing);
+      expect(find.text('C41'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

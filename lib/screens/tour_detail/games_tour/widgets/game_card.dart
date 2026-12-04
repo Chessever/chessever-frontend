@@ -18,6 +18,8 @@ import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/atomic_countdown_text.dart';
 import 'package:chessever2/widgets/backfilled_federation_flag.dart';
 import 'package:chessever2/widgets/consultation_pair_label.dart';
+import 'package:chessever2/repository/library/library_game_event.dart';
+import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -35,6 +37,7 @@ class GameCard extends ConsumerWidget {
     this.onShare,
     this.allowStockfishFallback = true,
     this.footerDetail,
+    this.finishedFooter,
     this.showPin = true,
     this.menuActions,
     this.showPieceColorMarks = false,
@@ -57,6 +60,10 @@ class GameCard extends ConsumerWidget {
   /// the game never "started" so there is no clock and no last move to show.
   /// Ignored once either of those has something to render.
   final String? footerDetail;
+
+  /// Names a finished game in its strip instead of leaving the final clocks
+  /// and a last move there; null keeps the clocks of a finished broadcast.
+  final FinishedFooterStyle? finishedFooter;
 
   /// Whether the long-press menu offers Pin. Archive lists have no pin target,
   /// so they drop the item instead of showing one that does nothing.
@@ -101,6 +108,7 @@ class GameCard extends ConsumerWidget {
             matchComparison: matchComparison,
             allowStockfishFallback: allowStockfishFallback,
             footerDetail: footerDetail,
+            finishedFooter: finishedFooter,
             showPieceColorMarks: showPieceColorMarks,
           ),
           if (isPinned) PinIconOverlay(right: 8.sp, top: 2.sp),
@@ -331,6 +339,7 @@ class _GameCardContent extends ConsumerWidget {
     this.showClock = true,
     this.allowStockfishFallback = true,
     this.footerDetail,
+    this.finishedFooter,
     this.showPieceColorMarks = false,
   });
 
@@ -338,6 +347,7 @@ class _GameCardContent extends ConsumerWidget {
   final bool showClock;
   final bool allowStockfishFallback;
   final String? footerDetail;
+  final FinishedFooterStyle? finishedFooter;
   final bool showPieceColorMarks;
 
   @override
@@ -353,6 +363,7 @@ class _GameCardContent extends ConsumerWidget {
           matchComparison: matchComparison,
           showClock: showClock,
           footerDetail: footerDetail,
+          finishedFooter: finishedFooter,
         ),
       ],
     );
@@ -589,11 +600,13 @@ class _BottomSection extends ConsumerWidget {
     required this.matchComparison,
     this.showClock = true,
     this.footerDetail,
+    this.finishedFooter,
   });
 
   final MatchWithComparison matchComparison;
   final bool showClock;
   final String? footerDetail;
+  final FinishedFooterStyle? finishedFooter;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -605,6 +618,22 @@ class _BottomSection extends ConsumerWidget {
     );
 
     final game = matchComparison.game;
+    // A finished game's last move is not information by itself: a list that
+    // asks for it (finishedFooter) names the event, the opening code and the
+    // date it was played instead, the same line the library rows carry, in
+    // place of the final clocks. Ongoing games keep their clocks, and cards
+    // that pass no style keep the strip they always had.
+    final style = finishedFooter;
+    final finishedGame =
+        game.gameStatus == GameStatus.whiteWins ||
+        game.gameStatus == GameStatus.blackWins ||
+        game.gameStatus == GameStatus.draw;
+    if (style != null && finishedGame) {
+      final finished = FinishedGameFooter.maybe(game, style: style);
+      if (finished != null) {
+        return GameCardFrame.footerStrip(context, child: finished);
+      }
+    }
     final storedWithoutClocks =
         game.source != GameSource.supabase &&
         game.whiteClockSeconds == null &&
@@ -682,6 +711,178 @@ class _BottomSection extends ConsumerWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// What a finished game's strip leads with.
+enum FinishedFooterLeads { event, opening }
+
+/// Ids the app gives games that belong to no event; never printed as one.
+const _placeholderEvents = {
+  '?',
+  'unknown',
+  'import_preview',
+  'board_editor',
+  'opening_explorer',
+  'library',
+};
+
+/// Which facts a finished game's strip names. A list that already says one of
+/// them over the row (Likes names the event, Reports head each day) turns that
+/// one off instead of saying it twice.
+@immutable
+class FinishedFooterStyle {
+  const FinishedFooterStyle({
+    this.leads = FinishedFooterLeads.event,
+    this.showEco = true,
+    this.showDate = true,
+  });
+
+  final FinishedFooterLeads leads;
+  final bool showEco;
+  final bool showDate;
+
+  /// Everything the row knows: event, opening code, date.
+  static const event = FinishedFooterStyle();
+
+  /// The event is already over the row: the opening, and when it was played.
+  static const opening = FinishedFooterStyle(
+    leads: FinishedFooterLeads.opening,
+    showEco: false,
+  );
+
+  /// The day heads the group: the event and its code.
+  static const eventOnly = FinishedFooterStyle(showDate: false);
+}
+
+/// The footer line of a finished game: its time-control mark, where it was
+/// played, the opening code and the date — the same line the library rows
+/// carry. A stored game's last move alone says nothing about the game, so it
+/// is only the fallback when none of this is known.
+class FinishedGameFooter extends StatelessWidget {
+  const FinishedGameFooter({
+    super.key,
+    required this.title,
+    required this.eco,
+    required this.date,
+    this.timeControl,
+    this.eventName,
+  });
+
+  /// The line's one elastic text: the event, or the opening when the event is
+  /// already named above the row.
+  final String title;
+  final String eco;
+  final String date;
+  final String? timeControl;
+
+  /// The event, for the time-control mark's keyword fallback.
+  final String? eventName;
+
+  static bool _known(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return false;
+    final lower = text.toLowerCase();
+    return lower != '?' && lower != 'unknown';
+  }
+
+  static String _formatDate(DateTime? date) {
+    if (date == null) return '';
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  }
+
+  /// The tournament as a reader can take it: a broadcast slug is spelled out
+  /// ("3-0-thursday-december-03-2026-second" becomes "3+0 Thursday December 03
+  /// 2026 Second"), a pairing label or an opaque id names nothing and is
+  /// dropped rather than printed.
+  static String? _eventName(GamesTourModel game) {
+    String? name(String? raw, {required bool isId}) {
+      final text = raw?.trim() ?? '';
+      if (text.isEmpty) return null;
+      if (_placeholderEvents.contains(text.toLowerCase())) return null;
+      if (looksLikeRoundPairingEvent(text)) return null;
+      // A tour id is opaque whenever it looks like one (Lichess ids are 8
+      // mixed-case characters). A slug is only dropped when it is clearly an
+      // id, so a short name such as "WCC2026" is still printed.
+      final opaqueId =
+          looksLikeOpaqueLibraryEventId(text) &&
+          (isId ||
+              (text.length >= 12 && !text.contains(RegExp(r'[-\s]'))));
+      if (opaqueId) return null;
+      // A broadcast slug that opens with two short numbers starts with its
+      // time control ("3-0-thursday-..." is 3+0). Only a leading pair of a
+      // spaceless slug: "12-13 March" or "U8-10" are not time controls.
+      final prepared = text.contains(' ')
+          ? text
+          : text.replaceFirstMapped(
+              RegExp(r'^(\d{1,2})-(\d{1,2})-'),
+              (m) => '${m[1]}+${m[2]}-',
+            );
+      return humanizeLibrarySlug(prepared);
+    }
+
+    return name(game.tourSlug, isId: false) ?? name(game.tourId, isId: true);
+  }
+
+  /// Null when the game carries nothing worth a footer line.
+  static FinishedGameFooter? maybe(
+    GamesTourModel game, {
+    FinishedFooterStyle style = FinishedFooterStyle.event,
+  }) {
+    final event = _eventName(game) ?? '';
+    final opening = _known(game.openingName) ? game.openingName!.trim() : '';
+    final eco = _known(game.eco) ? game.eco!.trim() : '';
+    final title = style.leads == FinishedFooterLeads.opening
+        ? (opening.isNotEmpty ? opening : event)
+        : (event.isNotEmpty ? event : opening);
+    final code = style.showEco ? eco : '';
+    final date = style.showDate
+        ? _formatDate(game.lastMoveTime ?? game.gameDay)
+        : '';
+    if (title.isEmpty && code.isEmpty && date.isEmpty) return null;
+    return FinishedGameFooter(
+      title: title,
+      eco: code,
+      date: date,
+      timeControl: game.timeControl,
+      eventName: event,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = AppTypography.textXsRegular.copyWith(
+      color: context.colors.textPrimary,
+    );
+    return Row(
+      children: [
+        TimeControlGlyph(
+          TimeControlGlyph.assetForGame(
+            timeControl: timeControl,
+            eventName: eventName ?? title,
+          ),
+          size: 14.sp,
+        ),
+        SizedBox(width: 4.w),
+        Expanded(
+          child: Text(
+            title,
+            style: style,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (eco.isNotEmpty) ...[
+          SizedBox(width: 8.w),
+          Text(eco, style: style, maxLines: 1),
+        ],
+        if (date.isNotEmpty) ...[
+          SizedBox(width: 8.w),
+          Text(date, style: style, maxLines: 1),
+        ],
+      ],
     );
   }
 }

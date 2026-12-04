@@ -13,7 +13,7 @@ import 'package:chessever2/screens/streaks/widgets/wall_common.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart'
-    show GameCardFrame;
+    show FinishedFooterStyle, GameCardFrame;
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/grid_game_card_wrapper_widget.dart';
@@ -383,6 +383,7 @@ class DiscoveryGameList extends ConsumerWidget {
     required this.games,
     this.badgeFor,
     this.footerFor,
+    this.finishedFooter,
     this.onOpen,
     this.streamEnabled = true,
     this.limit,
@@ -409,6 +410,11 @@ class DiscoveryGameList extends ConsumerWidget {
   final GamesListViewMode? viewMode;
   final Widget Function(int index, double boardSize)? badgeFor;
   final String? Function(int index)? footerFor;
+
+  /// Names a finished game in its strip (event, code, date, or what the list
+  /// already says over the row) in place of its final clocks and last move.
+  final FinishedFooterStyle? finishedFooter;
+
   final void Function(List<GamesTourModel> games, int index)? onOpen;
 
   /// False for archive games, which never stream.
@@ -494,6 +500,7 @@ class DiscoveryGameList extends ConsumerWidget {
       games: games,
       badgeFor: badgeFor,
       footerFor: footerFor,
+      finishedFooter: finishedFooter,
       onOpen: onOpen,
       streamEnabled: streamEnabled,
       labelFor: labelFor,
@@ -613,6 +620,7 @@ class DiscoveryGameCard extends ConsumerWidget {
     required this.index,
     this.badgeFor,
     this.footerFor,
+    this.finishedFooter,
     this.onOpen,
     this.streamEnabled = true,
     this.labelFor,
@@ -625,6 +633,11 @@ class DiscoveryGameCard extends ConsumerWidget {
   final int index;
   final Widget Function(int index, double boardSize)? badgeFor;
   final String? Function(int index)? footerFor;
+
+  /// Names a finished game in its strip (event, code, date, or what the list
+  /// already says over the row) in place of its final clocks and last move.
+  final FinishedFooterStyle? finishedFooter;
+
   final void Function(List<GamesTourModel> games, int index)? onOpen;
   final bool streamEnabled;
   final Widget? Function(int index)? labelFor;
@@ -642,6 +655,7 @@ class DiscoveryGameCard extends ConsumerWidget {
       games: games,
       badgeFor: badgeFor,
       footerFor: footerFor,
+      finishedFooter: finishedFooter,
       onOpen: onOpen,
       streamEnabled: streamEnabled,
       labelFor: labelFor,
@@ -670,6 +684,7 @@ class _CardKit {
     required this.games,
     required this.badgeFor,
     required this.footerFor,
+    required this.finishedFooter,
     required this.onOpen,
     required this.streamEnabled,
     required this.labelFor,
@@ -691,6 +706,7 @@ class _CardKit {
   final List<GamesTourModel> games;
   final Widget Function(int index, double boardSize)? badgeFor;
   final String? Function(int index)? footerFor;
+  final FinishedFooterStyle? finishedFooter;
   final void Function(List<GamesTourModel> games, int index)? onOpen;
   final bool streamEnabled;
   final Widget? Function(int index)? labelFor;
@@ -762,6 +778,8 @@ class _CardKit {
         footerDetail:
             footerFor?.call(index) ??
             (rowLabelled ? _defaultFooterDetail(game) : null),
+        // Names a finished game instead of its final clocks and last move.
+        finishedFooter: finishedFooter,
         // No tour scope to pin into, so the menu drops the row.
         showPin: false,
         onPinToggle: (_) async {},
