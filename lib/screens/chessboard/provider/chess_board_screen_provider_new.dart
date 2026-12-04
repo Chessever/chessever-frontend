@@ -19,6 +19,7 @@ import 'package:chessever2/screens/chessboard/provider/board_eval_restart_policy
 import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
@@ -1708,6 +1709,14 @@ class ChessBoardScreenNotifierNew
       }
 
       // Create new state (either from scratch or copying existing state)
+      // A write that only re-annotates the moves already on the board (our
+      // report landing on a live game) leaves the position and its engine
+      // read alone: clearing them put the eval bar and lines back to loading
+      // on every report.
+      final sameMoves =
+          currentState != null &&
+          listEquals(currentState.moveSans, moveSans) &&
+          currentState.analysisState.currentMoveIndex == newMoveIndex;
       final newState =
           currentState != null
               ? currentState.copyWith(
@@ -1719,8 +1728,10 @@ class ChessBoardScreenNotifierNew
                 currentMoveIndex: newMoveIndex, // Respects viewing position
                 pgnData: resolvedPgn,
                 isLoadingMoves: false,
-                evaluation: null, // Reset evaluation to trigger new calculation
-                isEvaluating: true, // Show loading indicator while evaluating
+                // Reset evaluation to trigger new calculation, with a loading
+                // indicator while evaluating.
+                evaluation: sameMoves ? currentState.evaluation : null,
+                isEvaluating: sameMoves ? currentState.isEvaluating : true,
                 analysisState: currentState.analysisState.copyWith(
                   startingPosition: startingPos,
                   currentMoveIndex: newMoveIndex,
@@ -7660,11 +7671,17 @@ class ChessBoardScreenNotifierNew
     final labels = <String, String>{
       for (final line in lines) line.uci: line.label,
     };
+    final current = state.value;
     final grades = isFinal ? gradeTobyMoves(
       reading: reading,
       request: request,
       position: position,
       visibleUcis: lines.map((line) => line.uci),
+      // A broadcast game shows only the server's verdicts.
+      serverVerdictsOnly: isServerVerdictGame(
+        current?.analysisState.game,
+        board: current?.game,
+      ),
     ) : const <String, Never>{};
     pvLines = [
       for (final line in pvLines)

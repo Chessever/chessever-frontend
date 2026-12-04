@@ -6,6 +6,7 @@ import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_s
 import 'package:chessever2/screens/chessboard/game_review/game_report_progress.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_report_from_pgn.dart';
 import 'package:chessever2/screens/chessboard/game_review/lichess_judgment.dart';
+import 'package:chessever2/screens/chessboard/game_review/server_game_report.dart';
 import 'package:chessever2/screens/chessboard/game_review/move_position_facts.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart'
@@ -269,6 +270,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     GameAnalysisReportStore? store,
     GameReportBookLookup? bookLookup,
     GameReportRemoteRunner? remoteRunner,
+    this.remoteOnly = false,
   }) : _stockfish = stockfish ?? StockfishSingleton(),
        _evaluator = evaluator,
        // Keep the public injectable seam name consistent with evaluator.
@@ -316,12 +318,31 @@ class GameAnalysisReportController extends ChangeNotifier {
 
   /// Server-side analysis. Null keeps every report on this device's engine.
   final GameReportRemoteRunner? _remoteRunner;
+
+  /// Only the server's verdict may be shown: a broadcast game, whose moves are
+  /// judged by the report our analysis service writes into its PGN.
+  ///
+  /// Such a controller never runs this device's Stockfish (a server that does
+  /// not answer is a failed review, not a shallower one), and it adopts only
+  /// the report the game's own PGN carries, never a session or disk copy: the
+  /// fingerprint is the moves alone, so that copy may be a local run of the
+  /// same moves opened from somewhere else.
+  final bool remoteOnly;
+
+  /// Shown when a [remoteOnly] review cannot reach the server.
+  static const String serverOnlyUnavailableMessage =
+      'Game Analysis for broadcast games runs on our server, which could not '
+      'be reached. Try again in a moment.';
   late final String _ownerId = StockfishSingleton.generateOwnerId(
     'gameReport',
     identityHashCode(this),
   );
   GameReportState _state = const GameReportState();
   int _generation = 0;
+
+  /// The server's own reason for the last failed remote run, shown by a
+  /// [remoteOnly] review instead of the generic "could not be reached".
+  String? _remoteFailureMessage;
   bool _disposed = false;
   DateTime? _lastProgressNotification;
   Timer? _progressTicker;
@@ -542,7 +563,7 @@ class GameAnalysisReportController extends ChangeNotifier {
   /// Adopts a previously computed report for [fingerprint] from the **session**
   /// memory cache without touching Stockfish. Returns true when applied.
   bool loadCachedReport(String fingerprint) {
-    if (_disposed) return false;
+    if (_disposed || remoteOnly) return false;
     final cached = _reportCache[fingerprint];
     if (cached == null || cached.fingerprint != fingerprint) return false;
     _adoptCompletedReport(cached);
@@ -563,7 +584,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     int? whiteRating,
     int? blackRating,
   }) async {
-    if (_disposed) return false;
+    if (_disposed || remoteOnly) return false;
     if (loadCachedReport(fingerprint)) return true;
     // Controllers with an injected evaluator are unit-test harnesses that
     // should not pull shared disk unless an explicit store was injected.
@@ -708,6 +729,10 @@ class GameAnalysisReportController extends ChangeNotifier {
           whiteRating: whiteRating,
           blackRating: blackRating,
         )) {
+      return;
+    }
+    if (remoteOnly) {
+      _fail(_remoteFailureMessage ?? serverOnlyUnavailableMessage);
       return;
     }
 
@@ -1001,6 +1026,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     int? blackRating,
   }) async {
     final generation = ++_generation;
+    _remoteFailureMessage = null;
     final fingerprint = gameReportFingerprint(game);
     // The server reports one fraction for the whole job rather than a position
     // count, so the total exists only to give the progress widgets a scale.
@@ -1078,8 +1104,11 @@ class GameAnalysisReportController extends ChangeNotifier {
       // Cleared so the local path re-establishes its own in-flight state from
       // scratch rather than inheriting a half-finished remote attempt.
       _clearInFlight();
+      _remoteFailureMessage =
+          error is ServerGameReportException ? error.message : null;
       debugPrint(
-        '[GameReport] server analysis unavailable ($error); analysing locally',
+        '[GameReport] server analysis unavailable ($error); '
+        '${remoteOnly ? 'server only, no local fallback' : 'analysing locally'}',
       );
       return false;
     }

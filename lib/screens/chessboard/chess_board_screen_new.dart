@@ -52,6 +52,8 @@ import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.d
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
 import 'package:chessever2/screens/chessboard/utils/engine_pv_arrows.dart';
+import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
+export 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
 import 'package:chessever2/screens/chessboard/utils/pgn_comment_annotations.dart'
     show pgnCommentShapes;
 import 'package:chessever2/providers/gamebase_overlay_settings_provider.dart';
@@ -505,6 +507,31 @@ Map<int, LichessMoveAnnotation> pgnClassificationAnnotations(ChessGame? game) {
   };
 }
 
+/// Whether the board shows [game] as a game still being played, for deciding
+/// which move-quality marks it may carry.
+///
+/// A live game's moves are judged by one source only: the ChessEver report our
+/// analysis service writes into its PGN after each move (carried forward from
+/// write to write by the navigator's live merge), plus whatever the reader
+/// annotated themselves. Lichess's analysis, a review report of this device and
+/// a bare `$1`–`$6` in the broadcast PGN are all left out: each can answer a
+/// move the report has not reached yet, and then vanish the moment the report
+/// lands on it.
+///
+/// Live is a broadcast game ([GameSource.supabase]) that the navigator's own
+/// flag or the board row's status calls ongoing: the flag is stamped only
+/// where the board builds its game from a broadcast PGN, so a game seeded
+/// another way (saved analysis) or a row that arrives before its status would
+/// otherwise read as finished. Other sources keep their PGN's own glyphs: a
+/// collection or database game with a `*` result is an annotated document, not
+/// a game in progress. A notation cut is the reader's private analysis and is
+/// never live.
+bool isLiveAnnotationGame(ChessGame? game, {GamesTourModel? board}) {
+  if (game == null || !isServerVerdictGame(game, board: board)) return false;
+  if (board!.gameStatus.isFinished) return false;
+  return game.isLiveGame || board.gameStatus.isOngoing;
+}
+
 /// PGN NAGs that answer the same question our own report answers: how good was
 /// this move. These are the ones our report displaces.
 ///
@@ -771,6 +798,11 @@ MoveClass? moveClassForBoardBadge({
 /// are only called when that source is on screen: the board passes
 /// `ref.watch`, a one-off lookup passes a read that never spins a provider up.
 /// A null [reviewStateFor] result means no report covers this game.
+///
+/// On a [serverVerdictsOnly] game ([isServerVerdictGame]) the PGN's ChessEver
+/// report is the only verdict: neither provider source is read, and every
+/// mainline move counts as judged, so a bare `$1`–`$6` the broadcast PGN
+/// carries yields too. The reader's own NAGs still win.
 BoardMoveBadge resolveBoardMoveBadge({
   required ChessGame? analysisGame,
   required ChessMovePointer movePointer,
@@ -782,6 +814,7 @@ BoardMoveBadge resolveBoardMoveBadge({
   required Map<int, LichessMoveAnnotation> Function(ChessGame analysisGame)
   lichessAnnotationsFor,
   required MobileGameReviewState? Function() reviewStateFor,
+  bool serverVerdictsOnly = false,
 }) {
   final activeMove = resolveBoardMoveForAnnotations(
     game: analysisGame,
@@ -796,7 +829,7 @@ BoardMoveBadge resolveBoardMoveBadge({
   // Assigned by the resolver below so the Unicode-glyph fallback (Path B) can
   // tell whether our own report has judged this move — a move we analysed and
   // left unlabelled included.
-  var moveIsReportJudged = false;
+  var moveIsReportJudged = serverVerdictsOnly && movePointer.length <= 1;
   final annotation = (() {
     if (analysisGame == null || isPvPreviewActive) {
       return null;
@@ -807,6 +840,7 @@ BoardMoveBadge resolveBoardMoveBadge({
         activeMove,
         annotationMovePointer,
         userMoveNags,
+        reportJudgedMove: serverVerdictsOnly && movePointer.length <= 1,
       );
       final nag = primaryBoardNag(nags);
       final type = nag == null ? null : annotationTypeForQualityNag(nag);
@@ -814,8 +848,10 @@ BoardMoveBadge resolveBoardMoveBadge({
           ? null
           : LichessMoveAnnotation(type: type, comment: '');
     }
-    final lichessAnnotations = lichessAnnotationsFor(analysisGame);
-    final reviewState = reviewStateFor();
+    final lichessAnnotations = serverVerdictsOnly
+        ? const <int, LichessMoveAnnotation>{}
+        : lichessAnnotationsFor(analysisGame);
+    final reviewState = serverVerdictsOnly ? null : reviewStateFor();
     final boardFingerprint = gameReportFingerprint(analysisGame);
     final reportClassifications = reviewState == null
         ? const <int, GameMoveClassification>{}
@@ -847,7 +883,9 @@ BoardMoveBadge resolveBoardMoveBadge({
       isMainline: isOnMainline,
       moveIndex: currentMoveIndex >= 0 ? currentMoveIndex : null,
       pointerIndex: null,
-      reportedMoveCount: reviewState == null
+      reportedMoveCount: serverVerdictsOnly
+          ? analysisGame.mainline.length
+          : reviewState == null
           ? 0
           : reportClassificationCoverage(
               reviewState: reviewState,
@@ -2978,6 +3016,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       showReportAnnotations: visibility.report,
       showSourceAnnotations: visibility.source,
       showLocalAnnotations: visibility.local,
+      serverVerdictsOnly: isServerVerdictGame(analysis.game, board: state.game),
       lichessAnnotationsFor: (game) {
         final provider = lichessMoveAnnotationsProvider(
           _lichessAnnotationsParamsFor(game),
@@ -4940,6 +4979,8 @@ bool _sameNotation(_MovesDisplay a, _MovesDisplay b) {
       a.currentPageIndex == b.currentPageIndex &&
       identical(a.game, b.game) &&
       a.tobyInEngineStrip == b.tobyInEngineStrip &&
+      // Game Review and server-verdict gating read the board row's status.
+      x.game.gameStatus == y.game.gameStatus &&
       x.isLoadingMoves == y.isLoadingMoves &&
       identical(x.analysisState.game, y.analysisState.game) &&
       x.analysisState.currentMoveIndex == y.analysisState.currentMoveIndex &&
@@ -5830,7 +5871,12 @@ class _AppBarState extends ConsumerState<_AppBar> {
       rawPgn: false,
       analysisCleared: analysisGame?.analysisCleared ?? false,
     );
-    final completedReport = analysisCleared
+    // A broadcast game's PGN already carries the only report it may show (see
+    // [isServerVerdictGame]); a session or disk report of the same moves is
+    // not hydrated over it.
+    final completedReport =
+        analysisCleared ||
+            isServerVerdictGame(analysisGame, board: state?.game ?? widget.game)
         ? null
         : await resolveCompletedGameAnalysisReport(
             analysisGame: analysisGame,
@@ -11318,6 +11364,10 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       showReportAnnotations: annotationVisibility.report,
       showSourceAnnotations: annotationVisibility.source,
       showLocalAnnotations: showLocalAnnotations,
+      serverVerdictsOnly: isServerVerdictGame(
+        analysisGame,
+        board: widget.chessBoardState.game,
+      ),
       lichessAnnotationsFor: (game) =>
           ref
               .watch(
@@ -12333,12 +12383,27 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       mobileGameReviewProvider(params).notifier,
     );
     final isActivePage = widget.index == widget.currentPageIndex;
+    // A live game's marks are its PGN report's and the reader's, nothing else
+    // (see [isLiveAnnotationGame]); a finished broadcast game's likewise (see
+    // [isServerVerdictGame]).
+    final liveGame = isLiveAnnotationGame(
+      navigatorState.game,
+      board: widget.state.game,
+    );
+    final serverVerdictsOnly = isServerVerdictGame(
+      navigatorState.game,
+      board: widget.state.game,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       reviewController.configure(
         game: navigatorState.game,
         active: isActivePage,
-        finished: widget.game.effectiveGameStatus.isFinished,
+        // Game Review stays off while the game is live. The clock heuristic
+        // in [GamesTourModel.effectiveGameStatus] reads a broadcast row whose
+        // clocks are missing or at 0:00 as decided, which used to open a
+        // review of the game so far, mid-game.
+        finished: !liveGame && widget.game.effectiveGameStatus.isFinished,
         whiteRating: widget.game.whitePlayer.rating,
         blackRating: widget.game.blackPlayer.rating,
       );
@@ -12353,26 +12418,33 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     // debugPrint(
     //   '🎯 [Notation] Extracted: gameId=$lichessGameId, siteUrl=$lichessSiteUrl, isLive=${navigatorState.game.isLiveGame}, moves=${mainlineSans.length}',
     // );
-    final lichessAnnotationsAsync = ref.watch(
-      lichessMoveAnnotationsProvider(
-        LichessMoveAnnotationsParams(
-          lichessGameId: lichessGameId,
-          siteUrl: lichessSiteUrl,
-          signature: _moveSansSignature(mainlineSans),
-          moveSans: mainlineSans,
-          isLiveGame: navigatorState.game.isLiveGame,
-        ),
-      ),
-    );
+    // Lichess's analysis is not even watched on a broadcast game: on a live
+    // one each move is a new provider key, and its loading frame rebuilt the
+    // notation once more per move for an answer it never uses.
+    final lichessAnnotationsAsync = serverVerdictsOnly
+        ? null
+        : ref.watch(
+            lichessMoveAnnotationsProvider(
+              LichessMoveAnnotationsParams(
+                lichessGameId: lichessGameId,
+                siteUrl: lichessSiteUrl,
+                signature: _moveSansSignature(mainlineSans),
+                moveSans: mainlineSans,
+                isLiveGame: navigatorState.game.isLiveGame,
+              ),
+            ),
+          );
     final lichessAnnotations =
-        lichessAnnotationsAsync.valueOrNull ??
+        lichessAnnotationsAsync?.valueOrNull ??
         const <int, LichessMoveAnnotation>{};
     // Completed report → classification icons on notation chips without sheet.
     final boardFingerprint = gameReportFingerprint(navigatorState.game);
-    final reportClassifications = reportClassificationsForNotationAttach(
-      reviewState: reviewState,
-      boardGameFingerprint: boardFingerprint,
-    );
+    final reportClassifications = serverVerdictsOnly
+        ? const <int, GameMoveClassification>{}
+        : reportClassificationsForNotationAttach(
+            reviewState: reviewState,
+            boardGameFingerprint: boardFingerprint,
+          );
     final reportAnnotations = <int, LichessMoveAnnotation>{
       // PGN-carried classifications first: a live report on the same plies is
       // fresher and overwrites them.
@@ -12394,10 +12466,14 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     // How many mainline moves our report judged (0 = none). Coverage, not chip
     // count: a move we analysed and left bare is our answer for it, so nothing
     // imported may speak for it either.
-    final reportedMoveCount = reportClassificationCoverage(
-      reviewState: reviewState,
-      boardGameFingerprint: boardFingerprint,
-    );
+    // On a broadcast game every mainline move is the PGN report's to judge,
+    // so a bare `$1`–`$6` the broadcast PGN carries yields as well.
+    final reportedMoveCount = serverVerdictsOnly
+        ? navigatorState.game.mainline.length
+        : reportClassificationCoverage(
+            reviewState: reviewState,
+            boardGameFingerprint: boardFingerprint,
+          );
     // Raw PGN mode strips Lichess/fetched decorative glyphs and PGN NAGs, but
     // must NOT hide the whole-game report verdict chips — those are the result
     // of an explicit analysis the user waited for.
@@ -12432,10 +12508,10 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         debugPrint(
           '🎯 [Annotations] Keys: ${lichessAnnotations.keys.toList()}',
         );
-      } else if (lichessAnnotationsAsync.isLoading) {
+      } else if (lichessAnnotationsAsync?.isLoading ?? false) {
         debugPrint('🎯 [Annotations] Loading for game $lichessGameId...');
-      } else if (lichessAnnotationsAsync.hasError) {
-        debugPrint('🎯 [Annotations] Error: ${lichessAnnotationsAsync.error}');
+      } else if (lichessAnnotationsAsync?.hasError ?? false) {
+        debugPrint('🎯 [Annotations] Error: ${lichessAnnotationsAsync?.error}');
       }
     }
 
@@ -12468,14 +12544,25 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         ? rawPgnMode
         : !showSourceAnnotations;
 
+    var appendedMoves = false;
     if (_lastSignature != signature) {
-      _moveKeys.clear();
-      _hasInitiallyScrolled = false;
+      // A live move appends to the tree: the notation the reader is looking at
+      // is still there, so it keeps its scroll and its open/closed branches.
+      // Only a different tree (a corrected broadcast move, another line) starts
+      // over. The move keys are never dropped here: a fresh GlobalKey is a new
+      // element, so clearing them remounted every chip of the notation on each
+      // live move. Keys of moves that are gone are pruned below.
+      final extendsPrevious =
+          _lastSignature != null && signature.startsWith(_lastSignature!);
       _lastSignature = signature;
-      // Reset cached variation collapse state when the notation tree changes
-      _collapsedVariationIds.clear();
-      _expandedVariationIds.clear();
-      _collapsedCommentIds.clear();
+      appendedMoves = extendsPrevious;
+      if (!extendsPrevious) {
+        _hasInitiallyScrolled = false;
+        // Reset cached variation collapse state when the notation tree changes
+        _collapsedVariationIds.clear();
+        _expandedVariationIds.clear();
+        _collapsedCommentIds.clear();
+      }
     }
 
     final notationParams = NotationTreeParams(
@@ -12516,7 +12603,19 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     final isAtStartPosition =
         !hasPointer && widget.state.analysisState.currentMoveIndex < 0;
     if (pointerForScroll.isNotEmpty || isAtStartPosition) {
-      _schedulePointerScroll(pointerForScroll, pointerForHighlightId);
+      _schedulePointerScroll(
+        pointerForScroll,
+        pointerForHighlightId,
+        // Following a live game onto the move just appended: the list only
+        // scrolls if that move is not already in view, and then just far
+        // enough to show it. Re-centring on every move moved the whole list
+        // under the reader with each broadcast write.
+        followingTail:
+            liveGame &&
+            appendedMoves &&
+            pointerForHighlightId != null &&
+            pointerForHighlightId == tailPointerId,
+      );
     }
 
     final forcedOpenIds = <String>{};
@@ -12574,6 +12673,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       // itself before its first move; the analysis game carries that text.
       rootComments: navigatorState.game.rootComments,
     );
+    _moveKeys.removeWhere((pointerId, _) => !pointerMap.containsKey(pointerId));
 
     final currentNode = pointerForHighlightId != null
         ? pointerMap[pointerForHighlightId]
@@ -12658,6 +12758,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       pointerMap: pointerMap,
       rawPgnMode: effectiveRawPgnMode,
       reportedMoveCount: reportedMoveCount,
+      reserveBadgeSlots: liveGame,
     );
 
     // Paste-FEN flow can land here with no moves yet (tokens empty). Don't
@@ -12935,6 +13036,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     PieceAssets? pieceAssets,
     bool rawPgnMode = false,
     int reportedMoveCount = 0,
+    bool reserveBadgeSlot = false,
   }) {
     final pointerId = token.pointerId;
     final key = pointerId == null
@@ -12999,6 +13101,12 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       lichessAnnotation: rawAnnotation,
       useFigurine: useFigurine,
       pieceAssets: pieceAssets,
+      // A live game's report lands on each move a second or so after the move
+      // itself: the badge box is held open so its arrival moves nothing.
+      reserveBadgeSlot:
+          reserveBadgeSlot &&
+          token.type == NotationTokenType.move &&
+          (token.node?.isMainline ?? false),
       onTap: () {
         final pointer = token.pointer;
         if (pointer == null) return;
@@ -13044,6 +13152,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     required Map<String, NotationMoveNode> pointerMap,
     bool rawPgnMode = false,
     int reportedMoveCount = 0,
+    bool reserveBadgeSlots = false,
   }) {
     final widgets = <Widget>[];
     var currentRun = <NotationDisplayToken>[];
@@ -13065,6 +13174,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
                   pieceAssets: pieceAssets,
                   rawPgnMode: rawPgnMode,
                   reportedMoveCount: reportedMoveCount,
+                  reserveBadgeSlot: reserveBadgeSlots,
                 ),
               )
               .toList(),
@@ -13655,7 +13765,11 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     Map<int, LichessMoveAnnotation> annotations,
   ) => notationTokenLichessAnnotation(token, annotations);
 
-  void _schedulePointerScroll(ChessMovePointer pointer, String? pointerId) {
+  void _schedulePointerScroll(
+    ChessMovePointer pointer,
+    String? pointerId, {
+    bool followingTail = false,
+  }) {
     if (widget.index != widget.currentPageIndex) return;
     if (_lastPointer != null &&
         _pointerEquality.equals(_lastPointer!, pointer)) {
@@ -13687,6 +13801,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         pointerId,
         isInitialScroll: !_hasInitiallyScrolled,
         alignment: _hasInitiallyScrolled ? 0.5 : 1.0,
+        onlyIfHidden: followingTail && _hasInitiallyScrolled,
       );
     });
   }
@@ -13756,6 +13871,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     String pointerId, {
     bool isInitialScroll = false,
     double alignment = 0.5,
+    bool onlyIfHidden = false,
   }) {
     if (!_scrollController.hasClients) {
       if (isInitialScroll) {
@@ -13780,6 +13896,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           pointerId,
           isInitialScroll: isInitialScroll,
           alignment: alignment,
+          onlyIfHidden: onlyIfHidden,
         );
       });
       return;
@@ -13793,6 +13910,9 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         targetContext,
         alignment: alignment,
         animate: !isInitialScroll,
+        alignmentPolicy: onlyIfHidden
+            ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+            : ScrollPositionAlignmentPolicy.explicit,
       );
       _hasInitiallyScrolled = true;
     });
@@ -14735,7 +14855,11 @@ class _PrincipalVariationListState
     final grades = reading == null || request == null || !reading.isFinal
         ? const <String, Never>{}
         : gradeTobyMoves(reading: reading, request: request, position: position,
-            visibleUcis: candidates.map((token) => token.uci));
+            visibleUcis: candidates.map((token) => token.uci),
+            serverVerdictsOnly: isServerVerdictGame(
+              state.analysisState.game,
+              board: state.game,
+            ));
     Move? legalMove(TobyPredictionToken token) {
       final current = ref.read(chessBoardScreenProviderNew(params)).valueOrNull;
       if (current == null || current.isPvPreviewActive || current.isThreatsMode ||

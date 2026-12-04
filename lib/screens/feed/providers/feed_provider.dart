@@ -10,6 +10,7 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/feed/audio/feed_sfx.dart';
 import 'package:chessever2/screens/feed/logic/feed_codec.dart';
+import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
 import 'package:chessever2/screens/feed/logic/feed_moments.dart';
 import 'package:chessever2/screens/feed/logic/feed_pgn.dart';
 import 'package:chessever2/screens/feed/logic/feed_ranker.dart'
@@ -729,8 +730,10 @@ class FeedNotifier extends AsyncNotifier<List<FeedItem>> {
 // Pure helpers (top level so the isolate entry point captures nothing)
 // -----------------------------------------------------------------------------
 
+// The Feed's own games are broadcast games ([_toItem] keeps no other), so
+// their only verdicts are the server's report codes.
 List<FeedClip?> _parseFlowClips(List<String> pgns) => [
-  for (final pgn in pgns) feedClipFromPgn(pgn),
+  for (final pgn in pgns) feedClipFromPgn(pgn, serverVerdictsOnly: true),
 ];
 
 /// [game] as the post Watch opens Feed on ([FeedScreen.watch]), its moves
@@ -748,6 +751,7 @@ FeedItem? feedWatchItem(
 }) {
   final clip = feedClipFromPgn(
     feedSpoilerFreePgn(pgn, evaluation: hideEvaluation, result: hideResult),
+    serverVerdictsOnly: isServerVerdictSource(game.source),
   );
   if (clip == null || clip.plyCount < 1) return null;
   return FeedItem(

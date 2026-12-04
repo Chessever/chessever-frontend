@@ -8,6 +8,8 @@ void scrollNotationToMove(
   BuildContext targetContext, {
   double alignment = 0.5,
   bool animate = true,
+  ScrollPositionAlignmentPolicy alignmentPolicy =
+      ScrollPositionAlignmentPolicy.explicit,
 }) {
   if (!controller.hasClients || !targetContext.mounted) return;
   final target = targetContext.findRenderObject();
@@ -16,6 +18,7 @@ void scrollNotationToMove(
   controller.position.ensureVisible(
     target,
     alignment: alignment,
+    alignmentPolicy: alignmentPolicy,
     duration: animate ? const Duration(milliseconds: 250) : Duration.zero,
     curve: Curves.easeInOut,
   );

@@ -99,6 +99,8 @@ Future<SurfacesBoard> pumpSurfacesBoard(
     showEngineGauge: false,
   ),
   GameSource gameSource = GameSource.supabase,
+  ({String pgn, String fen, String lastMove, String status})? firstGame,
+  Stream<Map<String, dynamic>?>? firstGameUpdates,
 }) async {
   tester.view.devicePixelRatio = dpr;
   tester.view.physicalSize = size * dpr;
@@ -122,6 +124,23 @@ Future<SurfacesBoard> pumpSurfacesBoard(
     for (var i = 0; i < 4; i++)
       _finishedGame(id: 'game-$i', board: i + 1, plies: i == 0 ? plies : 12),
   ];
+  // A caller's own first game (a live one, say) in place of the seeded one.
+  if (firstGame != null) {
+    final seeded = raws.first;
+    raws[0] = Games(
+      id: seeded.id,
+      roundId: seeded.roundId,
+      roundSlug: seeded.roundSlug,
+      tourId: seeded.tourId,
+      tourSlug: seeded.tourSlug,
+      players: seeded.players,
+      boardNr: seeded.boardNr,
+      status: firstGame.status,
+      fen: firstGame.fen,
+      lastMove: firstGame.lastMove,
+      pgn: firstGame.pgn,
+    );
+  }
   final games = [
     for (final game in raws.map(GamesTourModel.fromGame))
       gameSource == GameSource.supabase
@@ -148,7 +167,10 @@ Future<SurfacesBoard> pumpSurfacesBoard(
         _FakeGamebaseRepository(sampleMoves: explorerSampleMoves),
       ),
       gameStreamRepositoryProvider.overrideWithValue(
-        _FakeGameStreamRepository(),
+        _FakeGameStreamRepository(
+          firstGameId: raws.first.id,
+          firstGameUpdates: firstGameUpdates,
+        ),
       ),
       dateTimeProvider.overrideWith((ref) => clock.stream),
       localEvalCacheProvider.overrideWith(_FakeLocalEvalCache.new),
@@ -368,9 +390,18 @@ class _FakeGamebaseRepository extends GamebaseRepository {
 }
 
 class _FakeGameStreamRepository extends GameStreamRepository {
+  _FakeGameStreamRepository({this.firstGameId, this.firstGameUpdates});
+
+  final String? firstGameId;
+
+  /// Rows of the first game as a live board's stream delivers them.
+  final Stream<Map<String, dynamic>?>? firstGameUpdates;
+
   @override
   Stream<Map<String, dynamic>?> subscribeToGameUpdates(String gameId) =>
-      const Stream.empty();
+      gameId == firstGameId && firstGameUpdates != null
+      ? firstGameUpdates!
+      : const Stream.empty();
 
   @override
   Stream<LiveGameUpdate?> subscribeToLiveGameUpdate(String gameId) =>
