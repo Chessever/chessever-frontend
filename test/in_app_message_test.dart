@@ -218,6 +218,48 @@ void main() {
     await tester.tap(button);
     expect(opened, destination);
   });
+
+  testWidgets(
+    'a custom modal background uses contrasting content and close icon colors',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+      );
+      final pending = presentModal(
+        navigator,
+        modalMessage({
+          'backgroundColor': '#123456',
+          'markup': [
+            {
+              'tag': 'h2',
+              'children': ['Promotion'],
+            },
+          ],
+        }),
+      );
+      await tester.pumpAndSettle();
+      final dialog = tester.widget<Dialog>(find.byType(Dialog));
+      expect(dialog.backgroundColor, const Color(0xff123456));
+      expect(dialog.surfaceTintColor, Colors.transparent);
+      final title = tester.widget<RichText>(
+        find.text('Promotion', findRichText: true),
+      );
+      final colors = <Color?>[];
+      title.text.visitChildren((span) {
+        if (span is TextSpan && span.text == 'Promotion') {
+          colors.add(span.style?.color);
+        }
+        return true;
+      });
+      expect(colors, [Colors.white]);
+      final close = find.widgetWithIcon(IconButton, Icons.close);
+      expect(tester.widget<IconButton>(close).color, Colors.white);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(await pending, isNull);
+    },
+  );
 }
 
 InAppMessage modalMessage(MessageJson options) => InAppMessage.fromJson({

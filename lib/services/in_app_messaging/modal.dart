@@ -22,54 +22,77 @@ class _MessageDialog extends StatelessWidget {
   final ValueChanged<Uri?> complete;
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-    constraints: const BoxConstraints(maxWidth: 1000),
-    child: SizedBox(
-      width: message.modalWidth ?? 360,
-      height: message.modalHeight,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (message.showCloseButton)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: IconButton(
-                tooltip: 'Close message',
-                icon: const Icon(Icons.close),
-                onPressed: () => complete(null),
+  Widget build(BuildContext context) {
+    final hex = message.content['backgroundColor'] as String?;
+    final rgb = hex == null
+        ? null
+        : int.tryParse(hex.replaceFirst('#', ''), radix: 16);
+    final background = rgb == null ? null : Color(0xff000000 | rgb);
+    final foreground = background == null
+        ? null
+        : background.computeLuminance() > .179
+        ? Colors.black
+        : Colors.white;
+    return Dialog(
+      backgroundColor: background,
+      surfaceTintColor: background == null ? null : Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      constraints: const BoxConstraints(maxWidth: 1000),
+      child: SizedBox(
+        width: message.modalWidth ?? 360,
+        height: message.modalHeight,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (message.showCloseButton)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: IconButton(
+                  tooltip: 'Close message',
+                  color: foreground,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => complete(null),
+                ),
+              ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  20,
+                  message.showCloseButton ? 0 : 20,
+                  20,
+                  20,
+                ),
+                child: _MessageMarkup(
+                  nodes: message.content['markup'] as List,
+                  complete: complete,
+                  foreground: foreground,
+                ),
               ),
             ),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: EdgeInsetsDirectional.fromSTEB(
-                20,
-                message.showCloseButton ? 0 : 20,
-                20,
-                20,
-              ),
-              child: _MessageMarkup(
-                nodes: message.content['markup'] as List,
-                complete: complete,
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _MessageMarkup extends StatelessWidget {
-  const _MessageMarkup({required this.nodes, required this.complete});
+  const _MessageMarkup({
+    required this.nodes,
+    required this.complete,
+    required this.foreground,
+  });
   final List<dynamic> nodes;
   final ValueChanged<Uri?> complete;
+  final Color? foreground;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
-    final base = theme.bodyMedium ?? const TextStyle();
+    final base = (theme.bodyMedium ?? const TextStyle()).copyWith(
+      color: foreground,
+    );
     final spans = <InlineSpan>[];
     void newline() {
       if (spans.isNotEmpty && spans.last is! WidgetSpan) {
@@ -113,7 +136,10 @@ class _MessageMarkup extends StatelessWidget {
                         ),
                       )
                     : TextButton(
-                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          foregroundColor: foreground,
+                        ),
                         onPressed: activate,
                         child: Text(
                           label,
@@ -143,7 +169,8 @@ class _MessageMarkup extends StatelessWidget {
             newline();
             append(
               children,
-              (tag == 'h1' ? theme.headlineSmall : theme.titleMedium) ?? style,
+              ((tag == 'h1' ? theme.headlineSmall : theme.titleMedium) ?? style)
+                  .copyWith(color: foreground),
             );
         }
       }
