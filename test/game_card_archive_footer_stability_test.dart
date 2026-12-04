@@ -230,11 +230,10 @@ void main() {
     await _pumpCard(tester);
     await _settle(tester);
     expect(find.text('Paris Opera  ·  C41  ·  17 moves'), findsNothing);
-    // With no explicit detail the card names the game itself: the event and
-    // the opening code, the line the library rows carry, never a bare last
-    // move.
-    expect(find.text('Paris Opera'), findsOneWidget);
-    expect(find.text('C41'), findsOneWidget);
+    // A card whose list asks for no finished line keeps the strip it always
+    // had (tournament archive, saved analysis, Today shells).
+    expect(find.text('Paris Opera'), findsNothing);
+    expect(find.text('C41'), findsNothing);
 
     await _pumpCard(tester, footerDetail: 'Paris Opera  ·  C41  ·  17 moves');
     await _settle(tester);
@@ -339,4 +338,58 @@ void main() {
     expect(find.text('3-0-thursday-december-03-2026-second'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a card that passes no style keeps its last move', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      game: _archiveGame().copyWith(
+        lastMove: 'Qh5#',
+        lastMoveTime: DateTime(2026, 12, 1),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Paris Opera'), findsNothing);
+    expect(find.text('01/12/2026'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an unfinished game keeps its strip even when a style is set', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      finishedFooter: FinishedFooterStyle.event,
+      game: _archiveGame().copyWith(
+        gameStatus: GameStatus.ongoing,
+        lastMoveTime: DateTime(2026, 12, 1),
+      ),
+    );
+    await _settle(tester);
+
+    expect(find.text('Paris Opera'), findsNothing);
+    expect(find.text('01/12/2026'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final placeholder in ['?', 'import_preview', 'opening_explorer']) {
+    testWidgets('placeholder event "$placeholder" is never printed', (
+      tester,
+    ) async {
+      await _pumpCard(
+        tester,
+        finishedFooter: FinishedFooterStyle.eventOnly,
+        game: _archiveGame().copyWith(tourId: placeholder),
+      );
+      await _settle(tester);
+
+      expect(find.text(placeholder), findsNothing);
+      expect(find.text('Import Preview'), findsNothing);
+      expect(find.text('Opening Explorer'), findsNothing);
+      expect(find.text('C41'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

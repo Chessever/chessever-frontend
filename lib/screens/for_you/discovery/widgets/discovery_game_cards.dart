@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
     show LibraryMenuAction;
@@ -245,6 +246,27 @@ class DiscoveryCardMeta extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Sicilian Defense · Sep 23": an archive game's opening (or its ECO code)
+/// and its day, the compact card's footer where a game has no clock and no
+/// last move, so the strip never sits blank.
+String? _defaultFooterDetail(GamesTourModel game) {
+  // Archive rows mark a missing opening as '?' or 'Unknown'.
+  String? known(String? value) {
+    final v = value?.trim();
+    if (v == null || v.isEmpty || v == '?' || v == 'Unknown') return null;
+    return v;
+  }
+
+  final opening = known(game.openingName);
+  final eco = known(game.eco);
+  final day = discoveryGameDay(game);
+  final parts = [
+    if (opening != null) opening else if (eco != null) eco,
+    if (day != null) discoveryDay(day),
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
 }
 
 /// How many games every preview of games draws (Most liked, Miniatures, My
@@ -732,6 +754,7 @@ class _CardKit {
     final game = games[index];
     final open = onOpen;
     final menu = menuActionsFor;
+    final rowLabelled = !board && labelled;
     final card = _badged(
       index,
       GameCardWrapperWidget(
@@ -750,7 +773,11 @@ class _CardKit {
         liveBatchKey: _batch(index),
         allowStockfishFallback: allowStockfishFallback,
         // The strip's own line for a game with no clock or move to show.
-        footerDetail: footerFor?.call(index),
+        // A row that says its piece over itself fills it with the opening
+        // and the day rather than leaving it blank.
+        footerDetail:
+            footerFor?.call(index) ??
+            (rowLabelled ? _defaultFooterDetail(game) : null),
         // Names a finished game instead of its final clocks and last move.
         finishedFooter: finishedFooter,
         // No tour scope to pin into, so the menu drops the row.

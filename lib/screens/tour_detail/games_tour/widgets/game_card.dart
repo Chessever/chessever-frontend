@@ -618,36 +618,11 @@ class _BottomSection extends ConsumerWidget {
     );
 
     final game = matchComparison.game;
-    final detail = footerDetail?.trim() ?? '';
-    if (detail.isNotEmpty) {
-      return GameCardFrame.footerStrip(
-        context,
-        child: Row(
-          children: [
-            Expanded(
-              child: Center(
-                child: Text(
-                  detail,
-                  style: AppTypography.textXsRegular.copyWith(
-                    color: context.colors.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.fade,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    // A finished game's last move is not information by itself: name the
-    // event, the opening code and the date it was played instead, the same
-    // line the library rows carry. The final clocks of a finished broadcast
-    // say no more than the move, so a list that asks for this line gets it in
-    // place of the clocks. Ongoing games keep their clocks: those numbers are
-    // the game.
+    // A finished game's last move is not information by itself: a list that
+    // asks for it (finishedFooter) names the event, the opening code and the
+    // date it was played instead, the same line the library rows carry, in
+    // place of the final clocks. Ongoing games keep their clocks, and cards
+    // that pass no style keep the strip they always had.
     final style = finishedFooter;
     final finishedGame =
         game.gameStatus == GameStatus.whiteWins ||
@@ -659,22 +634,45 @@ class _BottomSection extends ConsumerWidget {
         return GameCardFrame.footerStrip(context, child: finished);
       }
     }
-    // A stored game may have real moves but no recorded clocks. Its move
-    // notation remains useful; placeholder timers do not.
     final storedWithoutClocks =
         game.source != GameSource.supabase &&
         game.whiteClockSeconds == null &&
         game.blackClockSeconds == null &&
         game.whiteClockCentiseconds == 0 &&
         game.blackClockCentiseconds == 0;
+    // A stored game may have real moves but no recorded clocks. Its move
+    // notation remains useful; placeholder timers do not.
     if (!showClock || !game.hasStarted || storedWithoutClocks) {
-      final finished = FinishedGameFooter.maybe(game);
-      if (finished != null) {
-        return GameCardFrame.footerStrip(context, child: finished);
-      }
+      final detail = footerDetail?.trim() ?? '';
+      final hasNotation =
+          formatGameCardLastMoveNotation(
+            lastMove: matchComparison.game.lastMove,
+            fen: matchComparison.game.fen,
+          )?.isNotEmpty ??
+          false;
       return GameCardFrame.footerStrip(
         context,
-        child: Row(children: [lastMoveWidget]),
+        child: Row(
+          children: [
+            if (!hasNotation && detail.isNotEmpty)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    detail,
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                  ),
+                ),
+              )
+            else
+              lastMoveWidget,
+          ],
+        ),
       );
     }
 
@@ -719,6 +717,16 @@ class _BottomSection extends ConsumerWidget {
 
 /// What a finished game's strip leads with.
 enum FinishedFooterLeads { event, opening }
+
+/// Ids the app gives games that belong to no event; never printed as one.
+const _placeholderEvents = {
+  '?',
+  'unknown',
+  'import_preview',
+  'board_editor',
+  'opening_explorer',
+  'library',
+};
 
 /// Which facts a finished game's strip names. A list that already says one of
 /// them over the row (Likes names the event, Reports head each day) turns that
@@ -790,26 +798,32 @@ class FinishedGameFooter extends StatelessWidget {
   /// 2026 Second"), a pairing label or an opaque id names nothing and is
   /// dropped rather than printed.
   static String? _eventName(GamesTourModel game) {
-    String? name(String? raw) {
+    String? name(String? raw, {required bool isId}) {
       final text = raw?.trim() ?? '';
       if (text.isEmpty) return null;
+      if (_placeholderEvents.contains(text.toLowerCase())) return null;
       if (looksLikeRoundPairingEvent(text)) return null;
+      // A tour id is opaque whenever it looks like one (Lichess ids are 8
+      // mixed-case characters). A slug is only dropped when it is clearly an
+      // id, so a short name such as "WCC2026" is still printed.
       final opaqueId =
           looksLikeOpaqueLibraryEventId(text) &&
-          text.length >= 12 &&
-          !text.contains(RegExp(r'[-\s]'));
+          (isId ||
+              (text.length >= 12 && !text.contains(RegExp(r'[-\s]'))));
       if (opaqueId) return null;
-      // A hyphen between two digits is a score or a time control ("3-0").
-      // A hyphen between two short numbers is a time control ("3-0");
-      // the ones in a date keep their hyphen.
-      final prepared = text.replaceAllMapped(
-        RegExp(r'(?<!\d)(\d{1,2})-(\d{1,2})(?!\d)'),
-        (m) => '${m[1]}+${m[2]}',
-      );
+      // A broadcast slug that opens with two short numbers starts with its
+      // time control ("3-0-thursday-..." is 3+0). Only a leading pair of a
+      // spaceless slug: "12-13 March" or "U8-10" are not time controls.
+      final prepared = text.contains(' ')
+          ? text
+          : text.replaceFirstMapped(
+              RegExp(r'^(\d{1,2})-(\d{1,2})-'),
+              (m) => '${m[1]}+${m[2]}-',
+            );
       return humanizeLibrarySlug(prepared);
     }
 
-    return name(game.tourSlug) ?? name(game.tourId);
+    return name(game.tourSlug, isId: false) ?? name(game.tourId, isId: true);
   }
 
   /// Null when the game carries nothing worth a footer line.
