@@ -172,7 +172,8 @@ FeedItem? _itemFromJson(Map<String, Object?> json, DateTime now) {
     ];
     if (plies.length < 2) return null;
     if (!plies.any((ply) => ply.cp != null || ply.mate != null)) {
-      plies = buildFlowPlies(parsed);
+      // Only broadcast games reach here (filtered above).
+      plies = buildFlowPlies(parsed, serverVerdictsOnly: true);
     }
     // Clocks are not cached: they come back off the PGN parsed above.
     final moves = parsed.moves;

@@ -49,7 +49,7 @@ class LocalGameVideo {
   /// in, so nothing tells it apart. No language: like a Gamebase video with
   /// none, it reads as English.
   Map<String, dynamic> toStream() => {
-    'id': 'local-$youtubeId',
+    'id': '$_localIdPrefix$youtubeId',
     'kind': 'analysis',
     'provider': 'youtube',
     'url': url,
@@ -91,6 +91,12 @@ class LocalGameVideo {
     }
   }
 }
+
+const _localIdPrefix = 'local-';
+
+/// Whether the stream [id] is a video the reader added on this device
+/// ([LocalGameVideo.toStream]).
+bool isLocalGameVideoId(String id) => id.startsWith(_localIdPrefix);
 
 /// Whether a video added to [game] is also sent to ChessEver for review.
 /// Only games ChessEver itself provides: broadcasts and the Gamebase and

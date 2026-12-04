@@ -92,11 +92,15 @@ Future<SurfacesBoard> pumpSurfacesBoard(
   Widget Function(Widget board)? wrap,
   List<ProviderObserver> observers = const [],
   List<Override> extraOverrides = const [],
+  BoardFeatureTeachingTracker? teachingTracker,
+  bool explorerSampleMoves = false,
   EngineSettings engineSettings = const EngineSettings(
     showEngineAnalysis: false,
     showEngineGauge: false,
   ),
   GameSource gameSource = GameSource.supabase,
+  ({String pgn, String fen, String lastMove, String status})? firstGame,
+  Stream<Map<String, dynamic>?>? firstGameUpdates,
 }) async {
   tester.view.devicePixelRatio = dpr;
   tester.view.physicalSize = size * dpr;
@@ -120,6 +124,23 @@ Future<SurfacesBoard> pumpSurfacesBoard(
     for (var i = 0; i < 4; i++)
       _finishedGame(id: 'game-$i', board: i + 1, plies: i == 0 ? plies : 12),
   ];
+  // A caller's own first game (a live one, say) in place of the seeded one.
+  if (firstGame != null) {
+    final seeded = raws.first;
+    raws[0] = Games(
+      id: seeded.id,
+      roundId: seeded.roundId,
+      roundSlug: seeded.roundSlug,
+      tourId: seeded.tourId,
+      tourSlug: seeded.tourSlug,
+      players: seeded.players,
+      boardNr: seeded.boardNr,
+      status: firstGame.status,
+      fen: firstGame.fen,
+      lastMove: firstGame.lastMove,
+      pgn: firstGame.pgn,
+    );
+  }
   final games = [
     for (final game in raws.map(GamesTourModel.fromGame))
       gameSource == GameSource.supabase
@@ -131,7 +152,9 @@ Future<SurfacesBoard> pumpSurfacesBoard(
     observers: observers,
     overrides: [
       boardFeatureTeachingTrackerProvider.overrideWith(
-        (_) => BoardFeatureTeachingTracker(QuietBoardTeachingStore()),
+        (_) =>
+            teachingTracker ??
+            BoardFeatureTeachingTracker(QuietBoardTeachingStore()),
       ),
       effectiveCountryProvider.overrideWithValue(const AsyncValue.loading()),
       gamesLocalStorage.overrideWith(
@@ -140,9 +163,14 @@ Future<SurfacesBoard> pumpSurfacesBoard(
       gameRepositoryProvider.overrideWithValue(
         _ImmediateGameRepository({for (final g in raws) g.id: g}),
       ),
-      gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
+      gamebaseRepositoryProvider.overrideWithValue(
+        _FakeGamebaseRepository(sampleMoves: explorerSampleMoves),
+      ),
       gameStreamRepositoryProvider.overrideWithValue(
-        _FakeGameStreamRepository(),
+        _FakeGameStreamRepository(
+          firstGameId: raws.first.id,
+          firstGameUpdates: firstGameUpdates,
+        ),
       ),
       dateTimeProvider.overrideWith((ref) => clock.stream),
       localEvalCacheProvider.overrideWith(_FakeLocalEvalCache.new),
@@ -306,8 +334,10 @@ class _FullCacheGamesLocalStorage extends GamesLocalStorage {
 }
 
 class _FakeGamebaseRepository extends GamebaseRepository {
-  _FakeGamebaseRepository()
+  _FakeGamebaseRepository({required this.sampleMoves})
     : super(Dio(), baseUrl: 'http://localhost', apiKey: 'test');
+
+  final bool sampleMoves;
 
   @override
   Future<GamebaseGameWithPgn?> getGameWithPgn(String id) async => null;
@@ -328,19 +358,50 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     int? yearFrom,
     int? yearTo,
     bool? isOnline,
-  }) async => const GamebaseResponse(
-    status: 'success',
-    data: GamebaseData(moves: []),
-  );
+  }) async {
+    final options = <MoveAggregate>[];
+    if (sampleMoves) {
+      final position = Chess.fromSetup(Setup.parseFen(fen));
+      final legal = [
+        for (final entry in position.legalMoves.entries)
+          for (final to in entry.value.squares)
+            NormalMove(from: entry.key, to: to).uci,
+      ];
+      for (final (index, uci) in legal.take(6).indexed) {
+        options.add(
+          MoveAggregate(
+            uci: uci,
+            white: 240 - 18 * index,
+            draws: 133 - 10 * index,
+            black: 184 - 16 * index,
+            total: 557 - 44 * index,
+          ),
+        );
+      }
+    }
+    return GamebaseResponse(
+      status: 'success',
+      data: GamebaseData(moves: options),
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 class _FakeGameStreamRepository extends GameStreamRepository {
+  _FakeGameStreamRepository({this.firstGameId, this.firstGameUpdates});
+
+  final String? firstGameId;
+
+  /// Rows of the first game as a live board's stream delivers them.
+  final Stream<Map<String, dynamic>?>? firstGameUpdates;
+
   @override
   Stream<Map<String, dynamic>?> subscribeToGameUpdates(String gameId) =>
-      const Stream.empty();
+      gameId == firstGameId && firstGameUpdates != null
+      ? firstGameUpdates!
+      : const Stream.empty();
 
   @override
   Stream<LiveGameUpdate?> subscribeToLiveGameUpdate(String gameId) =>
@@ -379,7 +440,9 @@ class _VisibleBoardLines extends BoardEngineLinesVisibleNotifier {
   Future<bool> build() async => true;
 
   @override
-  Future<void> setVisible(bool value) async { state = AsyncData(value); }
+  Future<void> setVisible(bool value) async {
+    state = AsyncData(value);
+  }
 }
 
 class _FakeEngineSettingsNotifier extends AsyncNotifier<EngineSettings>
@@ -393,26 +456,34 @@ class _FakeEngineSettingsNotifier extends AsyncNotifier<EngineSettings>
 
   @override
   Future<void> setEngineSource(EngineSource source) async {
-    state = AsyncValue.data(state.value!.withSelectedSource(source).copyWith(showBothEngines: false));
+    state = AsyncValue.data(
+      state.value!.withSelectedSource(source).copyWith(showBothEngines: false),
+    );
   }
 
   @override
   Future<void> setPrincipalVariationIndex(int index) async {
-    state = AsyncData(state.requireValue.copyWith(principalVariationIndex: index));
+    state = AsyncData(
+      state.requireValue.copyWith(principalVariationIndex: index),
+    );
   }
 
   @override
   Future<void> setTobyLineCount(int count) async {
     final current = state.requireValue;
-    state = AsyncData(current.copyWith(
-      showTobyLines: count > 0,
-      tobyLineCountOverride: count > 0 ? count : current.tobyLineCount,
-    ));
+    state = AsyncData(
+      current.copyWith(
+        showTobyLines: count > 0,
+        tobyLineCountOverride: count > 0 ? count : current.tobyLineCount,
+      ),
+    );
   }
 
   @override
   Future<void> setBothEngineArrows(BothEngineArrows source) async {
-    state = AsyncData(state.requireValue.copyWith(bothEngineArrowsOverride: source));
+    state = AsyncData(
+      state.requireValue.copyWith(bothEngineArrowsOverride: source),
+    );
   }
 
   @override
@@ -438,7 +509,9 @@ class _FakeEngineSettingsNotifier extends AsyncNotifier<EngineSettings>
 
   @override
   Future<void> selectBothEngines() async {
-    state = AsyncData(state.requireValue.copyWith(showBothEngines: true, tobyEnabled: true));
+    state = AsyncData(
+      state.requireValue.copyWith(showBothEngines: true, tobyEnabled: true),
+    );
   }
 
   @override

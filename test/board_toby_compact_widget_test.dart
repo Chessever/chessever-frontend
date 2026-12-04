@@ -197,6 +197,36 @@ void main() {
     ],
   );
 
+  testWidgets('Game View Engine Off hides a selected Toby arrow', (tester) async {
+    final board = await pumpEngineBoard(tester, const Size(393, 852));
+    final game = board.games.first;
+    final provider = chessBoardScreenProviderNew(
+      ChessBoardProviderParams(game: game, index: 0),
+    );
+    final selection = (
+      fen: board.container.read(provider).requireValue.analysisState.position.fen,
+      uci: 'e2e4',
+      color: Colors.purple,
+    );
+    final expected = tobyArrowShape(selection, selection.fen);
+    Iterable<Arrow> arrows() => tester
+        .widget<Chessboard>(find.byType(Chessboard).first)
+        .shapes
+        .whereType<Arrow>();
+    try {
+      expect(expected, isNotNull);
+      board.container.read(tobyArrowProvider(game.gameId).notifier).state =
+          selection;
+      await tester.pump();
+      expect(arrows(), contains(expected));
+      await tapEngine(tester);
+      expect(find.byKey(e2eKey(E2eIds.boardPvList)), findsNothing);
+      expect(arrows(), isNot(contains(expected)));
+    } finally {
+      await board.dispose();
+    }
+  });
+
   testWidgets('saved Toby preference cannot show predictions without Premium', (
     tester,
   ) async {
@@ -439,6 +469,8 @@ void main() {
     final board = await pumpEngineBoard(
       tester,
       const Size(393, 852),
+      // A broadcast game grades nothing (see the test below).
+      gameSource: GameSource.twic,
       extraOverrides: [
         tobyReadingProvider.overrideWith(() => _FixtureReading(graded)),
       ],
@@ -465,6 +497,49 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       await _captureBoard(tester, _badgeCapturePath);
+    } finally {
+      await board.dispose();
+    }
+  });
+
+  testWidgets('Toby grades no candidate on a broadcast game', (tester) async {
+    // Toby's own grade of a candidate ("13...Qd7" with an Inaccuracy badge)
+    // is not the server's verdict, and on a broadcast game only the server's
+    // verdicts show.
+    final graded = TobyReading(
+      isFinal: true,
+      sideToMove: reading.sideToMove,
+      positionWdl: const TobyWdl(white: .50, draw: .20, black: .30),
+      candidates: const [
+        TobyCandidate(
+          uci: 'e2e4',
+          san: 'e4',
+          probability: .45,
+          wdl: TobyWdl(white: .10, draw: .20, black: .70),
+        ),
+        TobyCandidate(
+          uci: 'g1f3',
+          san: 'Nf3',
+          probability: .01,
+          wdl: TobyWdl(white: .50, draw: .20, black: .30),
+        ),
+      ],
+      otherProbability: .54,
+      otherMoveCount: 1,
+    );
+    final board = await pumpEngineBoard(
+      tester,
+      const Size(393, 852),
+      extraOverrides: [
+        tobyReadingProvider.overrideWith(() => _FixtureReading(graded)),
+      ],
+    );
+    try {
+      expect(board.games.first.source, GameSource.supabase);
+      expect(find.byType(TobyPredictsLine), findsWidgets);
+      expect(find.byKey(const ValueKey('toby-quality-e2e4')), findsNothing);
+      expect(find.byKey(const ValueKey('toby-quality-g1f3')), findsNothing);
+      expect(tester.takeException(), isNull);
     } finally {
       await board.dispose();
     }
@@ -981,6 +1056,11 @@ void main() {
       expect(primary, findsOneWidget);
       expect(arrows().toSet(), isNot(equals(previous)));
       expect(arrows(), hasLength(3));
+      final enabledArrows = arrows().toSet();
+      await tapEngine(tester);
+      expect(arrows(), isEmpty);
+      await tapEngine(tester);
+      expect(arrows().toSet(), enabledArrows);
       await openEngineSettings(tester);
       final off = find.byKey(const ValueKey('both-arrows-off'));
       await tester.ensureVisible(off);

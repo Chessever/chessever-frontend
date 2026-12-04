@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/favorites/player_games/provider/favorites_combined_games_provider.dart';
 import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
@@ -175,6 +176,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'favorites');
     final selectedMode = ref.watch(selectedFavoritesModeProvider);
     // Until the opening page reaches the provider, the header and the
     // floating buttons follow it: a screen opened on another page never

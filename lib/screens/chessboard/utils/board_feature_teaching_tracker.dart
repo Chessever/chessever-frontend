@@ -178,6 +178,33 @@ class BoardFeatureTeachingTracker {
     return true;
   });
 
+  bool _explorerCueDue(Map<String, Object?> progress) {
+    final record = _feature(progress, BoardTeachingFeature.notationSwipe);
+    // Keep existing learned/disabled flags and don't immediately repeat the
+    // modal this replaces. The inline cue has no lifetime exposure cap.
+    return record['learned'] != true &&
+        record['disabled'] != true &&
+        _cooldownElapsed(record, 'lastShown', featureCooldown);
+  }
+
+  Future<bool> canOfferExplorerCue() =>
+      _serialised(false, () async => _explorerCueDue(await _load()));
+
+  /// Commit only when the anchored caption can actually appear. An interrupted
+  /// peek, covered notation or a late route change must not use the cooldown.
+  Future<bool> tryShowExplorerCue(bool Function() show) =>
+      _serialised(false, () async {
+        final progress = await _load();
+        if (!_explorerCueDue(progress) || !show()) return false;
+        final shownAt = _now().millisecondsSinceEpoch;
+        _feature(progress, BoardTeachingFeature.notationSwipe)['lastShown'] =
+            shownAt;
+        progress['lastShown'] = shownAt;
+        progress['lastPromptVisit'] = _number(progress, 'visits');
+        await _store.write(progress);
+        return true;
+      });
+
   Future<void> markLearned(BoardTeachingFeature feature) =>
       _setFlag(feature, 'learned');
 

@@ -1591,7 +1591,9 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     try {
       await ref
           .read(favoritePlayersProviderNew.notifier)
-          .addFavorite(
+          .setFavorite(
+            isFavorited: true,
+            analyticsSource: 'favorites_games',
             starFlow: playerStarNotificationFlow(context),
             fideId: player.fideId?.toString(),
             playerName: player.name,

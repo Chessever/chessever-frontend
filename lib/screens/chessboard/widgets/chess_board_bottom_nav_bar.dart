@@ -538,20 +538,27 @@ class _ChessBoardBottomNavBarState extends ConsumerState<ChessBoardBottomNavBar>
             ),
           )
         else if (widget.onAddVideo case final addVideo?)
-          // The bar's own SVG button: the same 24pt box, padding, stroke and
-          // ink as the laptop and the arrows beside it.
-          Semantics(
-            button: true,
-            label: 'Add a video',
-            excludeSemantics: true,
-            onTap: addVideo,
-            child: ChessSvgBottomNavbar(
-              key: const ValueKey('board_add_video'),
-              width: buttonWidth,
-              svgPath: SvgAsset.videoAdd,
-              onPressed: addVideo,
-              onLongPress: addVideo,
-              isActive: true,
+          // The camera toggle's own button, glyph family, size and ink, with
+          // a + in the camera: one icon whether a game has a video or not.
+          SizedBox(
+            width: buttonWidth,
+            child: Semantics(
+              button: true,
+              label: 'Add a video',
+              excludeSemantics: true,
+              onTap: addVideo,
+              child: GestureDetector(
+                onLongPress: addVideo,
+                child: IconButton(
+                  key: const ValueKey('board_add_video'),
+                  onPressed: addVideo,
+                  icon: Icon(
+                    Icons.video_call_outlined,
+                    size: 28.sp,
+                    color: context.colors.iconPrimary,
+                  ),
+                ),
+              ),
             ),
           )
         else

@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/services/collection_purchase/collection_ownership.dart';
 import 'package:chessever2/screens/collections/collection_author_screen.dart';
@@ -145,6 +146,7 @@ class _CollectionsScreenState extends ConsumerState<CollectionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'collections');
     final query = _query;
     return CollectionCountsRefresher(child: _shell(context, query));
   }
@@ -1031,6 +1033,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'collections');
     final slug = widget.collection.slug;
     final detail = ref.watch(collectionDetailProvider(slug));
     final c = detail.valueOrNull ?? widget.collection;

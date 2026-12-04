@@ -125,6 +125,7 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
     Future<GameAnalysisClaimResult> Function(String fingerprint)? claimQuota,
     GameReportBookLookup? bookLookup,
     GameReportRemoteRunner? remoteRunner,
+    bool remoteOnly = false,
     bool Function()? canAccess,
   }) : _canAccess = canAccess ?? (() => true),
        _reportController =
@@ -136,6 +137,10 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
              // per-position cap that makes on-device reports vary run to run.
              // The local passes remain the offline fallback.
              remoteRunner: remoteRunner ?? serverGameReportRunner(),
+             // A broadcast game shows only the server's verdicts: no local
+             // fallback, no session or disk copy (see
+             // [GameAnalysisReportController]'s `remoteOnly`).
+             remoteOnly: remoteOnly,
            ),
        _claimQuota =
            claimQuota ??
@@ -505,6 +510,7 @@ final mobileGameReviewProvider = StateNotifierProvider.autoDispose
         remoteRunner: serverGameReportRunner(
           gameId: reportDatabaseGameId(params.game),
         ),
+        remoteOnly: params.game.source == GameSource.supabase,
       );
     });
 
