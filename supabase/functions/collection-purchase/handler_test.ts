@@ -47,6 +47,13 @@ function harness(options: { env?: Partial<CollectionEnv> } = {}) {
       premiumPriceTier: null,
     }),
     book({ id: "c-draft", slug: "draft", status: "draft" }),
+    book({
+      id: "c-pop",
+      slug: "premium-or-paid",
+      title: "Premium or Paid",
+      mode: "premium_or_paid",
+      premiumPriceTier: null,
+    }),
   );
   const rc = new FakeRevenueCat();
   const stripe = new FakeStripe();
@@ -174,6 +181,7 @@ Deno.test("status: the full contract shape for a paid_discount book", async () =
     owned: false,
     sales_open: true,
     premium_eligible: false,
+    premium_included: false,
     viewer_price: "full",
     product_id: "col_2999",
     usd_cents: 2999,
@@ -1018,6 +1026,179 @@ Deno.test("checkout: owned, not for sale and sales closed answer 409", async () 
   assertEquals(h.stripe.created.length + closed.stripe.created.length, 0);
 });
 
+// ---- premium_or_paid (CONTRACT §11.1) ---------------------------------------
+
+Deno.test("premium_or_paid status: one price for a free reader; Premium is included", async () => {
+  const h = harness();
+  const res = await h.call({
+    action: "status",
+    collection: "premium-or-paid",
+    channel: "app_store",
+  });
+  assertEquals(res.status, 200);
+  assertEquals(res.body, {
+    mode: "premium_or_paid",
+    owned: false,
+    sales_open: true,
+    premium_eligible: false,
+    premium_included: false,
+    viewer_price: "full",
+    product_id: "col_2999",
+    usd_cents: 2999,
+    full: { product_id: "col_2999", usd_cents: 2999 },
+    premium: null,
+    credit: null,
+    collection: {
+      id: "c-pop",
+      slug: "premium-or-paid",
+      title: "Premium or Paid",
+      cover_url: "https://img.test/najdorf.webp",
+    },
+  });
+  // A trial is a Premium member here (it reads the book), unlike the
+  // paid_discount price, and viewer_price stays full for everybody.
+  for (const status of ["active", "trialing"]) {
+    const member = harness();
+    member.activeSub(ALICE, status);
+    const body = (await member.call({
+      action: "status",
+      collection: "premium-or-paid",
+      channel: "stripe",
+    })).body;
+    assertEquals(body.premium_included, true, status);
+    assertEquals(body.viewer_price, "full", status);
+    assertEquals(body.premium, null, status);
+  }
+});
+
+Deno.test("premium_or_paid intent: a free reader buys at the one price", async () => {
+  const h = harness();
+  const res = await h.call({
+    action: "intent",
+    collection: "premium-or-paid",
+    channel: "play_store",
+  });
+  assertEquals(res.status, 200, JSON.stringify(res.body));
+  assertEquals(res.body.product_id, "col_2999");
+  assertEquals(h.ledger.intents[0].price_kind, "full");
+  assertEquals(h.ledger.intents[0].price_tier, 3);
+  assertEquals(h.ledger.intents[0].collection_id, "c-pop");
+});
+
+Deno.test("premium_or_paid: a Premium member gets 409 premium_included, never an intent or a session", async () => {
+  for (const status of ["active", "trialing", "past_due"]) {
+    const h = harness();
+    h.activeSub(ALICE, status);
+    const intent = await h.call({
+      action: "intent",
+      collection: "premium-or-paid",
+      channel: "app_store",
+    });
+    assertEquals(intent.status, 409, status);
+    assertEquals(intent.body.code, "premium_included", status);
+    const checkout = await h.call({
+      action: "checkout",
+      collection: "premium-or-paid",
+      return_to: "web",
+    });
+    assertEquals(checkout.status, 409, status);
+    assertEquals(checkout.body.code, "premium_included", status);
+    assertEquals(h.ledger.intents.length, 0);
+    assertEquals(h.stripe.created.length, 0);
+  }
+  // Even with sales closed on the channel, the member is told it is included.
+  const closed = harness({ env: { salesChannels: new Set() } });
+  closed.activeSub(ALICE);
+  assertEquals(
+    (await closed.call({
+      action: "intent",
+      collection: "premium-or-paid",
+      channel: "app_store",
+    })).body.code,
+    "premium_included",
+  );
+  // Ownership still answers first: a buyer who later subscribed owns it.
+  const owner = harness();
+  owner.activeSub(ALICE);
+  owner.ledger.purchases.push(owner.ledger.purchase({
+    user_id: ALICE,
+    collection_id: "c-pop",
+    provider: "app_store",
+    product_id: "col_2999",
+    price_tier: 3,
+    list_usd_cents: 2999,
+    status: "active",
+    store_transaction_id: "t-pop",
+  }));
+  assertEquals(
+    (await owner.call({
+      action: "intent",
+      collection: "premium-or-paid",
+      channel: "app_store",
+    })).body.code,
+    "already_owned",
+  );
+  // An expired subscription is a free reader again.
+  const lapsed = harness();
+  lapsed.activeSub(ALICE, "active", "2026-11-30T00:00:00Z");
+  assertEquals(
+    (await lapsed.call({
+      action: "intent",
+      collection: "premium-or-paid",
+      channel: "app_store",
+    })).status,
+    200,
+  );
+});
+
+Deno.test("premium_or_paid claim: the store purchase grants the book", async () => {
+  const h = harness();
+  const intentId = await openIntent(h, "premium-or-paid");
+  h.rc.add(ALICE, "col_2999", {
+    id: "rc-pop",
+    store_transaction_id: "store-pop",
+    store: "app_store",
+    purchase_date: NOW.toISOString(),
+  });
+  const res = await h.call({
+    action: "claim",
+    intent_id: intentId,
+    transaction_id: "store-pop",
+  });
+  assertEquals(res.status, 200, JSON.stringify(res.body));
+  assertEquals(res.body.granted, true);
+  assertEquals(res.body.collection.id, "c-pop");
+  assertEquals(await h.ledger.owns(ALICE, "c-pop"), true);
+});
+
+Deno.test("premium_or_paid checkout and confirm: a Stripe purchase at the one price", async () => {
+  const h = harness();
+  const res = await h.call({
+    action: "checkout",
+    collection: "premium-or-paid",
+    return_to: "web",
+  });
+  assertEquals(res.status, 200, JSON.stringify(res.body));
+  const params = h.stripe.created[0] as Record<string, unknown>;
+  const meta = params.metadata as Record<string, string>;
+  assertEquals(meta.collection_id, "c-pop");
+  assertEquals(meta.price_tier, "3");
+  assertEquals(meta.price_kind, "full");
+  const id = res.body.session_id as string;
+  h.stripe.sessions.set(
+    id,
+    session({
+      id,
+      payment_intent: `pi_${id}`,
+      metadata: { ...meta },
+    }),
+  );
+  const confirmed = await h.call({ action: "confirm", session_id: id });
+  assertEquals(confirmed.status, 200, JSON.stringify(confirmed.body));
+  assertEquals(confirmed.body.state, "granted");
+  assertEquals(await h.ledger.owns(ALICE, "c-pop"), true);
+});
+
 // ---- confirm ---------------------------------------------------------------
 
 async function checkoutThenPay(h: ReturnType<typeof harness>, fields = {}) {
@@ -1209,6 +1390,7 @@ Deno.test("mas status: mac_ product ids, closed until mac_app_store is listed", 
     owned: false,
     sales_open: true,
     premium_eligible: true,
+    premium_included: false,
     viewer_price: "premium",
     product_id: "mac_col_1999",
     usd_cents: 1999,

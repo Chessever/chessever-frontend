@@ -5,11 +5,13 @@ import {
   type CommerceCollection,
   gamebaseCommerceClient,
   GamebaseUnavailable,
+  isPaidMode,
   isRevenueCatChannel,
   isSalesChannel,
   isStoreChannel,
   offerPrices,
   parseCommerceCollection,
+  premiumIncluded,
   priceKindFor,
   salesOpen,
 } from "./collection_commerce.ts";
@@ -100,6 +102,43 @@ Deno.test("commerce: the Premium price only for paid_discount and eligible", () 
   assertEquals(priceKindFor("paid_discount", true), "premium");
   assertEquals(priceKindFor("paid_discount", false), "full");
   assertEquals(priceKindFor("paid", true), "full");
+});
+
+Deno.test("commerce: premium_or_paid is a paid mode with one price (§11.1)", () => {
+  assertEquals(
+    parseCommerceCollection({ id: "a", slug: "b", mode: "premium_or_paid" })
+      ?.mode,
+    "premium_or_paid",
+  );
+  assertEquals(isPaidMode("premium_or_paid"), true);
+  assertEquals(isPaidMode("premium"), false);
+  const sold = offerPrices(
+    offer({ mode: "premium_or_paid", premiumPriceTier: null }),
+  );
+  assertEquals(sold?.full.productId, "col_2999");
+  assertEquals(sold?.premium, null);
+  // A Premium price on it is malformed (gamebase's check refuses it): not sold.
+  assertEquals(offerPrices(offer({ mode: "premium_or_paid" })), null);
+  assertEquals(
+    offerPrices(offer({ mode: "premium_or_paid", priceTier: null })),
+    null,
+  );
+  // Everyone who buys it pays the one price.
+  assertEquals(priceKindFor("premium_or_paid", true), "full");
+  assertEquals(premiumIncluded("premium_or_paid", true), true);
+  assertEquals(premiumIncluded("premium_or_paid", false), false);
+  assertEquals(premiumIncluded("paid", true), false);
+  assertEquals(premiumIncluded("paid_discount", true), false);
+  assertEquals(
+    salesOpen(
+      offer({ mode: "premium_or_paid", premiumPriceTier: null }),
+      "app_store",
+      collectionEnv((name) =>
+        name === "COLLECTION_SALES_CHANNELS" ? "app_store" : undefined
+      ),
+    ),
+    true,
+  );
 });
 
 Deno.test("commerce: env, sales channels and the payable author", () => {

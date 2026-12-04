@@ -11,6 +11,7 @@ import {
   stripeSignature,
   TESTER,
 } from "../_shared/collection_test_fakes.ts";
+import type { CommerceCollection } from "../_shared/collection_commerce.ts";
 import { stripeClient, stripeGateway } from "../_shared/stripe_client.ts";
 import { createCollectionStripeWebhookHandler } from "./handler.ts";
 
@@ -24,7 +25,13 @@ const PI_META = {
   price_kind: "full",
 };
 
-function harness(options: { secret?: string; realSignatures?: boolean } = {}) {
+function harness(
+  options: {
+    secret?: string;
+    realSignatures?: boolean;
+    book?: Partial<CommerceCollection>;
+  } = {},
+) {
   const ledger = new FakeLedger(() => NOW);
   ledger.users.set(ALICE, false);
   ledger.users.set(TESTER, false);
@@ -34,7 +41,7 @@ function harness(options: { secret?: string; realSignatures?: boolean } = {}) {
   }
   const handler = createCollectionStripeWebhookHandler({
     ledger,
-    offer: new FakeCatalog(book()).lookup,
+    offer: new FakeCatalog(book(options.book)).lookup,
     stripe: () => stripe,
     env: env(),
     now: () => NOW,
@@ -186,6 +193,17 @@ Deno.test("webhook: completed and async-succeeded sessions grant once", async ()
   );
   assertEquals((await h.completed(id)).body.state, "granted");
   assertEquals(h.ledger.purchases.length, 1);
+  assertEquals(await h.ledger.owns(ALICE, "c-najdorf"), true);
+});
+
+Deno.test("webhook: a premium_or_paid book is granted like any sold book (§11.1)", async () => {
+  const h = harness({
+    book: { mode: "premium_or_paid", premiumPriceTier: null },
+  });
+  const id = h.opened();
+  assertEquals((await h.completed(id)).body.state, "granted");
+  assertEquals(h.ledger.purchases.length, 1);
+  assertEquals(h.ledger.purchases[0].price_kind, "full");
   assertEquals(await h.ledger.owns(ALICE, "c-najdorf"), true);
 });
 

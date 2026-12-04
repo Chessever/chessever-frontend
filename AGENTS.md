@@ -400,6 +400,17 @@ the three copies).
 - **Premium price**: only `subscriptions.status = 'active'` with a current
   period. Trials and `past_due` pay full price. Rewarded ads never open a paid
   mode.
+- **`premium_or_paid`** (CONTRACT §11.1): sold at `priceTier` to free
+  readers; a Premium member (`user_premium_view.is_premium`, trials
+  included, unlike the discount rule above) reads it without buying, and
+  `intent`/`checkout` answer 409 `premium_included`.
+- **Attribution** (§11.5): `collection_record_purchase` writes
+  `collection_purchases.referral_code` from the buyer's
+  `affiliate_referrals` row (sandbox only with sandbox). Clients never read
+  it. Partners read their sales through `affiliate_collection_stats`, and
+  gamebase asks `my_publisher_eligibility` (an `is_active` affiliates row
+  matched by confirmed account email) before treating an affiliate as a
+  publisher. Tests: `supabase/tests/collection_purchase_attribution.sql`.
 - **Sandbox** purchases count only for `COLLECTION_SANDBOX_USER_IDS` and
   expire after 7 days; others are kept as `sandbox_rejected` tombstones.
 - **Sales switch**: `COLLECTION_SALES_CHANNELS` (comma list of `app_store`,

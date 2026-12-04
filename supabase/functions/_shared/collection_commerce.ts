@@ -8,7 +8,12 @@ import {
   ladderPrice,
 } from "./collection_price_ladder.ts";
 
-export type CollectionMode = "free" | "premium" | "paid" | "paid_discount";
+export type CollectionMode =
+  | "free"
+  | "premium"
+  | "premium_or_paid"
+  | "paid"
+  | "paid_discount";
 export type PriceKind = "full" | "premium";
 export type SalesChannel =
   | "app_store"
@@ -16,7 +21,13 @@ export type SalesChannel =
   | "stripe"
   | "mac_app_store";
 
-const MODES: CollectionMode[] = ["free", "premium", "paid", "paid_discount"];
+const MODES: CollectionMode[] = [
+  "free",
+  "premium",
+  "premium_or_paid",
+  "paid",
+  "paid_discount",
+];
 const CHANNELS: SalesChannel[] = [
   "app_store",
   "play_store",
@@ -155,8 +166,22 @@ export function gamebaseCommerceClient(
   };
 }
 
+/**
+ * The modes sold at a price (CONTRACT §11.1). premium_or_paid is one of them
+ * for ownership, the offer and the sales switches, but a Premium member reads
+ * it without buying (premiumIncluded).
+ */
 export function isPaidMode(mode: CollectionMode): boolean {
-  return mode === "paid" || mode === "paid_discount";
+  return mode === "paid" || mode === "paid_discount" ||
+    mode === "premium_or_paid";
+}
+
+/** premium_or_paid opens for a Premium member: there is nothing to sell them. */
+export function premiumIncluded(
+  mode: CollectionMode,
+  premiumMember: boolean,
+): boolean {
+  return mode === "premium_or_paid" && premiumMember;
 }
 
 /** The ladder prices of a sold collection, or null when it is not sellable. */
@@ -165,6 +190,12 @@ export function offerPrices(
 ): { full: LadderPrice; premium: LadderPrice | null } | null {
   if (!isPaidMode(offer.mode) || !isLadderTier(offer.priceTier)) return null;
   if (offer.mode === "paid") {
+    return { full: ladderPrice(offer.priceTier), premium: null };
+  }
+  // premium_or_paid has one price: a Premium member pays nothing rather than
+  // less, so a stored Premium price means a malformed offer (§11.1).
+  if (offer.mode === "premium_or_paid") {
+    if (offer.premiumPriceTier !== null) return null;
     return { full: ladderPrice(offer.priceTier), premium: null };
   }
   if (

@@ -541,6 +541,20 @@ export class FakeLedger implements CollectionLedger {
     );
   }
 
+  /** user_premium_view.is_premium, roughly: active, trialing or past_due in period. */
+  premiumMember(userId: string) {
+    const at = this.now().getTime();
+    return Promise.resolve(
+      this.subscriptions.some((s) =>
+        s.user_id === userId &&
+        ["active", "trialing", "past_due"].includes(s.status) &&
+        (s.current_period_end === null
+          ? s.status !== "past_due"
+          : Date.parse(s.current_period_end) > at)
+      ),
+    );
+  }
+
   userIsPermanent(userId: string) {
     return Promise.resolve(
       this.users.has(userId) ? this.users.get(userId) === false : null,

@@ -187,6 +187,13 @@ export interface CollectionLedger {
 
   /** A paid, active subscription with a current period (CONTRACT §0). */
   premiumEligible(userId: string): Promise<boolean>;
+  /**
+   * A Premium member as gamebase reads them (user_premium_view.is_premium:
+   * active or trialing, and the past_due grace). This is who reads a
+   * premium_or_paid book without buying it (CONTRACT §11.1); the discount
+   * rule above is narrower on purpose.
+   */
+  premiumMember(userId: string): Promise<boolean>;
   /** true permanent, false anonymous, null no such user. */
   userIsPermanent(userId: string): Promise<boolean | null>;
 
@@ -338,6 +345,13 @@ export function supabaseCollectionLedger(
         row.current_period_end === null ||
         Date.parse(row.current_period_end) > at
       );
+    },
+    async premiumMember(userId) {
+      const rows = check(
+        await admin.from("user_premium_view").select("is_premium")
+          .eq("user_id", userId).limit(1),
+      ) as Array<{ is_premium: boolean | null }>;
+      return rows[0]?.is_premium === true;
     },
     async userIsPermanent(userId) {
       const { data, error } = await admin.auth.admin.getUserById(userId);

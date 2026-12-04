@@ -19,6 +19,7 @@ import {
   isUuid,
   type OfferLookup,
   offerPrices,
+  premiumIncluded,
   type PriceKind,
   priceKindFor,
   type RevenueCatChannel,
@@ -224,6 +225,12 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
     if (await deps.ledger.owns(user.id, offer.id)) fail(409, "already_owned");
     const prices = offerPrices(offer);
     if (!prices) fail(409, "not_for_sale");
+    // A Premium member already reads a premium_or_paid book: never sell it to
+    // them (CONTRACT §11.1). Before sales_closed, which would hide that.
+    if (
+      offer.mode === "premium_or_paid" &&
+      premiumIncluded(offer.mode, await deps.ledger.premiumMember(user.id))
+    ) fail(409, "premium_included");
     if (!salesOpen(offer, channel, deps.env)) fail(409, "sales_closed");
     const eligible = await deps.ledger.premiumEligible(user.id);
     const kind = priceKindFor(offer.mode, eligible);
@@ -237,9 +244,12 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
     if (!isSalesChannel(channel)) fail(400, "invalid_channel");
     const offer = await requireOffer(collection);
     const prices = offerPrices(offer);
-    const [owned, eligible] = await Promise.all([
+    const [owned, eligible, member] = await Promise.all([
       deps.ledger.owns(user.id, offer.id),
       deps.ledger.premiumEligible(user.id),
+      offer.mode === "premium_or_paid"
+        ? deps.ledger.premiumMember(user.id)
+        : Promise.resolve(false),
     ]);
     const kind = prices ? priceKindFor(offer.mode, eligible) : null;
     // Each store sells the tier under its own id: mac_col_ on the Mac App
@@ -269,6 +279,9 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
         owned,
         sales_open: salesOpen(offer, channel as string, deps.env),
         premium_eligible: eligible,
+        // Additive (§11.1): a premium_or_paid book this Premium member reads
+        // without buying. intent and checkout answer 409 premium_included.
+        premium_included: premiumIncluded(offer.mode, member),
         viewer_price: kind,
         product_id: price?.productId ?? null,
         usd_cents: price?.usdCents ?? null,
