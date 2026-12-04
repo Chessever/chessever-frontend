@@ -61,7 +61,7 @@ function world(policy = {}) {
   }
   const sandbox = {
     ChessShort: { postMessage: (m) => messages.push(JSON.parse(m)) },
-    setTimeout: setT, clearTimeout: clear, setInterval: setI,
+    setTimeout: setT, clearTimeout: clear, setInterval: setI, clearInterval: clear,
     Date: { now: () => now }, JSON, Object, YT: { Player },
   };
   sandbox.window = sandbox;
@@ -72,6 +72,7 @@ function world(policy = {}) {
   env.types = () => messages.map((m) => m.type);
   env.last = (type) => [...messages].reverse().find((m) => m.type === type);
   env.plays = () => env.player.calls.filter((c) => c === 'play').length;
+  env.intervals = () => [...timers.values()].filter((t) => t.every).length;
   return env;
 }
 const results = [];
@@ -86,6 +87,7 @@ scene('plays the Short in view with sound', () => {
   assert.strictEqual(w.player.videoId, 'a'); assert.strictEqual(w.player.opts.playerVars.autoplay, 0);
   assert.strictEqual(w.player.opts.playerVars.origin, 'https://embed.test.example.com');
   assert.strictEqual(w.player.opts.playerVars.playsinline, 1);
+  assert.strictEqual(w.player.opts.playerVars.controls, 0);
   w.advance(600);
   assert.strictEqual(w.player.state, 1); assert.strictEqual(w.player.m, false);
   assert.strictEqual(w.last('playing').id, 'a'); assert.strictEqual(w.last('sound'), undefined);
@@ -94,7 +96,7 @@ scene('plays the Short in view with sound', () => {
 scene('a Short only held is cued, never played', () => {
   const w = world(); w.apiReady(); w.order('a', false, true); w.advance(5000);
   assert.strictEqual(w.plays(), 0); assert.strictEqual(w.player.state, 5); assert.strictEqual(w.last('playing'), undefined);
-  w.order('a', true, true); w.advance(400);
+  w.order('a', true, true); w.advance(800);
   assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'a');
 });
 scene('sound refused without a word: plays muted, sound stays off', () => {
@@ -137,23 +139,35 @@ scene('left and come back to: paused, then playing again from where it was', () 
   w.order('a', true, true); w.advance(400);
   assert.strictEqual(w.player.state, 1); assert(!w.player.calls.some((c) => c.startsWith('load:') || c.startsWith('cue:')), 'no reload');
 });
+scene('a native pause while playing muted cancels the pending sound retry', () => {
+  const w = world({ blockSound: true }); w.apiReady(); w.order('a', true, true); w.advance(2050);
+  assert.strictEqual(w.player.state, 1);
+  w.player.set(2);
+  const calls = w.player.calls.slice();
+  w.advance(3000);
+  assert.deepStrictEqual(w.player.calls, calls);
+  assert.strictEqual(w.player.state, 2);
+});
 scene('takes the next Short in the same player: cued, then played', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
   w.order('b', false, true);
   assert.strictEqual(w.player.calls.at(-1), 'cue:b'); assert.strictEqual(w.player.state, 5);
   w.advance(3000); assert.strictEqual(w.player.state, 5, 'a cued Short does not start by itself');
-  w.order('b', true, true); w.advance(400);
+  w.order('b', true, true); w.advance(800);
   assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'b');
 });
 scene('another Short straight into view: loaded and playing', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
   w.order('b', true, true); assert(w.player.calls.includes('load:b'));
-  w.advance(400); assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'b');
+  w.advance(800); assert.strictEqual(w.player.state, 1); assert.strictEqual(w.last('playing').id, 'b');
 });
-scene('a Short that ends starts over while in view', () => {
+scene('a completed Short leaves the YouTube end screen in place', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
-  w.player.set(0); assert(w.player.calls.includes('seek:0')); w.advance(400);
-  assert.strictEqual(w.player.state, 1);
+  const calls = w.player.calls.slice();
+  w.player.set(0);
+  w.advance(2500);
+  assert.strictEqual(w.player.state, 0);
+  assert.deepStrictEqual(w.player.calls, calls);
 });
 scene('a Short starting while out of view is stopped', () => {
   const w = world(); w.apiReady(); w.order('a', false, true); w.advance(600);
@@ -169,9 +183,9 @@ scene('parked: the video is let go', () => {
   w.order(null, false, true); assert(w.player.calls.includes('stop'));
   w.order('c', false, true); assert.strictEqual(w.player.calls.at(-1), 'cue:c');
 });
-scene('nothing plays at all: asked a bounded number of times, then stalled', () => {
+scene('nothing plays at all: a bounded number of attempts leaves the native player in place', () => {
   const w = world({ blockAll: true }); w.apiReady(); w.order('a', true, true); w.advance(60000);
-  assert.strictEqual(w.last('stalled').id, 'a'); assert(w.plays() <= 8, 'plays ' + w.plays());
+  assert(w.plays() <= 8, 'plays ' + w.plays());
   const plays = w.plays(); w.advance(60000); assert.strictEqual(w.plays(), plays);
 });
 scene('a slow start is waited for, not asked again', () => {
@@ -183,5 +197,15 @@ scene('a YouTube error names its Short', () => {
   const w = world(); w.apiReady(); w.order('a', true, true); w.advance(600);
   w.player.opts.events.onError({ data: 150 });
   assert.deepStrictEqual(w.last('error'), { type: 'error', id: 'a', code: 150 });
+});
+scene('only a playing Short polls for the viewer changing sound', () => {
+  const w = world(); w.apiReady(); w.order('a', false, true); w.advance(3000);
+  assert.strictEqual(w.intervals(), 0);
+  w.order('a', true, true); w.advance(1000);
+  assert.strictEqual(w.intervals(), 1);
+  w.player.set(2);
+  assert.strictEqual(w.intervals(), 0);
+  w.player.set(1); w.order('a', false, true);
+  assert.strictEqual(w.intervals(), 0);
 });
 console.log(results.join('\n'));

@@ -93,4 +93,53 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     session.dispose();
   });
+
+  testWidgets('"Add Analysis" is the first flag and scrolls away with them', (
+    tester,
+  ) async {
+    final session = EventVideoSession(repository: null);
+    session.streams = fixtureVideos();
+    session.selected = session.streams.first;
+    session.flagsVisible = true;
+    var adds = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EventVideoScope(
+          session: session,
+          player: null,
+          child: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 240,
+                child: EventVideoFlagSlot(
+                  leading: EventVideoAddChip(onPressed: () => adds++),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final chip = find.byKey(const ValueKey('video_add_analysis'));
+    final flags = find.byKey(const ValueKey('event_video_flags'));
+    expect(
+      find.descendant(of: find.byType(ListView), matching: chip),
+      findsOneWidget,
+    );
+    // The list's own 8 px inset, then the flags 4 px apart.
+    expect(tester.getTopLeft(chip).dx - tester.getTopLeft(flags).dx, 8);
+    final firstFlag = find.byKey(
+      ValueKey('video_stream_${session.streams.first.id}'),
+    );
+    expect(tester.getTopLeft(firstFlag).dx - tester.getTopRight(chip).dx, 4);
+    await tester.tap(chip);
+    expect(adds, 1);
+
+    final before = tester.getTopLeft(chip).dx;
+    await tester.drag(flags, const Offset(-80, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(chip).dx, lessThan(before - 40));
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
 }

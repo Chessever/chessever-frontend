@@ -120,6 +120,97 @@ void main() {
       expect(request.blackRating, isNull);
     });
 
+    test('an engine update does not build the request again', () {
+      final ucis = ['d2d4', 'g8f6'];
+      final state = ChessBoardStateNew(
+        game: _game(white: 1900),
+        allMoves: [for (final uci in ucis) NormalMove.fromUci(uci)],
+        currentMoveIndex: 1,
+        position: _after(ucis),
+      );
+      final first = buildTobyRequestFromBoardState(state);
+      // What a Stockfish report changes: the evaluation, not the line.
+      final evaluated = state.copyWith(evaluation: 0.4, isEvaluating: true);
+      expect(
+        identical(buildTobyRequestFromBoardState(evaluated), first),
+        isTrue,
+      );
+      // A different move is a different request.
+      final earlier = state.copyWith(
+        currentMoveIndex: 0,
+        position: _after(ucis.take(1).toList()),
+      );
+      final back = buildTobyRequestFromBoardState(earlier)!;
+      expect(back.moves, ['d2d4']);
+      expect(identical(back, first), isFalse);
+    });
+
+    test(
+      'recorded clocks follow the requested ply and enter the request key',
+      () {
+        final ucis = ['e2e4', 'e7e5', 'g1f3', 'b8c6'];
+        final state = ChessBoardStateNew(
+          game: _game(),
+          allMoves: [for (final uci in ucis) NormalMove.fromUci(uci)],
+          moveTimes: const ['04:30', '04:20', '03:45', '03:10'],
+          currentMoveIndex: 2,
+          position: _after(ucis.take(3).toList()),
+        );
+        final request = buildTobyRequestFromBoardState(state)!;
+        expect(request.clocks, (whiteMs: 225000, blackMs: 260000));
+        expect(
+          request
+              .copyWith(ratingOverride: 2400)
+              .toBody(session: 'toby-session', have: TobyHave.none)['clocks'],
+          {'whiteMs': 225000, 'blackMs': 260000},
+        );
+        final changed = buildTobyRequestFromBoardState(
+          state.copyWith(moveTimes: const ['04:30', '04:20', '00:05', '03:10']),
+        )!;
+        expect(changed.clocks, (whiteMs: 5000, blackMs: 260000));
+        expect(changed.cacheKey, isNot(request.cacheKey));
+        final missing = buildTobyRequestFromBoardState(
+          state.copyWith(moveTimes: const ['04:30', '--:--', '00:05', '03:10']),
+        )!;
+        expect(missing.clocks, isNull);
+      },
+    );
+
+    test('live clocks are used only at the matching published position', () {
+      final ucis = ['e2e4', 'e7e5', 'g1f3'];
+      final tip = _after(ucis);
+      final roundDate = DateTime.utc(2026, 12, 2, 14);
+      final state = ChessBoardStateNew(
+        game: _game().copyWith(
+          fen: tip.fen,
+          whiteClockSeconds: 0,
+          blackClockSeconds: 28,
+          gameDay: roundDate,
+          lastMoveTime: roundDate,
+          gameStatus: GameStatus.ongoing,
+        ),
+        allMoves: [for (final uci in ucis) NormalMove.fromUci(uci)],
+        currentMoveIndex: 2,
+        position: tip,
+      );
+      final request = buildTobyRequestFromBoardState(state)!;
+      expect(request.clocks, (whiteMs: 0, blackMs: 28000));
+      expect(request.liveClock, isNull);
+      final moveTime = roundDate.add(const Duration(minutes: 1));
+      final timestamped = buildTobyRequestFromBoardState(
+        state.copyWith(game: state.game.copyWith(lastMoveTime: moveTime)),
+      )!;
+      expect(timestamped.liveClock, (
+        at: moveTime.millisecondsSinceEpoch,
+        whiteToMove: false,
+      ));
+      final earlier = state.copyWith(
+        currentMoveIndex: 1,
+        position: _after(ucis.take(2).toList()),
+      );
+      expect(buildTobyRequestFromBoardState(earlier)!.clocks, isNull);
+    });
+
     test('threats mode, other variants and lines that miss the board are '
         'not read', () {
       final ucis = ['e2e4'];
@@ -249,6 +340,5 @@ void main() {
       );
       expect(engineSourceFromName('nonsense'), EngineSource.stockfish);
     });
-
   });
 }

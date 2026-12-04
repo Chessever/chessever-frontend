@@ -6,6 +6,7 @@ This feature is additive across the production mobile app, desktop/shared browse
 
 - Collection publishing has an optional game-video editor. Each saved source game has its own YouTube URL and optional spoken-language code. Links use the existing `LibraryGameId` snapshot tag, so a refreshed snapshot retains the assignment.
 - Any signed-in author with a verified email can submit a video from a board's **Attach analysis video** menu, without making a collection. Authors can view and edit their submissions. An edit returns the video to pending and removes its former approval.
+- On mobile, the **+** at the left of the video row opens the submission screen, which suggests YouTube videos for the current game. Readers can edit the search, choose a result to fill the URL and channel credit, or use their own link. Search skips streams, replays, premieres, videos of 60 seconds or less, videos tagged as Shorts in the title, and videos that refuse embedding. The picker also hides the game's existing analysis videos and the reader's earlier submissions.
 - Only superadmins approve public submissions and collection publication. Existing collection submission, ownership, takedown and premium-access rules remain authoritative.
 - Paste a watch, share, live, shorts or embed URL to fill start/end times and playback options. Start/end accept seconds, `mm:ss`, `hh:mm:ss`, or `1h2m3s`. End must be after start.
 - Supported URL settings: `start`/`t`/`#t`, `end`, `autoplay`, `mute`, `loop`, `cc_load_policy`, `cc_lang_pref`, `hl`. Tracking and unrelated playlist parameters are removed. Player/caption language is separate from spoken language. Provider and browser policies may prevent autoplay or captions.
@@ -30,6 +31,8 @@ Old clients send no new fields. The server preserves video metadata when those f
 
 The standalone-table discovery fallback tolerates an API rollout before SQL. Submissions need the schema; a failed submission retains the form. Rolling back clients/API does not require deleting data or reverting the additive schema.
 
+Mobile search needs Gamebase 1.22.0 with its server-side `YOUTUBE_API_KEY` and the production `gamebase-proxy` allowlist entry for `POST /api/collections/videos/search`. Roll these out before releasing the mobile UI. Search failure and quota limits leave the link form available.
+
 ## Admin controls
 
 **Videos → Analysis reviews** filters pending/published/rejected/archived videos and edits URL, timing, playback, credit, spoken language and review note. Approve, reject and archive operate on the edited values. Rejection requires a note.
@@ -51,3 +54,4 @@ Runtime app testing belongs to the user under this repository's rules. No Flutte
 7. Check signed-out, free and premium accounts; another author's draft must never be a public source. Hide an attachment by archiving/rejecting and refresh the board.
 8. Disable networking or point a local development client at an older API. Confirm games, old streams and untouched collection saves remain usable, while new submission errors retain edits.
 9. Repeat the publishing and standalone flows on mobile, desktop, app.chessever.com and chessever.com; review URLs from admin.chessever.com. Check keyboard focus, large text and screen-reader labels on device.
+10. On mobile, open a finished game with a video. Swipe the video chips sideways and tap the **+** at the far left. Check that the prefilled search returns results, change the query, and pick a video. Confirm that the link and channel credit are filled in. Tap **Use a link** and verify you can still submit a pasted link when search is unavailable. On a game without a video row, use **Attach analysis video** in the board menu.

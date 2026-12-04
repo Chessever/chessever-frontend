@@ -175,10 +175,20 @@ FeedPgnGame? parseFlowPgn(String pgn, {int maxPlies = 400}) {
   final trimmed = pgn.trim();
   if (trimmed.isEmpty) return null;
 
-  final PgnGame<PgnNodeData> parsed;
+  try {
+    return readFlowMainline(PgnGame.parsePgn(trimmed), maxPlies: maxPlies);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Reuses the parsed tree when a story also needs its annotated variations.
+FeedPgnGame? readFlowMainline(
+  PgnGame<PgnNodeData> parsed, {
+  int maxPlies = 400,
+}) {
   final Position start;
   try {
-    parsed = PgnGame.parsePgn(trimmed);
     start = PgnGame.startingPosition(parsed.headers);
   } catch (_) {
     return null;

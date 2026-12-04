@@ -967,6 +967,111 @@ void main() {
     },
   );
 
+  testWidgets('Home board announces only a settled swipe across rounds', (
+    tester,
+  ) async {
+    final raw = [
+      for (final (id, round, board) in [
+        ('two', 'game-2', 1),
+        ('one-a', 'game-1', 1),
+        ('one-b', 'game-1', 2),
+      ])
+        _rawGame(id: id, tourId: 'wch', round: round, board: board),
+    ];
+    final games = raw.map(GamesTourModel.fromGame).toList();
+    final container = _boardTestContainer(
+      gamesByTour: {'wch': raw},
+      gameRepository: _ImmediateGameRepository({for (final g in raw) g.id: g}),
+    );
+    addTearDown(container.dispose);
+    final expansion = Completer<({List<GamesTourModel> games, int index})>();
+    final returned = <int>[];
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          navigatorObservers: [routeObserver],
+          theme: ThemeData.dark().copyWith(extensions: const [AppColors.dark]),
+          home: _ReturnMappingNavigationHost(
+            callerGames: [games[1]],
+            expandedGames: games,
+            expansion: expansion.future,
+            onReturn: returned.add,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(_openReturnMappingBoardKey));
+    await _pumpFrames(tester, 8);
+    final gotIt = find.text('Got it');
+    if (gotIt.evaluate().isNotEmpty) {
+      await tester.tap(gotIt.first);
+      await _pumpFrames(tester, 5);
+    }
+    final startingNotifier = container.read(
+      chessBoardScreenProviderNew(
+        ChessBoardProviderParams(game: games[1], index: 0),
+      ).notifier,
+    );
+    expansion.complete((games: games, index: 1));
+    await _pumpFrames(tester, 3);
+    final pages = find.byKey(boardGamesPageViewTestKey);
+    final controller = tester.widget<PageView>(pages).controller!;
+    expect(controller.page, 1);
+    expect(startingNotifier.index, 1);
+    expect(find.text('Game 1'), findsNothing);
+
+    Future<void> swipe(double dx, int index) async {
+      await tester.drag(pages, Offset(dx, 0));
+      for (
+        var frame = 0;
+        frame < 100 && controller.position.isScrollingNotifier.value;
+        frame++
+      ) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(controller.page, closeTo(index.toDouble(), .001));
+      expect(container.read(currentlyVisiblePageIndexProvider), index);
+      final game = container.read(chessBoardAllGamesProvider)[index];
+      expect(game.gameId, games[index].gameId);
+      expect(
+        container
+            .read(
+              chessBoardScreenProviderNew(
+                ChessBoardProviderParams(game: game, index: index),
+              ).notifier,
+            )
+            .index,
+        index,
+      );
+    }
+
+    await swipe(-600, 2);
+    expect(find.text('Game 1'), findsNothing);
+    await swipe(600, 1);
+    expect(find.text('Game 1'), findsNothing);
+    await swipe(600, 0);
+    expect(find.text('Game 2'), findsOneWidget);
+    await swipe(-600, 1);
+    expect(find.text('Game 1'), findsOneWidget);
+    expect(find.text('Game 2'), findsNothing);
+    await _pumpFrames(tester, 14);
+    expect(find.text('Game 1'), findsNothing);
+    expect(
+      container.read(
+        chessBoardScreenProviderNew(
+          ChessBoardProviderParams(game: games[1], index: 1),
+        ).notifier,
+      ),
+      same(startingNotifier),
+    );
+    await tester.binding.handlePopRoute();
+    await _pumpFrames(tester, 5);
+    expect(returned, [0]);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'game selected before expansion returns to its reordered caller row',
     (tester) async {
@@ -1413,20 +1518,21 @@ class _SwipeBackHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ResponsiveHelper.init(context);
-    final navigation = ref.watch(gameCardWrapperProvider);
     return Scaffold(
       body: Center(
         child: ElevatedButton(
           key: _openSwipeBackBoardKey,
-          onPressed: () => navigation.navigateToChessBoard(
-            context: context,
-            orderedGames: games,
-            gameIndex: 0,
-            onReturnFromChessboard: onReturn,
-            viewSource: ChessboardView.tour,
-            listPolicy: BoardNavigationListPolicy.preserve,
-            disableGamebaseOverlayByDefault: true,
-          ),
+          onPressed: () => ref
+              .read(gameCardWrapperProvider)
+              .navigateToChessBoard(
+                context: context,
+                orderedGames: games,
+                gameIndex: 0,
+                onReturnFromChessboard: onReturn,
+                viewSource: ChessboardView.tour,
+                listPolicy: BoardNavigationListPolicy.preserve,
+                disableGamebaseOverlayByDefault: true,
+              ),
           child: const Text('Open board'),
         ),
       ),

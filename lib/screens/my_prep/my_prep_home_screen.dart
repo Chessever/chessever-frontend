@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/supabase/chess_player/chess_player_repository.dart'
@@ -132,6 +133,7 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'prep');
     final profiles = ref.watch(prepProfilesProvider).valueOrNull;
     if (profiles != null) _refreshOnce(profiles);
     final gutter = ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp);

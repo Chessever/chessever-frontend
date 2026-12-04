@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/repository/supabase/calendar_event/calendar_event.dart';
 import 'package:chessever2/repository/supabase/calendar_event/calendar_event_repository.dart';
@@ -186,6 +187,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'calendar');
     // Searching, switching to a quick filter or picking another year asks a
     // different question than "what is on this day", so the day gives way.
     ref.listen<String>(calendarSearchQueryProvider, (_, next) {

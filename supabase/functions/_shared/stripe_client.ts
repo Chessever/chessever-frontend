@@ -23,11 +23,15 @@ export function stripeClient(
 export type StripeSessionView = {
   id: string;
   url: string | null;
+  /** Where Stripe sends the reader after paying (the session's return target). */
+  success_url: string | null;
   client_reference_id: string | null;
   livemode: boolean;
   status: string | null;
   payment_status: string | null;
   amount_total: number | null;
+  /** total_details.amount_discount: what promotion codes took off. */
+  amount_discount: number;
   currency: string | null;
   metadata: Record<string, string>;
   payment_intent: string | null;
@@ -113,6 +117,7 @@ export function sessionView(raw: any): StripeSessionView {
   return {
     id: String(raw.id),
     url: raw.url ?? null,
+    success_url: typeof raw.success_url === "string" ? raw.success_url : null,
     client_reference_id: raw.client_reference_id ?? null,
     livemode: raw.livemode === true,
     status: raw.status ?? null,
@@ -120,6 +125,9 @@ export function sessionView(raw: any): StripeSessionView {
     amount_total: typeof raw.amount_total === "number"
       ? raw.amount_total
       : null,
+    amount_discount: typeof raw?.total_details?.amount_discount === "number"
+      ? raw.total_details.amount_discount
+      : 0,
     currency: typeof raw.currency === "string"
       ? raw.currency.toLowerCase()
       : null,

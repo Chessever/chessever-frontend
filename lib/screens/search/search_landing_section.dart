@@ -5,7 +5,10 @@ import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.da
 import 'package:chessever2/screens/search/search_carousel.dart';
 import 'package:chessever2/screens/search/search_page_sections.dart'
     show searchHeadingGap, searchPageGutter, searchSectionGap;
+import 'package:chessever2/services/discovery_dots/discovery_dot.dart'
+    show discoveryDotId;
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/widgets/discovery_dot.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/press_spring.dart';
@@ -20,11 +23,13 @@ class SearchSectionHeading extends StatelessWidget {
     required this.title,
     required this.onOpen,
     this.buttonKey,
+    this.dotId,
   });
 
   final String title;
   final VoidCallback onOpen;
   final Key? buttonKey;
+  final String? dotId;
 
   @override
   Widget build(BuildContext context) {
@@ -34,10 +39,16 @@ class SearchSectionHeading extends StatelessWidget {
         constraints: BoxConstraints(minHeight: math.max(44.0, 44.w)),
         child: Align(
           alignment: AlignmentDirectional.centerStart,
-          child: SearchSectionTitleButton(
-            key: buttonKey,
-            title: title,
-            onOpen: onOpen,
+          child: DiscoveryDotAnchor(
+            id: dotId,
+            alignment: Alignment.centerRight,
+            offset: const Offset(6, -5),
+            message: DiscoveryDotMessage.snack,
+            child: SearchSectionTitleButton(
+              key: buttonKey,
+              title: title,
+              onOpen: onOpen,
+            ),
           ),
         ),
       ),
@@ -156,6 +167,7 @@ class SearchLandingSection<T> extends StatelessWidget {
         SliverToBoxAdapter(
           child: SearchSectionHeading(
             buttonKey: ValueKey('search-$id-open'),
+            dotId: discoveryDotId('search.section', id),
             title: title,
             onOpen: onOpen,
           ),

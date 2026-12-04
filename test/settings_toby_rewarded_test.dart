@@ -84,6 +84,6 @@ void main() {
       EngineSource.toby,
     );
     // The saved choice shows as chosen, even with no Premium.
-    expect(container.read(boardTobyLockedProvider(true)), isTrue);
+    expect(container.read(boardTobyLockedProvider), isTrue);
   });
 }

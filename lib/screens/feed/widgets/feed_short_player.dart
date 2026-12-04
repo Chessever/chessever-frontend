@@ -7,6 +7,7 @@ import 'package:chessever2/screens/chessboard/video/video_player.dart'
 import 'package:chessever2/screens/feed/models/feed_entry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
@@ -43,6 +44,13 @@ ImageProvider feedShortCover(String id) => ResizeImage(
 ImageProvider feedShortFallbackCover(String id) =>
     CachedNetworkImageProvider('https://i.ytimg.com/vi/$id/hqdefault.jpg');
 
+/// YouTube identifies the mobile WebView by the installed app's package or
+/// bundle ID in the HTTPS referrer.
+Future<Uri> feedShortAppOrigin() async {
+  final package = await PackageInfo.fromPlatform();
+  return Uri.https(package.packageName.toLowerCase());
+}
+
 /// The page a Feed player lives in: one YouTube player that takes one Short
 /// after another, so the next Short starts in a player that is already up
 /// instead of a new web view, a new page and a new player each time.
@@ -56,12 +64,12 @@ ImageProvider feedShortFallbackCover(String id) =>
 /// * `playing` / `idle`: the Short's picture is moving, or stopped;
 /// * `sound`: whether it plays with sound (refused sound, or the viewer's
 ///   own mute button);
-/// * `stalled`: it could not be started; `error`: this Short cannot play;
+/// * `error`: this Short cannot play;
 ///   `offline`: YouTube's player could not be loaded.
 ///
 /// It keeps a Short playing by itself: a play that is not taken is asked
 /// again, and one refused with sound plays muted, then asks for its sound
-/// back once the picture moves. A Short that ends starts over.
+/// back once the picture moves.
 String feedShortPlayerHtml(Uri origin) =>
     _playerPage.replaceFirst('__SITE__', jsonEncode(origin.toString()));
 
@@ -72,14 +80,15 @@ const _playerPage = '''
 </head><body><div id="player"></div><script>
 var site=__SITE__;
 var player=null,api=false,ready=false;
-var want=null,held=null,active=false,sound=true;
-var quiet=false,asked=false,tries=0,turn=0,watch=0,ear=0,settle=0,heard=null;
+var want=null,held=null,active=false,sound=true,tryingSound=false;
+var quiet=false,asked=false,tries=0,turn=0,watch=0,ear=0,poll=0,settle=0,heard=null;
 function send(type,data){try{ChessShort.postMessage(JSON.stringify(Object.assign({type:type,id:held},data||{})));}catch(e){}}
 function state(){try{return player.getPlayerState();}catch(e){return -1;}}
 function muted(){try{return !!player.isMuted();}catch(e){return false;}}
 function voice(on){settle=Date.now()+1500;heard=null;try{if(on){player.unMute();}else{player.mute();}}catch(e){}}
 function later(ms,fn){var t=turn;return setTimeout(function(){if(t===turn)fn();},ms);}
-function rest(){active=false;turn++;clearTimeout(watch);clearTimeout(ear);try{if(ready)player.pauseVideo();}catch(e){}}
+function stopPolling(){clearInterval(poll);poll=0;}
+function pause(){turn++;clearTimeout(watch);clearTimeout(ear);tryingSound=false;stopPolling();try{if(ready)player.pauseVideo();}catch(e){}}
 function play(){
   clearTimeout(watch);
   if(!active||!ready||!held)return;
@@ -95,19 +104,25 @@ function check(){
   if(s===3){watch=later(900,check);return;}
   if(sound&&!quiet){quiet=true;play();return;}
   if(tries<7){play();return;}
-  send('stalled');
 }
 function playing(){
   clearTimeout(watch);
+  if(!poll)poll=setInterval(checkSound,1000);
   send('playing');
   if(sound&&!quiet&&muted())quiet=true;
   if(!sound||!quiet||asked)return;
   asked=true;
-  ear=later(600,function(){voice(true);ear=later(800,function(){hear(0);});});
+  ear=later(600,function(){
+    if(state()!==1)return;
+    tryingSound=true;
+    voice(true);
+    ear=later(800,function(){hear(0);});
+  });
 }
 function hear(n){
   var s=state();
   if(s===3&&n<4){ear=later(600,function(){hear(n+1);});return;}
+  tryingSound=false;
   if(s===1&&!muted()){quiet=false;send('sound',{on:true});return;}
   voice(false);
   try{player.playVideo();}catch(e){}
@@ -120,8 +135,13 @@ function onState(e){
     playing();
     return;
   }
+  stopPolling();
+  if(s===0||(s===2&&!tryingSound)){
+    clearTimeout(watch);
+    clearTimeout(ear);
+    tryingSound=false;
+  }
   send('idle',{state:s});
-  if(s===0&&active){try{player.seekTo(0,true);player.playVideo();}catch(x){}}
 }
 function onBlocked(){if(active&&sound&&!quiet){quiet=true;play();}}
 function onReady(){ready=true;apply();}
@@ -133,7 +153,7 @@ function apply(){
     held=want;
     try{
       player=new YT.Player('player',{width:'100%',height:'100%',videoId:want,
-        playerVars:{autoplay:0,playsinline:1,fs:0,controls:1,rel:0,origin:site,hl:'en',cc_lang_pref:'en'},
+        playerVars:{autoplay:0,playsinline:1,fs:0,controls:0,rel:0,origin:site,hl:'en',cc_lang_pref:'en'},
         events:{onReady:onReady,onStateChange:onState,onError:onError,onAutoplayBlocked:onBlocked}});
     }catch(e){player=null;held=null;send('offline');}
     return;
@@ -157,12 +177,12 @@ function apply(){
 window.chessShort=function(id,on,snd){
   id=id||null;on=!!(id&&on);sound=!!snd;
   if(id===want&&on===active)return;
-  if(active)rest();
+  if(active){active=false;pause();}
   want=id;
   if(on){active=true;turn++;quiet=false;asked=false;tries=0;}
   apply();
 };
-setInterval(function(){
+function checkSound(){
   if(!active||!ready||state()!==1||Date.now()<settle)return;
   var m=muted();
   if(heard===null){heard=m;return;}
@@ -170,7 +190,7 @@ setInterval(function(){
   heard=m;
   if(!m)quiet=false;
   send('sound',{on:!m});
-},1000);
+}
 window.onYouTubeIframeAPIReady=function(){api=true;send('ready');apply();};
 </script><script src="https://www.youtube.com/iframe_api" onerror="send('offline')"></script></body></html>''';
 
@@ -190,36 +210,34 @@ abstract class FeedShortSurface {
   void dispose();
 }
 
-/// Makes a [FeedShortSurface] for a page served from [origin]. [onMessage]
-/// hears what the page posts; [onLost] a page that died under it.
+/// Makes a [FeedShortSurface]. [onMessage] hears what the page posts;
+/// [onLost] hears when its process ends.
 typedef FeedShortSurfaceBuilder =
     FeedShortSurface Function({
-      required Uri origin,
       required ValueChanged<String> onMessage,
       required VoidCallback onLost,
     });
 
 class _WebShortSurface implements FeedShortSurface {
   _WebShortSurface({
-    required this.origin,
     required this.onMessage,
     required this.onLost,
     required this.onYouTubeLink,
   });
 
-  final Uri origin;
   final ValueChanged<String> onMessage;
   final VoidCallback onLost;
-  final AsyncCallback onYouTubeLink;
+  final Future<void> Function(Uri) onYouTubeLink;
 
   /// One platform view for the web view, moved rather than made again when
   /// the player goes from one Short's page to another's.
   final GlobalKey _viewKey = GlobalKey(debugLabel: 'feed_short_view');
   WebViewController? _controller;
+  Widget? _view;
   Future<WebViewController>? _opening;
   bool _disposed = false;
 
-  Future<WebViewController> _open() async {
+  Future<WebViewController> _open(String baseUrl) async {
     final params = WebViewPlatform.instance is WebKitWebViewPlatform
         ? WebKitWebViewControllerCreationParams(
             allowsInlineMediaPlayback: true,
@@ -238,17 +256,18 @@ class _WebShortSurface implements FeedShortSurface {
         if (!_disposed) onMessage(message.message);
       },
     );
-    final home = origin.replace(path: '/').toString();
+    final origin = Uri.parse(baseUrl).origin;
     await controller.setNavigationDelegate(
       NavigationDelegate(
         onNavigationRequest: (request) async {
-          if (youtubeExternalLink(request.url) != null) {
-            if (!_disposed) await onYouTubeLink();
+          final link = youtubeExternalLink(request.url);
+          if (link != null) {
+            if (!_disposed) await onYouTubeLink(link);
             return NavigationDecision.prevent;
           }
           return !request.isMainFrame ||
-                  request.url == home ||
-                  request.url == origin.toString() ||
+                  request.url == baseUrl ||
+                  request.url == origin ||
                   request.url == 'about:blank'
               ? NavigationDecision.navigate
               : NavigationDecision.prevent;
@@ -271,7 +290,7 @@ class _WebShortSurface implements FeedShortSurface {
   Future<void> load(String html, {required String baseUrl}) async {
     final WebViewController controller;
     try {
-      controller = await (_opening ??= _open());
+      controller = await (_opening ??= _open(baseUrl));
     } catch (_) {
       _opening = null;
       rethrow;
@@ -291,7 +310,7 @@ class _WebShortSurface implements FeedShortSurface {
   Widget? get view {
     final controller = _controller;
     if (controller == null) return null;
-    return WebViewWidget(
+    return _view ??= WebViewWidget(
       key: _viewKey,
       controller: controller,
       // The vertical Feed swipe keeps ownership of vertical drags.
@@ -318,32 +337,24 @@ class _WebShortSurface implements FeedShortSurface {
 /// One of the Feed's warm players: a web view with YouTube's player in it,
 /// holding one Short at a time ([FeedShortPlayers] decides which).
 class FeedShortPlayer {
-  FeedShortPlayer._(this._owner, Uri origin) : _origin = origin {
+  FeedShortPlayer._(this._owner) {
     _surface =
-        _owner._surfaces?.call(
-          origin: origin,
-          onMessage: _heard,
-          onLost: _lost,
-        ) ??
+        _owner._surfaces?.call(onMessage: _heard, onLost: _lost) ??
         _WebShortSurface(
-          origin: origin,
           onMessage: _heard,
           onLost: _lost,
-          onYouTubeLink: _openYouTube,
+          onYouTubeLink: (link) async {
+            if (_visible && !_disposed) await _owner.openYouTube(link);
+          },
         );
   }
 
   final FeedShortPlayers _owner;
-  final Uri _origin;
   late final FeedShortSurface _surface;
 
   /// A page that died is loaded again this many times before the player
   /// counts as [down].
   static const int _maxReloads = 2;
-
-  /// A Short that has not started by now is shown as its player stands, so
-  /// YouTube's own play button and notices are within reach.
-  static const Duration _showAnyway = Duration(seconds: 6);
 
   /// How long a Short left behind keeps its picture: the page is still on
   /// its way out of view. After it, its cover stands in again.
@@ -353,7 +364,8 @@ class FeedShortPlayer {
   bool _active = false;
   bool _asked = false;
   bool _ready = false;
-  bool _showing = false;
+  bool _visible = false;
+  bool _outgoing = false;
   bool _playing = false;
   bool _down = false;
   bool _disposed = false;
@@ -362,21 +374,28 @@ class FeedShortPlayer {
   /// The order the page was last given.
   String? _order;
   Timer? _reload;
-  Timer? _reveal;
   Timer? _cover;
 
   /// The Short it holds; null while it waits for one.
   String? get shortId => _shortId;
 
-  /// Its Short is the page in view: it should be playing.
+  /// Its Short is the page selected for playback.
   bool get active => _active;
 
-  /// The Short's own picture is on: it has started (or could not, and its
-  /// player is shown as it stands). Until then its cover is drawn.
-  bool get showing => _showing;
+  /// Keep the old player mounted while its page leaves the screen.
+  bool get outgoing => _outgoing;
 
   /// The picture is moving now.
   bool get playing => _playing;
+
+  /// A selected Short may autoplay only after its uncovered view is drawn.
+  /// Ignore callbacks from a page this player has since left.
+  void setVisible(String id, bool visible) {
+    if (_disposed || !_active || _shortId != id || _visible == visible) return;
+    _visible = visible;
+    if (!visible) _playing = false;
+    _sync();
+  }
 
   /// Its page could not be loaded, for now.
   bool get down => _down;
@@ -384,22 +403,12 @@ class FeedShortPlayer {
   /// The web view, once it exists.
   Widget? get view => _surface.view;
 
-  Future<void> _openYouTube() async {
-    final id = _shortId;
-    if (_disposed || !_active || id == null) return;
-    try {
-      await _owner._openExternal(Uri.https('www.youtube.com', '/shorts/$id'));
-    } catch (_) {
-      // Keep the embedded player available if the handoff fails.
-    }
-  }
-
   void _hold(String? id) {
     if (_shortId == id) return;
     _shortId = id;
     _playing = false;
-    _showing = false;
-    _reveal?.cancel();
+    _visible = false;
+    _outgoing = false;
     _cover?.cancel();
     if (id == null) _active = false;
   }
@@ -408,29 +417,24 @@ class FeedShortPlayer {
     final active = value && _shortId != null;
     if (_active == active) return;
     _active = active;
-    _reveal?.cancel();
     _cover?.cancel();
-    if (active) {
-      _reveal = Timer(_showAnyway, () {
-        if (_disposed || !_active || _showing) return;
-        _showing = true;
+    _outgoing = !active && _visible;
+    _visible = false;
+    _playing = false;
+    if (_outgoing) {
+      _cover = Timer(_coverAfter, () {
+        _outgoing = false;
         _owner._changed();
       });
-    } else {
-      _playing = false;
-      if (_showing) {
-        _cover = Timer(_coverAfter, () {
-          if (_disposed || _active || !_showing) return;
-          _showing = false;
-          _owner._changed();
-        });
-      }
     }
   }
 
   /// Tells the page what it should be doing now.
   void _sync() {
     if (_disposed) return;
+    // While hidden only an already-playing page needs a pause order. A page
+    // that first becomes ready in the background can wait for the return.
+    if (!_owner._seen && (!_ready || _order == null)) return;
     if (_down) {
       // A new Short, or the viewer back on this one, is another try.
       if (_shortId == null) return;
@@ -447,7 +451,7 @@ class FeedShortPlayer {
     if (!_ready) return;
     final order =
         'window.chessShort&&window.chessShort('
-        '${jsonEncode(_shortId)},$_active,${!_owner.startMuted})';
+        '${jsonEncode(_shortId)},$_visible,${!_owner.startMuted})';
     // The page has this order already (one loaded anew has none: [_load]
     // forgets it). Said again it could start a Short the viewer paused.
     if (order == _order) return;
@@ -459,9 +463,11 @@ class FeedShortPlayer {
     _ready = false;
     _order = null;
     try {
+      final origin = await _owner._resolveOrigin!();
+      if (_disposed) return;
       await _surface.load(
-        feedShortPlayerHtml(_origin),
-        baseUrl: _origin.replace(path: '/').toString(),
+        feedShortPlayerHtml(origin),
+        baseUrl: origin.replace(path: '/').toString(),
       );
       // Its web view exists now: the page that holds its Short draws it.
       if (!_disposed) _owner._changed();
@@ -476,14 +482,18 @@ class FeedShortPlayer {
     _ready = false;
     _order = null;
     _playing = false;
-    _showing = false;
     _reload?.cancel();
     if (_reloads >= _maxReloads) {
       _down = true;
     } else {
       _reloads++;
       _reload = Timer(Duration(seconds: 2 * _reloads), () {
-        if (!_disposed) unawaited(_load());
+        if (_disposed) return;
+        if (_owner._seen && _shortId != null) {
+          unawaited(_load());
+        } else {
+          _asked = false;
+        }
       });
     }
     _owner._changed();
@@ -505,22 +515,14 @@ class FeedShortPlayer {
         _sync();
       case 'offline':
         _lost();
-      case 'playing' when id == _shortId && _active:
+      case 'playing' when id == _shortId && _visible:
         _reloads = 0;
-        _reveal?.cancel();
-        _cover?.cancel();
-        if (_playing && _showing) return;
+        if (_playing) return;
         _playing = true;
-        _showing = true;
         _owner._changed();
       case 'idle' when id == _shortId:
         if (!_playing) return;
         _playing = false;
-        _owner._changed();
-      case 'stalled' when id == _shortId && _active:
-        _reveal?.cancel();
-        if (_showing) return;
-        _showing = true;
         _owner._changed();
       case 'sound':
         final on = data['on'];
@@ -533,7 +535,6 @@ class FeedShortPlayer {
   void _dispose() {
     _disposed = true;
     _reload?.cancel();
-    _reveal?.cancel();
     _cover?.cancel();
     _surface.dispose();
   }
@@ -556,7 +557,7 @@ class FeedShortPlayer {
 /// Only the Short in view plays, and only while the Feed is [seen].
 class FeedShortPlayers extends ChangeNotifier {
   FeedShortPlayers({
-    required this.origin,
+    this._resolveOrigin = feedShortAppOrigin,
     this._surfaces,
     Future<bool> Function(Uri)? openExternal,
     bool? supported,
@@ -572,9 +573,7 @@ class FeedShortPlayers extends ChangeNotifier {
        coverOf = cover ?? feedShortCover,
        fallbackCoverOf = fallbackCover ?? feedShortFallbackCover;
 
-  /// The site the players' page is served as: YouTube plays only for a page
-  /// it can name. Null where none is configured; no Short plays then.
-  final Uri? origin;
+  final FutureOr<Uri> Function()? _resolveOrigin;
   final FeedShortSurfaceBuilder? _surfaces;
   final Future<bool> Function(Uri) _openExternal;
   final bool _supported;
@@ -599,7 +598,15 @@ class FeedShortPlayers extends ChangeNotifier {
   bool _disposed = false;
 
   /// Whether a Short can play inline here at all.
-  bool get supported => _supported && origin != null;
+  bool get supported => _supported && _resolveOrigin != null;
+
+  Future<void> openYouTube(Uri link) async {
+    try {
+      await _openExternal(link);
+    } catch (_) {
+      // The viewer can still use the embedded player.
+    }
+  }
 
   /// The player holding Short [id], when one does.
   FeedShortPlayer? playerFor(String id) {
@@ -618,7 +625,7 @@ class FeedShortPlayers extends ChangeNotifier {
   void hold(List<String> shorts, {String? current}) {
     _wanted = List.of(shorts);
     _current = current;
-    _apply();
+    if (_seen) _apply();
   }
 
   /// Whether the Feed is seen: its route on top, the app in front. A Short
@@ -626,7 +633,16 @@ class FeedShortPlayers extends ChangeNotifier {
   set seen(bool value) {
     if (_seen == value) return;
     _seen = value;
-    _apply();
+    if (value) {
+      _apply();
+    } else {
+      for (final player in _players.where((p) => p.active)) {
+        player
+          .._setActive(false)
+          .._sync();
+      }
+      _changed();
+    }
   }
 
   /// The system is short of memory: every player but the one playing goes.
@@ -645,8 +661,7 @@ class FeedShortPlayers extends ChangeNotifier {
   }
 
   void _apply() {
-    final origin = this.origin;
-    if (_disposed || origin == null || !_supported) return;
+    if (_disposed || !_seen || !supported) return;
     final current = _current;
     final keep = <String>[
       if (current != null && !_cannotPlayIds.contains(current)) current,
@@ -668,7 +683,7 @@ class FeedShortPlayers extends ChangeNotifier {
         if (free == null || (player._ready && !free._ready)) free = player;
       }
       if (free == null && _players.length < capacity) {
-        free = FeedShortPlayer._(this, origin);
+        free = FeedShortPlayer._(this);
         _players.add(free);
       }
       free?._hold(id);
@@ -684,7 +699,7 @@ class FeedShortPlayers extends ChangeNotifier {
     }
     for (final player in _players) {
       player
-        .._setActive(_seen && current != null && player._shortId == current)
+        .._setActive(current != null && player._shortId == current)
         .._sync();
     }
     notifyListeners();

@@ -3,9 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/screens/chessboard/game_review/classification_style.dart'
-    show moveAnnotationColor;
+    show moveAnnotationIconAsset;
 import 'package:chessever2/screens/collections/collections_screen.dart'
     show CollectionCoverPlate, collectionMenuActions;
 import 'package:chessever2/screens/collections/collections_data.dart';
@@ -30,6 +29,7 @@ import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:skeletonizer/skeletonizer.dart' show Bone;
@@ -102,10 +102,10 @@ abstract final class StoryRowMetrics {
   static TextStyle labelType() =>
       AppTypography.textXsMedium.copyWith(fontSize: 12.f, height: 1.25);
 
-  /// The pixel width a cover is decoded at for a circle of [diameter]
-  /// (twice its side, so a landscape cover still fills the circle crisply).
-  static int cacheWidth(BuildContext context, double diameter) =>
-      (diameter * MediaQuery.devicePixelRatioOf(context) * 2).round();
+  /// Decode once at the row's physical diameter. The viewer reuses this
+  /// image while the circle moves into its smaller header position.
+  static int coverPixels(BuildContext context) =>
+      (cover * MediaQuery.devicePixelRatioOf(context)).ceil();
 }
 
 /// A collection's cover in a circle of [diameter], whole ([StoryCoverImage]),
@@ -129,32 +129,9 @@ class StoryCover extends ConsumerWidget {
   }
 }
 
-/// The share of a story circle's diameter a cover stands in, whole and
-/// centred. A 2:3 cover this tall reaches 0.47 of the diameter from the
-/// centre at its corners, so the circle's rim never cuts it: a book's title
-/// and author read in the circle instead of being cropped off its top and
-/// bottom. Missed chances' mark draws its picture at the same share.
-const double kStoryCoverShare = 0.78;
-
-/// How soft the bed around a cover is: the blur's sigma as a share of the
-/// circle's diameter, enough that the bed reads as one field of the cover's
-/// colours, never as a second copy of it.
-const double kStoryCoverBedBlur = 0.2;
-
-/// The bed is drawn this much larger than the circle, so the blur reads the
-/// picture right up to the rim: drawn at the circle's size, it would pull
-/// in the page around it and darken (or lighten) the rim into a halo.
-const double kStoryCoverBedBleed = 1.6;
-
-/// A collection's cover as its story circle draws it, filling its (square)
-/// box: the whole cover centred at [kStoryCoverShare] of the box, on a bed
-/// of its own colours (the same picture, past the box and blurred), so
-/// nothing of the cover is cut by the circle and the circle is still one
-/// picture. A collection with no cover, or one still loading, shows its
-/// pixel plate; Missed chances its own mark.
-///
-/// Decoded at the row circle's size, so the row, the viewer's header and
-/// its way in and out all share one decoded picture.
+/// The same artwork serves the row, viewer header, and transition between them.
+/// Daily Reports use the same marks as the board. A collection keeps its
+/// original photo and shows its pixel plate while the image loads.
 class StoryCoverImage extends ConsumerWidget {
   const StoryCoverImage({super.key, required this.collection});
 
@@ -162,82 +139,135 @@ class StoryCoverImage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (isMissedChances(collection)) return const MissedChancesMark();
+    if (collection.slug == kMissedChancesSlug) return const MissedChancesMark();
+    if (collection.slug == kBrilliantSlug) {
+      return _reportMark(LichessMoveAnnotationType.brilliant);
+    }
     final plate = CollectionCoverPlate(collection: collection);
     final local = ref.watch(storyCoverOverrideProvider)?.call(collection);
+    if (local != null) {
+      return _StoryCoverPicture(image: local, placeholder: plate);
+    }
     final url = collection.coverUrl;
-    final ImageProvider? picture =
-        local ??
-        (url == null
-            ? null
-            : ResizeImage.resizeIfNeeded(
-                StoryRowMetrics.cacheWidth(context, StoryRowMetrics.cover),
-                null,
-                CachedNetworkImageProvider(url),
-              ));
-    if (picture == null) return plate;
-    return _StoryCoverPicture(image: picture, placeholder: plate);
+    if (url == null) return plate;
+    final pixels = StoryRowMetrics.coverPixels(context);
+    return _StoryCoverPicture(
+      image: ResizeImage(
+        CachedNetworkImageProvider(url),
+        width: pixels,
+        height: pixels,
+        policy: ResizeImagePolicy.fit,
+      ),
+      placeholder: plate,
+    );
   }
 }
 
-/// [image] laid out as a story circle draws a cover: whole, centred at
-/// [kStoryCoverShare] of its box, over a blurred bed of itself bleeding past
-/// the box. [placeholder] stands in until the picture is decoded, and if it
-/// cannot be.
-class _StoryCoverPicture extends StatelessWidget {
+Widget _reportMark(LichessMoveAnnotationType type) => SvgPicture.asset(
+  moveAnnotationIconAsset(type),
+  fit: BoxFit.cover,
+  excludeFromSemantics: true,
+);
+
+class _StoryCoverPicture extends StatefulWidget {
   const _StoryCoverPicture({required this.image, required this.placeholder});
 
   final ImageProvider image;
   final Widget placeholder;
 
   @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final side = constraints.biggest.shortestSide;
-        if (!side.isFinite || side <= 0) return const SizedBox.shrink();
-        final sigma = side * kStoryCoverBedBlur;
-        return Image(
-          image: image,
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => placeholder,
-          frameBuilder: (context, cover, frame, synchronous) {
-            if (frame == null && !synchronous) return placeholder;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                // Decoded already: the bed draws in the same frame.
-                ImageFiltered(
-                  key: const ValueKey('story_cover_bed'),
-                  imageFilter: ui.ImageFilter.blur(
-                    sigmaX: sigma,
-                    sigmaY: sigma,
-                    tileMode: TileMode.clamp,
-                  ),
-                  child: Transform.scale(
-                    scale: kStoryCoverBedBleed,
-                    child: Image(
-                      image: image,
-                      fit: BoxFit.cover,
-                      gaplessPlayback: true,
-                    ),
-                  ),
-                ),
-                Center(
-                  child: SizedBox.square(
-                    key: const ValueKey('story_cover_whole'),
-                    dimension: side * kStoryCoverShare,
-                    child: cover,
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
+  State<_StoryCoverPicture> createState() => _StoryCoverPictureState();
+}
+
+class _StoryCoverPictureState extends State<_StoryCoverPicture> {
+  ImageStream? _stream;
+  ImageInfo? _frame;
+  late final _listener = ImageStreamListener(
+    (frame, _) => setState(() => _replaceFrame(frame)),
+    onError: (Object error, StackTrace? trace) {
+      if (_frame != null) setState(() => _replaceFrame(null));
+    },
+  );
+
+  void _replaceFrame(ImageInfo? next) {
+    _frame?.dispose();
+    _frame = next;
   }
+
+  void _resolve() {
+    final next = widget.image.resolve(createLocalImageConfiguration(context));
+    if (next.key == _stream?.key) return;
+    _stream?.removeListener(_listener);
+    _replaceFrame(null);
+    _stream = next..addListener(_listener);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_StoryCoverPicture oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.image != oldWidget.image) _resolve();
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _replaceFrame(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _frame == null
+      ? widget.placeholder
+      : ColoredBox(
+          color: context.colors.surfaceRecessed,
+          child: CustomPaint(painter: _CircleCoverPainter(_frame!.image)),
+        );
+}
+
+/// A square photo fills the circle. A book keeps its whole cover, with its
+/// corners on the rim. Sampling the nearest edge texel outside the cover
+/// carries the actual colours all the way to the rim in a single draw.
+class _CircleCoverPainter extends CustomPainter {
+  const _CircleCoverPainter(this.image);
+
+  final ui.Image image;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final width = image.width.toDouble();
+    final height = image.height.toDouble();
+    final diameter = size.shortestSide;
+    final scale = (width - height).abs() <= 1
+        ? diameter / math.min(width, height)
+        : diameter / math.sqrt(width * width + height * height);
+    final shader = ui.ImageShader(
+      image,
+      TileMode.clamp,
+      TileMode.clamp,
+      (Matrix4.identity()
+            ..translateByDouble(
+              (size.width - width * scale) / 2,
+              (size.height - height * scale) / 2,
+              0,
+              1,
+            )
+            ..scaleByDouble(scale, scale, 1, 1))
+          .storage,
+      filterQuality: FilterQuality.medium,
+    );
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+    shader.dispose();
+  }
+
+  @override
+  bool shouldRepaint(_CircleCoverPainter old) => old.image != image;
 }
 
 /// A picture to draw in place of a collection's network cover. Null (the
@@ -284,7 +314,7 @@ void refreshStoryCatalog(WidgetRef ref) {
   ref.invalidate(storyPublicationLineupProvider);
 }
 
-/// The stories at the top of Today: Missed Chances, recent collections and
+/// The stories at the top of Today: daily Reports, recent collections and
 /// rotating archive picks. Watched circles quieten in place. A skeleton of
 /// the same geometry while the catalog loads.
 ///
@@ -392,6 +422,12 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
         return;
       }
       ref.invalidate(storyPublicationLineupProvider);
+      for (final report in ReportStory.values) {
+        final batch = storyBatchProvider(report.slug);
+        if (ref.exists(batch) && ref.read(batch).hasError) {
+          ref.invalidate(batch);
+        }
+      }
     });
     // The server holds the signed-in reader's choice, perhaps changed on
     // another device since this one last read it.
@@ -433,7 +469,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
     _lifecycle.dispose();
     _publicationRefresh?.cancel();
     _retry?.cancel();
-    _missedWait?.cancel();
+    _reportWait?.cancel();
     _scroll.dispose();
     _presence.dispose();
     _pull.dispose();
@@ -444,6 +480,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
   List<Collection> _ordered(
     ({List<Collection> recent, List<Collection> archive}) lineup,
     StorySeenNotifier seen, {
+    required Collection? brilliant,
     required Collection? missed,
     required StoryVisit visit,
     required bool viewerOpen,
@@ -454,7 +491,8 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
     // now goes quiet where it stands. A circle that gets something new (a
     // game, an update: its signature changes) orders the row again, so it
     // lands leftmost the moment the catalog says so.
-    final all = published ?? [?missed, ...lineup.recent, ...lineup.archive];
+    final all =
+        published ?? [?brilliant, ?missed, ...lineup.recent, ...lineup.archive];
     final slugs = [
       '${visit.rotation}|${published == null ? lineup.recent.length : 'published'}',
       for (final c in all) '${c.slug}|${storySignature(c)}',
@@ -464,6 +502,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       _order =
           published ??
           [
+            ?brilliant,
             ?missed,
             ...orderStoryCollections(lineup.recent, seen.isSeen),
             ...lineup.archive,
@@ -597,8 +636,8 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
   /// The catalog the row last saw arrive, to tell a new read from a rebuild.
   List<Collection>? _arrived;
 
-  /// Back from the background: the day may have turned (a new day of
-  /// Missed chances), and a catalog read long ago is read again, so what
+  /// Returning from the background refreshes daily Reports and a stale
+  /// catalog, so what
   /// arrived meanwhile shows (new circles, lit rings) without a cold
   /// start.
   void _onResume() {
@@ -780,44 +819,50 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
 
   // --------------------------------------------------------------- build
 
-  /// The day the Missed chances circle was last read for: a new day reads
-  /// a new set.
-  String? _missedDay;
+  String? _reportDay;
+  bool _reportWaitOver = false;
+  Timer? _reportWait;
 
-  /// The catalog has been here this long without the Missed chances read:
-  /// the row shows without that circle rather than wait on it.
-  bool _missedWaitOver = false;
-  Timer? _missedWait;
-
-  /// How long the row waits for Missed chances once the catalog is in, so
-  /// the circle does not arrive after the rest and move them.
-  static const Duration _missedPatience = Duration(milliseconds: 2500);
-
-  /// The Missed chances circle for today, when the day's read holds a game;
-  /// null while it is still worth waiting for ([_missedWaitOver]).
-  ({bool waiting, Collection? circle}) _missedCircle(DateTime now) {
+  /// Allow both parallel reads the same short window to settle before
+  /// showing the rest of the row. Either report can appear on its own.
+  ({bool waiting, Collection? brilliant, Collection? missed}) _reportCircles(
+    DateTime now,
+  ) {
     final day = storyDayKey(now);
-    if (_missedDay != day) {
-      if (_missedDay != null) {
+    if (_reportDay != day) {
+      if (_reportDay != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) ref.invalidate(missedChancesBatchProvider);
+          if (!mounted) return;
+          for (final report in ReportStory.values) {
+            ref.invalidate(storyBatchProvider(report.slug));
+          }
         });
       }
-      _missedDay = day;
+      _reportDay = day;
     }
-    final read = ref.watch(storyBatchProvider(kMissedChancesSlug));
-    final batch = read.valueOrNull;
-    if (batch != null) {
-      return (
-        waiting: false,
-        circle: batch.games.isEmpty ? null : missedChancesCollection(now),
-      );
+    bool pending = false;
+    Collection? circle(ReportStory report) {
+      final read = ref.watch(storyBatchProvider(report.slug));
+      final batch = read.valueOrNull;
+      if (batch != null) {
+        return batch.games.isEmpty ? null : report.collection(now);
+      }
+      if (!read.hasError) pending = true;
+      return null;
     }
-    if (read.hasError) return (waiting: false, circle: null);
-    _missedWait ??= Timer(_missedPatience, () {
-      if (mounted) setState(() => _missedWaitOver = true);
-    });
-    return (waiting: !_missedWaitOver, circle: null);
+
+    final brilliant = circle(ReportStory.brilliant);
+    final missed = circle(ReportStory.missedChances);
+    if (pending && !_reportWaitOver) {
+      _reportWait ??= Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _reportWaitOver = true);
+      });
+    }
+    return (
+      waiting: pending && !_reportWaitOver,
+      brilliant: brilliant,
+      missed: missed,
+    );
   }
 
   @override
@@ -836,9 +881,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       final visit = ref.watch(storyVisitProvider);
       final viewerOpen = ref.watch(storyViewerOpenProvider);
       final catalog = collections.valueOrNull;
-      final missed = catalog == null && !collections.hasError
-          ? (waiting: false, circle: null)
-          : _missedCircle(now);
+      final reports = _reportCircles(now);
       if (catalog == null && collections.hasError) {
         _scheduleRetry();
       }
@@ -846,7 +889,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
           catalog ?? (collections.hasError ? const <Collection>[] : null);
       if (list == null ||
           seenRecord == null ||
-          (missed.waiting && _order.isEmpty)) {
+          (reports.waiting && _order.isEmpty)) {
         // Loading: the device's copy says whether the row will be there, so
         // a row that stays away never shows its skeleton.
         if (list == null) _retryDelay = const Duration(seconds: 8);
@@ -864,13 +907,15 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
         final lineup = selectStoryCollections(
           list,
           visit: visit,
-          hasMissedChances: missed.circle != null,
+          hasMissedChances: reports.missed != null,
+          hasBrilliant: reports.brilliant != null,
         );
         final published = ref
             .watch(
               storyPublicationLineupProvider((
                 catalog: list,
-                missedDay: missed.circle?.updatedAt,
+                missedDay: reports.missed?.updatedAt,
+                brilliantDay: reports.brilliant?.updatedAt,
                 rotation: visit.rotation,
               )),
             )
@@ -879,7 +924,8 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
         final circles = _ordered(
           lineup,
           seen,
-          missed: missed.circle,
+          missed: reports.missed,
+          brilliant: reports.brilliant,
           visit: visit,
           viewerOpen: viewerOpen,
           published: published,
@@ -1213,7 +1259,7 @@ class _StoryCircle extends ConsumerWidget {
         ),
       ),
     );
-    if (isMissedChances(collection) ||
+    if (ReportStory.fromSlug(collection.slug) != null ||
         storyPublicationKey(collection.slug) != null) {
       // Not a collection: no collection menu to hold it into.
       return Semantics(
@@ -1411,136 +1457,11 @@ class _StoryRowSkeleton extends StatelessWidget {
   }
 }
 
-/// The Missed chances circle's own mark, drawn instead of a cover: a crop
-/// of the reader's board, one square ringed in the missed win's coral, and
-/// an arrow that stops one square short of it. The win was there; the move
-/// played did not reach it. The drawing stands at [kStoryCoverShare] of the
-/// circle, as a cover does, with the board running on to the rim.
-class MissedChancesMark extends ConsumerWidget {
+/// The same missed-win mark the reader sees on the revealed move.
+class MissedChancesMark extends StatelessWidget {
   const MissedChancesMark({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final scheme =
-        (ref.watch(boardSettingsProviderNew).valueOrNull ??
-                const BoardSettingsNew())
-            .colorScheme;
-    return ExcludeSemantics(
-      child: CustomPaint(
-        key: const ValueKey('missed_chances_mark'),
-        painter: MissedChancesMarkPainter(
-          light: scheme.lightSquare,
-          dark: scheme.darkSquare,
-          ring: moveAnnotationColor(LichessMoveAnnotationType.missedWin),
-          share: kStoryCoverShare,
-        ),
-        child: const SizedBox.expand(),
-      ),
-    );
-  }
-}
-
-/// Paints [MissedChancesMark] into any square: a 5 by 5 crop of the board
-/// whose middle three squares each way hold the drawing, so the circle's
-/// edge never cuts it. The crop spans [share] of the square, centred; the
-/// board's squares run on past it to the edges.
-@visibleForTesting
-class MissedChancesMarkPainter extends CustomPainter {
-  const MissedChancesMarkPainter({
-    required this.light,
-    required this.dark,
-    required this.ring,
-    this.share = 1,
-  });
-
-  final Color light;
-  final Color dark;
-  final Color ring;
-
-  /// The share of the square the 5 by 5 crop spans.
-  final double share;
-
-  /// The arrow's ink: near-black, a touch see-through, as the board's own
-  /// arrows lie on the squares.
-  static const Color ink = Color(0xD9101314);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    final side = size.shortestSide;
-    final cell = side * share / 5;
-    // The crop's corner, the crop centred in the square.
-    final origin = Offset(
-      (size.width - 5 * cell) / 2,
-      (size.height - 5 * cell) / 2,
-    );
-    // Whole squares beyond the crop on each side, enough to reach the edges.
-    final beyondX = (origin.dx / cell).ceil();
-    final beyondY = (origin.dy / cell).ceil();
-    final squares = Paint();
-    for (var row = -beyondY; row < 5 + beyondY; row++) {
-      for (var col = -beyondX; col < 5 + beyondX; col++) {
-        squares.color = (row + col).isEven ? light : dark;
-        canvas.drawRect(
-          Rect.fromLTWH(
-            origin.dx + col * cell,
-            origin.dy + row * cell,
-            cell + 0.5,
-            cell + 0.5,
-          ),
-          squares,
-        );
-      }
-    }
-    Offset centre(int col, int row) =>
-        origin + Offset((col + 0.5) * cell, (row + 0.5) * cell);
-    // The win: a ring inside its square.
-    canvas.drawCircle(
-      centre(3, 1),
-      cell * 0.36,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = cell * 0.13
-        ..color = ring,
-    );
-    // The move played: from b2 toward the ring, landing a square short.
-    final from = centre(1, 3);
-    final to = centre(2, 2);
-    final direction = (to - from) / (to - from).distance;
-    final normal = Offset(-direction.dy, direction.dx);
-    final head = cell * 0.42;
-    final tip = to + direction * cell * 0.18;
-    final base = tip - direction * head;
-    final stroke = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = cell * 0.2
-      ..strokeCap = StrokeCap.round
-      ..color = ink;
-    canvas.drawLine(from, base + direction * cell * 0.02, stroke);
-    final arrowHead = Path()
-      ..moveTo(tip.dx, tip.dy)
-      ..lineTo(
-        base.dx + normal.dx * head * 0.62,
-        base.dy + normal.dy * head * 0.62,
-      )
-      ..lineTo(
-        base.dx - normal.dx * head * 0.62,
-        base.dy - normal.dy * head * 0.62,
-      )
-      ..close();
-    canvas.drawPath(
-      arrowHead,
-      Paint()
-        ..color = ink
-        ..style = PaintingStyle.fill
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(MissedChancesMarkPainter old) =>
-      old.light != light ||
-      old.dark != dark ||
-      old.ring != ring ||
-      old.share != share;
+  Widget build(BuildContext context) =>
+      _reportMark(LichessMoveAnnotationType.missedWin);
 }

@@ -118,6 +118,80 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets(
+    'with no video the camera-plus takes the flip slot, drawn like its neighbours',
+    (tester) async {
+      var adds = 0, flips = 0;
+      Widget app({required bool hasVideo}) => ProviderScope(
+        overrides: [
+          engineSettingsProviderNew.overrideWith(_Settings.new),
+          engineDepthStatusProvider.overrideWithValue(null),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return Scaffold(
+                bottomNavigationBar: ChessBoardBottomNavBar(
+                  gameIndex: 0,
+                  coachingGameId: 'actual-phone-game',
+                  onLeftMove: () {},
+                  onRightMove: () {},
+                  onFlip: () => flips++,
+                  onVideoToggle: hasVideo ? () {} : null,
+                  onAddVideo: hasVideo ? null : () => adds++,
+                  canMoveForward: true,
+                  canMoveBackward: true,
+                  showEngineAnalysis: false,
+                  showUnseenMoveBadge: false,
+                  liveStreamCoachmarkTracker: LiveStreamCoachmarkTracker(
+                    _CoachmarkStore(seen: true),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      Finder svg(String path) => find.byWidgetPredicate(
+        (w) => w is ChessSvgBottomNavbar && w.svgPath == path,
+      );
+      await tester.pumpWidget(app(hasVideo: false));
+      await tester.pump();
+      expect(svg(SvgAsset.refresh), findsNothing);
+      final addButton = find.byKey(const ValueKey('board_add_video'));
+      expect(addButton, findsOneWidget);
+      expect(find.bySemanticsLabel('Add a video'), findsOneWidget);
+      final addIcon = tester.widget<Icon>(
+        find.byIcon(Icons.video_call_outlined),
+      );
+      final addSize = tester.getSize(addButton);
+      final addCenter = tester.getCenter(addButton).dy;
+
+      await tester.tap(addButton);
+      await tester.longPress(addButton);
+      expect(adds, 2);
+      expect(flips, 0);
+
+      // A game with a video shows its camera toggle instead.
+      await tester.pumpWidget(app(hasVideo: true));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('board_add_video')), findsNothing);
+      final toggle = find.byKey(const ValueKey('board_video_toggle'));
+      expect(toggle, findsOneWidget);
+      // The add button is the toggle's own camera, size and ink, plus a +.
+      final toggleIcon = tester.widget<Icon>(
+        find.byIcon(Icons.videocam_outlined),
+      );
+      expect(addIcon.size, toggleIcon.size);
+      expect(addIcon.color, toggleIcon.color);
+      expect(addSize, tester.getSize(toggle));
+      expect(addCenter, tester.getCenter(toggle).dy);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('camera coachmark points at its icon inside a left safe inset', (
     tester,
   ) async {

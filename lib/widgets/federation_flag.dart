@@ -3,7 +3,12 @@ import 'package:chessever2/utils/png_asset.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_country_flags/flutter_country_flags.dart' as fcf;
+// country_flags bundles its vector artwork as ScalableImage assets.
+// ignore: depend_on_referenced_packages
+import 'package:jovial_svg/jovial_svg.dart';
 
 class FederationFlag extends StatelessWidget {
   const FederationFlag({
@@ -12,7 +17,16 @@ class FederationFlag extends StatelessWidget {
     this.width,
     this.height,
     this.borderRadius,
-  });
+  }) : _contained = false;
+
+  /// Draws the complete flag in its original proportions, even in a tall box.
+  const FederationFlag.contained({
+    super.key,
+    required this.federation,
+    this.width,
+    this.height,
+    this.borderRadius,
+  }) : _contained = true;
 
   /// Federation value from APIs.
   /// Can be ISO2 ("US"), FIDE alpha-3 ("USA"), or a country name ("Norway").
@@ -20,6 +34,7 @@ class FederationFlag extends StatelessWidget {
   final double? width;
   final double? height;
   final BorderRadius? borderRadius;
+  final bool _contained;
 
   /// UK constituent countries that need special flag handling.
   /// Maps FIDE codes to flutter_country_flags Country enum.
@@ -133,6 +148,20 @@ class FederationFlag extends StatelessWidget {
       return _fideLogoFlag();
     }
 
+    if (normalized == 'URS') {
+      // Public-domain state flag, Wikimedia Commons: Flag of the Soviet Union.svg.
+      return ClipRRect(
+        borderRadius: borderRadius ?? BorderRadius.circular(3),
+        child: SvgPicture.asset(
+          'assets/svgs/federation_urs.svg',
+          width: width,
+          height: height,
+          fit: _contained ? BoxFit.contain : BoxFit.cover,
+          semanticsLabel: 'Soviet Union',
+        ),
+      );
+    }
+
     // Handle UK subdivisions (England, Scotland, Wales) with their own flags.
     if (_ukSubdivisions.containsKey(normalized)) {
       return _ukSubdivisionFlag(context, normalized);
@@ -151,22 +180,25 @@ class FederationFlag extends StatelessWidget {
   }
 
   Widget _iso2Flag(BuildContext context, String iso2) {
+    if (_contained) {
+      final code = FlagCode.fromCountryCode(iso2);
+      if (code != null) return _vectorFlag(code);
+    }
     final radius = borderRadius ?? BorderRadius.circular(3);
     return ClipRRect(
       borderRadius: radius,
-      child:
-          iso2 == _kosovoIso2
-              ? CountryFlag.fromCountryCode(
-                iso2,
-                theme: ImageTheme(width: width, height: height),
-              )
-              : fcf.FlutterCountryFlags(
-                country: iso2,
-                width: width,
-                height: height,
-                fit: BoxFit.cover,
-                borderRadius: 0,
-              ),
+      child: iso2 == _kosovoIso2
+          ? CountryFlag.fromCountryCode(
+              iso2,
+              theme: ImageTheme(width: width, height: height),
+            )
+          : fcf.FlutterCountryFlags(
+              country: iso2,
+              width: width,
+              height: height,
+              fit: _contained ? BoxFit.contain : BoxFit.cover,
+              borderRadius: 0,
+            ),
     );
   }
 
@@ -179,6 +211,9 @@ class FederationFlag extends StatelessWidget {
   Widget _ukSubdivisionFlag(BuildContext context, String fideCode) {
     final country = _ukSubdivisions[fideCode];
     if (country == null) return _noFlag();
+    if (_contained) {
+      return _vectorFlag('gb-${fideCode.toLowerCase()}');
+    }
 
     final radius = borderRadius ?? BorderRadius.circular(3);
     return ClipRRect(
@@ -190,6 +225,21 @@ class FederationFlag extends StatelessWidget {
       ),
     );
   }
+
+  Widget _vectorFlag(String code) => ClipRRect(
+    borderRadius: borderRadius ?? BorderRadius.zero,
+    child: SizedBox(
+      width: width,
+      height: height,
+      child: ScalableImageWidget.fromSISource(
+        si: ScalableImageSource.fromSI(
+          rootBundle,
+          'packages/country_flags/res/si/$code.si',
+        ),
+        fit: BoxFit.contain,
+      ),
+    ),
+  );
 
   /// Unknown/missing federation should not render a generic flag-like symbol.
   /// Cards and player rows should only show a flag when we know the country.
@@ -203,7 +253,7 @@ class FederationFlag extends StatelessWidget {
         PngAsset.fideLogo,
         width: width,
         height: height,
-        fit: BoxFit.cover,
+        fit: _contained ? BoxFit.contain : BoxFit.cover,
       ),
     );
   }

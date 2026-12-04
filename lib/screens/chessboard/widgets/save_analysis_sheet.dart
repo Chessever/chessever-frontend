@@ -15,6 +15,7 @@ import 'package:chessever2/screens/chessboard/models/like_tag.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
+import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart';
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
 import 'package:chessever2/screens/library/providers/library_folders_provider.dart';
@@ -44,11 +45,21 @@ class SaveAnalysisSheetConfig {
   final ChessBoardProviderParams params;
   final BuildContext hostContext;
 
+  /// The game's copy level is `moves` (contract section 10): the saved and
+  /// the liked copy hold its headers and main line only ([movesOnlyPgn]).
+  final bool movesOnly;
+
   const SaveAnalysisSheetConfig({
     required this.state,
     required this.params,
     required this.hostContext,
+    this.movesOnly = false,
   });
+
+  /// The game a like from this sheet saves: its moves-only copy when
+  /// [movesOnly].
+  GamesTourModel get likeGame =>
+      movesOnly ? movesOnlyGameModel(state.game) : state.game;
 }
 
 /// Show save analysis modal bottom sheet
@@ -56,6 +67,7 @@ Future<void> showSaveAnalysisSheet({
   required BuildContext context,
   required ChessBoardStateNew state,
   required ChessBoardProviderParams params,
+  bool movesOnly = false,
 }) async {
   final route = ChessSheetRoutes.commentEditor(
     context: context,
@@ -65,6 +77,7 @@ Future<void> showSaveAnalysisSheet({
             state: state,
             params: params,
             hostContext: context,
+            movesOnly: movesOnly,
           ),
         ),
   );
@@ -742,9 +755,23 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
 
       analysisGame = analysisGame.copyWith(metadata: updatedMetadata);
 
+      // Copy level `moves`: the saved copy is the moves-only PGN, with no
+      // comments, NAGs or variations beside it, and a position on the main
+      // line (a pointer into a variation would point at nothing).
+      final movesOnly = widget.config.movesOnly;
+      final pointer = state.analysisState.movePointer;
+      final keepPosition = !movesOnly || pointer.length <= 1;
+      if (movesOnly) analysisGame = movesOnlyChessGame(analysisGame);
+      final variationComments =
+          movesOnly ? const <String, String>{} : state.variationComments;
+      final moveNags =
+          movesOnly ? const <String, List<int>>{} : state.moveNags;
+      final lastViewedPosition =
+          keepPosition ? state.analysisState.currentMoveIndex : -1;
+
       // Build analysis_state JSONB with navigation info
       final analysisStateJson = <String, dynamic>{
-        'move_pointer': state.analysisState.movePointer,
+        'move_pointer': keepPosition ? pointer : const <int>[],
         'is_board_flipped': state.isBoardFlipped,
       };
       final selectedTags = normalizeLikeTagLabels(_selectedTags);
@@ -763,7 +790,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
           if (existing == null) {
             await ref
                 .read(likedGamesProvider.notifier)
-                .toggle(widget.config.state.game);
+                .toggle(widget.config.likeGame);
             existing = _findLikedAnalysis(
               ref.read(likedGamesProvider).valueOrNull,
             );
@@ -785,9 +812,9 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                 sourceTournamentId ?? existing.sourceTournamentId,
             chessGame: analysisGame,
             analysisState: analysisStateJson,
-            variationComments: state.variationComments,
-            moveNags: state.moveNags,
-            lastViewedPosition: state.analysisState.currentMoveIndex,
+            variationComments: variationComments,
+            moveNags: moveNags,
+            lastViewedPosition: lastViewedPosition,
             tags: selectedTags,
             notes: existing.notes,
             isFavorite: existing.isFavorite,
@@ -809,9 +836,9 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
           sourceTournamentId: sourceTournamentId,
           chessGame: analysisGame,
           analysisState: analysisStateJson,
-          variationComments: state.variationComments,
-          moveNags: state.moveNags,
-          lastViewedPosition: state.analysisState.currentMoveIndex,
+          variationComments: variationComments,
+          moveNags: moveNags,
+          lastViewedPosition: lastViewedPosition,
           tags: selectedTags,
           notes: null,
           isFavorite: false,
@@ -990,7 +1017,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
     try {
       nowLiked = await ref
           .read(likedGamesProvider.notifier)
-          .toggle(widget.config.state.game);
+          .toggle(widget.config.likeGame);
     } catch (error) {
       debugPrint('[SaveAnalysisSheet] like toggle failed: $error');
       nowLiked = false;
@@ -1057,7 +1084,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         // notifier so the heart state, the My Likes list, and counts update.
         await ref
             .read(likedGamesProvider.notifier)
-            .toggle(widget.config.state.game);
+            .toggle(widget.config.likeGame);
       } else {
         await ref
             .read(libraryRepositoryProvider)
@@ -1949,7 +1976,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       unawaited(
         ref
             .read(likedGamesProvider.notifier)
-            .toggle(widget.config.state.game)
+            .toggle(widget.config.likeGame)
             .then<void>(
               (_) {},
               // The tag write below reports the failure; the like's own

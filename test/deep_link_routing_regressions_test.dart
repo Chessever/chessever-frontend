@@ -920,6 +920,8 @@ void main() {
       // page pushed over Home.
       'https://chessever.com/app/events': BottomNavBarItem.tournaments,
       'https://chessever.com/app/feed': BottomNavBarItem.feed,
+      'https://www.chessever.com/feed/': BottomNavBarItem.feed,
+      '/app/profile': BottomNavBarItem.profile,
       'https://chessever.com/app/home/today': BottomNavBarItem.forYou,
     }.entries) {
       testWidgets('route ${entry.key} lands on its dock section with the dock '
@@ -938,6 +940,41 @@ void main() {
           greaterThan(reveal),
           reason: 'Home already open still shows its dock',
         );
+      });
+    }
+
+    for (final (kind, link) in [
+      ('url', '/app/feed'),
+      ('url', 'com.chessever.app://app/feed'),
+      ('OneSignal', 'https://chessever.com/feed'),
+      ('universal', 'https://chessever.com/feed/'),
+    ]) {
+      testWidgets('$kind $link selects Feed from a cold or covered shell', (
+        tester,
+      ) async {
+        final service = DeepLinkService.instance;
+        final ref = await pumpApp(tester, attach: false);
+        if (kind == 'universal') {
+          service.handleDeepLink(Uri.parse(link), navigatorKey, ref);
+        } else {
+          service.ingestNotificationData(
+            kind == 'OneSignal'
+                ? {
+                    'custom': {'i': 'feed', 'u': link},
+                  }
+                : {'url': link},
+          );
+        }
+        service.attachNotificationRouter(navigatorKey, ref);
+        await coverHome(tester);
+        DeepLinkService.notifyAppReady();
+        await settle(tester);
+        expect(stack.names, ['/home_screen']);
+        expect(
+          container().read(selectedBottomNavBarItemProvider),
+          BottomNavBarItem.feed,
+        );
+        expect(launched, isEmpty);
       });
     }
 
@@ -1463,11 +1500,14 @@ void main() {
 
   // ---------------------------------------------------------------------------
   group('a news article\'s links open over the article (O21)', () {
-    FeedNews article(String source) => FeedNews(
+    FeedNews article(
+      String? source, {
+      String content = 'The full report of round 1.',
+    }) => FeedNews(
       id: 4242,
       title: 'Gukesh wins the opener',
       summary: 'Round 1',
-      content: 'The full report of round 1.',
+      content: content,
       publishedAt: DateTime.utc(2026, 11, 20),
       sourceUrl: source,
     );
@@ -1493,6 +1533,44 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text(label));
       await settle(tester);
+    }
+
+    for (final inline in [false, true]) {
+      final attachment = inline ? 'inline Markdown' : 'source';
+      testWidgets(
+        'the Feed $attachment link on an article opens the existing dock',
+        (tester) async {
+          await pumpApp(
+            tester,
+            overrides: [
+              feedNewsProvider.overrideWith((ref) async => const <FeedNews>[]),
+            ],
+          );
+          DeepLinkService.notifyAppReady();
+          if (inline) {
+            await openArticle(
+              tester,
+              article(
+                null,
+                content:
+                    'Catch up on round one. [Open Feed](/app/feed) for the games.',
+              ),
+            );
+            await tester.pump(const Duration(milliseconds: 400));
+            await tester.tapOnText(find.textRange.ofSubstring('Open Feed'));
+            await settle(tester);
+          } else {
+            await openArticle(tester, article('/feed'));
+            await tapSource(tester, 'Open Source');
+          }
+          expect(stack.names, ['/home_screen']);
+          expect(
+            container().read(selectedBottomNavBarItemProvider),
+            BottomNavBarItem.feed,
+          );
+          expect(launched, isEmpty);
+        },
+      );
     }
 
     testWidgets('a game opens over the article; Back returns to it', (

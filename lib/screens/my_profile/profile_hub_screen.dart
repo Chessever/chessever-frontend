@@ -133,7 +133,7 @@ class ProfileHubScreen extends HookConsumerWidget {
       // a few screens deep, each with a way straight there.
       _HubRow(
         key: const ValueKey('profile-learn'),
-        title: 'Learn',
+        title: learnPageTitle,
         mark: const LearnGestureMark(LearnGesture.tap),
         onTap: () => LearnScreen.open(context),
       ),
@@ -283,59 +283,65 @@ class _ReaderHeader extends ConsumerWidget {
         ),
         SizedBox(width: 16.w),
         Expanded(
-          child: WallPressable(
-            semanticLabel: '$name, $detail, open your profile',
-            onTap: () {
-              HapticFeedbackService.navigation();
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const MyProfileScreen(),
-                ),
-              );
-            },
-            // The label says the name and the line under it once.
-            child: ExcludeSemantics(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 64),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: wallText(
-                              22,
-                              28,
-                              FontWeight.w700,
-                              colors.textPrimary,
+          child: DiscoveryDotAnchor(
+            id: 'profile.account',
+            alignment: Alignment.centerRight,
+            offset: const Offset(-8, -12),
+            message: DiscoveryDotMessage.snack,
+            child: WallPressable(
+              semanticLabel: '$name, $detail, open your profile',
+              onTap: () {
+                HapticFeedbackService.navigation();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MyProfileScreen(),
+                  ),
+                );
+              },
+              // The label says the name and the line under it once.
+              child: ExcludeSemantics(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 64),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: wallText(
+                                22,
+                                28,
+                                FontWeight.w700,
+                                colors.textPrimary,
+                              ),
                             ),
-                          ),
-                          SizedBox(height: 2.h),
-                          Text(
-                            detail,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: wallText(
-                              14,
-                              20,
-                              FontWeight.w400,
-                              colors.textSecondary,
+                            SizedBox(height: 2.h),
+                            Text(
+                              detail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: wallText(
+                                14,
+                                20,
+                                FontWeight.w400,
+                                colors.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 22,
-                      color: colors.iconSecondary,
-                    ),
-                  ],
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: colors.iconSecondary,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

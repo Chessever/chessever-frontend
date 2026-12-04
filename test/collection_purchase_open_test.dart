@@ -114,6 +114,7 @@ void main() {
             required moves,
             allowCopy,
             allowSave,
+            copyLevels,
           }) async {
             boards.add(([for (final g in games) g.gameId].join(','), index));
           }),

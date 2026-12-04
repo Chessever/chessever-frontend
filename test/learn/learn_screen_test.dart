@@ -2,6 +2,7 @@ import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/utils/board_learn_demo.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever2/screens/learn/learn_demo.dart';
+import 'package:chessever2/screens/learn/learn_gesture.dart';
 import 'package:chessever2/screens/learn/learn_lessons.dart';
 import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/learn/scenes/learn_scenes.dart';
@@ -111,7 +112,7 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 300));
           expect(tester.takeException(), isNull);
-          expect(find.text('Learn'), findsOneWidget);
+          expect(find.text(learnPageTitle), findsOneWidget);
           expect(find.text(learnLessons.first.title), findsOneWidget);
           for (final lesson in learnLessons.skip(1)) {
             await tester.scrollUntilVisible(
@@ -126,7 +127,7 @@ void main() {
     }
   }
 
-  testWidgets('cards in a row line up, and Show me sits on one line', (
+  testWidgets('every lesson after the lead is one bullet row, mark on line', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 780);
@@ -134,24 +135,26 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_app(const LearnScreen()));
     await tester.pump(const Duration(milliseconds: 300));
-    final cards = find.byType(LearnLessonCard);
-    expect(cards, findsWidgets);
-    final shown = cards.evaluate().take(4).toList();
-    final tops = <double, List<double>>{};
-    for (final card in shown) {
-      final box = tester.getRect(find.byWidget(card.widget));
-      final showMe = find.descendant(
-        of: find.byWidget(card.widget),
-        matching: find.text('Show me'),
+    // Only the lead plays on the list page.
+    expect(find.byType(LearnDemo), findsOneWidget);
+    for (final lesson in learnLessons.skip(1)) {
+      final row = find.byKey(ValueKey('learn-row-${lesson.id}'));
+      await tester.scrollUntilVisible(
+        row,
+        200,
+        scrollable: find.byType(Scrollable).first,
       );
-      tops
-          .putIfAbsent(box.top, () => [])
-          .add(tester.getCenter(showMe).dy - box.top);
+      final title = tester.getRect(
+        find.descendant(of: row, matching: find.text(lesson.title)),
+      );
+      final mark = tester.getCenter(
+        find.descendant(of: row, matching: find.byType(LearnGestureMark)),
+      );
+      // The bullet sits on the title's first line.
+      final firstLine = LearnLessonRow.titleLine(tester.element(row));
+      expect((mark.dy - (title.top + firstLine / 2)).abs(), lessThan(0.5));
     }
-    for (final offsets in tops.values) {
-      // Every card in a row puts Show me at the same height.
-      expect(offsets.toSet().length, 1);
-    }
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a card opens its lesson, which pages to the next', (

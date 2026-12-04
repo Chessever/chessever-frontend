@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/services/collection_purchase/collection_ownership.dart';
 import 'package:chessever2/screens/collections/collection_author_screen.dart';
@@ -75,7 +76,12 @@ import 'package:intl/intl.dart';
 /// back and a centred title over the page tabs, and opens on the catalog.
 /// It has no dock slot (Events took it, 2026-11-23).
 class CollectionsScreen extends ConsumerStatefulWidget {
-  const CollectionsScreen({super.key});
+  const CollectionsScreen({
+    super.key,
+    this.initialTab = CollectionsTab.collections,
+  });
+
+  final CollectionsTab initialTab;
 
   /// The page's route name, the one `/app/collections` links give it, so
   /// every way in reads as one page in analytics ('Screen Viewed').
@@ -140,6 +146,7 @@ class _CollectionsScreenState extends ConsumerState<CollectionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'collections');
     final query = _query;
     return CollectionCountsRefresher(child: _shell(context, query));
   }
@@ -190,8 +197,7 @@ class _CollectionsScreenState extends ConsumerState<CollectionsScreen> {
       // Opening discovery is paused; retain its catalog and wiring below.
       // tabs: const ['Openings', 'Collections', 'Authors'],
       tabs: [for (final tab in CollectionsTab.values) tab.label],
-      // It always opens on the catalog.
-      initialTab: CollectionsTab.collections.index,
+      initialTab: widget.initialTab.index,
       pageBuilder: (context, index) => _page(context, query, index),
     );
   }
@@ -853,7 +859,15 @@ double get _headerInset => discoveryGutter + 4.sp;
 /// Every collection shares About, Games and Players. Credits, related
 /// events and books, and the player filter remain available from About.
 class CollectionScreen extends ConsumerStatefulWidget {
-  const CollectionScreen({super.key, required this.collection, this.opening});
+  const CollectionScreen({
+    super.key,
+    required this.collection,
+    this.opening,
+    this.initialTab = 1,
+  });
+
+  /// About, Games or Players, in display order.
+  final int initialTab;
 
   /// The list row it was opened from; the detail read fills in the rest.
   final Collection collection;
@@ -895,11 +909,6 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
           .values[(_gamesViewMode.index + 1) % GamesListViewMode.values.length];
     });
   }
-
-  /// A preview opens on About (the cover and the credits sell it; the
-  /// contents wait on Games); a collection the viewer reads opens on its
-  /// games. Decided once, from what is known on the first frame.
-  final int _initialTab = _gamesTab;
 
   @override
   void initState() {
@@ -1024,6 +1033,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'collections');
     final slug = widget.collection.slug;
     final detail = ref.watch(collectionDetailProvider(slug));
     final c = detail.valueOrNull ?? widget.collection;
@@ -1057,7 +1067,7 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
       title: c.title,
       tabs: _collectionTabs,
       // scrollableTabs: _isBook,
-      initialTab: _initialTab,
+      initialTab: widget.initialTab,
       controller: _tabs,
       // The search floats over the lists it covers and opens in the header's
       // place, over the same list filtered as the reader types: a book's

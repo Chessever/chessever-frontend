@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/services/webview_link.dart';
 import 'package:chessever2/services/webview_session.dart';
@@ -166,44 +167,47 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_canGoBack,
-    onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) unawaited(_controller.goBack());
-    },
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(_host, maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            tooltip: 'Close',
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ],
-      ),
-      body: Stack(
-        children: [
-          Offstage(
-            offstage: _loading || _failed,
-            child: WebViewWidget(controller: _controller),
-          ),
-          if (_loading) const Center(child: CircularProgressIndicator()),
-          if (_failed)
-            Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text("Couldn't open this page."),
-                  TextButton(
-                    onPressed: () => unawaited(_load(widget.url)),
-                    child: const Text('Try again'),
-                  ),
-                ],
-              ),
+  Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'webview');
+    return PopScope(
+      canPop: !_canGoBack,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_controller.goBack());
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_host, maxLines: 1, overflow: TextOverflow.ellipsis),
+          actions: [
+            IconButton(
+              tooltip: 'Close',
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.of(context).pop(),
             ),
-        ],
+          ],
+        ),
+        body: Stack(
+          children: [
+            Offstage(
+              offstage: _loading || _failed,
+              child: WebViewWidget(controller: _controller),
+            ),
+            if (_loading) const Center(child: CircularProgressIndicator()),
+            if (_failed)
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text("Couldn't open this page."),
+                    TextButton(
+                      onPressed: () => unawaited(_load(widget.url)),
+                      child: const Text('Try again'),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

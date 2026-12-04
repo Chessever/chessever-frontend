@@ -50,23 +50,30 @@ Future<Uint8List?> captureCardPng(
 
   final entry = OverlayEntry(
     builder: (_) => Positioned(
-      // Painted (so it owns a compositing layer to snapshot) but pushed far
-      // off-screen so the user never sees the measurement pass. Positioned
-      // with only left/top passes UNBOUNDED constraints, so the
+      // Painted (so it owns a compositing layer to snapshot) where it lies,
+      // at 1% opacity and out of reach of taps, so the user never sees the
+      // measurement pass. It used to be pushed 100,000 px off-screen; shared
+      // player reports then came out with stray black stripes across rows
+      // (X post, 2026-12-04). The boundary's own layer is snapshotted, so
+      // the opacity above it never reaches the image. Never 0: an Opacity
+      // of 0 skips painting and leaves the boundary with no layer.
+      // Positioned with only left/top passes UNBOUNDED constraints, so the
       // ConstrainedBox pins the width and imposes the minimum height.
       left: 0,
       top: 0,
-      child: Transform.translate(
-        offset: const Offset(-100000, 0),
-        child: RepaintBoundary(
-          key: boundaryKey,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minWidth: width,
-              maxWidth: width,
-              minHeight: width * minHeightFactor,
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: 0.01,
+          child: RepaintBoundary(
+            key: boundaryKey,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: width,
+                maxWidth: width,
+                minHeight: width * minHeightFactor,
+              ),
+              child: ShareCardScope(palette: resolvedPalette, child: child),
             ),
-            child: ShareCardScope(palette: resolvedPalette, child: child),
           ),
         ),
       ),

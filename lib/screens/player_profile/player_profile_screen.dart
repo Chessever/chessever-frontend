@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'dart:async';
@@ -68,6 +69,8 @@ import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dar
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/home_top_bar.dart'
     show HomeTopBarMetrics, PageTitle;
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
+import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -599,6 +602,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           .read(favoritePlayersProviderNew.notifier)
           .toggleFavorite(
             starFlow: playerStarNotificationFlow(context),
+            analyticsSource: 'player_profile',
             fideId: widget.fideId?.toString(),
             playerName: widget.playerName,
             countryCode: widget.federation,
@@ -795,6 +799,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'player');
     final watchedTab = ref.watch(selectedPlayerProfileTabProvider);
     if (_pendingInitialTab == watchedTab) _pendingInitialTab = null;
     final selectedTab = _pendingInitialTab ?? watchedTab;
@@ -1022,12 +1027,14 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                               closeKey: const ValueKey(
                                 'player_games_search_close',
                               ),
-                              // The list's board view and Filters, as every
-                              // Games search header ends; its toolbar keeps
-                              // the count.
+                              fieldAction: PlayerGamesSearchFilterButton(
+                                playerKey: activePlayerKey,
+                              ),
                               trailing: [
-                                PlayerGamesSearchControls(
-                                  playerKey: activePlayerKey,
+                                BoardViewToggleButton(
+                                  onTap: () => ref
+                                      .read(gamesListViewModeSwitcher)
+                                      .toggleViewMode(),
                                 ),
                               ],
                             ),

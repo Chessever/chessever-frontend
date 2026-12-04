@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/my_prep/data/prep_favorites.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
@@ -458,6 +459,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'prep');
     final profile = ref.watch(prepProfileProvider(widget.profileId));
     if (profile == null) {
       // Removed from its own menu: leave once this frame settles.

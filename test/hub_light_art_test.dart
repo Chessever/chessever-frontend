@@ -65,6 +65,7 @@ const _words = <HubScene, (String, String)>{
   HubScene.myPrep: ('Prep', 'Your games and opponents'),
   HubScene.collections: ('Collections', 'Curated games and books'),
   HubScene.events: ('Events', 'Current, upcoming and past'),
+  HubScene.versus: ('Head to Head', 'Players and countries'),
 };
 
 /// The readability ramp the tile lays over its artwork.

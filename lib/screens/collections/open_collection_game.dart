@@ -59,11 +59,15 @@ Future<bool> ensureCollectionPreviewPlayerAccess(
 /// collection endpoint, after the current server verdict / shared access gate.
 /// Apply the visible ID sequence to the authorized response so board swiping
 /// cannot escape a search, opening or player scope.
+///
+/// [onCopyLevels] hears each authorized game's copy level by game id
+/// (contract section 10): the card's own, else the collection's, else full.
 Future<List<GamesTourModel>?> resolvePlayableCollectionGames({
   required CollectionsRepository repository,
   required String slug,
   required List<String>? visibleIds,
   ValueChanged<Collection>? onResolved,
+  ValueChanged<Map<String, CollectionCopyLevel>>? onCopyLevels,
   required Future<bool> Function(Collection collection) requestAccess,
   required bool Function() stillCurrent,
 }) async {
@@ -115,6 +119,11 @@ Future<List<GamesTourModel>?> resolvePlayableCollectionGames({
     // The verdict the games were opened under: a collection the server
     // proved sold separately stays marked so ([collectionSoldSeparately]).
     onResolved?.call(verdict);
+    onCopyLevels?.call(
+      collectionGameCopyLevels([
+        for (final game in authorized) game.card,
+      ], verdict),
+    );
     if (visibleIds == null) return [for (final game in authorized) game.game];
     final byId = {for (final game in authorized) game.id: game.game};
     if (visibleIds.any((id) => !byId.containsKey(id))) {
@@ -191,6 +200,7 @@ Future<CollectionCheckpoint?> _openCollection(
       context.mounted && ref.read(currentUserProvider)?.id == owner;
   try {
     Collection? detail;
+    Map<String, CollectionCopyLevel>? copyLevels;
     final games = await resolvePlayableCollectionGames(
       repository: ref.read(collectionsRepositoryProvider),
       slug: slug,
@@ -198,6 +208,7 @@ Future<CollectionCheckpoint?> _openCollection(
           ? null
           : [for (final game in previews) game.gameId],
       onResolved: (resolved) => detail = resolved,
+      onCopyLevels: (levels) => copyLevels = levels,
       requestAccess: (collection) =>
           _requestCollectionAccess(context, collection),
       stillCurrent: current,
@@ -277,6 +288,8 @@ Future<CollectionCheckpoint?> _openCollection(
             // #1457); a server that does not say leaves both off.
             allowGameCopy: resolved?.canCopy ?? false,
             allowGameSave: resolved?.canSave ?? false,
+            // What a copy of each game holds, read again on every swipe.
+            gameCopyLevels: copyLevels,
             initialMoveIndexByGameId: checkpoint == null
                 ? null
                 : {checkpoint.gameId: checkpoint.moveIndex},

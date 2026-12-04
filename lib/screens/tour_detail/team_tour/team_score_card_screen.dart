@@ -1,6 +1,7 @@
 import 'dart:io' as io;
 import 'dart:math' as math;
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/standings/team_avg_elo.dart';
 import 'package:chessever2/screens/standings/team_standing_model.dart';
@@ -35,6 +36,7 @@ class TeamScoreCardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    inAppMessageRoutes.identify(context, 'scorecard');
     final team = ref.watch(selectedTeamStandingProvider);
     if (team == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));

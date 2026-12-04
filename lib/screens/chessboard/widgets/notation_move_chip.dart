@@ -614,6 +614,10 @@ class NotationMainlinePanel extends StatelessWidget {
   }
 }
 
+/// How many times an unseen-move mark blinks before it holds steady (each
+/// count is one fade, in or out).
+const int kUnseenMoveBlinks = 6;
+
 /// The blinking red dot on the last move while moves are unseen. Steady
 /// under reduced motion.
 class NotationUnseenDot extends StatefulWidget {
@@ -643,19 +647,31 @@ class _NotationUnseenDotState extends State<NotationUnseenDot>
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut));
   }
 
+  bool _blinkStarted = false;
+  bool _disposed = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Reduced motion keeps the dot steady.
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.value = 1;
-    } else if (!_controller.isAnimating) {
-      _controller.repeat(reverse: true);
+    } else if (!_blinkStarted) {
+      // A few blinks catch the eye, then it holds steady. Blinking for as
+      // long as moves were unseen (most of a live game) drew a frame every
+      // vsync, and with a video on screen each of those recomposites it.
+      _blinkStarted = true;
+      _controller
+          .repeat(reverse: true, count: kUnseenMoveBlinks)
+          .whenCompleteOrCancel(() {
+            if (!_disposed) _controller.animateTo(1);
+          });
     }
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _controller.dispose();
     super.dispose();
   }

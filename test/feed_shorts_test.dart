@@ -28,15 +28,20 @@ import 'package:chessever2/screens/feed/widgets/feed_move_sound.dart';
 import 'package:chessever2/screens/feed/widgets/feed_sfx_provider.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_page.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
+import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/screens/home/widget/home_nav_dock.dart';
+import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/glass_surface.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -55,12 +60,13 @@ class _Surface implements FeedShortSurface {
 
   /// The web view cannot be made.
   bool broken = false;
+  int taps = 0;
 
   @override
   Future<void> load(String html, {required String baseUrl}) async {
     if (broken) throw StateError('no web view');
-    expect(html, contains('window.chessShort='));
-    expect(baseUrl, 'https://embed.test.example.com/');
+    expectSync(html, contains('window.chessShort='));
+    expectSync(baseUrl, 'https://embed.test.example.com/');
     loads++;
   }
 
@@ -68,8 +74,14 @@ class _Surface implements FeedShortSurface {
   Future<void> run(String script) async => scripts.add(script);
 
   @override
-  Widget? get view =>
-      loads == 0 ? null : SizedBox.expand(key: ValueKey<_Surface>(this));
+  Widget? get view => loads == 0
+      ? null
+      : GestureDetector(
+          key: ValueKey<_Surface>(this),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => taps++,
+          child: const SizedBox.expand(),
+        );
 
   @override
   void dispose() => closed = true;
@@ -94,7 +106,6 @@ class _Surfaces {
   bool broken = false;
 
   FeedShortSurface call({
-    required Uri origin,
     required ValueChanged<String> onMessage,
     required VoidCallback onLost,
   }) {
@@ -126,7 +137,9 @@ final ImageProvider _pixel = MemoryImage(
 /// The Feed's players over [surfaces]; [none] with no site to play on.
 FeedShortPlayers _players(_Surfaces surfaces, {bool none = false}) =>
     FeedShortPlayers(
-      origin: none ? null : Uri.parse('https://embed.test.example.com'),
+      resolveOrigin: none
+          ? null
+          : () => Uri.parse('https://embed.test.example.com'),
       surfaces: surfaces.call,
       supported: true,
       cover: (_) => _pixel,
@@ -144,6 +157,13 @@ const _a = 'ShortAAAA01';
 const _b = 'ShortBBBB02';
 const _c = 'ShortCCCC03';
 const _d = 'ShortDDDD04';
+
+const _backdropKey = ValueKey('feed_short_backdrop');
+const _statusStripKey = ValueKey('feed_status_strip');
+final _frame = find.descendant(
+  of: find.byType(FeedShortPage),
+  matching: find.byType(AspectRatio),
+);
 
 void main() {
   group('which Shorts hold a player', () {
@@ -214,6 +234,10 @@ void main() {
         // Nothing is asked of a page before it is up.
         expect(surfaces.made[0].order, isNull);
         surfaces.ready();
+        expect(surfaces.made[0].order, '"$_a",false,true');
+        pool.playerFor(_a)!.setVisible(_b, true);
+        expect(surfaces.made[0].order, '"$_a",false,true');
+        pool.playerFor(_a)!.setVisible(_a, true);
         expect(surfaces.made[0].order, '"$_a",true,true');
         expect(surfaces.made[1].order, '"$_b",false,true');
         expect(pool.playerFor(_a)!.active, isTrue);
@@ -231,16 +255,19 @@ void main() {
         surfaces.ready();
         final first = surfaces.made[0];
         final second = surfaces.made[1];
+        pool.playerFor(_a)!.setVisible(_a, true);
         first.say('playing', {'id': _a});
 
         // On to the next Short: the first only stops.
         pool.hold([_b, _a], current: _b);
         expect(first.order, '"$_a",false,true');
+        pool.playerFor(_b)!.setVisible(_b, true);
         expect(second.order, '"$_b",true,true');
         expect(first.closed, isFalse);
 
         // And back.
         pool.hold([_a, _b], current: _a);
+        pool.playerFor(_a)!.setVisible(_a, true);
         expect(first.order, '"$_a",true,true');
         expect(second.order, '"$_b",false,true');
         expect(surfaces.made, hasLength(2));
@@ -311,13 +338,49 @@ void main() {
         async.flushMicrotasks();
         surfaces.ready();
         final surface = surfaces.made.single;
+        pool.playerFor(_a)!.setVisible(_a, true);
         expect(surface.order, '"$_a",true,true');
 
         pool.seen = false;
         expect(surface.order, '"$_a",false,true');
         expect(pool.playerFor(_a)!.active, isFalse);
         pool.seen = true;
+        expect(surface.order, '"$_a",false,true');
+        pool.playerFor(_a)!.setVisible(_a, true);
         expect(surface.order, '"$_a",true,true');
+        pool.dispose();
+      });
+    });
+
+    test('hidden Feed does not open, retry or reassign players', () {
+      fakeAsync((async) {
+        final surfaces = _Surfaces();
+        final pool = _players(surfaces)
+          ..seen = false
+          ..hold([_a], current: _a);
+        async.flushMicrotasks();
+        expect(surfaces.made, isEmpty);
+
+        pool.seen = true;
+        async.flushMicrotasks();
+        surfaces.ready();
+        final first = surfaces.made.single;
+        first.die();
+        pool
+          ..seen = false
+          ..hold([_b, _c], current: _b);
+        async.elapse(const Duration(minutes: 1));
+        expect(surfaces.made, [first]);
+        expect(first.loads, 1);
+
+        pool.seen = true;
+        async.flushMicrotasks();
+        surfaces.ready();
+        first.say('ready');
+        expect(surfaces.made, hasLength(2));
+        expect(first.loads, 2);
+        pool.playerFor(_b)!.setVisible(_b, true);
+        expect(first.order, '"$_b",true,true');
         pool.dispose();
       });
     });
@@ -352,11 +415,13 @@ void main() {
         expect(pool.startMuted, isTrue);
 
         pool.hold([_b, _a], current: _b);
+        pool.playerFor(_b)!.setVisible(_b, true);
         expect(surfaces.made[1].order, '"$_b",true,false');
 
         surfaces.made[1].say('sound', {'id': _b, 'on': true});
         expect(pool.startMuted, isFalse);
         pool.hold([_a, _b], current: _a);
+        pool.playerFor(_a)!.setVisible(_a, true);
         expect(surfaces.made[0].order, '"$_a",true,true');
         pool.dispose();
       });
@@ -389,11 +454,13 @@ void main() {
         async.flushMicrotasks();
         surfaces.ready();
         final surface = surfaces.made.single;
+        final player = pool.playerFor(_a)!;
+        player.setVisible(_a, true);
         surface.say('playing', {'id': _a});
-        expect(pool.playerFor(_a)!.showing, isTrue);
+        expect(player.playing, isTrue);
 
         surface.die();
-        expect(pool.playerFor(_a)!.showing, isFalse);
+        expect(player.playing, isFalse);
         async.elapse(const Duration(seconds: 2));
         expect(surface.loads, 2);
         final before = surface.scripts.length;
@@ -471,33 +538,30 @@ void main() {
       WidgetTester tester,
       FeedShortPlayers pool, {
       VoidCallback? onOpened,
+      Offset offset = Offset.zero,
     }) async {
       await tester.pumpWidget(
         MaterialApp(
+          theme: AppTheme.lightTheme,
           home: Scaffold(
-            body: FeedShortPage(
-              short: _short(_a),
-              players: pool,
-              onOpened: onOpened ?? () {},
+            body: Transform.translate(
+              offset: offset,
+              child: FeedShortPage(
+                short: _short(_a),
+                players: pool,
+                onOpened: onOpened ?? () {},
+              ),
             ),
           ),
         ),
       );
+      await tester.pumpAndSettle();
     }
 
     Future<void> close(WidgetTester tester, FeedShortPlayers pool) async {
       await tester.pumpWidget(const SizedBox.shrink());
       pool.dispose();
     }
-
-    double opacityOf(WidgetTester tester, _Surface surface) => tester
-        .widget<AnimatedOpacity>(
-          find.ancestor(
-            of: find.byKey(ValueKey<_Surface>(surface)),
-            matching: find.byType(AnimatedOpacity),
-          ),
-        )
-        .opacity;
 
     bool ignores(WidgetTester tester, _Surface surface) => tester
         .widget<IgnorePointer>(
@@ -510,51 +574,85 @@ void main() {
         )
         .ignoring;
 
-    final waiting = find.byKey(const ValueKey('feed_short_waiting'));
-
-    testWidgets('its cover stands where the video will play until the '
-        'picture moves; then the player is let through', (tester) async {
+    testWidgets('its unmodified preview gives way to the uncovered player '
+        'before autoplay', (tester) async {
       final surfaces = _Surfaces();
       final pool = _players(surfaces);
       await pumpPage(tester, pool);
-      // No player yet: the cover alone, never a black page.
-      expect(find.byType(FeedShortCover), findsOneWidget);
-      final cover = tester.getSize(
-        find.descendant(
-          of: find.byType(FeedShortCover),
-          matching: find.byType(AspectRatio),
-        ),
-      );
-      expect(cover.width / cover.height, closeTo(9 / 16, 0.001));
-      expect(cover.height, tester.getSize(find.byType(FeedShortPage)).height);
+      final page = find.byType(FeedShortPage);
+      final art = tester.getRect(_frame);
+      final image = tester.widget<Image>(find.byType(Image));
+      expect(image.fit, BoxFit.contain);
+      expect(find.text('Opening Short'), findsOneWidget);
+      expect(find.byTooltip('Watch on YouTube'), findsOneWidget);
+      expect(art.width / art.height, closeTo(9 / 16, 0.001));
+      expect(tester.getRect(find.byKey(_backdropKey)), tester.getRect(page));
 
       pool.hold([_a], current: _a);
+      await tester.pumpAndSettle();
+      final surface = surfaces.made.single..say('ready');
       await tester.pump();
-      final surface = surfaces.made.single;
-      // The web view is in the tree, drawn but unseen, and takes no touch.
-      expect(opacityOf(tester, surface), closeTo(0.01, 0.001));
-      expect(opacityOf(tester, surface), greaterThan(0));
-      expect(ignores(tester, surface), isTrue);
-      // A Short that starts at once never shows a spinner.
-      expect(waiting, findsNothing);
-      await tester.pump(const Duration(milliseconds: 900));
-      expect(waiting, findsOneWidget);
-
-      surface
-        ..say('ready')
-        ..say('playing', {'id': _a});
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(opacityOf(tester, surface), 1);
+      final view = find.byKey(ValueKey<_Surface>(surface));
+      expect(tester.getRect(view), art);
+      expect(find.byType(Image), findsNothing);
+      expect(find.byTooltip('Watch on YouTube'), findsNothing);
+      expect(
+        find.ancestor(of: view, matching: find.byType(AnimatedOpacity)),
+        findsNothing,
+      );
       expect(ignores(tester, surface), isFalse);
-      expect(waiting, findsNothing);
+      expect(surface.order, '"$_a",true,true');
       await close(tester, pool);
     });
 
-    testWidgets('left behind it keeps its picture for the turn, then shows '
-        'its cover again; back in view it waits for the picture', (
+    testWidgets('a short landscape window keeps the player wide enough', (
       tester,
     ) async {
+      tester.view
+        ..physicalSize = const Size(500, 250)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final surfaces = _Surfaces();
+      final pool = _players(surfaces)..hold([_a], current: _a);
+      await pumpPage(tester, pool);
+      await tester.pump();
+      final cover = tester.getRect(_frame);
+      final view = find.byKey(ValueKey<_Surface>(surfaces.made.single));
+      expect(cover.size, const Size(200, 250));
+      expect(tester.getRect(view), cover);
+      await close(tester, pool);
+    });
+
+    testWidgets('taps reach the embedded player at the center and edges', (
+      tester,
+    ) async {
+      final surfaces = _Surfaces();
+      final pool = _players(surfaces)..hold([_a], current: _a);
+      await pumpPage(tester, pool);
+      await tester.pump();
+      final surface = surfaces.made.single..say('ready');
+      surface.say('playing', {'id': _a});
+      await tester.pump();
+      final frame = tester.getRect(_frame);
+      final before = surface.scripts.length;
+
+      await tester.tapAt(frame.center);
+      await tester.tapAt(Offset(frame.center.dx, frame.top + 10));
+      await tester.tapAt(Offset(frame.center.dx, frame.bottom - 10));
+      expect(surface.taps, 3);
+      expect(surface.scripts, hasLength(before));
+
+      pool.seen = false;
+      await tester.pump();
+      await tester.tapAt(frame.center);
+      expect(surface.taps, 3);
+      expect(surface.order, '"$_a",false,true');
+      await close(tester, pool);
+    });
+
+    testWidgets('the outgoing player keeps its frame briefly, then the '
+        'preview returns', (tester) async {
       final surfaces = _Surfaces();
       final pool = _players(surfaces)..hold([_a], current: _a);
       await pumpPage(tester, pool);
@@ -562,22 +660,22 @@ void main() {
       final surface = surfaces.made.single
         ..say('ready')
         ..say('playing', {'id': _a});
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(opacityOf(tester, surface), 1);
+      final view = find.byKey(ValueKey<_Surface>(surface));
+      expect(ignores(tester, surface), isFalse);
 
       pool.hold([_a]);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(opacityOf(tester, surface), 1);
+      expect(view, findsOneWidget);
       expect(ignores(tester, surface), isTrue);
       await tester.pump(const Duration(milliseconds: 500));
-      expect(opacityOf(tester, surface), closeTo(0.01, 0.001));
-
+      expect(view, findsNothing);
+      expect(find.text('Opening Short'), findsOneWidget);
+      expect(surface.closed, isFalse);
       pool.hold([_a], current: _a);
       await tester.pump();
-      expect(opacityOf(tester, surface), closeTo(0.01, 0.001));
-      surface.say('playing', {'id': _a});
-      await tester.pump();
-      expect(opacityOf(tester, surface), 1);
+      expect(view, findsOneWidget);
+      expect(ignores(tester, surface), isFalse);
+      expect(surface.order, '"$_a",true,true');
       await close(tester, pool);
     });
 
@@ -634,20 +732,48 @@ void main() {
       await close(tester, pool);
     });
 
-    testWidgets('a Short that has not started in six seconds is shown as '
-        'its player stands', (tester) async {
+    testWidgets('autoplay cannot start in a window too small for the embed', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(500, 199);
+      addTearDown(tester.view.reset);
       final surfaces = _Surfaces();
       final pool = _players(surfaces)..hold([_a], current: _a);
       await pumpPage(tester, pool);
       await tester.pump();
       final surface = surfaces.made.single..say('ready');
-      await tester.pump(const Duration(milliseconds: 5900));
-      expect(opacityOf(tester, surface), closeTo(0.01, 0.001));
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(opacityOf(tester, surface), 1);
-      expect(ignores(tester, surface), isFalse);
-      expect(waiting, findsNothing);
+      expect(surface.order, '"$_a",false,true');
+      expect(_frame, findsNothing);
+
+      tester.view.physicalSize = const Size(500, 250);
+      await tester.pumpAndSettle();
+      expect(surface.order, '"$_a",true,true');
+      expect(_frame, findsOneWidget);
+
+      tester.view.physicalSize = const Size(500, 199);
+      await tester.pumpAndSettle();
+      expect(surface.order, '"$_a",false,true');
+      await close(tester, pool);
+    });
+
+    testWidgets('autoplay requires more than half the embed to be on screen', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(500, 500);
+      addTearDown(tester.view.reset);
+      final surfaces = _Surfaces();
+      final pool = _players(surfaces)..hold([_a], current: _a);
+      await pumpPage(tester, pool, offset: const Offset(0, -250));
+      final surface = surfaces.made.single..say('ready');
+      expect(_frame, findsOneWidget);
+      expect(surface.order, '"$_a",false,true');
+
+      await pumpPage(tester, pool, offset: const Offset(0, -240));
+      expect(surface.order, '"$_a",true,true');
       await close(tester, pool);
     });
 
@@ -661,7 +787,7 @@ void main() {
         ..say('error', {'id': _a, 'code': 100});
       await tester.pump();
       expect(find.bySemanticsLabel('Short unavailable'), findsOneWidget);
-      expect(find.byType(FeedShortCover), findsNothing);
+      expect(_frame, findsNothing);
       await close(tester, pool);
     });
 
@@ -685,7 +811,9 @@ void main() {
     ) async {
       tester.view
         ..physicalSize = const Size(393 * 3, 852 * 3)
-        ..devicePixelRatio = 3;
+        ..devicePixelRatio = 3
+        ..padding = const FakeViewPadding(top: 59 * 3, bottom: 34 * 3)
+        ..viewPadding = const FakeViewPadding(top: 59 * 3, bottom: 34 * 3);
       addTearDown(tester.view.reset);
       final entries = <FeedEntry>[
         FeedGameEntry(_game('g0')),
@@ -714,6 +842,14 @@ void main() {
             likedGamesProvider.overrideWith(_NoLikes.new),
             spaceShortcutsProvider.overrideWith(_NoShortcuts.new),
             currentUserProvider.overrideWithValue(null),
+            profileAvatarUrlProvider.overrideWithValue(null),
+            inboxHasUnreadProvider.overrideWithValue(false),
+            visibleBottomNavItemsProvider.overrideWithValue(
+              BottomNavBarItem.values,
+            ),
+            selectedBottomNavBarItemProvider.overrideWith(
+              (ref) => BottomNavBarItem.feed,
+            ),
             subscriptionProvider.overrideWith((ref) => _FreeSubscription()),
             engineSettingsProviderNew.overrideWith(_Settings.new),
             eventNoSpoilersProvider.overrideWith(_MemoryNoSpoilers.new),
@@ -721,12 +857,25 @@ void main() {
             feedEngineProvider.overrideWithValue(_NoEngine()),
           ],
           child: MaterialApp(
-            theme: AppTheme.darkTheme,
+            theme: AppTheme.lightTheme.copyWith(platform: TargetPlatform.iOS),
             navigatorObservers: [routeObserver],
             home: Builder(
               builder: (context) {
                 ResponsiveHelper.init(context);
-                return const FeedScreen(embedded: true);
+                return Scaffold(
+                  extendBody: true,
+                  bottomNavigationBar: const HomeNavDock(
+                    compact: true,
+                    scrim: false,
+                  ),
+                  body: HomeNavScope(
+                    metrics: HomeNavMetrics.of(
+                      context,
+                      count: BottomNavBarItem.values.length,
+                    ),
+                    child: const FeedScreen(embedded: true),
+                  ),
+                );
               },
             ),
           ),
@@ -741,6 +890,13 @@ void main() {
       surface.say('ready');
       expect(surface.order, '"$_a",false,true');
       expect(feed.shortsSeen, isEmpty);
+      // The next page is laid out, but its warm web view is not composited.
+      expect(find.byKey(_backdropKey, skipOffstage: false), findsOneWidget);
+      expect(find.byKey(_statusStripKey), findsOneWidget);
+      expect(
+        find.byKey(ValueKey<_Surface>(surface), skipOffstage: false),
+        findsNothing,
+      );
 
       final pages = find.byKey(const ValueKey('feed_pages'));
       Future<void> turn(double dy) async {
@@ -751,9 +907,60 @@ void main() {
       }
 
       // Reached: it plays, and is reported as seen.
-      await turn(-320);
+      final gesture = await tester.startGesture(tester.getCenter(pages));
+      await gesture.moveBy(const Offset(0, -40));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, -470));
+      await tester.pump();
+      await tester.pump();
+      expect(feed.shortsSeen, [_a]);
+      expect(surface.order, '"$_a",false,true');
+      expect(
+        find.byKey(ValueKey<_Surface>(surface), skipOffstage: false),
+        findsNothing,
+      );
+      await gesture.up();
+      // Touch down during the snap. A held scroll is idle at a fractional
+      // page, but the half-visible Short must keep its cover.
+      await tester.pump(const Duration(milliseconds: 16));
+      final controller = tester.widget<PageView>(pages).controller!;
+      final hold = controller.position.hold(() {});
+      expect(controller.page, inExclusiveRange(0.5, 0.99));
+      expect(controller.position.isScrollingNotifier.value, isFalse);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(surface.order, '"$_a",false,true');
+      expect(
+        find.byKey(ValueKey<_Surface>(surface), skipOffstage: false),
+        findsNothing,
+      );
+      hold.cancel();
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
       expect(surface.order, '"$_a",true,true');
       expect(feed.shortsSeen, [_a]);
+      final backdrop = tester.getRect(find.byKey(_backdropKey));
+      final dockGlass = find.byKey(const ValueKey('home-nav-capsule'));
+      final capsule = tester.getRect(dockGlass);
+      expect(
+        tester.widget<GlassSurface>(dockGlass).tint,
+        const Color(0x33FFFFFF),
+      );
+      expect(
+        find.descendant(of: dockGlass, matching: find.byType(BackdropFilter)),
+        findsOneWidget,
+      );
+      expect(backdrop, const Rect.fromLTWH(0, 0, 393, 852));
+      expect(backdrop.contains(capsule.center), isTrue);
+      final frame = tester.getRect(_frame);
+      expect(frame.top, greaterThanOrEqualTo(59));
+      expect(frame.bottom, lessThanOrEqualTo(capsule.top));
+      expect(find.byKey(_statusStripKey), findsNothing);
+      final overlay = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+        find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+      );
+      expect(overlay.value.statusBarIconBrightness, Brightness.light);
       surface.say('playing', {'id': _a});
       await tester.pump(const Duration(milliseconds: 4100));
       expect(feed.shortsOpened, [_a]);
@@ -762,6 +969,7 @@ void main() {
       await turn(-320);
       expect(surface.order, '"$_a",false,true');
       expect(surface.closed, isFalse);
+      expect(find.byKey(_statusStripKey), findsOneWidget);
 
       // Back up: the same page plays on. Nothing was made or loaded again.
       await turn(320);

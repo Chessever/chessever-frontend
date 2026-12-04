@@ -155,6 +155,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+          # Gradle's caches between runs: without them every release pulled
+          # every Android dependency from Maven Central again, and its 429s
+          # failed the 39.27.0 bundle (run 47224894103).
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle*
+            android/app/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Set up Flutter (stable)
         if: inputs.source_run == ''
@@ -219,7 +227,7 @@ jobs:
           } > android/key.properties
 
       - name: Build App Bundle
-        timeout-minutes: 20
+        timeout-minutes: 45
         if: inputs.source_run == ''
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -229,7 +237,20 @@ jobs:
           AMPLITUDE: ${{ secrets.AMPLITUDE }}
           CLARITY_PROJECT_ID: ${{ secrets.CLARITY_PROJECT_ID }}
           APPSFLYER_DEV_KEY: ${{ secrets.APPSFLYER_DEV_KEY }}
-        run: bash scripts/ci/mobile_flutter_build.sh appbundle
+        # A download refused by Maven Central or the Gradle plugin portal
+        # (429, 5xx) is retried after a pause; any other failure stops here.
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if bash scripts/ci/mobile_flutter_build.sh appbundle 2>&1 | tee /tmp/appbundle.log; then
+              exit 0
+            fi
+            if [ "$attempt" = 3 ] || ! grep -qE "downloading artifacts from the network|Received status code (429|5[0-9][0-9])|Could not (GET|resolve|download)" /tmp/appbundle.log; then
+              exit 1
+            fi
+            echo "::warning::Dependency download refused (attempt $attempt); retrying in $((attempt * 90)) s."
+            sleep $((attempt * 90))
+          done
 
       - name: Download verified Android build
         if: inputs.source_run != ''

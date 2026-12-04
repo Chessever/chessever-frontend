@@ -184,6 +184,11 @@ class _NavigationRequest {
 
 class ChessBoardScreenNotifierNew
     extends StateNotifier<AsyncValue<ChessBoardStateNew>> {
+  /// How often a running search's newest lines reach the board (see
+  /// `applyPv` in the evaluation): fast enough to feel live, slow enough that
+  /// a burst of MultiPV reports is one rebuild.
+  static const Duration _pvApplyInterval = Duration(milliseconds: 90);
+
   ChessBoardScreenNotifierNew(
     this.ref, {
     required this.game,
@@ -354,6 +359,7 @@ class ChessBoardScreenNotifierNew
   /// The Toby reading loop for the position being evaluated, when Toby fills
   /// the engine lines. Closing it disposes the loop and cancels its request.
   ProviderSubscription<TobyReadingState>? _tobySubscription;
+  ProviderSubscription<int>? _tobyVisibilitySubscription;
 
   /// Completes with the loop's terminal state, or null when it was stopped.
   Completer<TobyReadingState?>? _tobyDone;
@@ -382,6 +388,8 @@ class ChessBoardScreenNotifierNew
     _tobyApplyGeneration++;
     _tobySubscription?.close();
     _tobySubscription = null;
+    _tobyVisibilitySubscription?.close();
+    _tobyVisibilitySubscription = null;
     final done = _tobyDone;
     _tobyDone = null;
     if (done != null && !done.isCompleted) done.complete(null);
@@ -5061,9 +5069,15 @@ class ChessBoardScreenNotifierNew
     state = AsyncValue.data(currentState.copyWith(game: updatedGame));
   }
 
+  /// Whether Toby replaces Stockfish as this board's engine. Never in Both:
+  /// Stockfish runs here and Toby reads beside it. Choosing Both keeps the
+  /// earlier engine choice underneath, so a Toby reader who picks Both still
+  /// has [EngineSettings.usesToby]. Both used to count only on broadcast
+  /// rows, so a game opened from a player profile (TWIC rows), Likes, the
+  /// Library, search or a collection ran Toby alone or Stockfish alone.
   bool _usesToby(EngineSettings? settings, bool entitled) =>
       entitled && (settings?.usesToby ?? false) &&
-      !(game.source == GameSource.supabase && (settings?.wantsBothEngines ?? false));
+      !(settings?.wantsBothEngines ?? false);
 
   bool get usesTobyOnBoard => _usesToby(
     ref.read(engineSettingsProviderNew).valueOrNull,
@@ -6598,6 +6612,186 @@ class ChessBoardScreenNotifierNew
       final multiPV = configuredMultiPV;
       final isCurrentlyVisible = currentVisiblePage == index;
       EngineSearchProgress? pendingProgress;
+
+      // Stockfish reports every MultiPV line at every depth, in bursts. Each
+      // report used to write the board state three times and queue its own
+      // line build, so one burst rebuilt the whole game page (board, video,
+      // Toby) dozens of times, mostly with lines already out of date. Only the
+      // newest report matters: it is applied at most once per
+      // [_pvApplyInterval], one apply at a time, and never after the search
+      // settled (its final result is applied below).
+      ({List<Pv> pvs, int depth})? latestPv;
+      Timer? pvApplyTimer;
+      var pvApplyRunning = false;
+      var searchSettled = false;
+      late final void Function() schedulePvApply;
+
+      Future<void> applyPv(List<Pv> pvs, int depth) async {
+        if (searchSettled ||
+            !mounted ||
+            _cancelEvaluation ||
+            _activeEvalRequestId != currentRequestId ||
+            _activeEvalKey != cacheKey) {
+          return;
+        }
+        // CRITICAL: Update evaluation synchronously so the eval bar
+        // never stalls while depth keeps increasing. Previously, the
+        // entire callback was wrapped in Future<void> which could
+        // silently bail at guard conditions or throw, leaving the
+        // eval bar stuck on "..." while onDepthUpdate (synchronous)
+        // kept advancing the depth display.
+        try {
+          if (!mounted) return;
+          final currentState = state.value;
+          if (currentState == null) return;
+          final pos =
+              currentState.isAnalysisMode
+                  ? currentState.analysisState.position
+                  : currentState.position;
+          if (pos == null) return;
+          final currentFenBase = pos.fen.split(' ').take(3).join(' ');
+          final targetFenBase = fen.split(' ').take(3).join(' ');
+          if (currentFenBase != targetFenBase) return;
+
+          final firstPv = pvs.first;
+          final newEval = _evaluationFromPv(firstPv, fenToAnalyze);
+          final mateScore = _mateFromPv(firstPv, fenToAnalyze);
+          evaluation = newEval;
+
+          var workingState = currentState.copyWith(
+            evaluation: newEval,
+            mate: mateScore,
+            isEvaluating: true,
+          );
+          state = AsyncValue.data(workingState);
+
+          // Then build the lines. The eval bar is already updated above.
+          await () async {
+            try {
+              if (searchSettled ||
+                  !mounted ||
+                  _cancelEvaluation ||
+                  _activeEvalRequestId != currentRequestId ||
+                  _activeEvalKey != cacheKey) {
+                return;
+              }
+              final visiblePage = ref.read(currentlyVisiblePageIndexProvider);
+              if (visiblePage != index) return;
+
+              var lines = await _buildPrincipalVariations(fenToAnalyze, pvs);
+              if (lines.isEmpty) return;
+              if (lines.length > multiPV) {
+                lines = lines.take(multiPV).toList(growable: false);
+              }
+
+              if (searchSettled ||
+                  !mounted ||
+                  _cancelEvaluation ||
+                  _activeEvalRequestId != currentRequestId ||
+                  _activeEvalKey != cacheKey) {
+                return;
+              }
+
+              primaryEval = CloudEval(
+                fen: fenToAnalyze,
+                knodes: 0,
+                depth: depth,
+                pvs: pvs,
+                requestedMultiPv: multiPV,
+              );
+
+              // Re-read state to avoid overwriting concurrent updates
+              final freshState = state.value ?? workingState;
+              if (!_evalApplyStillValid(
+                currentRequestId: currentRequestId,
+                expectedBoardFen: fen,
+              )) {
+                return;
+              }
+              final mergedLines = _mergePvProgress(
+                freshState.principalVariations,
+                lines,
+                previousBaseFen: freshState.principalVariationsBaseFen,
+                currentBoardFen: fen,
+              );
+              pvLines = mergedLines;
+
+              final progress =
+                  pendingProgress ??
+                  EngineSearchProgress(
+                    depth: depth,
+                    kiloNodes: 0,
+                    fenFragment: fenToAnalyze,
+                  );
+              if (pendingProgress == null) {
+                depthTracker.update(
+                  component: EngineComponent.evaluationGauge,
+                  progress: progress,
+                  context: 'progressive D:$depth',
+                  allowDecrease: !preserveDepthProgress,
+                );
+              }
+              depthTracker.update(
+                component: EngineComponent.principalVariation,
+                progress: progress,
+                context: 'progressive D:$depth',
+                allowDecrease: !preserveDepthProgress,
+              );
+              pendingProgress = null;
+
+              final basePointer =
+                  freshState.isAnalysisMode
+                      ? freshState.analysisState.movePointer
+                      : null;
+              // Stay evaluating for the whole live search. Flipping
+              // isEvaluating false as soon as MultiPV width filled let
+              // hasCompleteUsableBoardEval short-circuit restarts while the
+              // search was still shallow (one half-move lines, depth frozen
+              // after an early stop / handoff).
+              final nextState = freshState.copyWith(
+                evaluation: newEval,
+                isEvaluating: true,
+                mate: mateScore,
+                principalVariations: mergedLines,
+                principalVariationsBaseFen: fen,
+                analysisState: freshState.analysisState.copyWith(
+                  suggestionLines: mergedLines,
+                ),
+              );
+              state = AsyncValue.data(nextState);
+              _applyPrincipalVariationResults(
+                currentState: nextState,
+                currentPosition: pos,
+                baseFen: fen,
+                baseMovePointer: basePointer,
+                pvLines: mergedLines,
+              );
+            } catch (e) {
+              _releaseLog('⚠️ PV BUILD: Error building PV lines: $e');
+            }
+          }();
+        } catch (e) {
+          _releaseLog('⚠️ PV UPDATE: Error in synchronous eval update: $e');
+        }
+      }
+
+      void runPvApply() {
+        pvApplyTimer = null;
+        final next = latestPv;
+        latestPv = null;
+        if (next == null || searchSettled) return;
+        pvApplyRunning = true;
+        applyPv(next.pvs, next.depth).whenComplete(() {
+          pvApplyRunning = false;
+          if (latestPv != null && !searchSettled) schedulePvApply();
+        });
+      }
+
+      schedulePvApply = () {
+        if (pvApplyTimer != null || pvApplyRunning) return;
+        pvApplyTimer = Timer(_pvApplyInterval, runPvApply);
+      };
+
       // Full user search budget from resolveBoardSearchProfile() — no local
       // overrides (no 10s / 800ms caps). multiPV / maxDepth / movetime all
       // come from EngineSettings.
@@ -6651,145 +6845,22 @@ class ChessBoardScreenNotifierNew
           // overwrite the UI with shallower/less accurate early searches.
           if (depth <= startingDepth) return;
 
-          // CRITICAL: Update evaluation synchronously so the eval bar
-          // never stalls while depth keeps increasing. Previously, the
-          // entire callback was wrapped in Future<void> which could
-          // silently bail at guard conditions or throw, leaving the
-          // eval bar stuck on "..." while onDepthUpdate (synchronous)
-          // kept advancing the depth display.
-          try {
-            if (!mounted) return;
-            final currentState = state.value;
-            if (currentState == null) return;
-            final pos =
-                currentState.isAnalysisMode
-                    ? currentState.analysisState.position
-                    : currentState.position;
-            if (pos == null) return;
-            final currentFenBase = pos.fen.split(' ').take(3).join(' ');
-            final targetFenBase = fen.split(' ').take(3).join(' ');
-            if (currentFenBase != targetFenBase) return;
-
-            final firstPv = pvs.first;
-            final newEval = _evaluationFromPv(firstPv, fenToAnalyze);
-            final mateScore = _mateFromPv(firstPv, fenToAnalyze);
-            evaluation = newEval;
-
-            var workingState = currentState.copyWith(
-              evaluation: newEval,
-              mate: mateScore,
-              isEvaluating: true,
-            );
-            state = AsyncValue.data(workingState);
-
-            // Build PV lines asynchronously — the heavy work is
-            // deferred but eval bar is already updated above.
-            Future<void>(() async {
-              try {
-                if (!mounted ||
-                    _cancelEvaluation ||
-                    _activeEvalRequestId != currentRequestId ||
-                    _activeEvalKey != cacheKey) {
-                  return;
-                }
-                final visiblePage = ref.read(currentlyVisiblePageIndexProvider);
-                if (visiblePage != index) return;
-
-                var lines = await _buildPrincipalVariations(fenToAnalyze, pvs);
-                if (lines.isEmpty) return;
-                if (lines.length > multiPV) {
-                  lines = lines.take(multiPV).toList(growable: false);
-                }
-
-                if (!mounted ||
-                    _cancelEvaluation ||
-                    _activeEvalRequestId != currentRequestId ||
-                    _activeEvalKey != cacheKey) {
-                  return;
-                }
-
-                primaryEval = CloudEval(
-                  fen: fenToAnalyze,
-                  knodes: 0,
-                  depth: depth,
-                  pvs: pvs,
-                  requestedMultiPv: multiPV,
-                );
-
-                // Re-read state to avoid overwriting concurrent updates
-                final freshState = state.value ?? workingState;
-                if (!_evalApplyStillValid(
-                  currentRequestId: currentRequestId,
-                  expectedBoardFen: fen,
-                )) {
-                  return;
-                }
-                final mergedLines = _mergePvProgress(
-                  freshState.principalVariations,
-                  lines,
-                  previousBaseFen: freshState.principalVariationsBaseFen,
-                  currentBoardFen: fen,
-                );
-                pvLines = mergedLines;
-
-                final progress =
-                    pendingProgress ??
-                    EngineSearchProgress(
-                      depth: depth,
-                      kiloNodes: 0,
-                      fenFragment: fenToAnalyze,
-                    );
-                if (pendingProgress == null) {
-                  depthTracker.update(
-                    component: EngineComponent.evaluationGauge,
-                    progress: progress,
-                    context: 'progressive D:$depth',
-                    allowDecrease: !preserveDepthProgress,
-                  );
-                }
-                depthTracker.update(
-                  component: EngineComponent.principalVariation,
-                  progress: progress,
-                  context: 'progressive D:$depth',
-                  allowDecrease: !preserveDepthProgress,
-                );
-                pendingProgress = null;
-
-                final basePointer =
-                    freshState.isAnalysisMode
-                        ? freshState.analysisState.movePointer
-                        : null;
-                // Stay evaluating for the whole live search. Flipping
-                // isEvaluating false as soon as MultiPV width filled let
-                // hasCompleteUsableBoardEval short-circuit restarts while the
-                // search was still shallow (one half-move lines, depth frozen
-                // after an early stop / handoff).
-                final nextState = freshState.copyWith(
-                  evaluation: newEval,
-                  isEvaluating: true,
-                  mate: mateScore,
-                  principalVariations: mergedLines,
-                  principalVariationsBaseFen: fen,
-                  analysisState: freshState.analysisState.copyWith(
-                    suggestionLines: mergedLines,
-                  ),
-                );
-                state = AsyncValue.data(nextState);
-                _applyPrincipalVariationResults(
-                  currentState: nextState,
-                  currentPosition: pos,
-                  baseFen: fen,
-                  baseMovePointer: basePointer,
-                  pvLines: mergedLines,
-                );
-              } catch (e) {
-                _releaseLog('⚠️ PV BUILD: Error building PV lines: $e');
-              }
-            });
-          } catch (e) {
-            _releaseLog('⚠️ PV UPDATE: Error in synchronous eval update: $e');
-          }
+          latestPv = (pvs: pvs, depth: depth);
+          schedulePvApply();
         },
+      );
+
+      // Registered first, so it runs before the final result is applied.
+      void settleSearch() {
+        searchSettled = true;
+        pvApplyTimer?.cancel();
+        pvApplyTimer = null;
+        latestPv = null;
+      }
+
+      stockfishFuture.then<void>(
+        (_) => settleSearch(),
+        onError: (Object _) => settleSearch(),
       );
 
       var stockfishFailed = false;
@@ -7453,9 +7524,26 @@ class ChessBoardScreenNotifierNew
     _stopToby();
     final done = Completer<TobyReadingState?>();
     _tobyDone = done;
+    var followClock = false;
 
     void onState(TobyReadingState next) {
-      if (done.isCompleted) return;
+      if (done.isCompleted) {
+        final refreshed = next.reading;
+        if (followClock && next.status == TobyStatus.ready && refreshed != null) {
+          unawaited(
+            _applyTobyReading(
+              refreshed,
+              request: request,
+              isFinal: true,
+              currentRequestId: currentRequestId,
+              fen: fen,
+              position: position,
+              skipPv: skipPv,
+            ),
+          );
+        }
+        return;
+      }
       switch (next.status) {
         case TobyStatus.thinking:
           return;
@@ -7493,7 +7581,24 @@ class ChessBoardScreenNotifierNew
 
     final result = await done.future;
     if (result == null) return true; // Stopped: a newer request owns the UI.
-    if (identical(_tobyDone, done)) _stopToby();
+    if (identical(_tobyDone, done)) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      followClock =
+          result.status == TobyStatus.ready &&
+          ref.read(currentlyVisiblePageIndexProvider) == index &&
+          tobyClockCheckpoint(request, now).nextAt != null;
+      if (followClock) {
+        _tobyDone = null;
+        _tobyVisibilitySubscription = ref.listen(
+          currentlyVisiblePageIndexProvider,
+          (_, next) {
+            if (next != index) _stopToby();
+          },
+        );
+      } else {
+        _stopToby();
+      }
+    }
 
     final reading = result.reading;
     final showable =
@@ -7599,6 +7704,8 @@ class ChessBoardScreenNotifierNew
         legalForPosition: position,
       );
     } else {
+      // Toby's arrows keep their single ranked colour; the Stockfish palette
+      // (green, blue, orange...) is for Stockfish lines only.
       shapes = getBestMoveShape(
         position,
         CloudEval(
@@ -7608,6 +7715,7 @@ class ChessBoardScreenNotifierNew
           pvs: pvs,
           requestedMultiPv: pvs.length,
         ),
+        colorMode: EngineArrowColorMode.uniformRanked,
       );
     }
     final overlayShapes = snapshot.isPvPreviewActive
@@ -7818,7 +7926,11 @@ class ChessBoardScreenNotifierNew
     }
   }
 
-  ISet<Shape> getBestMoveShape(Position pos, CloudEval? cloudEval) {
+  ISet<Shape> getBestMoveShape(
+    Position pos,
+    CloudEval? cloudEval, {
+    EngineArrowColorMode colorMode = EngineArrowColorMode.variantPalette,
+  }) {
     if (cloudEval?.pvs.isNotEmpty ?? false) {
       // CRITICAL: Validate that the PVs are for the correct position (incl.
       // side to move). Ignore halfmove/fullmove so arrows do not vanish solely
@@ -7842,7 +7954,7 @@ class ChessBoardScreenNotifierNew
         maxArrows: maxArrows,
         legalForFen: pos.fen,
         isThreatsMode: isThreatsMode,
-        colorMode: EngineArrowColorMode.uniformRanked,
+        colorMode: colorMode,
       ).toISet();
     } else {
       _releaseLog('No evaluation data available.');
@@ -8322,18 +8434,14 @@ final boardUsesTobyProvider = Provider<bool>((ref) {
 /// Settings lets anyone choose Toby or Both; the board honours that choice
 /// only with Premium or an active reward. Locked, the board keeps its engines
 /// off (bar, lines and arrows) and the engine icon offers Watch ad / Upgrade.
-/// The argument is whether the game offers Both (broadcast games only): on
-/// any other game Both runs Stockfish alone, which is free.
-final boardTobyLockedProvider = Provider.family<bool, bool>((
-  ref,
-  supportsBoth,
-) {
+/// Both holds on every game, whichever surface opened it (see
+/// [ChessBoardScreenNotifierNew.usesTobyOnBoard]).
+final boardTobyLockedProvider = Provider<bool>((ref) {
   final wantsToby = ref.watch(
     engineSettingsProviderNew.select((value) {
       final settings = value.valueOrNull;
       if (settings == null) return false;
-      return settings.usesToby ||
-          (supportsBoth && settings.wantsBothEngines);
+      return settings.usesToby || settings.wantsBothEngines;
     }),
   );
   return wantsToby && !ref.watch(tobyReaderHasPremiumProvider);

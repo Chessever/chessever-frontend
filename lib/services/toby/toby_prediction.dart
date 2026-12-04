@@ -18,6 +18,8 @@ import 'dart:math' as math;
 import 'package:dartchess/dartchess.dart' show Side, kInitialFEN;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart'
+    show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
@@ -147,6 +149,8 @@ class TobyRequest {
     String? category,
     String? site,
     String? event,
+    this.clocks,
+    this.liveClock,
     this.ratingOverride,
     this.cadenceOverride,
   }) : assert(
@@ -185,6 +189,12 @@ class TobyRequest {
   final String? site;
   final String? event;
 
+  /// Both players' remaining milliseconds at the published position.
+  final TobyClockSnapshot? clocks;
+
+  /// Local scheduling metadata. Only the sampled clock pair goes on the wire.
+  final TobyLiveClock? liveClock;
+
   /// What-if: read the position as if both players were rated this.
   final int? ratingOverride;
 
@@ -202,6 +212,7 @@ class TobyRequest {
   late final String cacheKey = jsonEncode(_positionBody());
 
   TobyRequest copyWith({
+    TobyClockSnapshot? clocks,
     Object? ratingOverride = _keep,
     Object? cadenceOverride = _keep,
   }) => TobyRequest(
@@ -213,6 +224,8 @@ class TobyRequest {
     category: category,
     site: site,
     event: event,
+    clocks: clocks ?? this.clocks,
+    liveClock: liveClock,
     ratingOverride: identical(ratingOverride, _keep)
         ? this.ratingOverride
         : ratingOverride as int?,
@@ -238,6 +251,11 @@ class TobyRequest {
   Map<String, Object?> _positionBody() => <String, Object?>{
     if (startFen != null) 'fen': startFen,
     'moves': moves,
+    if (clocks case final snapshot?)
+      'clocks': <String, int>{
+        'whiteMs': snapshot.whiteMs,
+        'blackMs': snapshot.blackMs,
+      },
     'game': <String, Object?>{
       'whiteRating': whiteRating,
       'blackRating': blackRating,
@@ -256,10 +274,12 @@ class TobyRequest {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is TobyRequest && other.cacheKey == cacheKey;
+      other is TobyRequest &&
+          other.cacheKey == cacheKey &&
+          other.liveClock == liveClock;
 
   @override
-  int get hashCode => cacheKey.hashCode;
+  int get hashCode => Object.hash(cacheKey, liveClock);
 
   @override
   String toString() => 'TobyRequest($cacheKey)';
@@ -282,6 +302,52 @@ class TobyRequest {
     if (last >= 0xD800 && last <= 0xDBFF) end--;
     return trimmed.substring(0, end).trimRight();
   }
+}
+
+typedef TobyClockSnapshot = ({int whiteMs, int blackMs});
+typedef TobyLiveClock = ({int at, bool whiteToMove});
+
+/// Match the website's checkpoints. Both use the published move's timestamp
+/// and only deduct elapsed time from the player now on move.
+({TobyRequest request, int? nextAt}) tobyClockCheckpoint(
+  TobyRequest request,
+  int now,
+) {
+  final clocks = request.clocks;
+  final live = request.liveClock;
+  if (clocks == null || live == null || live.at <= 0) {
+    return (request: request, nextAt: null);
+  }
+  final naturalRequest = request.cadenceOverride == null
+      ? request
+      : request.copyWith(cadenceOverride: null);
+  final cadence = TobyInputs.expectedFor(naturalRequest).cadence;
+  if (cadence == TobyCadence.blitz ||
+      (request.cadenceOverride != null && request.cadenceOverride != cadence)) {
+    return (request: request, nextAt: null);
+  }
+  final rapid = cadence == TobyCadence.rapid;
+  final interval = (rapid ? 3 : 10) * Duration.millisecondsPerMinute;
+  // The same feed freshness horizons used by the broadcast website.
+  final cap = (rapid ? 20 : 120) * Duration.millisecondsPerMinute;
+  final elapsed = math.max(0, now - live.at);
+  final checkpoint = math.min(elapsed, cap) ~/ interval * interval;
+  final running = live.whiteToMove ? clocks.whiteMs : clocks.blackMs;
+  final remaining = math.max(0, running - checkpoint);
+  final next = checkpoint + interval;
+  return (
+    request: checkpoint == 0
+        ? request
+        : request.copyWith(
+            clocks: (
+              whiteMs: live.whiteToMove ? remaining : clocks.whiteMs,
+              blackMs: live.whiteToMove ? clocks.blackMs : remaining,
+            ),
+          ),
+    nextAt: elapsed < cap && remaining > 0 && next <= cap && next <= running
+        ? live.at + next
+        : null,
+  );
 }
 
 /// A player's rating as Toby can use it: null when unknown or implausible
@@ -993,20 +1059,80 @@ class TobyReadingNotifier
   Timer? _sleepTimer;
   Completer<void>? _sleepDone;
   Timer? _budget;
+  Timer? _refreshTimer;
+  AppLifecycleListener? _lifecycle;
+  late TobyRequest _readingRequest;
+  bool _refreshDenied = false;
 
   /// Whether the loop is waiting out the settle delay.
   bool _settling = false;
 
   @override
   TobyReadingState build(TobyQuery query) {
-    ref.onDispose(_halt);
-    final cached = tobyReadingCache.lookup(query.request.cacheKey);
-    if (cached != null) return TobyReadingState.ready(cached);
     if (!query.request.isSupported) {
       return const TobyReadingState(TobyStatus.notApplicable);
     }
-    unawaited(_poll(++_run, settle: true));
+    ref.onDispose(() {
+      _refreshTimer?.cancel();
+      _lifecycle?.dispose();
+      _halt();
+    });
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final checkpoint = tobyClockCheckpoint(query.request, now);
+    _readingRequest = checkpoint.request;
+    if (checkpoint.nextAt != null) {
+      _lifecycle = AppLifecycleListener(
+        onStateChange: (phase) {
+          _refreshTimer?.cancel();
+          if (phase == AppLifecycleState.resumed) _refreshClocks();
+        },
+      );
+      ref.onCancel(() => _refreshTimer?.cancel());
+      ref.onResume(_refreshClocks);
+      _scheduleRefresh(checkpoint.nextAt, now);
+    }
+    final cached = tobyReadingCache.lookup(_readingRequest.cacheKey);
+    if (cached != null) return TobyReadingState.ready(cached);
+    unawaited(_poll(++_run, settle: true, request: _readingRequest));
     return const TobyReadingState(TobyStatus.thinking);
+  }
+
+  void _scheduleRefresh(int? nextAt, int now) {
+    _refreshTimer?.cancel();
+    if (nextAt == null || _refreshDenied) return;
+    final phase = WidgetsBinding.instance.lifecycleState;
+    if (phase != null && phase != AppLifecycleState.resumed) return;
+    _refreshTimer = Timer(
+      Duration(milliseconds: math.max(1, nextAt - now)),
+      _refreshClocks,
+    );
+  }
+
+  void _refreshClocks() {
+    if (_refreshDenied) return;
+    final phase = WidgetsBinding.instance.lifecycleState;
+    if (phase != null && phase != AppLifecycleState.resumed) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final checkpoint = tobyClockCheckpoint(arg.request, now);
+    final request = checkpoint.request;
+    if (request.cacheKey != _readingRequest.cacheKey) {
+      _readingRequest = request;
+      _halt();
+      final cached = tobyReadingCache.lookup(request.cacheKey);
+      if (cached != null) {
+        state = TobyReadingState.ready(cached);
+      } else {
+        unawaited(
+          _poll(
+            ++_run,
+            settle: false,
+            request: request,
+            keepReading: state.status == TobyStatus.ready,
+          ),
+        );
+      }
+    }
+    _scheduleRefresh(checkpoint.nextAt, now);
   }
 
   /// Sends the first request now instead of after the settle delay: the
@@ -1031,7 +1157,10 @@ class TobyReadingNotifier
         state = network == null
             ? const TobyReadingState(TobyStatus.thinking)
             : TobyReadingState(TobyStatus.network, reading: network);
-        unawaited(_poll(++_run, settle: false));
+        _refreshDenied = false;
+        unawaited(_poll(++_run, settle: false, request: _readingRequest));
+        final now = DateTime.now().millisecondsSinceEpoch;
+        _scheduleRefresh(tobyClockCheckpoint(arg.request, now).nextAt, now);
       case TobyStatus.thinking:
       case TobyStatus.network:
       case TobyStatus.ready:
@@ -1040,8 +1169,23 @@ class TobyReadingNotifier
     }
   }
 
-  Future<void> _poll(int run, {required bool settle}) async {
+  Future<void> _poll(
+    int run, {
+    required bool settle,
+    required TobyRequest request,
+    bool keepReading = false,
+  }) async {
     bool live() => run == _run;
+    void finish(TobyReadingState next) {
+      if (next.status == TobyStatus.signInRequired ||
+          next.status == TobyStatus.premiumRequired ||
+          next.status == TobyStatus.premiumUnconfirmed) {
+        _refreshDenied = true;
+        _refreshTimer?.cancel();
+      }
+      _finish(keepReading && next.status != TobyStatus.ready ? state : next);
+    }
+
     if (settle) {
       _settling = true;
       await _sleep(tobySettleDelay);
@@ -1052,12 +1196,13 @@ class TobyReadingNotifier
     if (!repository.hasApiKey) {
       // No proxy key in this build: nothing can ever be sent, so say so at
       // once instead of retrying a request that never leaves the device.
-      _finish(const TobyReadingState(TobyStatus.unavailable));
+      finish(const TobyReadingState(TobyStatus.unavailable));
       return;
     }
-    final request = arg.request;
-    _budget = Timer(tobyPositionBudget, () => _giveUp(run));
-    var have = state.reading == null ? TobyHave.none : TobyHave.network;
+    _budget = Timer(tobyPositionBudget, () => _giveUp(run, keepReading));
+    var have = keepReading || state.reading == null
+        ? TobyHave.none
+        : TobyHave.network;
     var failures = 0;
     var recheckAccess = false;
     var recheckedAccess = false;
@@ -1075,14 +1220,16 @@ class TobyReadingNotifier
       switch (interpretTobyReply(reply)) {
         case TobyReplyReading(:final reading) when reading.isFinal:
           tobyReadingCache.store(request.cacheKey, reading);
-          _finish(TobyReadingState.ready(reading));
+          finish(TobyReadingState.ready(reading));
           return;
         case TobyReplyReading(:final reading):
           // The network stage is answered at once; ask again right away for
           // the final one. A service that repeats the network stage instead
           // of holding the poll is paced like a pending answer.
           final repeated = have == TobyHave.network;
-          state = TobyReadingState(TobyStatus.network, reading: reading);
+          if (!keepReading) {
+            state = TobyReadingState(TobyStatus.network, reading: reading);
+          }
           have = TobyHave.network;
           failures = 0;
           if (repeated) await _sleep(_withJitter(_pendingFallbackWait));
@@ -1091,7 +1238,7 @@ class TobyReadingNotifier
           await _sleep(_withJitter(wait));
         case TobyReplyDenied(signIn: true):
           // The service wants an account: the view offers sign-in.
-          _finish(const TobyReadingState(TobyStatus.signInRequired));
+          finish(const TobyReadingState(TobyStatus.signInRequired));
           return;
         case TobyReplyDenied():
           // The service wants Premium. Membership can lag behind a purchase
@@ -1104,7 +1251,7 @@ class TobyReadingNotifier
             recheckAccess = true;
             continue;
           }
-          _finish(
+          finish(
             TobyReadingState(
               premium
                   ? TobyStatus.premiumUnconfirmed
@@ -1113,7 +1260,7 @@ class TobyReadingNotifier
           );
           return;
         case TobyReplyFailed(retryable: false):
-          _finish(const TobyReadingState(TobyStatus.unavailable));
+          finish(const TobyReadingState(TobyStatus.unavailable));
           return;
         case TobyReplyFailed():
           await _sleep(
@@ -1133,10 +1280,12 @@ class TobyReadingNotifier
     state = next;
   }
 
-  void _giveUp(int run) {
+  void _giveUp(int run, bool keepReading) {
     if (run != _run) return;
     _halt();
-    state = TobyReadingState(TobyStatus.busy, reading: state.reading);
+    if (!keepReading) {
+      state = TobyReadingState(TobyStatus.busy, reading: state.reading);
+    }
   }
 
   /// Stops the running loop: cancels its request and wakes its sleep so it

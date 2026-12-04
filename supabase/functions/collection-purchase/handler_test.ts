@@ -844,6 +844,19 @@ Deno.test("checkout: the session carries the contract's parameters", async () =>
   assertEquals(h.ledger.customers.get(ALICE), "cus_new_aaaa");
 });
 
+Deno.test("checkout: only an allowlisted tester's session takes promotion codes", async () => {
+  const h = harness();
+  const res = await h.call(
+    { action: "checkout", collection: "najdorf-files", return_to: "web" },
+    TESTER,
+  );
+  assertEquals(res.status, 200);
+  const params = h.stripe.created[0];
+  assertEquals(params.allow_promotion_codes, true);
+  assert(!("discounts" in params));
+  assertEquals(params.client_reference_id, TESTER);
+});
+
 Deno.test("checkout: an open session is reused; a near-expired one is not", async () => {
   const h = harness();
   const first = await h.call({
@@ -854,7 +867,7 @@ Deno.test("checkout: an open session is reused; a near-expired one is not", asyn
   const second = await h.call({
     action: "checkout",
     collection: "najdorf-files",
-    return_to: "web",
+    return_to: "desktop",
   });
   assertEquals(second.body, first.body);
   assertEquals(h.stripe.created.length, 1);
@@ -868,6 +881,34 @@ Deno.test("checkout: an open session is reused; a near-expired one is not", asyn
   assertEquals(h.stripe.created.length, 2);
   // The existing customer is reused.
   assertEquals(h.stripe.customersCreated.length, 1);
+});
+
+Deno.test("checkout: an open session that returns elsewhere is not reused", async () => {
+  const h = harness();
+  const web = await h.call({
+    action: "checkout",
+    collection: "najdorf-files",
+    return_to: "web",
+  });
+  const desktop = await h.call({
+    action: "checkout",
+    collection: "najdorf-files",
+    return_to: "desktop",
+  });
+  assert(desktop.body.session_id !== web.body.session_id);
+  assertEquals(h.stripe.created.length, 2);
+  assertEquals(
+    h.stripe.created[1].success_url,
+    "chessever://billing/collection-success?session_id={CHECKOUT_SESSION_ID}",
+  );
+  // Back on the web, the newest open session (desktop's) is not the web's.
+  const again = await h.call({
+    action: "checkout",
+    collection: "najdorf-files",
+    return_to: "web",
+  });
+  assertEquals(h.stripe.created.length, 3);
+  assert(again.body.session_id !== desktop.body.session_id);
 });
 
 Deno.test("checkout: a different price tier opens a new session", async () => {

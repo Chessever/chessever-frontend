@@ -152,6 +152,7 @@ class PlayerPaginationNotifier
             rating: player['rating'] as int?,
             title: player['title']?.toString(),
             starFlow: starFlow,
+            analyticsSource: 'player_list',
           );
       state = state.whenData(
         (rows) => [

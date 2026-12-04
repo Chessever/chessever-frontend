@@ -79,6 +79,8 @@ import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'revenue_cat_service/revenue_cat_service.dart';
 import 'services/analytics/analytics_service.dart';
+import 'services/in_app_messaging/host.dart';
+import 'services/in_app_messaging/surface.dart';
 import 'services/appsflyer_service.dart';
 import 'services/deep_link_service.dart';
 import 'services/pgn_file_intake_service.dart';
@@ -1374,6 +1376,7 @@ class MyApp extends HookConsumerWidget {
             pageRouteObserver,
             HeroineController(),
             AnalyticsService.instance.routeObserver,
+            inAppMessageRoutes,
             // Tells the guest gate which screen is visible, so an upgrade
             // prompt never interrupts splash/onboarding/auth or stacks on top
             // of an open sheet.
@@ -1401,7 +1404,13 @@ class MyApp extends HookConsumerWidget {
                             context: context,
                             allowRewarded: false,
                           ),
-                          child: child ?? const SizedBox.shrink(),
+                          child: InAppMessagingHost(
+                            navigatorKey: navigatorKey,
+                            reduceMotion: MediaQuery.disableAnimationsOf(
+                              context,
+                            ),
+                            child: child ?? const SizedBox.shrink(),
+                          ),
                         ),
                       ),
                     ),

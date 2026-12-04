@@ -1,19 +1,15 @@
-// Pinned copy of NUDGE_SURFACES from chessever-admin-portal
-// shared/nudges.ts, branch fix/push-routing-audit-o-items at cfa224e (admin
-// PR #19), the Nudge catalog for the current phone shell. Read by
-// test/nudge_marker_anchors_test.dart when the admin checkout is not beside
-// this one. Refresh it (paste the array) whenever the catalog changes.
-//
-// OLD_SHELL / NEW_SHELL: "before 38.18 only" / "38.18 and later".
+// Pinned copy of the production admin portal shared/nudges.ts catalog.
+// Update alongside test/nudge_marker_anchors_test.dart when placements move.
 
 export const NUDGE_SURFACES: NudgeSurface[] = [
   { id: "home.nav.home", label: "Home", group: "Bottom bar", trail: [] },
-  { id: "home.nav.feed", label: "Feed", group: "Bottom bar", trail: [], builds: NEW_SHELL },
+  { id: "home.nav.events", label: "Events", group: "Bottom bar", trail: [] },
   { id: "home.nav.botvinnik", label: "Botvinnik", group: "Bottom bar", trail: [], builds: NEW_SHELL },
-  { id: "home.nav.collections", label: "Collections", group: "Bottom bar", trail: [] },
+  { id: "home.nav.feed", label: "Feed", group: "Bottom bar", trail: [], builds: NEW_SHELL },
   { id: "home.menu", label: "Profile", group: "Bottom bar", trail: [] },
 
-  ...tabs("Home", "home.tab", ["My Space", "Today", "Discovery"], HOME, OLD_SHELL),
+  ...tabs("Home", "home.tab", ["My Space", "Today", "Discovery"], HOME, "before 38.18 and from 39.2.7"),
+  { id: "home.search", label: "Search", group: "Home", trail: HOME, builds: "39.20.3 and later" },
 
   { id: "discovery.tile.collections", label: "Collections", group: "Discovery", trail: DISCOVERY, builds: "38.20.2 and later" },
   { id: "discovery.tile.likes", label: "Likes", group: "Discovery", trail: DISCOVERY },
@@ -22,28 +18,39 @@ export const NUDGE_SURFACES: NudgeSurface[] = [
   { id: "discovery.tile.reports", label: "Reports", group: "Discovery", trail: DISCOVERY },
   { id: "discovery.tile.miniatures", label: "Miniatures", group: "Discovery", trail: DISCOVERY },
 
+  { id: "discovery.tile.versus", label: "Head to Head", group: "Discovery", trail: DISCOVERY, builds: "39.18.0 and later" },
+  { id: "discovery.tile.events", label: "Events", group: "Discovery", trail: DISCOVERY, builds: "39.2.11 and later" },
+  { id: "search.section.top_players", label: "Top players", group: "Search", trail: SEARCH, builds: "39.20.3 and later" },
+  { id: "search.section.openings", label: "Openings", group: "Search", trail: SEARCH, builds: "39.20.3 and later" },
+  { id: "search.section.smart", label: "Smart events", group: "Search", trail: SEARCH, builds: "39.20.3 and later" },
+  { id: "search.section.upcoming", label: "Coming up", group: "Search", trail: SEARCH, builds: "39.20.3 and later" },
+  { id: "search.section.collections", label: "Collections", group: "Search", trail: SEARCH, builds: "39.20.3 and later" },
+  { id: "search.section.news", label: "News", group: "Search", trail: SEARCH, builds: "39.20.3 and later" },
+
   { id: "my_space.tile.my_prep", label: "Prep", group: "My Space", trail: MY_SPACE },
   { id: "my_space.tile.library", label: "Library", group: "My Space", trail: MY_SPACE },
   { id: "my_space.tile.my_likes", label: "Likes", group: "My Space", trail: MY_SPACE },
 
-  { id: "home.nav.events", label: "Events", group: "Profile", trail: PROFILE },
+  { id: "profile.account", label: "My account", group: "Profile", trail: PROFILE, builds: "39.20.3 and later" },
   { id: "drawer.inbox", label: "Inbox", group: "Profile", trail: PROFILE },
   { id: "drawer.board", label: "Board", group: "Profile", trail: PROFILE },
   { id: "drawer.calendar", label: "Calendar", group: "Profile", trail: PROFILE },
   { id: "drawer.rankings", label: "Rankings", group: "Profile", trail: PROFILE },
+  { id: "profile.how_to", label: "How to?", group: "Profile", trail: PROFILE, builds: "39.13.0 and later" },
   { id: "drawer.settings", label: "Settings", group: "Profile", trail: PROFILE },
   { id: "drawer.feedback", label: "Feedback", group: "Profile", trail: PROFILE },
   { id: "drawer.rate", label: "Rate ChessEver", group: "Profile", trail: PROFILE },
   { id: "drawer.about", label: "About", group: "Profile", trail: PROFILE },
   { id: "profile.free_plan", label: "Free plan (Upgrade)", group: "Profile", trail: PROFILE, builds: `${NEW_SHELL}, readers without Premium` },
-  { id: "drawer.desktop", label: "Desktop", group: "Profile", trail: PROFILE, builds: OLD_SHELL },
+  { id: "drawer.desktop", label: "Desktop", group: "Earlier versions", trail: [], builds: OLD_SHELL },
+  { id: "home.nav.collections", label: "Collections dock slot", group: "Earlier versions", trail: [], builds: "through 39.2.12; opens the Discovery tile from 39.2.13" },
 
   ...tabs("Events list", "events.tab", ["Past", "Current", "Upcoming"], EVENTS),
   ...tabs("Rankings", "favorites.tab", ["Favorites", "Games", "Rankings"], [...PROFILE, "drawer.rankings"]),
   ...tabs("Inside an event", "event.tab", ["About", "Games", "Bracket", "Standings", "Players"]),
   ...tabs("Inside a smart event", "smart_event.tab", ["About", "Games", "Events"]),
   ...tabs("Inside a player profile", "player.tab", ["About", "Games", "Events"]),
-  ...tabs("Collections", "collections.tab", ["About", "Collections", "Authors"], ["home.nav.collections"], OLD_SHELL),
+  ...tabs("Collections", "collections.tab", ["About", "Collections", "Authors"], [...DISCOVERY, "discovery.tile.collections"]),
   ...tabs("Inside a collection", "collection.tab", ["About", "Games", "Players"]),
   ...tabs("Inside a collection author", "author.tab", ["About", "Collections"]),
   ...tabs("Prep", "prep.tab", ["Games", "Profiles", "Players"], [...MY_SPACE, "my_space.tile.my_prep"]),
@@ -51,6 +58,7 @@ export const NUDGE_SURFACES: NudgeSurface[] = [
   ...tabs("Miniatures", "miniatures.tab", ["About", "Games", "Players"], [...DISCOVERY, "discovery.tile.miniatures"]),
   ...tabs("Likes", "likes.tab", ["About", "Games", "Players"], [...DISCOVERY, "discovery.tile.likes"]),
   ...tabs("Inside Most liked", "most_liked.tab", ["Games", "Players"]),
+  ...tabs("Head to Head", "versus.tab", ["Players", "Countries"], [...DISCOVERY, "discovery.tile.versus"], "39.18.0 and later"),
   ...tabs("Inside Countrymen", "countrymen.tab", ["Events", "Games", "Rankings"]),
 
   { id: "board.bar.explorer", label: "Opening explorer button", group: "Game board", trail: [] },

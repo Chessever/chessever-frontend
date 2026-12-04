@@ -9,6 +9,7 @@ import {
   NOW,
   session,
   stripeSignature,
+  TESTER,
 } from "../_shared/collection_test_fakes.ts";
 import { stripeClient, stripeGateway } from "../_shared/stripe_client.ts";
 import { createCollectionStripeWebhookHandler } from "./handler.ts";
@@ -26,6 +27,7 @@ const PI_META = {
 function harness(options: { secret?: string; realSignatures?: boolean } = {}) {
   const ledger = new FakeLedger(() => NOW);
   ledger.users.set(ALICE, false);
+  ledger.users.set(TESTER, false);
   const stripe = new FakeStripe();
   if (options.realSignatures) {
     stripe.verify = stripeGateway(stripeClient("sk_test_offline")).verifyEvent;
@@ -64,9 +66,9 @@ function harness(options: { secret?: string; realSignatures?: boolean } = {}) {
     return { status: res.status, body: await res.json() };
   }
   /** A checkout row as collection-purchase would have written it. */
-  function opened(id = "cs_live_1", tier = 3) {
+  function opened(id = "cs_live_1", tier = 3, user = ALICE) {
     ledger.sessions.push({
-      user_id: ALICE,
+      user_id: user,
       collection_id: "c-najdorf",
       collection_slug: "najdorf-files",
       session_id: id,
@@ -303,6 +305,13 @@ Deno.test("webhook: dispute suspends, won restores", async () => {
   );
   assertEquals(h.ledger.purchases[0].status, "active");
   assertEquals(h.stripe.refunds.length, 0);
+  // Stripe may also say no_payment_required for the same session.
+  const other = h.opened("cs_live_test2", 3, TESTER);
+  h.stripe.sessions.set(other, {
+    ...freeSession(other, TESTER),
+    payment_status: "no_payment_required",
+  });
+  assertEquals((await h.completed(other)).body.state, "granted");
 });
 
 Deno.test("webhook: dispute lost (or warning_closed) revokes", async () => {
@@ -376,4 +385,53 @@ Deno.test("webhook: a dispute lost before the grant keeps blocking it", async ()
   );
   assertEquals((await h.completed(id)).body.state, "refunded");
   assertEquals(await h.ledger.owns(ALICE, "c-najdorf"), false);
+});
+
+/** A tester's $0 session: what Checkout sends after a 100% promotion code. */
+const freeSession = (id: string, user: string) =>
+  session({
+    id,
+    client_reference_id: user,
+    payment_intent: null,
+    payment_status: "paid",
+    amount_total: 0,
+    amount_discount: 2999,
+    metadata: { ...session().metadata, supabase_user_id: user },
+  });
+
+Deno.test("webhook: an allowlisted tester's 100% promotion code grants a sandbox purchase", async () => {
+  const h = harness();
+  const id = h.opened("cs_live_test", 3, TESTER);
+  h.stripe.sessions.set(id, freeSession(id, TESTER));
+  assertEquals((await h.completed(id)).body.state, "granted");
+  assertEquals(h.ledger.purchases.length, 1);
+  const row = h.ledger.purchases[0];
+  assertEquals(
+    [row.status, row.provider, row.is_sandbox, row.stripe_payment_intent_id],
+    ["active", "stripe", true, null],
+  );
+  assertEquals(
+    row.expires_at,
+    new Date(NOW.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+  );
+  assertEquals(await h.ledger.owns(TESTER, "c-najdorf"), true);
+  // A repeat delivery answers from the ledger and refunds nothing.
+  assertEquals((await h.completed(id)).body.state, "granted");
+  assertEquals(h.ledger.purchases.length, 1);
+  assertEquals(h.stripe.refunds.length, 0);
+});
+
+Deno.test("webhook: a $0 session is refused for every reader not on the tester list", async () => {
+  const h = harness();
+  const id = h.opened();
+  h.stripe.sessions.set(id, freeSession(id, ALICE));
+  assertEquals((await h.completed(id)).body, { refused: "zero_amount" });
+  // A tester's $0 session with no discount (a $0 price) is refused too.
+  const other = h.opened("cs_live_nodiscount", 3, TESTER);
+  h.stripe.sessions.set(other, {
+    ...freeSession(other, TESTER),
+    amount_discount: 0,
+  });
+  assertEquals((await h.completed(other)).body, { refused: "zero_amount" });
+  assertEquals(h.ledger.purchases.length, 0);
 });

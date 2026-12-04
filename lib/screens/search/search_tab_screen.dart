@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show lerpDouble;
 
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -124,6 +125,7 @@ class SearchTabScreen extends HookConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    inAppMessageRoutes.identify(context, 'search');
     final controller = useTextEditingController();
     final focusNode = useFocusNode();
     // The page's own bars: the field's row steps away as the page is read

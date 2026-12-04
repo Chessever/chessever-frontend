@@ -3,8 +3,6 @@ import 'dart:math' as math;
 
 import 'package:chessever2/screens/feed/news/news_rich_blocks.dart'
     show NewsOutArrow, NewsPressable, NewsSectionHeading;
-import 'package:chessever2/screens/for_you/discovery/news_screen.dart'
-    show newsGridMetrics;
 import 'package:chessever2/screens/learn/learn_demo.dart';
 import 'package:chessever2/screens/learn/learn_gesture.dart';
 import 'package:chessever2/screens/learn/learn_lessons.dart';
@@ -21,15 +19,19 @@ import 'package:chessever2/widgets/search_mode/search_mode.dart'
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Learn: the things ChessEver does that are easy to miss, because they
-/// need a swipe, a hold or a few screens to reach. Each lesson plays the
-/// gesture on the app's own widgets, says it in a few lines, and has a
-/// "Show me" that opens the place and does it there.
+/// What the "How to?" page is called, in the app bar and on the Profile
+/// hub row that opens it. The code keeps the name Learn, and so do its
+/// analytics events.
+const String learnPageTitle = 'How to?';
+
+/// How to?: the things ChessEver does that are easy to miss, because they
+/// need a swipe, a hold or a few screens to reach.
 ///
-/// Laid out as the News page: the page's own title, a lead lesson opened
-/// up, then every other lesson as a card in News's grid, by where it lives.
-/// A card's demo flies into its lesson, and lessons page sideways as News
-/// articles do.
+/// Built to be read at a glance: one lesson plays at the top, then every
+/// lesson is a one-line bullet, its gesture mark as the bullet, grouped by
+/// where it lives. A row opens its lesson, which plays the gesture, lists
+/// its steps as bullets and has a "Show me" that goes there. Lessons page
+/// sideways as News articles do.
 class LearnScreen extends StatefulWidget {
   const LearnScreen({super.key});
 
@@ -48,8 +50,7 @@ class LearnScreen extends StatefulWidget {
 }
 
 class _LearnScreenState extends State<LearnScreen> {
-  /// One per list, as News keeps one per grid: the same lesson in another
-  /// list never shares a flight.
+  /// One per list: the lead's demo flies into its lesson.
   final Object _heroScope = Object();
 
   @override
@@ -57,10 +58,11 @@ class _LearnScreenState extends State<LearnScreen> {
     final colors = context.colors;
     final lessons = learnLessons;
     final lead = lessons.first;
+    final gutter = hubGutter;
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
-        title: const PageTitle('Learn'),
+        title: const PageTitle(learnPageTitle),
         centerTitle: true,
         backgroundColor: colors.background,
         foregroundColor: colors.iconPrimary,
@@ -68,82 +70,48 @@ class _LearnScreenState extends State<LearnScreen> {
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final scaler = MediaQuery.textScalerOf(context);
-          final grid = newsGridMetrics(
-            constraints.maxWidth - hubGutter * 2,
-            scaler,
-          );
-          final side = (constraints.maxWidth - grid.width) / 2;
-          final cardWidth =
-              (grid.width - grid.spacing * (grid.columns - 1)) / grid.columns;
-          final cardHeight = LearnLessonCard.extent(
-            cardWidth,
-            scaler,
-            compact: grid.compact,
-          );
-          return CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(side, 8, side, 0),
-                sliver: SliverToBoxAdapter(
-                  child: _LeadLesson(lesson: lead, heroScope: _heroScope),
-                ),
-              ),
-              for (final area in LearnArea.values)
-                if (lessons.any((l) => l.area == area && l != lead)) ...[
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(side, 40, side, 14),
-                    sliver: SliverToBoxAdapter(
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          gutter,
+          8,
+          gutter,
+          32 + MediaQuery.paddingOf(context).bottom,
+        ),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _LeadLesson(lesson: lead, heroScope: _heroScope),
+                  for (final area in LearnArea.values)
+                    if (lessons.any((l) => l.area == area && l != lead)) ...[
+                      const SizedBox(height: 32),
                       // The lead's own area continues under it.
-                      child: NewsSectionHeading(
+                      NewsSectionHeading(
                         text: area == lead.area ? area.moreLabel : area.label,
                       ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.symmetric(horizontal: side),
-                    sliver: SliverGrid.builder(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: grid.columns,
-                        crossAxisSpacing: grid.spacing,
-                        mainAxisSpacing: grid.spacing,
-                        // One height for every card: titles, words and Show
-                        // me line up across a row whatever their length.
-                        mainAxisExtent: cardHeight,
+                      const SizedBox(height: 12),
+                      LearnLessonGroup(
+                        lessons: [
+                          for (final l in lessons)
+                            if (l.area == area && l != lead) l,
+                        ],
                       ),
-                      itemCount: lessons
-                          .where((l) => l.area == area && l != lead)
-                          .length,
-                      itemBuilder: (context, i) {
-                        final lesson = lessons
-                            .where((l) => l.area == area && l != lead)
-                            .elementAt(i);
-                        return LearnLessonCard(
-                          key: ValueKey('learn-card-${lesson.id}'),
-                          lesson: lesson,
-                          compact: grid.compact,
-                          heroScope: _heroScope,
-                        );
-                      },
-                    ),
-                  ),
+                    ],
                 ],
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 32 + MediaQuery.paddingOf(context).bottom,
-                ),
               ),
-            ],
-          );
-        },
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// The first lesson, opened up: its demo, headline, line and Show me.
+/// The first lesson, playing: its demo and its one line under it. The
+/// only moving thing on the page.
 class _LeadLesson extends StatelessWidget {
   const _LeadLesson({required this.lesson, required this.heroScope});
 
@@ -154,260 +122,93 @@ class _LeadLesson extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     void open() => LearnLessonPager.open(context, lesson, heroScope: heroScope);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          button: true,
-          label: '${lesson.title}. ${lesson.summary}',
-          excludeSemantics: true,
-          onTap: open,
-          child: NewsPressable(
-            onTap: open,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                LearnDemo(
-                  lesson: lesson,
-                  heroScope: heroScope,
-                  maxHeight: math.max(
-                    220,
-                    MediaQuery.sizeOf(context).height * 0.42,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  lesson.title,
-                  style: AppTypography.textXlBold.copyWith(
-                    color: colors.textPrimary,
-                    height: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  lesson.summary,
-                  style: AppTypography.textMdRegular.copyWith(
-                    color: colors.textSecondary,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        LearnShowMeButton(lesson: lesson),
-      ],
-    );
-  }
-}
-
-/// A lesson in News's grid: its live demo where a story's cover goes, its
-/// title in the slot a headline takes, and Show me on the card's bottom
-/// edge where a story's date sits.
-class LearnLessonCard extends StatelessWidget {
-  const LearnLessonCard({
-    super.key,
-    required this.lesson,
-    required this.compact,
-    this.heroScope,
-  });
-
-  final LearnLesson lesson;
-  final bool compact;
-  final Object? heroScope;
-
-  static const double _titleSize = 15;
-  static const double _wideTitleSize = 18;
-  static const double _summarySize = 14;
-
-  /// The Show me line: its words, and a target tall enough to press.
-  static double showMeExtent(TextScaler scaler) =>
-      math.max(44, scaler.scale(13) * 1.4 + 20);
-
-  /// The card's height at [cardWidth]: every slot reserved, so cards in a
-  /// row share one grid.
-  static double extent(
-    double cardWidth,
-    TextScaler scaler, {
-    required bool compact,
-  }) => compact
-      ? cardWidth * 3 / 4 +
-            12 +
-            scaler.scale(_titleSize) * 1.3 * 3 +
-            4 +
-            showMeExtent(scaler)
-      : cardWidth * 9 / 16 +
-            16 +
-            scaler.scale(_wideTitleSize) * 1.3 * 2 +
-            8 +
-            scaler.scale(_summarySize) * 1.5 * 2 +
-            4 +
-            showMeExtent(scaler);
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final scaler = MediaQuery.textScalerOf(context);
-    void open() => LearnLessonPager.open(context, lesson, heroScope: heroScope);
-    return Material(
-      color: colors.surface,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Semantics(
-              button: true,
-              label: '${lesson.title}. ${lesson.summary}',
-              excludeSemantics: true,
-              onTap: open,
-              child: InkWell(
-                onTap: open,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    LearnDemo(
-                      lesson: lesson,
-                      heroScope: heroScope,
-                      aspectRatio: compact ? 4 / 3 : 16 / 9,
-                      radius: 0,
-                    ),
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        compact ? 12 : 16,
-                        compact ? 12 : 16,
-                        compact ? 12 : 16,
-                        0,
-                      ),
-                      child: compact
-                          ? SizedBox(
-                              height: scaler.scale(_titleSize) * 1.3 * 3,
-                              child: Text(
-                                lesson.title,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTypography.textMdBold.copyWith(
-                                  fontSize: _titleSize,
-                                  height: 1.3,
-                                  color: colors.textPrimary,
-                                ),
-                              ),
-                            )
-                          : Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                SizedBox(
-                                  height:
-                                      scaler.scale(_wideTitleSize) * 1.3 * 2,
-                                  child: Text(
-                                    lesson.title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.textLgBold.copyWith(
-                                      fontSize: _wideTitleSize,
-                                      height: 1.3,
-                                      color: colors.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                SizedBox(
-                                  height: scaler.scale(_summarySize) * 1.5 * 2,
-                                  child: Text(
-                                    lesson.summary,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.textSmRegular.copyWith(
-                                      fontSize: _summarySize,
-                                      height: 1.5,
-                                      color: colors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          _CardShowMe(lesson: lesson, inset: compact ? 12 : 16),
-        ],
-      ),
-    );
-  }
-}
-
-/// The card's own way there, on its bottom edge in quiet ink.
-class _CardShowMe extends ConsumerStatefulWidget {
-  const _CardShowMe({required this.lesson, required this.inset});
-
-  final LearnLesson lesson;
-  final double inset;
-
-  @override
-  ConsumerState<_CardShowMe> createState() => _CardShowMeState();
-}
-
-class _CardShowMeState extends ConsumerState<_CardShowMe> {
-  bool _busy = false;
-
-  Future<void> _go() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await runLearnShowMe(context, ref, widget.lesson, from: 'list');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
     return Semantics(
       button: true,
-      label: 'Show me: ${widget.lesson.title}',
+      label: lesson.title,
       excludeSemantics: true,
-      onTap: _busy ? null : _go,
+      onTap: open,
       child: NewsPressable(
-        onTap: _go,
-        child: SizedBox(
-          height: LearnLessonCard.showMeExtent(
-            MediaQuery.textScalerOf(context),
-          ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: widget.inset),
-            child: Row(
+        onTap: open,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LearnDemo(
+              lesson: lesson,
+              heroScope: heroScope,
+              maxHeight: math.max(
+                200,
+                MediaQuery.sizeOf(context).height * 0.34,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Flexible(
+                Expanded(
                   child: Text(
-                    _busy ? 'Opening…' : 'Show me',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.textSmSemiBold.copyWith(
-                      fontSize: 13,
-                      height: 1.4,
-                      color: _busy ? colors.textSecondary : colors.textPrimary,
+                    lesson.title,
+                    style: AppTypography.textLgBold.copyWith(
+                      color: colors.textPrimary,
+                      height: 1.3,
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-                NewsOutArrow(color: colors.textSecondary, size: 10),
+                const SizedBox(width: 12),
+                SizedBox(
+                  // Centred on the title's first line.
+                  height:
+                      MediaQuery.textScalerOf(
+                        context,
+                      ).scale(AppTypography.textLgBold.fontSize ?? 18) *
+                      1.3,
+                  child: Center(
+                    child: NewsOutArrow(color: colors.textSecondary, size: 12),
+                  ),
+                ),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// A lesson in the list: its mark, title and line, and a Show me that
-/// skips the lesson and goes straight there. The row opens the lesson.
+/// A run of lessons as one panel of bullet rows, no rules between them.
+class LearnLessonGroup extends StatelessWidget {
+  const LearnLessonGroup({super.key, required this.lessons, this.onOpen});
+
+  final List<LearnLesson> lessons;
+
+  /// Opens a lesson; by default as its own lesson pager.
+  final ValueChanged<LearnLesson>? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: context.colors.surface,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final lesson in lessons)
+              LearnLessonRow(
+                key: ValueKey('learn-row-${lesson.id}'),
+                lesson: lesson,
+                onOpen: onOpen == null ? null : () => onOpen!(lesson),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One lesson as a bullet: its gesture mark, then its title. The row
+/// opens the lesson.
 class LearnLessonRow extends StatelessWidget {
   const LearnLessonRow({super.key, required this.lesson, this.onOpen});
 
@@ -416,7 +217,7 @@ class LearnLessonRow extends StatelessWidget {
   /// Opens the lesson; by default as its own lesson pager.
   final VoidCallback? onOpen;
 
-  /// The title's line height: the mark and Show me centre on its first line.
+  /// The title's line height: the mark and chevron centre on its first line.
   static const double _titleLineHeight = 1.35;
 
   static double titleLine(BuildContext context) =>
@@ -430,146 +231,53 @@ class LearnLessonRow extends StatelessWidget {
     final colors = context.colors;
     final line = titleLine(context);
     void open() => (onOpen ?? () => LearnLessonPager.open(context, lesson))();
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 72),
-        // Both halves fill the row: Show me is a full-height target, and
-        // its words sit on the title's first line on every row.
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  label: '${lesson.title}. ${lesson.summary}',
-                  excludeSemantics: true,
-                  onTap: open,
-                  child: NewsPressable(
-                    onTap: open,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(
-                            // Centred on the title's first line.
-                            height: line,
-                            child: Center(
-                              child: LearnGestureMark(lesson.gesture),
-                            ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  lesson.title,
-                                  style: AppTypography.textMdBold.copyWith(
-                                    color: colors.textPrimary,
-                                    height: _titleLineHeight,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  lesson.summary,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.textSmRegular.copyWith(
-                                    color: colors.textSecondary,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+    return Semantics(
+      button: true,
+      label: lesson.title,
+      excludeSemantics: true,
+      onTap: open,
+      child: InkWell(
+        onTap: open,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: line,
+                  width: 22,
+                  child: Center(child: LearnGestureMark(lesson.gesture)),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    lesson.title,
+                    style: AppTypography.textMdBold.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colors.textPrimary,
+                      height: _titleLineHeight,
                     ),
                   ),
                 ),
-              ),
-              _RowShowMe(lesson: lesson, line: line),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The row's own way there: two words and the out arrow, at the row's end.
-class _RowShowMe extends ConsumerStatefulWidget {
-  const _RowShowMe({required this.lesson, required this.line});
-
-  final LearnLesson lesson;
-
-  /// The title's first line, which the words share.
-  final double line;
-
-  @override
-  ConsumerState<_RowShowMe> createState() => _RowShowMeState();
-}
-
-class _RowShowMeState extends ConsumerState<_RowShowMe> {
-  bool _busy = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Semantics(
-      button: true,
-      label: 'Show me: ${widget.lesson.title}',
-      excludeSemantics: true,
-      onTap: _busy ? null : _go,
-      child: NewsPressable(
-        onTap: _go,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 14, 16, 14),
-            child: Align(
-              alignment: Alignment.topRight,
-              child: SizedBox(
-                height: widget.line,
-                // Quiet ink, as News's own out-links: the row's title
-                // leads, and the way there follows it.
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _busy ? 'Opening…' : 'Show me',
-                      style: AppTypography.textSmSemiBold.copyWith(
-                        color: _busy
-                            ? colors.textSecondary
-                            : colors.textPrimary,
-                      ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  height: line,
+                  child: Center(
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: colors.textSecondary,
                     ),
-                    const SizedBox(width: 6),
-                    NewsOutArrow(color: colors.textSecondary, size: 11),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
       ),
     );
-  }
-
-  Future<void> _go() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await runLearnShowMe(context, ref, widget.lesson, from: 'list');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 }
 
@@ -863,18 +571,11 @@ class LearnLessonScreen extends StatelessWidget {
                         lesson: lesson,
                         heroScope: heroScope,
                         maxHeight: math.max(
-                          236,
-                          MediaQuery.sizeOf(context).height * 0.5,
+                          220,
+                          MediaQuery.sizeOf(context).height * 0.42,
                         ),
                       ),
                       const SizedBox(height: 20),
-                      Text(
-                        lesson.area.label,
-                        style: AppTypography.textSmMedium.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
                       Semantics(
                         header: true,
                         child: Text(
@@ -886,36 +587,20 @@ class LearnLessonScreen extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       Text(
                         lesson.summary,
-                        style: AppTypography.textLgRegular.copyWith(
+                        style: AppTypography.textMdRegular.copyWith(
                           color: colors.textSecondary,
                           height: 1.5,
                         ),
                       ),
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 22),
                       for (final (i, step) in lesson.steps.indexed) ...[
-                        if (i > 0) const SizedBox(height: 14),
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: '${step.lead} ',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              TextSpan(text: step.text),
-                            ],
-                          ),
-                          style: AppTypography.textMdRegular.copyWith(
-                            color: colors.textPrimary,
-                            height: 1.6,
-                          ),
-                        ),
+                        if (i > 0) const SizedBox(height: 12),
+                        _StepBullet(step: step),
                       ],
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 22),
                       Text.rich(
                         TextSpan(
                           children: [
@@ -934,21 +619,13 @@ class LearnLessonScreen extends StatelessWidget {
                           height: 1.5,
                         ),
                       ),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
                       LearnShowMeButton(lesson: lesson),
                       if (more.isNotEmpty) ...[
-                        const SizedBox(height: 40),
+                        const SizedBox(height: 36),
                         NewsSectionHeading(text: lesson.area.moreLabel),
                         const SizedBox(height: 12),
-                        for (final (i, other) in more.indexed) ...[
-                          if (i > 0) const SizedBox(height: 2),
-                          LearnLessonRow(
-                            lesson: other,
-                            onOpen: onOpenLesson == null
-                                ? null
-                                : () => onOpenLesson!(other),
-                          ),
-                        ],
+                        LearnLessonGroup(lessons: more, onOpen: onOpenLesson),
                       ],
                     ],
                   ),
@@ -958,6 +635,56 @@ class LearnLessonScreen extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One step of a lesson as a bullet: what to do in bold, then what it does.
+class _StepBullet extends StatelessWidget {
+  const _StepBullet({required this.step});
+
+  final LearnStep step;
+
+  static const double _lineHeight = 1.5;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final style = AppTypography.textMdRegular.copyWith(
+      color: colors.textPrimary,
+      height: _lineHeight,
+    );
+    final line =
+        MediaQuery.textScalerOf(context).scale(style.fontSize ?? 16) *
+        _lineHeight;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          // Centred on the step's first line.
+          height: line,
+          width: 22,
+          child: const Center(child: LearnStepBullet()),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '${step.lead} ',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                TextSpan(
+                  text: step.text,
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+              ],
+            ),
+            style: style,
+          ),
+        ),
+      ],
     );
   }
 }

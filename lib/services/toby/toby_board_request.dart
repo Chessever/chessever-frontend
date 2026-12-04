@@ -6,11 +6,15 @@
 /// reading loop and one cache entry per position ([tobyReadingCache]).
 library;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'dart:math' as math;
 
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_move_line.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart'
+    show GameSource;
 import 'package:chessever2/services/toby/toby_prediction.dart';
+import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:dartchess/dartchess.dart';
 
 final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
@@ -30,6 +34,90 @@ TobyRequest? buildTobyRequestFromBoardState(
   ChessBoardStateNew state, {
   String? targetFen,
 }) {
+  // The board asks for this from several widgets on every rebuild, and each
+  // engine update rebuilds them; building it replays the whole line with
+  // legality checks. The answer only depends on the inputs in the key.
+  final key = _TobyRequestKey(state, targetFen);
+  if (_requestMemo.containsKey(key)) {
+    final cached = _requestMemo.remove(key);
+    _requestMemo[key] = cached;
+    return cached;
+  }
+  final request = _buildTobyRequest(state, targetFen: targetFen);
+  _requestMemo[key] = request;
+  if (_requestMemo.length > _requestMemoSize) {
+    _requestMemo.remove(_requestMemo.keys.first);
+  }
+  return request;
+}
+
+/// A few boards (the page in view and its neighbours) at a time.
+const _requestMemoSize = 8;
+final _requestMemo = <_TobyRequestKey, TobyRequest?>{};
+
+/// What [buildTobyRequestFromBoardState] reads. Games and move lists by
+/// identity (the board replaces them when they change), the position, move
+/// pointer and move index by value.
+@immutable
+class _TobyRequestKey {
+  _TobyRequestKey(ChessBoardStateNew state, this.targetFen)
+    : threats = state.isThreatsMode,
+      analysisMode = state.isAnalysisMode,
+      analysisVariation = state.analysisState.isInAnalysisVariation,
+      game = state.game,
+      analysisGame = state.analysisState.game,
+      allMoves = state.allMoves,
+      moveTimes = state.moveTimes,
+      startingPosition = state.startingPosition,
+      analysisStartingPosition = state.analysisState.startingPosition,
+      currentMoveIndex = state.currentMoveIndex,
+      analysisFen = state.analysisState.position.fen,
+      boardFen = state.position?.fen,
+      pointer = state.analysisState.movePointer.join(',');
+
+  final String? targetFen, analysisFen, boardFen;
+  final bool threats, analysisMode, analysisVariation;
+  final Object? game, analysisGame, allMoves, moveTimes;
+  final Object? startingPosition, analysisStartingPosition;
+  final int currentMoveIndex;
+  final String pointer;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TobyRequestKey &&
+      other.targetFen == targetFen &&
+      other.analysisFen == analysisFen &&
+      other.boardFen == boardFen &&
+      other.threats == threats &&
+      other.analysisMode == analysisMode &&
+      other.analysisVariation == analysisVariation &&
+      other.currentMoveIndex == currentMoveIndex &&
+      other.pointer == pointer &&
+      identical(other.game, game) &&
+      identical(other.analysisGame, analysisGame) &&
+      identical(other.allMoves, allMoves) &&
+      identical(other.moveTimes, moveTimes) &&
+      identical(other.startingPosition, startingPosition) &&
+      identical(other.analysisStartingPosition, analysisStartingPosition);
+
+  @override
+  int get hashCode => Object.hash(
+    targetFen,
+    analysisFen,
+    boardFen,
+    threats,
+    analysisMode,
+    analysisVariation,
+    currentMoveIndex,
+    pointer,
+    identityHashCode(game),
+    identityHashCode(analysisGame),
+    identityHashCode(allMoves),
+    identityHashCode(moveTimes),
+  );
+}
+
+TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
   if (state.isThreatsMode) return null;
   final analysis = state.analysisState;
   final headers = analysis.game?.metadata ?? const <String, dynamic>{};
@@ -49,6 +137,7 @@ TobyRequest? buildTobyRequestFromBoardState(
 
   final line = _lineToPosition(state, boardFen);
   if (line == null) return null;
+  final clocks = _clocksAtPosition(state, boardFen, line.moves.length);
 
   return TobyRequest(
     startFen: line.startFen,
@@ -59,8 +148,94 @@ TobyRequest? buildTobyRequestFromBoardState(
     category: state.game.timeControl,
     site: header('Site'),
     event: header('Event'),
+    clocks: clocks?.snapshot,
+    liveClock: clocks?.live,
   );
 }
+
+({TobyClockSnapshot snapshot, TobyLiveClock? live})? _clocksAtPosition(
+  ChessBoardStateNew state,
+  String fen,
+  int ply,
+) {
+  if (ply == 0) return null;
+  final analysis = state.analysisState;
+  if (state.isAnalysisMode &&
+      (analysis.isInAnalysisVariation || analysis.movePointer.length > 1)) {
+    return null;
+  }
+
+  final mainline = analysis.game?.mainline;
+  final matchesPublishedMove =
+      mainline != null &&
+      ply <= mainline.length &&
+      _samePosition(mainline[ply - 1].fen, fen);
+  final matchesBoardMove =
+      !state.isAnalysisMode &&
+      ply <= state.allMoves.length &&
+      state.currentMoveIndex == ply - 1 &&
+      _samePosition(state.position?.fen ?? '', fen);
+  if (!matchesPublishedMove && !matchesBoardMove) return null;
+
+  // The most recent move by each side gives the clocks at this position.
+  // An absent sample stays unknown, even when the display can fill it in.
+  int? recorded(int index) {
+    if (index < 0) return null;
+    final display = index < state.moveTimes.length
+        ? parsePgnClockToSeconds(state.moveTimes[index])
+        : null;
+    return display ??
+        (matchesPublishedMove
+            ? parsePgnClockToSeconds(mainline[index].clockTime)
+            : null);
+  }
+
+  final whiteMovedLast = _fenKey(fen).split(' ')[1] == 'b';
+  final last = recorded(ply - 1);
+  final previous = recorded(ply - 2);
+  var white = whiteMovedLast ? last : previous;
+  var black = whiteMovedLast ? previous : last;
+  final game = state.game;
+  final liveFen = game.fen;
+  final live =
+      !state.isAnalysisMode &&
+      ply == state.allMoves.length &&
+      !game.gameStatus.isFinished &&
+      liveFen != null &&
+      _samePosition(liveFen, fen);
+  if (live) {
+    white = _preferLiveClock(game.whiteClockSeconds, white);
+    black = _preferLiveClock(game.blackClockSeconds, black);
+  }
+  if (white == null ||
+      black == null ||
+      white < 0 ||
+      black < 0 ||
+      white > 86400 ||
+      black > 86400) {
+    return null;
+  }
+  // Broadcast summaries can fall back to a round or game date. It cannot
+  // anchor the countdown for the position that is on screen.
+  final moveTime = game.lastMoveTime;
+  final at =
+      live &&
+          game.source == GameSource.supabase &&
+          moveTime != game.gameDay &&
+          moveTime != game.dateStart
+      ? moveTime?.millisecondsSinceEpoch
+      : null;
+  return (
+    snapshot: (whiteMs: white * 1000, blackMs: black * 1000),
+    live: at == null ? null : (at: at, whiteToMove: !whiteMovedLast),
+  );
+}
+
+// Keep the corrected PGN clock when the live relay missed a period bonus.
+int? _preferLiveClock(int? snapshot, int? recorded) =>
+    snapshot == null || (recorded != null && recorded > snapshot + 60)
+    ? recorded
+    : snapshot;
 
 int? _rating(int? gameRating, String? pgnElo) =>
     tobyRating(gameRating) ?? tobyRating(int.tryParse(pgnElo ?? ''));

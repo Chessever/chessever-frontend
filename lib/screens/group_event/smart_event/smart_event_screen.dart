@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
@@ -362,6 +363,7 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'smart-event');
     final searching = _search.isSearching;
     final searchHint = _index == 2 ? 'Search events' : 'Search games';
 

@@ -97,8 +97,8 @@ class PageBackButton extends StatelessWidget {
 
 /// The header of every page's full-page search, in X's order: the field
 /// from the gutter (magnifier, words, and the circled x that empties it
-/// while it holds any), the page's trailing controls (a view toggle,
-/// Filters last), then Cancel, which puts the search away.
+/// while it holds any, plus an optional field action), the page's trailing
+/// controls, then Cancel, which puts the search away.
 ///
 /// Inside a [SearchModeHost] it is the field: the host's query and focus,
 /// its frame and magnifier the glass lands on, its Cancel closing the
@@ -115,6 +115,7 @@ class SearchModeHeader extends StatefulWidget {
     this.hintText = 'Search',
     this.rotatingHints,
     this.textFieldKey,
+    this.fieldAction,
     this.trailing = const <Widget>[],
     this.closeKey = const ValueKey('search_mode_close'),
   });
@@ -124,6 +125,9 @@ class SearchModeHeader extends StatefulWidget {
   /// Words cycled after [hintText] once ("Search event", "Search opening").
   final List<String>? rotatingHints;
   final Key? textFieldKey;
+
+  /// A control at the trailing edge of the field, after Clear.
+  final Widget? fieldAction;
 
   /// The page's own toolbar glyphs between the field and Cancel, as it
   /// already draws them beside its list: Filters as a
@@ -227,6 +231,15 @@ class _SearchModeHeaderState extends State<SearchModeHeader> {
     final controller = scope?.controller;
     final text = controller?.text ?? (_ownText ??= TextEditingController());
     final focus = controller?.focusNode ?? (_ownFocus ??= FocusNode());
+    final input = SimpleSearchBar(
+      controller: text,
+      focusNode: focus,
+      textFieldKey: widget.textFieldKey,
+      hintText: widget.hintText,
+      rotatingHints: widget.rotatingHints,
+      onCloseTap: scope != null ? scope._host._clearField : text.clear,
+    );
+    final action = widget.fieldAction;
     // The app's one search field ([HomeSearchFieldSurface]): the Search
     // tab's surface, focus lift and edge, height and type.
     final frame = EventSearchBarFrame(
@@ -234,14 +247,17 @@ class _SearchModeHeaderState extends State<SearchModeHeader> {
       focusNode: focus,
       child: _fade(
         scope?.fieldContentOpacity,
-        SimpleSearchBar(
-          controller: text,
-          focusNode: focus,
-          textFieldKey: widget.textFieldKey,
-          hintText: widget.hintText,
-          rotatingHints: widget.rotatingHints,
-          onCloseTap: scope != null ? scope._host._clearField : text.clear,
-        ),
+        action == null
+            ? input
+            : Row(
+                children: [
+                  Expanded(child: input),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 6),
+                    child: action,
+                  ),
+                ],
+              ),
       ),
     );
     final Widget field = scope == null

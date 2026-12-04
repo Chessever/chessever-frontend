@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../repository/gamebase/gamebase_repository.dart';
 import '../../../providers/game_video_sources_provider.dart';
+import '../../../providers/local_game_videos_provider.dart';
 import '../../../widgets/app_snack.dart';
 import 'dart:math' as math;
 import 'package:country_flags/country_flags.dart';
@@ -260,7 +261,6 @@ class EventVideoHostState extends State<EventVideoHost>
       oldWidget.pageObserver?.unsubscribe(this);
       if (_route != null) widget.pageObserver?.subscribe(this, _route!);
     }
-    _open();
   }
 
   void setRouteVisible(bool value) {
@@ -375,8 +375,49 @@ class _FullscreenVideoOverlay extends StatelessWidget {
   );
 }
 
-class EventVideoFlags extends StatelessWidget {
-  const EventVideoFlags({super.key});
+class EventVideoFlags extends StatefulWidget {
+  const EventVideoFlags({super.key, this.leading});
+
+  /// The "Add Analysis" chip: the list's first item, so it scrolls away with
+  /// the flags like any one of them.
+  final Widget? leading;
+
+  @override
+  State<EventVideoFlags> createState() => _EventVideoFlagsState();
+}
+
+class _EventVideoFlagsState extends State<EventVideoFlags> {
+  final _scroll = ScrollController();
+
+  /// The video the reader added last, which leads the list
+  /// ([EventVideoSession]): a new one is scrolled into view beside the
+  /// "Add Analysis" chip, where the reader just was.
+  String? _newestAdded;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _revealNewestAdded(List<EventVideoStream?> entries) {
+    final first = entries.firstOrNull;
+    final newest = first != null && isLocalGameVideoId(first.id)
+        ? first.id
+        : null;
+    final previous = _newestAdded;
+    _newestAdded = newest;
+    if (newest == null || newest == previous) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _scroll.offset <= 0) return;
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = EventVideoScope.maybeOf(context)!.session;
@@ -392,18 +433,25 @@ class EventVideoFlags extends StatelessWidget {
     } else {
       entries = session.streams;
     }
+    _revealNewestAdded(entries);
+    final leading = widget.leading;
+    final lead = leading == null ? 0 : 1;
     return SizedBox(
       key: const ValueKey('event_video_flags'),
       height: EventVideoFlagSlot.heightFor(context),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        itemCount: entries.length,
+        controller: _scroll,
+        padding: const EdgeInsetsDirectional.only(start: 8, end: 8),
+        itemCount: entries.length + lead,
         separatorBuilder: (_, __) => const SizedBox(width: 4),
         itemBuilder: (context, index) {
-          final stream = entries[index];
+          if (leading != null && index == 0) return leading;
+          final stream = entries[index - lead];
           if (stream == null) return _BroadcastStack(session: session);
           final selected = session.selected?.id == stream.id;
+          // A video the reader added (on this device, or waiting for
+          // review) reads exactly like every other one.
           final label = '${stream.displayName} · ${stream.source.providerName}';
           return Semantics(
             selected: selected,
@@ -624,10 +672,76 @@ class _BroadcastStack extends StatelessWidget {
   }
 }
 
+/// "Add Analysis" at the head of the stream picker: the flag chips' own box,
+/// with the camera-plus where a flag sits and its label on the flags' line.
+/// A tap and a long press both open the add-video sheet.
+class EventVideoAddChip extends StatelessWidget {
+  const EventVideoAddChip({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+      button: true,
+      label: 'Add analysis video',
+      excludeSemantics: true,
+      onTap: onPressed,
+      onLongPress: onPressed,
+      child: SizedBox(
+        height: EventVideoFlagSlot.heightFor(context),
+        child: Center(
+          child: InkWell(
+            key: const ValueKey('video_add_analysis'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: onPressed,
+            onLongPress: onPressed,
+            child: Container(
+              width: 112,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.transparent),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // In the flags' 20 px row, centred on it like the live
+                  // streams circle, so the labels share one baseline.
+                  SizedBox(
+                    height: 20,
+                    child: OverflowBox(
+                      maxHeight: 30,
+                      // The board bar's camera-plus, at the chip's size.
+                      child: Icon(
+                        Icons.video_call_outlined,
+                        size: 30,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  const Text(
+                    'Add Analysis',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, height: 1.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class EventVideoFlagSlot extends StatelessWidget {
-  const EventVideoFlagSlot({super.key, this.active = true});
+  const EventVideoFlagSlot({super.key, this.active = true, this.leading});
 
   final bool active;
+  final Widget? leading;
   // Allow room for large system text in the stream picker.
   static double heightFor(BuildContext context) =>
       math.max(56, 32 + MediaQuery.textScalerOf(context).scale(10) * 1.5);
@@ -638,9 +752,9 @@ class EventVideoFlagSlot extends StatelessWidget {
     if (session?.showVideo != true || !session!.flagsVisible) {
       return const SizedBox.shrink();
     }
-    return active
-        ? const EventVideoFlags()
-        : SizedBox(height: heightFor(context));
+    if (!active) return SizedBox(height: heightFor(context));
+    final leading = this.leading;
+    return EventVideoFlags(leading: leading);
   }
 }
 
@@ -816,45 +930,58 @@ class EventVideoGameLayout extends StatelessWidget {
     this.sideBySide = false,
     this.active = true,
     this.maxWidth,
+    this.videoFlagsLeading,
   });
   final Widget board, engine, analysis;
   final bool sideBySide, active;
   final double? maxWidth;
+  final Widget? videoFlagsLeading;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      Widget lower() => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          EventVideoFlagSlot(active: active),
-          EventVideoSurface(active: active),
-          engine,
-          // The notation/explorer panel keeps a bounded, independently
-          // usable height under the engine lines on phones and tablets.
-          SizedBox(
+      // Each section stays mounted, preserving playback and notation scroll
+      // position. The viewport paints only sections intersecting the screen.
+      final lower = <Widget>[
+        // Keep the player widget stable across board and engine updates.
+        if (active) ...[
+          SliverToBoxAdapter(
+            child: EventVideoFlagSlot(leading: videoFlagsLeading),
+          ),
+          const SliverToBoxAdapter(
+            child: RepaintBoundary(child: EventVideoSurface()),
+          ),
+        ] else ...const [
+          SliverToBoxAdapter(child: EventVideoFlagSlot(active: false)),
+          SliverToBoxAdapter(
+            child: RepaintBoundary(child: EventVideoSurface(active: false)),
+          ),
+        ],
+        SliverToBoxAdapter(child: RepaintBoundary(child: engine)),
+        SliverToBoxAdapter(
+          child: SizedBox(
             height: math.max(260, constraints.maxHeight * .55),
             child: analysis,
           ),
-        ],
-      );
+        ),
+      ];
       if (sideBySide) {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(child: SingleChildScrollView(child: board)),
-            Expanded(child: SingleChildScrollView(child: lower())),
+            Expanded(child: CustomScrollView(slivers: lower)),
           ],
         );
       }
       return Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth ?? double.infinity),
-          child: SingleChildScrollView(
+          child: CustomScrollView(
             key: const ValueKey('video_game_scroll'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [board, lower()],
-            ),
+            slivers: [
+              SliverToBoxAdapter(child: board),
+              ...lower,
+            ],
           ),
         ),
       );

@@ -1,3 +1,4 @@
+import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_share.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_about_tab.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_games_tab.dart';
@@ -144,6 +145,7 @@ class _MiniaturesScreenState extends ConsumerState<MiniaturesScreen>
 
   @override
   Widget build(BuildContext context) {
+    inAppMessageRoutes.identify(context, 'miniatures');
     final selectedMode = ref.watch(selectedMiniaturesModeProvider);
     // "Clear search" on an empty list empties the tab's search: the open
     // field follows, so it never names a search the list no longer runs.

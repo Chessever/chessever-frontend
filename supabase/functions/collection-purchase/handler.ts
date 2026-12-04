@@ -113,6 +113,8 @@ export function buildCheckoutParams(input: {
   returnTo: ReturnTo;
   tosConsent: boolean;
   nowSeconds: number;
+  /** A tester in COLLECTION_SANDBOX_USER_IDS: Checkout takes promotion codes. */
+  tester?: boolean;
 }): Record<string, unknown> {
   const title = input.offer.title ?? input.offer.slug;
   const metadata = {
@@ -143,7 +145,10 @@ export function buildCheckoutParams(input: {
     custom_text: {
       submit: { message: `${title}. Yours on phone, desktop and the web.` },
     },
-    // Never discounts or allow_promotion_codes: the ladder is the price.
+    // Never discounts or promotion codes for readers: the ladder is the
+    // price. Only an allowlisted tester may enter one (a 100% code tests the
+    // flow without a charge; isStripeTestGrant grants it as sandbox).
+    ...(input.tester ? { allow_promotion_codes: true } : {}),
   };
   if (input.tosConsent) {
     params.consent_collection = { terms_of_service: "required" };
@@ -151,6 +156,24 @@ export function buildCheckoutParams(input: {
       .terms_of_service_acceptance = { message: TOS_WAIVER };
   }
   return params;
+}
+
+/** Whether the open session [sessionId] returns to [returnTo]'s success URL. */
+async function returnsTo(
+  stripe: {
+    retrieveCheckoutSession(
+      id: string,
+    ): Promise<
+      { success_url: string | null; metadata: Record<string, string> } | null
+    >;
+  },
+  sessionId: string,
+  returnTo: ReturnTo,
+): Promise<boolean> {
+  const session = await stripe.retrieveCheckoutSession(sessionId);
+  const slug = session?.metadata.collection_slug ?? "";
+  return !!session && session.success_url ===
+      checkoutReturnUrls(returnTo, slug).success_url;
 }
 
 class HttpError extends Error {
@@ -473,13 +496,18 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       price.tier,
       new Date(now.getTime() + CHECKOUT_REUSE_MARGIN_MS),
     );
-    if (reuse) {
+    const stripe = deps.stripe();
+    // Reuse an open session only when it returns where this one would: a
+    // session opened on the web sends a desktop reader to the web after
+    // paying (seen in the 2026-12-02 purchase test).
+    if (
+      reuse && await returnsTo(stripe, reuse.session_id, returnTo as ReturnTo)
+    ) {
       return {
         status: 200,
-        body: { url: reuse.url, session_id: reuse.session_id },
+        body: { url: reuse!.url, session_id: reuse!.session_id },
       };
     }
-    const stripe = deps.stripe();
     const priceId = await stripe.priceIdForLookupKey(price.productId);
     if (!priceId) fail(503, "price_unavailable");
     let customerId = await deps.ledger.stripeCustomerId(user.id);
@@ -502,6 +530,7 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       returnTo: returnTo as ReturnTo,
       tosConsent: deps.env.tosConsent,
       nowSeconds,
+      tester: allowSandbox(user.id),
     }));
     if (!session.url) {
       throw new Error("Stripe returned a session without a url");

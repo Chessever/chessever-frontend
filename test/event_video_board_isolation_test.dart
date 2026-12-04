@@ -8,6 +8,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'event_video_test.dart' show FakeVideoRepository, fixtureVideos;
 import 'event_video_widgets_test.dart' show FakePlayer;
 
+class _CountingPlayer extends FakePlayer {
+  int viewBuilds = 0;
+
+  @override
+  Widget buildView() {
+    viewBuilds++;
+    return super.buildView();
+  }
+}
+
 /// The board screen keeps three game pages alive, each with the board,
 /// notation and explorer. Video session churn must never rebuild them: that
 /// is what made 35.0.0 lag while browsing moves with the stream turned off.
@@ -84,6 +94,47 @@ void main() {
     expect(pageBuilds, builds);
   });
 
+  testWidgets('board updates leave the active player widget alone', (
+    tester,
+  ) async {
+    final player = _CountingPlayer();
+    final move = ValueNotifier(0);
+    addTearDown(move.dispose);
+    session = EventVideoSession(
+      repository: FakeVideoRepository(fixtureVideos()),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EventVideoHost(
+          gameId: 'g1',
+          tourId: 'tour',
+          roundId: 'round',
+          session: session,
+          player: player,
+          child: Material(
+            child: ValueListenableBuilder<int>(
+              valueListenable: move,
+              builder: (_, ply, _) => EventVideoGameLayout(
+                board: Text('Move $ply'),
+                engine: Text('Depth $ply'),
+                analysis: const SizedBox(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Player'), findsOneWidget);
+    final initial = player.viewBuilds;
+    for (var ply = 1; ply <= 30; ply++) {
+      move.value = ply;
+      await tester.pump();
+    }
+    expect(find.text('Move 30'), findsOneWidget);
+    expect(player.viewBuilds - initial, 0);
+  });
+
   testWidgets('an event without streams never changes the snapshot', (
     tester,
   ) async {
@@ -99,6 +150,50 @@ void main() {
     session.openGame(gameId: 'g3', tourId: 'no-stream', roundId: 'r');
     await churn(tester);
     expect(pageBuilds, builds);
+  });
+
+  testWidgets('scrolling past a stream culls its layer and keeps the player', (
+    tester,
+  ) async {
+    final player = _CountingPlayer();
+    session = EventVideoSession(
+      repository: FakeVideoRepository(fixtureVideos()),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EventVideoHost(
+          gameId: 'g1',
+          tourId: 'tour',
+          roundId: 'round',
+          session: session,
+          player: player,
+          child: const Material(
+            child: EventVideoGameLayout(
+              board: SizedBox(height: 200),
+              engine: SizedBox(height: 900),
+              analysis: SizedBox(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final view = tester.element(find.byKey(player.viewKey));
+    final position = Scrollable.of(view).position;
+    final boundary = view
+        .findAncestorRenderObjectOfType<RenderRepaintBoundary>()!;
+    final layer = boundary.debugLayer!;
+    expect(tester.layers, contains(layer));
+    final loads = player.loads;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    expect(tester.layers.contains(layer), isFalse);
+    expect(view.mounted, isTrue);
+    position.jumpTo(0);
+    await tester.pump();
+    expect(tester.layers, contains(layer));
+    expect(tester.element(find.byKey(player.viewKey)), same(view));
+    expect(player.loads, loads);
   });
 
   testWidgets('resting fade paints straight through without a layer', (

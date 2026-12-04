@@ -54,6 +54,17 @@ void main() {
     });
   }
 
+  test('a retired report type link still opens Reports, on All', () {
+    for (final raw in [
+      'https://chessever.com/app/reports/deadlock',
+      'https://chessever.com/app/reports/deadlock?date=2026-10-28',
+    ]) {
+      final target = parseAppDestination(raw);
+      expect(target?.kind, AppDestinationKind.reports, reason: raw);
+      expect(target?.section, 'all', reason: raw);
+    }
+  });
+
   test('the shared fixture covers every report type', () {
     final shared = fixtures
         .where((fixture) => fixture['hub'] == 'reports')

@@ -239,14 +239,15 @@ void main() {
   ) async {
     final controller = PageController();
     addTearDown(controller.dispose);
-    final gesture = SwipeLearningGesture();
+    final gesture = BoardPageDrag<int>();
     var page = 0;
     var learned = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: NotificationListener<ScrollNotification>(
           onNotification: (n) {
-            if (gesture.observe(n, 'game$page')) learned++;
+            final from = gesture.observe(n, page);
+            if (from != null && from != page) learned++;
             return false;
           },
           child: PageView(

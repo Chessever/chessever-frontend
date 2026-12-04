@@ -1,4 +1,16 @@
 import 'dart:async';
+import 'package:chessever2/chat/botvinnik_provider.dart';
+import 'package:chessever2/screens/collections/collection_author_screen.dart';
+import 'package:chessever2/screens/collections/collections_tab_provider.dart';
+import 'package:chessever2/screens/countrymen/countrymen_tab_screen.dart';
+import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
+import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
+import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
+import 'package:chessever2/screens/learn/learn_screen.dart';
+import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
+import 'package:chessever2/screens/search/sections/search_openings_page.dart';
+import 'package:chessever2/screens/search/sections/search_smart_events_page.dart';
+import 'package:chessever2/screens/search/search_tab_screen.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:dio/dio.dart';
@@ -29,6 +41,13 @@ import 'package:chessever2/services/app_destination_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+class _ChatPreference extends BotvinnikEnabledNotifier {
+  _ChatPreference(this.enabled);
+  final bool enabled;
+  @override
+  Future<bool> build() async => enabled;
+}
 
 class _MiniaturesRepo extends Fake implements GamebaseRepository {
   final filters = <MiniatureGamesFilter>[];
@@ -291,6 +310,109 @@ void main() {
     },
   );
 
+  testWidgets('search and profile destinations open their current pages', (
+    tester,
+  ) async {
+    await host(tester);
+    for (final entry in {
+      '/app/search': SearchTabScreen,
+      '/app/search/openings': SearchOpeningsPage,
+      '/app/search/smart-events': SearchSmartEventsPage,
+      '/app/learn': LearnScreen,
+      '/app/profile/account': MyProfileScreen,
+      '/app/board': ProviderScope,
+    }.entries) {
+      expect(await open(entry.key), isTrue);
+      expect(opened.last.runtimeType, entry.value, reason: entry.key);
+    }
+    expect(ref.read(searchOpenedProvider), isTrue);
+  });
+
+  testWidgets('tab links select the section rather than the default', (
+    tester,
+  ) async {
+    await host(tester);
+    expect(await open('/app/collections?tab=authors'), isTrue);
+    expect(
+      (opened.last as CollectionsScreen).initialTab,
+      CollectionsTab.authors,
+    );
+    expect(await open('/app/my-prep?tab=profiles'), isTrue);
+    expect((opened.last as MyPrepHomeScreen).initialTab, 1);
+    expect(await open('/app/versus/countries'), isTrue);
+    expect((opened.last as VersusScreen).initialKind, VersusKind.countries);
+    expect(await open('/app/likes/about'), isTrue);
+    expect(
+      ((opened.last as ProviderScope).child as LikesScreen).showAbout,
+      isTrue,
+    );
+    expect(await open('/app/likes/players'), isTrue);
+    expect(
+      ((opened.last as ProviderScope).child as LikesScreen).initialView,
+      MostLikedView.players,
+    );
+    expect(await open('/app/countrymen/rankings'), isTrue);
+    expect(opened.last, isA<CountrymenTabScreen>());
+    await tester.pump();
+    expect(await open('/app/countrymen/rankings?country=ZZZ'), isFalse);
+    for (final preset in [
+      'super-gm',
+      'gm',
+      'im',
+      'fm',
+      'cm',
+      'rapid',
+      'blitz',
+      'classical',
+    ]) {
+      expect(
+        await open('/app/smart-events/$preset?tab=events'),
+        isTrue,
+        reason: preset,
+      );
+      final page = opened.last as SmartEventScreen;
+      expect(page.initialTab, 2);
+      expect(page.request.tierLabel.toLowerCase().replaceAll(' ', '-'), preset);
+    }
+  });
+
+  testWidgets('an unavailable Botvinnik tab leaves the dock untouched', (
+    tester,
+  ) async {
+    await host(
+      tester,
+      extra: [
+        botvinnikEnabledProvider.overrideWith(() => _ChatPreference(false)),
+      ],
+    );
+    expect(await open('/app/botvinnik'), isFalse);
+    expect(ref.read(selectedBottomNavBarItemProvider), BottomNavBarItem.forYou);
+    expect(opened, isEmpty);
+  });
+
+  testWidgets('opens the exact catalog author and requested tab', (
+    tester,
+  ) async {
+    const id = 'credit:12345678901234567890123456789012';
+    const key = (id: id, name: '', collectionSlug: null);
+    final ready = Completer<CollectionAuthor?>();
+    await host(
+      tester,
+      extra: [
+        collectionAuthorProfileProvider(
+          key,
+        ).overrideWith((ref) => ready.future),
+      ],
+    );
+    final opening = open('/app/collection-authors/$id?tab=about');
+    await tester.pump();
+    ready.complete(const CollectionAuthor(id: id, name: 'Test author'));
+    expect(await opening, isTrue);
+    final author = opened.single as CollectionAuthorScreen;
+    expect(author.author.id, id);
+    expect(author.initialTab, 0);
+  });
+
   testWidgets('notification settings selects the actual nested section', (
     tester,
   ) async {
@@ -473,6 +595,9 @@ void main() {
     // Feed is always on the dock: /app/feed used to push a second FeedScreen
     // over the shell that already holds one.
     '/app/feed': BottomNavBarItem.feed,
+    '/app/profile': BottomNavBarItem.profile,
+    '/app/botvinnik': BottomNavBarItem.botvinnik,
+    '/app/events/upcoming': BottomNavBarItem.tournaments,
   }.entries) {
     testWidgets(
       '${entry.key} opens on its dock section, over Home, pushing nothing',
@@ -482,6 +607,9 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              botvinnikEnabledProvider.overrideWith(
+                () => _ChatPreference(true),
+              ),
               appDestinationPageNavigationProvider.overrideWithValue((
                 _,
                 page,
@@ -533,6 +661,12 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(section.read(), entry.value);
+        if (entry.key == '/app/events/upcoming') {
+          expect(
+            container.read(selectedGroupCategoryProvider),
+            GroupEventCategory.upcoming,
+          );
+        }
         expect(opened, isEmpty);
         // Nothing pushed over Home by the navigator either: no second copy
         // of a section the dock holds.
@@ -599,6 +733,11 @@ void main() {
       'my-60-memorable-games',
     );
     expect(repo.fetches, ['my-60-memorable-games']);
+    expect(
+      await open('/app/collections/my-60-memorable-games?tab=players'),
+      isTrue,
+    );
+    expect((opened.last as CollectionScreen).initialTab, 2);
   });
 }
 
