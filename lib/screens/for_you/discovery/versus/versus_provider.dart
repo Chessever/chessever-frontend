@@ -4,6 +4,8 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
+    show hydrateGamebaseCardPosition;
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -195,6 +197,7 @@ class VersusResultNotifier
     extends AutoDisposeFamilyAsyncNotifier<VersusResult, VersusPair> {
   Map<String, dynamic>? _cursor;
   final _archiveCards = <String, GamesTourModel>{};
+  final _partialDateOrder = <String, DateTime>{};
   List<GamesTourModel> _broadcastCards = [];
   Map<String, dynamic> _request = {};
   int _generation = 0;
@@ -220,6 +223,7 @@ class VersusResultNotifier
           relay.valueOrNull ?? VersusResult.broadcast(pair, const []);
       if (generation != _generation) return broadcasts;
       final request = <String, dynamic>{
+        'includeReviewedScores': true,
         'sideA': pair.a.id,
         'sideB': pair.b.id,
         'broadcastIds': {
@@ -290,6 +294,7 @@ class VersusResultNotifier
       _cursor = null;
       _request = Map.of(request)..remove('broadcastIds');
       _archiveCards.clear();
+      _partialDateOrder.clear();
       _broadcastCards = shown.games;
       return _append(page, overall, filtered);
     }
@@ -339,17 +344,22 @@ class VersusResultNotifier
     if (next != null &&
         (rows.isEmpty ||
             next['id'] != rows.last['id'] ||
-            next['day'] != rows.last['date'] ||
+            next['day'] != (rows.last['sortDay'] ?? rows.last['date']) ||
             next['id'] == _cursor?['id'])) {
       throw const FormatException('Invalid federation archive cursor');
     }
-    final incoming = [
-      for (final row in rows)
-        gamebasePlayerGamePreview(row, source: GameSource.gamebase),
-    ];
-    _archiveCards.addEntries(
-      incoming.map((game) => MapEntry(game.gameId, game)),
-    );
+    for (final row in rows) {
+      final card = gamebasePlayerGamePreview(row, source: GameSource.gamebase);
+      final reviewed = row['reviewedPgn'] as String?;
+      _archiveCards[card.gameId] = reviewed == null
+          ? card
+          : hydrateGamebaseCardPosition(card, reviewed);
+      if (row['date'] == null && row['sortDay'] is String) {
+        _partialDateOrder[card.gameId] = DateTime.parse(
+          row['sortDay'] as String,
+        );
+      }
+    }
     _cursor = next;
     // Both feeds have delivered every card above this (date, ID) boundary.
     final cutoff = next == null ? null : DateTime.parse(next['day'] as String);
@@ -383,7 +393,7 @@ class VersusResultNotifier
   }
 
   DateTime? _gameDate(GamesTourModel g) =>
-      g.dateStart ?? g.gameDay ?? g.lastMoveTime;
+      g.dateStart ?? g.gameDay ?? g.lastMoveTime ?? _partialDateOrder[g.gameId];
 }
 
 /// The Head to Head search's words, while the search is open.
