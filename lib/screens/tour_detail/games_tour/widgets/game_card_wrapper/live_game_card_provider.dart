@@ -377,9 +377,7 @@ bool shouldHydrateGamebaseCard(GamesTourModel game) {
   return board == 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 }
 
-/// Replaces a virtual Gamebase event card's header-only position data with the
-/// full game PGN used to derive its final board position.
-@visibleForTesting
+/// Uses the supplied full PGN for both the board and the card preview.
 GamesTourModel hydrateGamebaseCardPosition(
   GamesTourModel game,
   String? fullPgn,

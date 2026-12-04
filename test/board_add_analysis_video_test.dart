@@ -5,7 +5,7 @@ import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/utils/live_stream_coachmark.dart';
-import 'package:chessever2/screens/chessboard/video/game_video_submission_screen.dart';
+import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +16,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'support/chessboard_surfaces_harness.dart';
 
 void main() {
+  setUp(() => addAnalysisVideoEnabled = true);
+  tearDown(() => addAnalysisVideoEnabled = false);
+
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({
@@ -97,7 +100,7 @@ void main() {
         ],
       );
 
-      final add = find.byTooltip('Add analysis video');
+      final add = find.bySemanticsLabel('Add analysis video');
       final flags = find.byKey(const ValueKey('event_video_flags'));
       await tester.ensureVisible(add);
       await board.settle();
@@ -118,14 +121,27 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
       if (guest) {
-        expect(find.text('Sign in to add a video'), findsOneWidget);
-        expect(find.byType(GameVideoSubmissionScreen), findsNothing);
+        expect(find.text('Sign in to share your video'), findsOneWidget);
+        expect(find.byType(GameVideoSubmissionSheet), findsNothing);
       } else {
-        final screen = tester.widget<GameVideoSubmissionScreen>(
-          find.byType(GameVideoSubmissionScreen),
+        final screen = tester.widget<GameVideoSubmissionSheet>(
+          find.byType(GameVideoSubmissionSheet),
         );
-        expect(screen.gameId, 'game-0');
-        expect(screen.pgn, contains('[Event "Norway Chess 2026"]'));
+        // A broadcast game: kept by its id, and sent for review.
+        expect(screen.gameKey, 'game-0');
+        expect(screen.sendForReview, isTrue);
+
+        // A long press opens the same sheet over the board.
+        await tester.tap(find.bySemanticsLabel('Done'));
+        for (var frame = 0; frame < 12; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.byType(GameVideoSubmissionSheet), findsNothing);
+        await tester.longPress(add);
+        for (var frame = 0; frame < 12; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(find.byType(GameVideoSubmissionSheet), findsOneWidget);
       }
       await board.dispose();
     });

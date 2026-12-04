@@ -6,6 +6,8 @@ import 'dart:math' as math;
 import 'package:country_flags/country_flags.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
+import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -375,7 +377,11 @@ class _FullscreenVideoOverlay extends StatelessWidget {
 }
 
 class EventVideoFlags extends StatelessWidget {
-  const EventVideoFlags({super.key});
+  const EventVideoFlags({super.key, this.afterLeading = false});
+
+  /// After the "Add Analysis" chip: the gap to the first flag is the 4 px
+  /// between flags, not the list's 8 px edge inset.
+  final bool afterLeading;
   @override
   Widget build(BuildContext context) {
     final session = EventVideoScope.maybeOf(context)!.session;
@@ -396,24 +402,23 @@ class EventVideoFlags extends StatelessWidget {
       height: EventVideoFlagSlot.heightFor(context),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: EdgeInsetsDirectional.only(
+          start: afterLeading ? 4 : 8,
+          end: 8,
+        ),
         itemCount: entries.length,
         separatorBuilder: (_, __) => const SizedBox(width: 4),
         itemBuilder: (context, index) {
           final stream = entries[index];
           if (stream == null) return _BroadcastStack(session: session);
           final selected = session.selected?.id == stream.id;
-          // A video the reader sent that ChessEver has not reviewed yet:
-          // only they see it, so its chip says so.
-          final label = stream.pending
-              ? 'In review · ${stream.displayName}'
-              : '${stream.displayName} · ${stream.source.providerName}';
+          // A video the reader added (on this device, or waiting for
+          // review) reads exactly like every other one.
+          final label = '${stream.displayName} · ${stream.source.providerName}';
           return Semantics(
             selected: selected,
             button: true,
-            label: stream.pending
-                ? 'Your video, waiting for review: ${stream.displayName}'
-                : '${stream.languageLabel}: $label',
+            label: '${stream.languageLabel}: $label',
             hint: selected ? 'Hide video' : 'Switch stream',
             child: Tooltip(
               message: label,
@@ -629,6 +634,74 @@ class _BroadcastStack extends StatelessWidget {
   }
 }
 
+/// "Add Analysis" at the head of the stream picker: the flag chips' own box,
+/// with the camera-plus where a flag sits and its label on the flags' line.
+/// A tap and a long press both open the add-video sheet.
+class EventVideoAddChip extends StatelessWidget {
+  const EventVideoAddChip({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+      button: true,
+      label: 'Add analysis video',
+      excludeSemantics: true,
+      onTap: onPressed,
+      onLongPress: onPressed,
+      child: SizedBox(
+        height: EventVideoFlagSlot.heightFor(context),
+        child: Padding(
+          // The flags list's own inset, so the chip lines up with the chips.
+          padding: const EdgeInsetsDirectional.only(start: 8),
+          child: InkWell(
+            key: const ValueKey('video_add_analysis'),
+            borderRadius: BorderRadius.circular(8),
+            onTap: onPressed,
+            onLongPress: onPressed,
+            child: Container(
+              width: 112,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.transparent),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // In the flags' 20 px row, centred on it like the live
+                  // streams circle, so the labels share one baseline.
+                  SizedBox(
+                    height: 20,
+                    child: OverflowBox(
+                      maxHeight: 30,
+                      // The board bar's camera-plus, at the chip's size.
+                      child: SvgWidget(
+                        SvgAsset.videoAdd,
+                        width: 30,
+                        height: 30,
+                        colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  const Text(
+                    'Add Analysis',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 10, height: 1.5),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class EventVideoFlagSlot extends StatelessWidget {
   const EventVideoFlagSlot({super.key, this.active = true, this.leading});
 
@@ -650,7 +723,7 @@ class EventVideoFlagSlot extends StatelessWidget {
     return Row(
       children: [
         leading,
-        const Expanded(child: EventVideoFlags()),
+        const Expanded(child: EventVideoFlags(afterLeading: true)),
       ],
     );
   }

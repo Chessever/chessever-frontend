@@ -186,6 +186,7 @@ class _CountryArchive extends Fake implements GamebaseRepository {
   var fail = false;
   var covered = <String>[];
   String? eligibleSince;
+  Map<String, dynamic> firstScore = {};
   final calls = <Map<String, dynamic>>[];
   @override
   Future<Map<String, dynamic>> getFederationGames(
@@ -199,6 +200,7 @@ class _CountryArchive extends Fake implements GamebaseRepository {
         ..._row(older ? _b : _a, older ? 1996 : 2010),
         'whiteFed': 'RUS',
         'blackFed': 'USA',
+        if (!older) ...firstScore,
       },
     ];
     final all = [
@@ -251,6 +253,43 @@ void main() {
       await expectLater(repo.getFederationGames(query), throwsFormatException);
       verified = true;
       expect((await repo.getFederationGames(query))['data'], isEmpty);
+    },
+  );
+
+  test(
+    'a reviewed country card keeps its moves and month-only date across pages',
+    () async {
+      const pgn = '[Date "2010.01.??"]\n[Result "1/2-1/2"]\n\n1. e4 e5 1/2-1/2';
+      final archive = _CountryArchive()
+        ..firstScore = {
+          'date': null,
+          'sortDay': '2010-01-01',
+          'reviewedPgn': pgn,
+        };
+      final container = ProviderContainer(
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(_CountryBroadcasts()),
+          gamebaseRepositoryProvider.overrideWithValue(archive),
+        ],
+      );
+      addTearDown(container.dispose);
+      final provider = versusResultProvider(
+        VersusPair(VersusSide.country('USA'), VersusSide.country('RUS')),
+      );
+      container.listen(provider, (_, _) {});
+      final first = await container.read(provider.future);
+      expect(archive.calls.single['includeReviewedScores'], true);
+      final reviewed = first.games.singleWhere((g) => g.gameId == _a);
+      expect(reviewed.lastMoveTime, isNull);
+      expect(reviewed.pgn, pgn);
+      expect(reviewed.lastMove, 'e7e5');
+      expect(reviewed.fen, isNotNull);
+      await container.read(provider.notifier).loadMore();
+      expect(container.read(provider).requireValue.games.map((g) => g.gameId), [
+        'relay-id',
+        _a,
+        _b,
+      ]);
     },
   );
 

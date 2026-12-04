@@ -164,16 +164,15 @@ class EventVideoSession extends ChangeNotifier {
   }
 
   void _orderSources() {
-    // The reader's own videos waiting for review lead: they just sent them.
+    // A video the reader added ranks like every other one: nothing sets it
+    // apart. Adding one selects it instead (EventVideoSession.select).
     final analysis = [..._analysisStreams]
       ..sort(
-        (a, b) => a.pending != b.pending
-            ? (a.pending ? -1 : 1)
-            : compareAnalysisVideoRanks(
-                a.analysisRank,
-                b.analysisRank,
-                rememberedLanguage,
-              ),
+        (a, b) => compareAnalysisVideoRanks(
+          a.analysisRank,
+          b.analysisRank,
+          rememberedLanguage,
+        ),
       );
     streams = preferAnalysis
         ? [...analysis, ..._broadcastStreams]

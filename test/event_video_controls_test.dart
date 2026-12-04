@@ -118,6 +118,80 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets(
+    'with no video the camera-plus takes the flip slot, drawn like its neighbours',
+    (tester) async {
+      var adds = 0, flips = 0;
+      Widget app({required bool hasVideo}) => ProviderScope(
+        overrides: [
+          engineSettingsProviderNew.overrideWith(_Settings.new),
+          engineDepthStatusProvider.overrideWithValue(null),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return Scaffold(
+                bottomNavigationBar: ChessBoardBottomNavBar(
+                  gameIndex: 0,
+                  coachingGameId: 'actual-phone-game',
+                  onLeftMove: () {},
+                  onRightMove: () {},
+                  onFlip: () => flips++,
+                  onVideoToggle: hasVideo ? () {} : null,
+                  onAddVideo: hasVideo ? null : () => adds++,
+                  canMoveForward: true,
+                  canMoveBackward: true,
+                  showEngineAnalysis: false,
+                  showUnseenMoveBadge: false,
+                  liveStreamCoachmarkTracker: LiveStreamCoachmarkTracker(
+                    _CoachmarkStore(seen: true),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      Finder svg(String path) => find.byWidgetPredicate(
+        (w) => w is ChessSvgBottomNavbar && w.svgPath == path,
+      );
+      await tester.pumpWidget(app(hasVideo: false));
+      await tester.pump();
+      expect(svg(SvgAsset.refresh), findsNothing);
+      expect(svg(SvgAsset.videoAdd), findsOneWidget);
+      expect(find.bySemanticsLabel('Add a video'), findsOneWidget);
+
+      // The same button, box and glyph size as the laptop beside it.
+      final add = tester.getSize(svg(SvgAsset.videoAdd));
+      final laptop = tester.getSize(svg(SvgAsset.laptop));
+      expect(add, laptop);
+      Size glyph(String path) => tester.getSize(
+        find.descendant(of: svg(path), matching: find.byType(SvgWidget)),
+      );
+      // The laptop's 25:24 canvas is a touch wider; both draw at one height,
+      // so their ink is the same scale.
+      expect(glyph(SvgAsset.videoAdd).height, glyph(SvgAsset.laptop).height);
+      expect(
+        tester.getCenter(svg(SvgAsset.videoAdd)).dy,
+        tester.getCenter(svg(SvgAsset.laptop)).dy,
+      );
+
+      await tester.tap(svg(SvgAsset.videoAdd));
+      await tester.longPress(svg(SvgAsset.videoAdd));
+      expect(adds, 2);
+      expect(flips, 0);
+
+      // A game with a video shows its camera toggle instead.
+      await tester.pumpWidget(app(hasVideo: true));
+      await tester.pump();
+      expect(svg(SvgAsset.videoAdd), findsNothing);
+      expect(find.byKey(const ValueKey('board_video_toggle')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('camera coachmark points at its icon inside a left safe inset', (
     tester,
   ) async {

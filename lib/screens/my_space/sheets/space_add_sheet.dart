@@ -286,13 +286,13 @@ class _SpaceAddSheetState extends ConsumerState<SpaceAddSheet> {
                     ),
                   ),
                 ),
-                _DoneButton(onTap: _close),
+                SpaceSheetDoneButton(onTap: _close),
               ],
             ),
           ),
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 4.w, gutter, 0),
-            child: _SearchField(
+            child: SpaceSheetSearchField(
               controller: _controller,
               focusNode: _focus,
               hint: hint,
@@ -345,8 +345,10 @@ abstract final class SpaceMetricsSheet {
   static const double toggle = 44;
 }
 
-class _DoneButton extends StatelessWidget {
-  const _DoneButton({required this.onTap});
+/// The add sheets' Done: the title row's trailing label, flush right with
+/// the search field under it.
+class SpaceSheetDoneButton extends StatelessWidget {
+  const SpaceSheetDoneButton({super.key, required this.onTap});
 
   final VoidCallback onTap;
 
@@ -392,13 +394,22 @@ class _DoneButton extends StatelessWidget {
   }
 }
 
-class _SearchField extends StatelessWidget {
-  const _SearchField({
+/// The add sheets' search field: 44pt, filled with the page tone, the
+/// magnifier and X's clear an equal step in from each end.
+class SpaceSheetSearchField extends StatelessWidget {
+  const SpaceSheetSearchField({
+    super.key,
     required this.controller,
     required this.focusNode,
     required this.hint,
     required this.onChanged,
     required this.onClear,
+    this.onSubmitted,
+    this.maxLength = 80,
+    this.icon = Icons.search_rounded,
+    this.keyboardType,
+    this.textInputAction = TextInputAction.search,
+    this.trailing,
   });
 
   final TextEditingController controller;
@@ -406,6 +417,18 @@ class _SearchField extends StatelessWidget {
   final String hint;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
+
+  /// The keyboard's search key; null leaves it to [onChanged].
+  final ValueChanged<String>? onSubmitted;
+  final int maxLength;
+
+  /// The leading glyph: the magnifier, or a link for a field that takes one.
+  final IconData icon;
+  final TextInputType? keyboardType;
+  final TextInputAction textInputAction;
+
+  /// A control after the clear (the add-video sheet's Paste).
+  final Widget? trailing;
 
   /// Where the clear's glyph centre sits in from its box's end.
   static const double _clearGlyphCentre =
@@ -425,17 +448,20 @@ class _SearchField extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(width: 12.w),
-            Icon(Icons.search_rounded, size: 20.w, color: colors.textSecondary),
+            Icon(icon, size: 20.w, color: colors.textSecondary),
             SizedBox(width: 8.w),
             Expanded(
               child: TextField(
                 controller: controller,
                 focusNode: focusNode,
                 onChanged: onChanged,
-                textInputAction: TextInputAction.search,
+                onSubmitted: onSubmitted,
+                keyboardType: keyboardType,
+                autocorrect: keyboardType != TextInputType.url,
+                textInputAction: textInputAction,
                 cursorColor: colors.accentText,
                 style: style,
-                inputFormatters: [LengthLimitingTextInputFormatter(80)],
+                inputFormatters: [LengthLimitingTextInputFormatter(maxLength)],
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
@@ -454,9 +480,12 @@ class _SearchField extends StatelessWidget {
               tapHeight: 44,
               onTap: onClear,
             ),
-            // The x's centre as far in from the end as the magnifier's
-            // (12.w, then half its 20.w) is from the start.
-            SizedBox(width: 22.w - _clearGlyphCentre),
+            if (trailing case final trailing?)
+              trailing
+            else
+              // The x's centre as far in from the end as the magnifier's
+              // (12.w, then half its 20.w) is from the start.
+              SizedBox(width: 22.w - _clearGlyphCentre),
           ],
         ),
       ),
