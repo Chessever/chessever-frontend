@@ -70,6 +70,43 @@ void main() {
     expect(analyses.map((s) => s.id), ['analysis-big', 'analysis-mine']);
   });
 
+  test('a video added here leads the row, newest first, even live', () async {
+    final session = EventVideoSession(
+      repository: FakeVideoRepository(fixtureVideos()),
+    );
+    addTearDown(session.dispose);
+    session.openGame(gameId: 'g1', tourId: 'tour', roundId: 'round');
+    await Future<void>.delayed(Duration.zero);
+    // A live game: its broadcasts lead every other video.
+    expect(session.preferAnalysis, isFalse);
+    final older = LocalGameVideo(
+      youtubeId: 'defghijklmn',
+      url: 'https://www.youtube.com/watch?v=defghijklmn',
+      authorName: 'Small Channel',
+      addedAt: DateTime.utc(2026, 12, 4, 9),
+    );
+    final newer = LocalGameVideo(
+      youtubeId: 'bcdefghijkl',
+      url: 'https://www.youtube.com/watch?v=bcdefghijkl',
+      authorName: 'Chess Coach',
+      addedAt: DateTime.utc(2026, 12, 4, 10),
+    );
+    session.setAnalysisStreams(
+      EventVideoStream.readList(
+        withLocalGameVideos(
+          [analysis('analysis-big', 'Big Channel', audience: 3000000)],
+          [newer, older],
+        ),
+      ),
+    );
+    expect(session.streams.take(2).map((s) => s.id), [
+      'local-bcdefghijkl',
+      'local-defghijklmn',
+    ]);
+    expect(session.streams.length, greaterThan(3));
+    expect(session.streams.last.id, 'analysis-big');
+  });
+
   group('Add video', () {
     Future<bool> offered(({String gameId, String? pgn}) key) async {
       final container = ProviderContainer();

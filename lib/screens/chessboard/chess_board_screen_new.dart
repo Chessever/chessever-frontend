@@ -8298,7 +8298,6 @@ class _AddAnalysisVideoButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!gameVideoAddOfferedFor(game)) return const SizedBox.shrink();
     return EventVideoAddChip(
       onPressed: () =>
           BoardGameMenuHost.maybeOf(context)?.attachAnalysisVideo(),
@@ -8915,7 +8914,7 @@ class _AnalysisGameBody extends ConsumerWidget {
             canShow: () => BoardFeatureTeachingHost.allowsContextual(context),
             child: EventVideoGameLayout(
               active: video.isActive(game.gameId),
-              videoFlagsLeading: addAnalysisVideoEnabled
+              videoFlagsLeading: gameVideoAddOfferedFor(game)
                   ? _AddAnalysisVideoButton(game: game)
                   : null,
               sideBySide: isTabletLandscape,

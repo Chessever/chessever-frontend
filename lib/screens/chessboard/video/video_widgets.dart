@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../repository/gamebase/gamebase_repository.dart';
 import '../../../providers/game_video_sources_provider.dart';
+import '../../../providers/local_game_videos_provider.dart';
 import '../../../widgets/app_snack.dart';
 import 'dart:math' as math;
 import 'package:country_flags/country_flags.dart';
@@ -374,12 +375,49 @@ class _FullscreenVideoOverlay extends StatelessWidget {
   );
 }
 
-class EventVideoFlags extends StatelessWidget {
-  const EventVideoFlags({super.key, this.afterLeading = false});
+class EventVideoFlags extends StatefulWidget {
+  const EventVideoFlags({super.key, this.leading});
 
-  /// After the "Add Analysis" chip: the gap to the first flag is the 4 px
-  /// between flags, not the list's 8 px edge inset.
-  final bool afterLeading;
+  /// The "Add Analysis" chip: the list's first item, so it scrolls away with
+  /// the flags like any one of them.
+  final Widget? leading;
+
+  @override
+  State<EventVideoFlags> createState() => _EventVideoFlagsState();
+}
+
+class _EventVideoFlagsState extends State<EventVideoFlags> {
+  final _scroll = ScrollController();
+
+  /// The video the reader added last, which leads the list
+  /// ([EventVideoSession]): a new one is scrolled into view beside the
+  /// "Add Analysis" chip, where the reader just was.
+  String? _newestAdded;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _revealNewestAdded(List<EventVideoStream?> entries) {
+    final first = entries.firstOrNull;
+    final newest = first != null && isLocalGameVideoId(first.id)
+        ? first.id
+        : null;
+    final previous = _newestAdded;
+    _newestAdded = newest;
+    if (newest == null || newest == previous) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _scroll.offset <= 0) return;
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = EventVideoScope.maybeOf(context)!.session;
@@ -395,19 +433,21 @@ class EventVideoFlags extends StatelessWidget {
     } else {
       entries = session.streams;
     }
+    _revealNewestAdded(entries);
+    final leading = widget.leading;
+    final lead = leading == null ? 0 : 1;
     return SizedBox(
       key: const ValueKey('event_video_flags'),
       height: EventVideoFlagSlot.heightFor(context),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: EdgeInsetsDirectional.only(
-          start: afterLeading ? 4 : 8,
-          end: 8,
-        ),
-        itemCount: entries.length,
+        controller: _scroll,
+        padding: const EdgeInsetsDirectional.only(start: 8, end: 8),
+        itemCount: entries.length + lead,
         separatorBuilder: (_, __) => const SizedBox(width: 4),
         itemBuilder: (context, index) {
-          final stream = entries[index];
+          if (leading != null && index == 0) return leading;
+          final stream = entries[index - lead];
           if (stream == null) return _BroadcastStack(session: session);
           final selected = session.selected?.id == stream.id;
           // A video the reader added (on this device, or waiting for
@@ -650,9 +690,7 @@ class EventVideoAddChip extends StatelessWidget {
       onLongPress: onPressed,
       child: SizedBox(
         height: EventVideoFlagSlot.heightFor(context),
-        child: Padding(
-          // The flags list's own inset, so the chip lines up with the chips.
-          padding: const EdgeInsetsDirectional.only(start: 8),
+        child: Center(
           child: InkWell(
             key: const ValueKey('video_add_analysis'),
             borderRadius: BorderRadius.circular(8),
@@ -716,13 +754,7 @@ class EventVideoFlagSlot extends StatelessWidget {
     }
     if (!active) return SizedBox(height: heightFor(context));
     final leading = this.leading;
-    if (leading == null) return const EventVideoFlags();
-    return Row(
-      children: [
-        leading,
-        const Expanded(child: EventVideoFlags(afterLeading: true)),
-      ],
-    );
+    return EventVideoFlags(leading: leading);
   }
 }
 

@@ -105,15 +105,23 @@ void main() {
       await tester.ensureVisible(add);
       await board.settle();
       expect(add.hitTestable(), findsOneWidget);
+      // ensureVisible also lined the chip up with the list's edge.
+      await tester.drag(flags, const Offset(300, 0));
+      await board.settle();
       final start = tester.getTopLeft(add);
-      expect(tester.getTopLeft(flags).dx - start.dx, greaterThanOrEqualTo(48));
+      // The flags' first item, in their own list: it scrolls with them.
+      expect(find.descendant(of: flags, matching: add), findsOneWidget);
+      final chip = find.byKey(const ValueKey('video_add_analysis'));
+      expect(tester.getTopLeft(chip).dx - tester.getTopLeft(flags).dx, 8);
       final firstChip = find.byKey(
         const ValueKey('video_stream_game-0-analysis-0'),
       );
       expect(firstChip.hitTestable(), findsOneWidget);
       await tester.drag(flags, const Offset(-300, 0));
       await board.settle();
-      expect(firstChip.hitTestable(), findsNothing);
+      expect(add.hitTestable(), findsNothing);
+      await tester.drag(flags, const Offset(600, 0));
+      await board.settle();
       expect(tester.getTopLeft(add), start);
 
       await tester.tap(add);
