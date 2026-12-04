@@ -63,6 +63,31 @@ void main() {
       expect(arrows[0].scale, greaterThan(arrows[1].scale));
     });
 
+    test('a castling line points at the king, not at its rook', () {
+      // UCI_Chess960 makes the engine write O-O as e1h1 and O-O-O as e1a1.
+      const castlingFen = 'r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1';
+      final shapes = resolveEnginePvBoardArrows(
+        showEngineAnalysis: true,
+        showPvArrows: true,
+        isPvPreviewActive: false,
+        rankedFirstMoveUcis: const ['e1h1', 'e1a1', 'a2a4'],
+        maxArrows: 3,
+        boardFen: castlingFen,
+        evalFen: castlingFen,
+      );
+      final arrows = shapes.whereType<Arrow>().toList();
+      expect(arrows, hasLength(3));
+      expect(
+        (arrows[0].orig, arrows[0].dest),
+        (Square.fromName('e1'), Square.fromName('g1')),
+      );
+      expect(
+        (arrows[1].orig, arrows[1].dest),
+        (Square.fromName('e1'), Square.fromName('c1')),
+      );
+      expect(arrows[2].dest, Square.fromName('a4'));
+    });
+
     test('stays empty when Show Arrows is off', () {
       expect(
         resolveEnginePvBoardArrows(

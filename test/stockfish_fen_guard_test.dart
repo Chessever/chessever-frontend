@@ -25,10 +25,70 @@ void main() {
       'not a FEN': 'hello world foo bar',
       'bad side to move':
           'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR x KQkq - 0 1',
+      // Crazyhouse (a PGN tagged `[Variant "Crazyhouse"]`): a standard engine
+      // cannot judge pieces in hand, and 19 exits on the pocket syntax.
+      'pieces in hand':
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[Pp] w KQkq - 0 1',
+      'pieces in hand after a slash':
+          'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/Pp w KQkq - 0 1',
+      'a queen in hand': 'r3k3/8/8/8/8/8/8/4K3[Q] w - - 0 1',
     };
     refused.forEach((name, fen) {
       test(name, () => expect(stockfishEngineFen(fen), isNull));
     });
+  });
+
+  group('variant syntax dropped: the standard position is sent', () {
+    // Stockfish 19 exits on each of these inputs as dartchess writes them
+    // back; the guard used to pass them on.
+    const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const cleaned = <String, (String, String)>{
+      'an empty pocket': (
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1',
+        start,
+      ),
+      'a trailing slash': (
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/ w KQkq - 0 1',
+        start,
+      ),
+      'a promoted white queen': (
+        '4k3/8/8/8/8/8/8/Q~3K3 w - - 0 1',
+        '4k3/8/8/8/8/8/8/Q3K3 w - - 0 1',
+      ),
+      'a promoted black knight': (
+        '4k3/8/8/8/8/8/8/n~3K3 w - - 0 1',
+        '4k3/8/8/8/8/8/8/n3K3 w - - 0 1',
+      ),
+      'three-check counters': (
+        'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 3+3 0 1',
+        start,
+      ),
+    };
+    cleaned.forEach((name, io) {
+      test(name, () => expect(stockfishEngineFen(io.$1), io.$2));
+    });
+  });
+
+  test('every FEN the guard admits has the six plain fields', () {
+    final shape = RegExp(
+      r'^[pnbrqkPNBRQK1-8]{1,8}(?:/[pnbrqkPNBRQK1-8]{1,8}){7} [wb] '
+      r'(?:-|[KQkqA-Ha-h]{1,4}) (?:-|[a-h][36]) \d{1,4} \d{1,4}$',
+    );
+    for (final fen in [
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR[] w KQkq - 0 1',
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR/ w KQkq - 0 1',
+      '4k3/8/8/8/8/8/8/Q~3K3 w - - 0 1',
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 3+3 0 1',
+      'rnbqkbnr/ppp1p1pp/3p4/4Pp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3',
+      'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 99999',
+      // Chess960: Shredder castling letters.
+      'bqnbrkrn/pppppppp/8/8/8/8/PPPPPPPP/BQNBRKRN w GEge - 0 1',
+    ]) {
+      final admitted = stockfishEngineFen(fen);
+      expect(admitted, isNotNull, reason: fen);
+      expect(shape.hasMatch(admitted!), true, reason: admitted);
+    }
   });
 
   group('cleaned: sent as dartchess writes it back', () {
@@ -61,6 +121,22 @@ void main() {
         ),
         'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 1',
       );
+    });
+
+    test('a counter above 9999 is clamped, as both engines read it', () {
+      // dartchess refuses these, so the guard took away an eval Stockfish 18
+      // and 19 both give.
+      const board =
+          'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -';
+      expect(stockfishEngineFen('$board 2 99999'), '$board 2 9999');
+      expect(stockfishEngineFen('$board 10000 1'), '$board 9999 1');
+      expect(
+        stockfishEngineFen('$board 0 99999999999999999999999'),
+        '$board 0 9999',
+      );
+      // Other malformed counters are still refused, not guessed at.
+      expect(stockfishEngineFen('$board x 3'), isNull);
+      expect(stockfishEngineFen('$board 0 1 moves e2e4'), isNull);
     });
 
     test('castling rights with no rooks are dropped', () {

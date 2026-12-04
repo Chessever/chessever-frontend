@@ -216,7 +216,11 @@ bool isFirstUciLegalForFen(String fen, String firstUci) {
   );
   if (token.isEmpty) return false;
   try {
-    final position = Position.setupPosition(Rule.chess, Setup.parseFen(fen));
+    final position = Position.setupPosition(
+      Rule.chess,
+      Setup.parseFen(fen.trim()),
+      ignoreImpossibleCheck: true,
+    );
     var parsed = Move.parse(token);
     if (parsed == null) return false;
     if (parsed is NormalMove) {
@@ -241,7 +245,13 @@ List<AnalysisLine> buildBoardAnalysisLinesFromUci({
   if (pvMoveStrings.isEmpty) return const [];
   Position basePosition;
   try {
-    basePosition = Position.setupPosition(Rule.chess, Setup.parseFen(fen));
+    // As the engine sees it (stockfishEngineFen): trimmed, and positions
+    // dartchess calls an impossible check are still searched and shown.
+    basePosition = Position.setupPosition(
+      Rule.chess,
+      Setup.parseFen(fen.trim()),
+      ignoreImpossibleCheck: true,
+    );
   } catch (_) {
     return const [];
   }
@@ -371,8 +381,17 @@ List<AnalysisLine> mergeBoardPvProgress(
 
     merged.add(newLine);
   }
+  // Rows past the new frame's length keep their older line, unless that line
+  // starts with a move the new frame already shows: the engine re-sorts its
+  // ranks, so padding by row index would show one move twice.
+  final roots = <String>{
+    for (final line in merged)
+      if (line.moves.isNotEmpty) line.moves.first.uci,
+  };
   for (var i = incoming.length; i < previous.length; i++) {
-    merged.add(previous[i]);
+    final line = previous[i];
+    if (line.moves.isNotEmpty && !roots.add(line.moves.first.uci)) continue;
+    merged.add(line);
   }
   return merged;
 }

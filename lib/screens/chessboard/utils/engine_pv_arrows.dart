@@ -79,10 +79,35 @@ Color engineArrowBaseColorForRank({
   return uniformBaseColor ?? kEngineArrowUniformBaseColor;
 }
 
+/// The square the king lands on when [move] castles in the form the engine
+/// writes (`UCI_Chess960`: the king takes its own rook, `e1h1`), so its arrow
+/// ends where the king goes instead of on the rook. Null for any other move.
+Square? castlingKingDestination(String fen, NormalMove move) {
+  try {
+    final board = Setup.parseFen(fen).board;
+    final king = board.pieceAt(move.from);
+    final rook = board.pieceAt(move.to);
+    if (king == null ||
+        rook == null ||
+        king.role != Role.king ||
+        rook.role != Role.rook ||
+        king.color != rook.color) {
+      return null;
+    }
+    return Square.fromCoords(
+      move.to.file > move.from.file ? File.g : File.c,
+      move.from.rank,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 /// First-move arrows for ranked engine lines, capped by [maxArrows].
 ///
 /// [legalForFen], when set, drops stale / opposite-side UCI so a leftover
-/// eval cannot paint on the wrong position.
+/// eval cannot paint on the wrong position, and points castling at the
+/// king's square ([castlingKingDestination]).
 List<Shape> buildEnginePvArrows({
   required List<String> firstMoveUcis,
   required int maxArrows,
@@ -111,6 +136,11 @@ List<Shape> buildEnginePvArrows({
       if (legalForFen != null && !isFirstUciLegalForFen(legalForFen, token)) {
         continue;
       }
+      final castled = legalForFen == null
+          ? null
+          : castlingKingDestination(legalForFen, move);
+      // A Chess960 king that castles without moving keeps the rook arrow.
+      final dest = castled == null || castled == move.from ? move.to : castled;
 
       arrows.add(
         Arrow(
@@ -124,7 +154,7 @@ List<Shape> buildEnginePvArrows({
             i,
           ),
           orig: move.from,
-          dest: move.to,
+          dest: dest,
           scale: engineArrowScaleForRank(i),
         ),
       );

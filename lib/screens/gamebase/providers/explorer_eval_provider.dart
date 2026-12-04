@@ -691,8 +691,12 @@ class ExplorerEvalNotifier extends StateNotifier<ExplorerEvalState> {
 
   List<ExplorerPvLine> _parsePvLines(List<Pv> pvs, String fen) {
     final lines = <ExplorerPvLine>[];
+    final roots = <String>{};
     for (final pv in pvs) {
-      if (pv.moves.trim().isEmpty) continue;
+      final root = pv.rootMove;
+      // One row per first move: a repeated one would play the same move
+      // from two rows.
+      if (root == null || !roots.add(root)) continue;
       final normalizedEval = _pvToWhiteEval(pv, fen);
       final normalizedMate = _pvToWhiteMate(pv, fen);
       final sanMoves = _uciToSanMoves(fen, pv.moves);

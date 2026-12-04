@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
 import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_report_from_pgn.dart';
@@ -201,7 +202,7 @@ void main() {
 
   final binary = Platform.environment['NATIVE_REPORT_STOCKFISH'];
   test(
-    'real SF18 bounded two-root replay repairs actual captured Rc7',
+    'real bundled Stockfish bounded two-root replay repairs actual captured Rc7',
     () async {
       final game = fixture.rc7Game();
       final traces = <Map<String, dynamic>>[];
@@ -263,12 +264,17 @@ void main() {
       );
 
       expect(
-        traces.every((t) => (t['engine'] as String).contains('Stockfish 18')),
+        traces.every(
+          (t) => (t['engine'] as String).contains(
+            'Stockfish $kBundledStockfishVersion',
+          ),
+        ),
         true,
       );
     },
     skip: binary == null
-        ? 'Set NATIVE_REPORT_STOCKFISH to an actual SF18 executable'
+        ? 'Set NATIVE_REPORT_STOCKFISH to a Stockfish '
+              '$kBundledStockfishVersion executable'
         : false,
     timeout: const Timeout(Duration(seconds: 90)),
   );
@@ -286,7 +292,13 @@ Future<GameReportPosition> freshSearch(
   );
   final raw = <String>[];
   var engine = '';
-  final batch = StockfishReportIteration(request.multiPv);
+  // As the app's report search: the trailing burst of a search that ended on
+  // its clock or node limit is never a completed iteration.
+  final batch = StockfishReportIteration(
+    request.multiPv,
+    movetimeMs: request.maxTime.inMilliseconds,
+    maxNodes: request.maxNodes,
+  );
   final sign = request.fen.split(' ')[1] == 'w' ? 1 : -1;
   Future<void> until(String token) async {
     while (await lines.moveNext()) {

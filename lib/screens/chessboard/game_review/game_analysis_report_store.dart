@@ -366,7 +366,11 @@ class _MemoryEntry {
 /// (23% or lower, about -3.3).
 /// v9: native confirmation, same-root evidence and critical punishment.
 /// v10: enforce three-position quality at winning boundaries and promotion roots.
-const int gameAnalysisReportSchemaVersion = 10;
+/// v11: phone reports run Stockfish 19, whose centipawn scale differs from
+/// 18's in decided positions, and each position adopts one complete engine
+/// iteration (no line carried over from a later burst, none repeated).
+/// Reports stored under 18 must not be shown beside 19 ones as equals.
+const int gameAnalysisReportSchemaVersion = 11;
 
 /// Toby's estimate kept beside a report, with the
 /// [TobyPerformanceRequest.basis] of the request it was computed for.

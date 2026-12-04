@@ -98,6 +98,9 @@ class StockfishFeedEngine extends FeedEngine {
   }) async {
     final result = await StockfishSingleton().evaluatePosition(
       fen,
+      // The stall rule reads the job's depth: without it a 5 s search was
+      // ended at the first silent 1.2 s gap, about depth 20.
+      depth: maxDepth,
       searchDuration: searchDuration,
       maxDepth: maxDepth,
       multiPV: 1,

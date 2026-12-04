@@ -109,6 +109,8 @@ bool cloudEvalSkipsBoardStockfish(CloudEval eval, {int requestedMultiPv = 1}) {
   if (eval.pvs.isEmpty) return false;
   // We must have actual moves to show in the UI; evaluation alone is not enough.
   if (eval.pvs.first.moves.trim().isEmpty) return false;
+  // A stored result that shows one move on two lines is searched again.
+  if (pvsRepeatARootMove(eval.pvs)) return false;
   if (_isMatePv(eval.pvs.first)) return true;
   final usablePvCount =
       eval.pvs.where((pv) => pv.moves.trim().isNotEmpty).length;

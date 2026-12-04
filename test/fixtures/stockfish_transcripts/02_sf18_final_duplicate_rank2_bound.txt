@@ -1,0 +1,35 @@
+# cell ver=sf18 pos=bh3 tag=late mpv=3 mode=mt500 legal=13 worker=3 seq=76 flags=- fen=8/8/4kpp1/3p1b2/p6P/2B5/6P1/6K1 b - - 0 1
+#    19172.077 cell pos=bh3 mpv=3 mode=mt500
+>    19172.079 setoption name MultiPV value 3
+>    19172.085 position fen 8/8/4kpp1/3p1b2/p6P/2B5/6P1/6K1 b - - 0 1
+>    19172.087 go movetime 500
+<    19180.245 info string Available processors: 0-15
+<    19180.270 info string Using 1 thread
+<    19180.272 info string NNUE evaluation using nn-c288c895ea92.nnue (125MiB, (102384, 1024, 15, 32, 1))
+<    19180.274 info string NNUE evaluation using nn-37f18f62d772.nnue (6MiB, (22528, 128, 15, 32, 1))
+<    19180.276 info string Network replica 1: Local memory. Shared memory not supported by the OS. Local allocation fallback.
+<    19192.500 info depth 1 seldepth 11 multipv 1 score cp 109 nodes 73 nps 3650 hashfull 10 tbhits 0 time 20 pv a4a3 g1f2 f5e4
+<    19193.290 info depth 1 seldepth 3 multipv 2 score cp 98 nodes 73 nps 3476 hashfull 10 tbhits 0 time 21 pv f5c2
+<    19193.307 info depth 1 seldepth 3 multipv 3 score cp 84 nodes 73 nps 3476 hashfull 10 tbhits 0 time 21 pv e6d6
+<    19193.412 info depth 2 seldepth 3 multipv 1 score cp 109 nodes 183 nps 8714 hashfull 10 tbhits 0 time 21 pv a4a3 g1f2
+<    19193.461 info depth 2 seldepth 4 multipv 2 score cp 79 nodes 183 nps 8714 hashfull 10 tbhits 0 time 21 pv f5b1 g1f2
+<    19193.467 info depth 2 seldepth 5 multipv 3 score cp 78 nodes 183 nps 8714 hashfull 10 tbhits 0 time 21 pv f5c2 g1f2
+<    19193.737 info depth 3 seldepth 6 multipv 1 score cp 82 nodes 475 nps 21590 hashfull 10 tbhits 0 time 22 pv f5b1 g1f2
+<    19193.746 info depth 3 seldepth 7 multipv 2 score cp 76 nodes 475 nps 21590 hashfull 10 tbhits 0 time 22 pv f5c2 g1f2
+<    19193.749 info depth 3 seldepth 5 multipv 3 score cp 73 nodes 475 nps 21590 hashfull 10 tbhits 0 time 22 pv f5d3
+<    19194.008 info depth 4 seldepth 5 multipv 1 score cp 79 nodes 725 nps 32954 hashfull 10 tbhits 0 time 22 pv f5b1 g1f2 e6f5 f2e3
+<    19198.052 info depth 4 seldepth 8 multipv 2 score cp 75 nodes 725 nps 32954 hashfull 10 tbhits 0 time 22 pv f5c2 g1f2 a4a3 f2e3
+<    19198.095 info depth 4 seldepth 7 multipv 3 score cp 73 nodes 725 nps 27884 hashfull 10 tbhits 0 time 26 pv f5g4 g1f2 e6f5 f2e3 a4a3
+<    19198.183 info depth 5 seldepth 6 multipv 1 score cp 87 nodes 826 nps 31769 hashfull 10 tbhits 0 time 26 pv f5b1 g1f2 e6f5 f2e3
+<    19198.189 info depth 5 seldepth 6 multipv 2 score cp 73 nodes 826 nps 31769 hashfull 10 tbhits 0 time 26 pv f5g4 g1f2 e6f5 f2e3
+<    19198.197 info depth 5 seldepth 6 multipv 3 score cp 73 nodes 826 nps 31769 hashfull 10 tbhits 0 time 26 pv f5c2 g1f2 a4a3 f2e3 e6f5
+<    19209.833 info depth 6 seldepth 7 multipv 1 score cp 73 nodes 12986 nps 341736 hashfull 12 tbhits 0 time 38 pv f5b1 g1f2 e6f5 f2e3 a4a3 c3d4
+<    19209.857 info depth 6 seldepth 26 multipv 2 score cp 70 nodes 12986 nps 341736 hashfull 12 tbhits 0 time 38 pv f5e4 g1f2 f6f5 g2g3 f5f4 g3f4 a4a3 f4f5 e6f5
+<    19209.860 info depth 6 seldepth 12 multipv 3 score cp 56 nodes 12986 nps 341736 hashfull 12 tbhits 0 time 38 pv f5c2 g1f2 e6f5 f2e3 a4a3 g2g3
+<    19210.821 info depth 7 seldepth 14 multipv 1 score cp 80 nodes 14661 nps 375923 hashfull 12 tbhits 0 time 39 pv f5c2 g1f2 e6f5 f2e3 a4a3 c3d4
+<    19210.837 info depth 7 seldepth 11 multipv 2 score cp 77 nodes 14661 nps 375923 hashfull 12 tbhits 0 time 39 pv a4a3 g1f2 f5c2 f2e3 e6f5 g2g3
+<    19210.842 info depth 7 seldepth 12 multipv 3 score cp 70 nodes 14661 nps 375923 hashfull 12 tbhits 0 time 39 pv f5e4 g1f2 f6f5 g2g3 f5f4 g3f4 a4a3
+<    19689.603 info depth 8 seldepth 10 multipv 1 score cp 78 nodes 37041 nps 71784 hashfull 13 tbhits 0 time 516 pv f5c2 g1f2 e6f5 f2e3 a4a3 g2g3 f5g4 c3f6 g4g3
+<    19689.637 info depth 8 seldepth 20 multipv 2 score cp 70 nodes 37041 nps 71784 hashfull 13 tbhits 0 time 516 pv f5e4 g1f2 f6f5 g2g3 f5f4 g3f4 a4a3 f4f5 e6f5
+<    19689.641 info depth 8 seldepth 33 multipv 3 score cp 47 upperbound nodes 37041 nps 71784 hashfull 13 tbhits 0 time 516 pv a4a3 g1f2
+<    19689.644 bestmove f5c2 ponder g1f2

@@ -7,7 +7,6 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:stockfish/stockfish.dart';
 import 'package:dartchess/dartchess.dart' as chess;
-import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_search_info.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
@@ -170,6 +169,11 @@ int stockfishReportMultiPvWidth(String fen, int requested) {
 }
 
 /// UCI command shared by production and bounded-search regression tests.
+///
+/// Stockfish 19 ends the whole process (`std::exit(1)`) on a `go` argument it
+/// cannot read, and a movetime of 0 means no time limit at all. So only
+/// integers in the engine's range are written: depth 1 to 245 (below
+/// `MAX_PLY`), movetime and nodes at least 1.
 String stockfishGoCommand({
   required int depth,
   Duration? searchDuration,
@@ -178,19 +182,24 @@ String stockfishGoCommand({
 }) {
   final String command;
   if (searchDuration != null) {
-    final moveTimeMs = searchDuration.inMilliseconds;
+    final moveTimeMs = _atLeastOne(searchDuration.inMilliseconds);
     command = maxDepth != null
-        ? 'go movetime $moveTimeMs depth $maxDepth'
+        ? 'go movetime $moveTimeMs depth ${_goDepth(maxDepth)}'
         : 'go movetime $moveTimeMs';
   } else {
-    command = 'go depth $depth';
+    command = 'go depth ${_goDepth(depth)}';
   }
-  return maxNodes == null ? command : '$command nodes $maxNodes';
+  return maxNodes == null ? command : '$command nodes ${_atLeastOne(maxNodes)}';
 }
 
-/// Report jobs only. A position dartchess rejects keeps the requested width
-/// rather than failing a search Stockfish itself would accept.
-int _reportMultiPvWidthOrRequested(String fen, int requested) {
+int _goDepth(int depth) => depth.clamp(1, 245);
+
+int _atLeastOne(int value) => value < 1 ? 1 : value;
+
+/// Ranks Stockfish prints per burst: the requested MultiPV, or fewer when the
+/// position has fewer legal moves. A position dartchess rejects keeps the
+/// requested width rather than failing a search Stockfish itself would accept.
+int _engineLineWidth(String fen, int requested) {
   if (requested == 1) return 1;
   try {
     return stockfishReportMultiPvWidth(fen, requested);
@@ -253,7 +262,16 @@ class StockfishSingleton {
   // [_searchInFlight] is therefore driven from a persistent stdout monitor, and
   // no `setoption`/`position`/`go` is issued until it is false.
   bool _searchInFlight = false;
-  Completer<void>? _searchIdleWaiter;
+
+  /// Completed by the monitor on the next `bestmove`. ONE future shared by
+  /// every caller of [_forceEngineIdle]: a waiter per caller in a single
+  /// field let the second caller replace the first, which then waited out
+  /// its whole budget and sent a `stop` into the next, unrelated search.
+  Completer<void>? _searchIdle;
+
+  /// Bumped for every `go`, so a caller can tell the search it is stopping
+  /// from the one that started after it.
+  int _searchSerial = 0;
   Stockfish? _monitoredEngine;
   StreamSubscription<String>? _monitorSubscription;
 
@@ -483,6 +501,22 @@ class StockfishSingleton {
         '🛑 QUEUE: Cancelling in-flight evaluation for ${_currentJob!.fen} → new position $fen',
       );
       await _cancelCurrentEvaluation();
+      // While the stopped search wound down, the queue may have moved on to a
+      // background job (a report position, a game card). The visible position
+      // still comes first, as it does for a background job already running.
+      for (var i = 0; i < 3; i++) {
+        final running = _currentJob;
+        if (running == null ||
+            running.isCurrentPosition ||
+            running.completer.isCompleted) {
+          break;
+        }
+        debugPrint(
+          '🛑 QUEUE: Cancelling background evaluation for ${running.fen} '
+          'that started during the preemption',
+        );
+        await _cancelCurrentEvaluation();
+      }
     }
 
     // When a high-priority (isCurrentPosition) job arrives, aggressively
@@ -617,7 +651,8 @@ class StockfishSingleton {
     if (job.allowCache &&
         !result.isCancelled &&
         result.pvs.isNotEmpty &&
-        result.pvs.first.moves.isNotEmpty) {
+        result.pvs.first.moves.isNotEmpty &&
+        !pvsRepeatARootMove(result.pvs)) {
       _cacheEvaluation(cacheKey, result);
       debugPrint(
         '✅ CACHED: Stockfish eval for $fen (depth=${result.depth}, cp=${result.pvs.first.cp})',
@@ -813,7 +848,8 @@ class StockfishSingleton {
   }
 
   void _completeSearchIdleWaiter() {
-    final waiter = _searchIdleWaiter;
+    final waiter = _searchIdle;
+    _searchIdle = null;
     if (waiter != null && !waiter.isCompleted) waiter.complete();
   }
 
@@ -823,7 +859,6 @@ class StockfishSingleton {
     _monitoredEngine = null;
     _searchInFlight = false;
     _completeSearchIdleWaiter();
-    _searchIdleWaiter = null;
     if (sub != null) {
       try {
         await sub.cancel();
@@ -857,9 +892,13 @@ class StockfishSingleton {
         ? const Duration(milliseconds: 2500)
         : const Duration(milliseconds: 1200);
 
-    for (var attempt = 0; attempt < attempts && _searchInFlight; attempt++) {
-      final waiter = Completer<void>();
-      _searchIdleWaiter = waiter;
+    // The search this call stops. Once it has ended, a search that is live
+    // now belongs to the next job, and no `stop` may reach it from here.
+    final serial = _searchSerial;
+    bool stopping() => _searchInFlight && _searchSerial == serial;
+
+    for (var attempt = 0; attempt < attempts && stopping(); attempt++) {
+      final idle = (_searchIdle ??= Completer<void>()).future;
       try {
         engine.stdin = 'stop';
       } catch (_) {
@@ -868,15 +907,13 @@ class StockfishSingleton {
         break;
       }
       try {
-        await waiter.future.timeout(budget);
+        await idle.timeout(budget);
       } catch (_) {
         // Fall through and try again.
-      } finally {
-        if (identical(_searchIdleWaiter, waiter)) _searchIdleWaiter = null;
       }
     }
 
-    if (!_searchInFlight) {
+    if (!stopping()) {
       _staleBestmovePending = false;
       return true;
     }
@@ -1057,21 +1094,29 @@ class StockfishSingleton {
         );
       }
 
-      // Report jobs only: the board's current-position analysis neither pays
-      // for the root count nor retains completed report iterations.
+      final lineWidth = _engineLineWidth(fen, multiPV);
+      final movetimeMs = searchDuration?.inMilliseconds;
+      // Every consumer's lines come from one engine burst at a time; see
+      // [StockfishLineAssembler] for why a per-rank slot showed a move twice.
+      final lines = StockfishLineAssembler(
+        width: lineWidth,
+        maxRank: multiPV,
+        movetimeMs: movetimeMs,
+        maxNodes: job.maxNodes,
+      );
+      // Report jobs only: the board's current-position analysis does not
+      // retain completed report iterations.
       final reportIteration = job.isCurrentPosition
           ? null
           : StockfishReportIteration(
-              _reportMultiPvWidthOrRequested(fen, multiPV),
+              lineWidth,
+              movetimeMs: movetimeMs,
+              maxNodes: job.maxNodes,
             );
       List<Pv>? completedReportPvs() => reportIteration == null
           ? null
           : _normalizeToWhitePerspective(reportIteration.pvs, fen);
-      final List<Pv> pvs = [];
-      int knodes = 0;
-      int finalDepth = 0;
       bool evaluationComplete = false;
-      final pvUpdates = job.onPvUpdate == null ? null : StockfishPvUpdates();
       int? lastProgressDepth;
       int? lastProgressKnodes;
       void reportProgress(int depth, int knodes) {
@@ -1107,159 +1152,142 @@ class StockfishSingleton {
         // Parse info lines for analysis data
         if (line.startsWith('info depth')) {
           final info = StockfishSearchInfo(line);
+          // A line without a move carries no result and moves nothing: no
+          // depth, no nodes, no fence. That covers `currmove` progress, the
+          // depth-0 reply for a position without moves, and Stockfish 19's
+          // `seldepth 0` lines for a search stopped before its first
+          // iteration (Stockfish 18 sent a bare `bestmove` there).
+          if (!info.hasMoves) return;
+          // This job's own search is talking: a later `bestmove` is its own.
+          _staleBestmovePending = false;
           reportIteration?.addInfo(info);
-          final currentDepth = info.depth;
-          final currentKnodes = info.knodes;
-          if (currentDepth != null) {
-            finalDepth = currentDepth;
-            if (job.isCurrentPosition) _boardReachedDepth = currentDepth;
-            _staleBestmovePending = false;
-            // Stockfish repeats depth and total nodes for every MultiPV rank.
-            reportProgress(currentDepth, currentKnodes ?? 0);
-          }
-          if (currentKnodes != null) knodes = currentKnodes;
-
-          final multipvIndex = info.rank;
-          if (info.hasMoves && multipvIndex >= 1 && multipvIndex <= multiPV) {
-            // Handoff to a waiting low-priority borrower (the whole-game
-            // report). `multipv 1` means the PREVIOUS depth emitted its full set
-            // of lines, so completing here hands the board a complete result at
-            // >= boardHandoffDepth — never a half-filled one line. The board is
-            // still #1: this only fires once it is past the handoff depth AND
-            // something is actually queued behind it, and the search resumes
-            // deeper as soon as the borrower releases the engine.
-            if (job.isCurrentPosition &&
-                !evaluationComplete &&
-                multipvIndex == 1 &&
-                finalDepth > boardHandoffDepth &&
-                _jobQueue.any((queued) => !queued.isCurrentPosition)) {
-              final settled = pvs
-                  .where((pv) => pv.moves.isNotEmpty)
-                  .toList(growable: false);
-              // Only hand back a COMPLETE set. Handing the board a short line
-              // list is the very symptom this file exists to prevent; if the
-              // position simply has fewer legal moves than the requested width,
-              // the yield never fires and the board keeps the engine — which is
-              // the safe direction.
-              if (settled.length >= multiPV) {
-                evaluationComplete = true;
-                debugPrint(
-                  '🤝 STOCKFISH: Board reached depth $finalDepth — yielding to '
-                  'queued background work (${settled.length} lines kept)',
-                );
-                if (!completer.isCompleted) {
-                  // The search is still live; leave _searchInFlight set so the
-                  // next job proves it stopped before touching the engine. This
-                  // `stop` only shortens the wait — the persistent monitor sees
-                  // the resulting bestmove whenever it lands.
-                  _previousJobCompleted = false;
-                  try {
-                    _engine?.stdin = 'stop';
-                  } catch (_) {}
-                  completer.complete(
-                    EnhancedCloudEval(
-                      fen: fen,
-                      knodes: knodes,
-                      depth: finalDepth - 1,
-                      pvs: _normalizeToWhitePerspective(settled, fen),
-                      isCancelled: false,
-                      requestedMultiPv: job.multiPV,
-                      nativeSearchId: nativeSearchId,
-                      completedDepth: reportIteration?.depth,
-                      completedPvs: completedReportPvs(),
-                    ),
-                  );
-                  _currentSubscription?.cancel();
-                  _currentSubscription = null;
-                }
-                return;
-              }
-            }
-
-            final variation = info.variation;
-            if (variation == null) return;
-            while (pvs.length < multipvIndex) {
-              pvs.add(Pv(moves: '', cp: 0));
-            }
-            pvs[multipvIndex - 1] = variation;
-            final snapshot = pvUpdates?.next(pvs, finalDepth);
-            if (snapshot != null) {
+          final changed = lines.add(info);
+          if (changed != null) {
+            if (job.isCurrentPosition) _boardReachedDepth = lines.depth;
+            reportProgress(lines.depth, lines.knodes);
+            final onPvUpdate = job.onPvUpdate;
+            if (onPvUpdate != null) {
               try {
-                job.onPvUpdate!(snapshot, finalDepth);
+                onPvUpdate(changed, lines.depth);
               } catch (_) {
                 // Consumer callbacks cannot interrupt the engine stream.
               }
             }
           }
+
+          // Handoff to a waiting low-priority borrower (the whole-game
+          // report). [lines] always holds one complete burst, so this hands
+          // the board a complete result at >= boardHandoffDepth — never a
+          // half-filled one. The board is still #1: this only fires once it is
+          // past the handoff depth AND something is actually queued behind it,
+          // and the search resumes deeper as soon as the borrower releases the
+          // engine.
+          if (job.isCurrentPosition &&
+              !evaluationComplete &&
+              lines.depth >= boardHandoffDepth &&
+              _jobQueue.any((queued) => !queued.isCurrentPosition)) {
+            final settled = lines.lines;
+            // Only hand back a COMPLETE set. Handing the board a short line
+            // list is the very symptom this file exists to prevent; if the
+            // position simply has fewer legal moves than the requested width,
+            // the yield never fires and the board keeps the engine — which is
+            // the safe direction.
+            if (settled.length >= multiPV) {
+              evaluationComplete = true;
+              debugPrint(
+                '🤝 STOCKFISH: Board reached depth ${lines.depth} — yielding '
+                'to queued background work (${settled.length} lines kept)',
+              );
+              if (!completer.isCompleted) {
+                // The search is still live; leave _searchInFlight set so the
+                // next job proves it stopped before touching the engine. This
+                // `stop` only shortens the wait — the persistent monitor sees
+                // the resulting bestmove whenever it lands.
+                _previousJobCompleted = false;
+                try {
+                  _engine?.stdin = 'stop';
+                } catch (_) {}
+                completer.complete(
+                  EnhancedCloudEval(
+                    fen: fen,
+                    knodes: lines.knodes,
+                    depth: lines.depth,
+                    pvs: _normalizeToWhitePerspective(settled, fen),
+                    isCancelled: false,
+                    requestedMultiPv: job.multiPV,
+                    nativeSearchId: nativeSearchId,
+                    completedDepth: reportIteration?.depth,
+                    completedPvs: completedReportPvs(),
+                  ),
+                );
+                _currentSubscription?.cancel();
+                _currentSubscription = null;
+              }
+            }
+          }
+          return;
+        }
+
+        // Stockfish 19 names a command it refused before it acts on it. Our
+        // fork answers a refused `position` or `go` with `bestmove (none)`;
+        // the official build would end the process here.
+        if (line.startsWith('info string CRITICAL ERROR')) {
+          debugPrint('❌ STOCKFISH refused a command for $fen: $line');
+          return;
         }
 
         // When analysis is complete
         if (line.startsWith('bestmove') && !evaluationComplete) {
           // Stale-bestmove fence: a search we stopped during preemption still
-          // emits one bestmove. If it reaches this (next) job before any info
-          // line, it arrives at depth 0 with no PVs and would otherwise
-          // complete the job with an empty result — the board eval bar / lines
-          // never arrive and the whole-game report fails on the empty result.
-          // Swallow exactly one such stale line; this job's real search keeps
-          // running and emits its own info + bestmove.
-          if (_staleBestmovePending &&
-              finalDepth == 0 &&
-              pvs.every((pv) => pv.moves.trim().isEmpty)) {
+          // emits one bestmove. If it reaches this (next) job before any line
+          // with a move, it would complete the job with an empty result — the
+          // board eval bar / lines never arrive and the whole-game report
+          // fails on the empty result. Swallow exactly one such stale line;
+          // this job's real search keeps running and emits its own info +
+          // bestmove.
+          if (_staleBestmovePending && lines.lines.isEmpty) {
             _staleBestmovePending = false;
             return;
           }
           _staleBestmovePending = false;
           evaluationComplete = true;
-          final filteredPvs = pvs
-              .where((pv) => pv.moves.isNotEmpty)
-              .toList(growable: false);
+          // The last burst closes here when it was narrower than the width.
+          lines.finish();
+          final finalPvs = lines.lines;
+          final finalDepth = lines.depth;
 
-          // CRITICAL: Check if depth is 0 (no info lines parsed)
-          if (finalDepth == 0) {
-            if (filteredPvs.isNotEmpty) {
-              debugPrint(
-                '⚠️ BESTMOVE without info depth - setting fallback depth',
-              );
-              // Fallback to at least the minimum report depth to avoid UI getting stuck
-              final minimum = EngineSearchProgress.minReportDepth;
-              finalDepth = depth < minimum ? minimum : depth;
-            } else {
-              debugPrint(
-                '❌ CRITICAL: Stockfish returned NO depth info AND NO PVs for $fen',
-              );
-              debugPrint(
-                '   Requested: ${isDynamicSearch ? "dynamic ${searchDuration.inSeconds}s" : "depth $depth"}',
-              );
-              debugPrint('   Last UCI line: $line');
-              debugPrint(
-                '   This might be an invalid position or engine error',
-              );
-            }
+          if (finalPvs.isEmpty) {
+            debugPrint(
+              '❌ CRITICAL: Stockfish returned no line with a move for $fen',
+            );
+            debugPrint(
+              '   Requested: ${isDynamicSearch ? "dynamic ${searchDuration.inSeconds}s" : "depth $depth"}',
+            );
+            debugPrint('   Last UCI line: $line');
+            debugPrint('   This might be an invalid position or engine error');
           }
 
           if (kDebugMode) {
             debugPrint(
-              '♟️ STOCKFISH RAW PVs (@depth=$finalDepth): ${filteredPvs.map((pv) => pv.moves).join(' | ')}',
+              '♟️ STOCKFISH RAW PVs (@depth=$finalDepth): ${finalPvs.map((pv) => pv.moves).join(' | ')}',
             );
           }
-          final normalizedPvs = _normalizeToWhitePerspective(filteredPvs, fen);
+          final normalizedPvs = _normalizeToWhitePerspective(finalPvs, fen);
 
           debugPrint(
-            '✅ STOCKFISH COMPLETE: depth=$finalDepth, pvs=${filteredPvs.length}, knodes=$knodes',
+            '✅ STOCKFISH COMPLETE: depth=$finalDepth, pvs=${finalPvs.length}, knodes=${lines.knodes}',
           );
-          if (filteredPvs.isEmpty) {
-            debugPrint('⚠️ WARNING: No PVs found for $fen');
-          } else {
+          if (finalPvs.isNotEmpty) {
             debugPrint(
-              '   Best move: ${filteredPvs[0].moves.split(' ').first}, cp=${filteredPvs[0].cp}',
+              '   Best move: ${finalPvs[0].rootMove}, cp=${finalPvs[0].cp}',
             );
           }
 
-          if (finalDepth > 0) reportProgress(finalDepth, knodes);
+          if (finalDepth > 0) reportProgress(finalDepth, lines.knodes);
 
           final result = EnhancedCloudEval(
             fen: fen,
-            knodes: knodes,
+            knodes: lines.knodes,
             depth: finalDepth,
             pvs: normalizedPvs.isEmpty ? [Pv(moves: '', cp: 0)] : normalizedPvs,
             isCancelled: false,
@@ -1306,6 +1334,7 @@ class StockfishSingleton {
         debugPrint('   → Sending: MultiPV $multiPV, $goCommand');
         _engine!.stdin = goCommand;
         _searchInFlight = true;
+        _searchSerial++;
       } catch (e) {
         _searchInFlight = false;
         debugPrint('❌ ERROR sending commands to Stockfish: $e');
@@ -1343,6 +1372,24 @@ class StockfishSingleton {
         safetyTimeout = Duration(seconds: timeoutSeconds);
       }
 
+      // The job gives up waiting (stall or safety timeout): the lines of the
+      // newest complete burst, the open one closed as at `bestmove`.
+      EnhancedCloudEval resultSoFar() {
+        lines.finish();
+        final normalizedPvs = _normalizeToWhitePerspective(lines.lines, fen);
+        return EnhancedCloudEval(
+          fen: fen,
+          knodes: lines.knodes,
+          depth: lines.depth > 0 ? lines.depth : 1,
+          pvs: normalizedPvs.isEmpty ? [Pv(moves: '', cp: 0)] : normalizedPvs,
+          isCancelled: false,
+          requestedMultiPv: job.multiPV,
+          nativeSearchId: nativeSearchId,
+          completedDepth: reportIteration?.depth,
+          completedPvs: completedReportPvs(),
+        );
+      }
+
       // Also add a stall detection mechanism
       Timer? stallDetector;
 
@@ -1367,26 +1414,7 @@ class StockfishSingleton {
 
             // Force completion with current best results
             if (!completer.isCompleted) {
-              final filteredPvs = pvs
-                  .where((pv) => pv.moves.isNotEmpty)
-                  .toList(growable: false);
-              final normalizedPvs = _normalizeToWhitePerspective(
-                filteredPvs,
-                fen,
-              );
-              final result = EnhancedCloudEval(
-                fen: fen,
-                knodes: knodes,
-                depth: finalDepth > 0 ? finalDepth : 1,
-                pvs: normalizedPvs.isEmpty
-                    ? [Pv(moves: '', cp: 0)]
-                    : normalizedPvs,
-                isCancelled: false,
-                requestedMultiPv: job.multiPV,
-                nativeSearchId: nativeSearchId,
-                completedDepth: reportIteration?.depth,
-                completedPvs: completedReportPvs(),
-              );
+              final result = resultSoFar();
               completer.complete(result);
               debugPrint('⚠️ STOCKFISH: Forced completion due to stall');
 
@@ -1412,26 +1440,7 @@ class StockfishSingleton {
             stallDetector?.cancel();
 
             // Complete with whatever we have so far
-            final filteredPvs = pvs
-                .where((pv) => pv.moves.isNotEmpty)
-                .toList(growable: false);
-            final normalizedPvs = _normalizeToWhitePerspective(
-              filteredPvs,
-              fen,
-            );
-            final result = EnhancedCloudEval(
-              fen: fen,
-              knodes: knodes,
-              depth: finalDepth > 0 ? finalDepth : 1,
-              pvs: normalizedPvs.isEmpty
-                  ? [Pv(moves: '', cp: 0)]
-                  : normalizedPvs,
-              isCancelled: false,
-              requestedMultiPv: job.multiPV,
-              nativeSearchId: nativeSearchId,
-              completedDepth: reportIteration?.depth,
-              completedPvs: completedReportPvs(),
-            );
+            final result = resultSoFar();
 
             // Try to stop the engine
             try {
@@ -1945,7 +1954,7 @@ class StockfishSingleton {
     _monitorSubscription = null;
     _monitoredEngine = null;
     _searchInFlight = false;
-    _searchIdleWaiter = null;
+    _completeSearchIdleWaiter();
     _boardReachedDepth = 0;
 
     _completeQueuedJobsAsCancelled(reason: 'hotRestart');
@@ -1989,7 +1998,7 @@ class StockfishSingleton {
     _monitorSubscription = null;
     _monitoredEngine = null;
     _searchInFlight = false;
-    _searchIdleWaiter = null;
+    _completeSearchIdleWaiter();
     _boardReachedDepth = 0;
 
     _completeQueuedJobsAsCancelled(reason: 'dispose');

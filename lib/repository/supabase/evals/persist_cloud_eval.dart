@@ -3,6 +3,7 @@ import 'package:chessever2/repository/supabase/evals/evals.dart';
 import 'package:chessever2/repository/supabase/evals/evals_repository.dart';
 import 'package:chessever2/repository/supabase/position/position_repository.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 final persistCloudEvalProvider = AutoDisposeProvider<PersistCloudEval>((ref) {
@@ -30,6 +31,15 @@ class PersistCloudEval {
     }
     if (cloud.pvs.isEmpty) {
       throw ArgumentError('CloudEval must have at least one PV');
+    }
+
+    // The lines of one search never repeat a first move; a set that does is
+    // stitched from different searches and must not be shared.
+    if (pvsRepeatARootMove(cloud.pvs)) {
+      debugPrint(
+        '⚠ PERSIST BLOCKED: two lines start with the same move for $fen',
+      );
+      return Evals(positionId: 0, knodes: 0, depth: 0, pvs: []);
     }
 
     // Validate first PV move is legal for this FEN to prevent corrupt data

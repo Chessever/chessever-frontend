@@ -1772,8 +1772,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "4a2dc2a2384d93c251c108770a39a012a0b497e3"
-      resolved-ref: "4a2dc2a2384d93c251c108770a39a012a0b497e3"
+      ref: "31b64d70cc7fa769692cd1859217b6718212727f"
+      resolved-ref: "31b64d70cc7fa769692cd1859217b6718212727f"
       url: "https://github.com/devberkay/Stockfish.git"
     source: git
     version: "1.9.0"

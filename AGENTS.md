@@ -118,12 +118,34 @@ ported to both repos — the Game Report classifier above all — bumps both.
 We **purposefully deactivate local Stockfish in debug mode** because its native FFI isolates hang Flutter **hot restart / hot reload** ("Performing hot restart…" never finishes).
 
 - Source of truth: `lib/screens/chessboard/provider/stockfish_singleton.dart`
-  - `kEnableStockfishInDebug = false` (intentional)
+  - `kEnableStockfishInDebug` is **false** (intentional): it reads the
+    `CHESSEVER_STOCKFISH_IN_DEBUG` dart-define, which nobody sets by default
   - `evaluatePosition` / `warmUp` take `allowInDebug` (default **false**)
 - **Board analysis / eval bar / MultiPV must never pass `allowInDebug: true`.** Empty board PVs in a debug session are expected.
 - Only explicit workflows like **Game Review** may opt in with `allowInDebug: true`.
 - **Never** add a bypass such as `_allowBoardStockfishInDebug = true`, flip `kEnableStockfishInDebug` to "make engine lines work while coding", or rewire restart policy to start the real engine in debug. That has already broken hot restart for the team.
 - To test real board Stockfish: use profile/release, or flip the kill switch yourself knowing hot restart will hang until a full stop+relaunch — do not change the default for everyone.
+
+## Stockfish 19 output: one burst at a time
+
+The phone runs Stockfish 19 from the `devberkay/Stockfish` fork (`pubspec.yaml`
+pins the commit). The fork is official `sf_19` plus one patch: a command the
+engine refuses prints `info string CRITICAL ERROR` and answers `go` with
+`bestmove (none)` instead of `std::exit(1)`, which closed the app.
+
+- Engine lines are applied one complete burst (ranks 1..N) at a time by
+  `StockfishLineAssembler` (`stockfish_search_info.dart`). Never keep a slot
+  per rank across bursts: the engine re-sorts its ranks, and a rank whose new
+  line is skipped then shows another rank's move (the 39.17.4 to 39.30
+  duplicate row). A burst whose rank 1 is a bound is dropped; a bound line on
+  a lower rank is shown as printed.
+- The report adopts only one exact burst at one depth
+  (`StockfishReportIteration`), never the trailing burst of a search that
+  ended on its clock or node limit.
+- `stockfishEngineFen` is the only gate to `position fen`, and
+  `stockfishGoCommand` writes only integers in the engine's range.
+- Replay changes against the recorded engine output in
+  `test/fixtures/stockfish_transcripts` (`stockfish_search_info_test.dart`).
 
 ## Snacks: use `showAppSnack`, never a raw `SnackBar`
 

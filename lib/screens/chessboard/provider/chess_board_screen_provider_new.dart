@@ -6946,13 +6946,26 @@ class ChessBoardScreenNotifierNew
         }
 
         if (!mounted || _cancelEvaluation) return;
-        if (stockfishResult.pvs.isNotEmpty && mounted) {
+        // An empty line is the engine's "no result" (a position it refuses, a
+        // stall before the first line, a failed write), never an evaluation
+        // of 0.00: it takes the failure path and its bounded retry instead.
+        final hasEngineLine =
+            stockfishResult.pvs.isNotEmpty &&
+            stockfishResult.pvs.first.moves.trim().isNotEmpty;
+        if (!hasEngineLine) stockfishFailed = true;
+        if (hasEngineLine && mounted) {
           primaryEval = CloudEval(
             fen: fenToAnalyze,
             knodes: stockfishResult.knodes,
             depth: stockfishResult.depth,
             pvs: stockfishResult.pvs,
             requestedMultiPv: multiPV,
+          );
+          // The eval bar settles on the final result, as the lines do. The
+          // last live burst it showed can be older than the final one.
+          evaluation = _evaluationFromPv(
+            stockfishResult.pvs.first,
+            fenToAnalyze,
           );
           final finalProgress = EngineSearchProgress(
             depth: stockfishResult.depth,
@@ -8089,6 +8102,40 @@ class ChessBoardScreenNotifierNew
     _evaluatePosition(force: true, forceRestart: true);
   }
 
+  /// Drops engine lines, the selected line and their arrows when they belong
+  /// to another position than the board shows. Matches on full board identity
+  /// (incl. side to move) so opposite-side lines never linger while the next
+  /// eval is scheduled.
+  void _clearPvsOfAnotherPosition(ChessBoardStateNew currentState) {
+    if (currentState.principalVariations.isEmpty) return;
+    final fenToEval =
+        currentState.isAnalysisMode
+            ? currentState.analysisState.position.fen
+            : currentState.position?.fen;
+
+    final pvBaseFen =
+        currentState.principalVariationsBaseFen ?? currentState.variantBaseFen;
+    if (fenToEval == null ||
+        boardPvLinesBelongToBoard(
+          principalVariationsBaseFen: pvBaseFen,
+          currentBoardFen: fenToEval,
+          normalizeFen: _normalizeFen,
+        )) {
+      return;
+    }
+    _releaseLog('🎯 UPDATE EVAL: Clearing stale PVs for new position');
+    state = AsyncValue.data(
+      currentState.copyWith(
+        principalVariations: const [],
+        principalVariationsBaseFen: null,
+        selectedVariantIndex: null,
+        variantBaseFen: null,
+        variantMovePointer: const [],
+        shapes: const ISet.empty(),
+      ),
+    );
+  }
+
   void _updateEvaluation({
     bool force = false,
     bool forceRestart = false,
@@ -8096,7 +8143,15 @@ class ChessBoardScreenNotifierNew
     bool preserveDepthProgress = false,
     bool refreshPreviewPvs = false,
   }) {
-    if (!mounted || _isLongPressing) return;
+    if (!mounted) return;
+    if (_isLongPressing) {
+      // A held next/previous does not evaluate the positions it passes, but
+      // the lines and arrows of the position where the hold began must not
+      // stay beside another position. Releasing the hold evaluates again.
+      final heldState = state.value;
+      if (heldState != null) _clearPvsOfAnotherPosition(heldState);
+      return;
+    }
 
     if (force || forceRestart) {
       // Force requests should interrupt any pending scheduled evaluations
@@ -8171,36 +8226,7 @@ class ChessBoardScreenNotifierNew
     final skipPvUpdates = freezePreviewPvs;
 
     // CRITICAL: Clear stale PVs immediately when position/side changes.
-    // Match on full board identity (incl. side to move) so opposite-side
-    // lines never linger while the next eval is scheduled.
-    if (currentState.principalVariations.isNotEmpty) {
-      final fenToEval =
-          currentState.isAnalysisMode
-              ? currentState.analysisState.position.fen
-              : currentState.position?.fen;
-
-      final pvBaseFen =
-          currentState.principalVariationsBaseFen ??
-          currentState.variantBaseFen;
-      if (fenToEval != null &&
-          !boardPvLinesBelongToBoard(
-            principalVariationsBaseFen: pvBaseFen,
-            currentBoardFen: fenToEval,
-            normalizeFen: _normalizeFen,
-          )) {
-        _releaseLog('🎯 UPDATE EVAL: Clearing stale PVs for new position');
-        state = AsyncValue.data(
-          currentState.copyWith(
-            principalVariations: const [],
-            principalVariationsBaseFen: null,
-            selectedVariantIndex: null,
-            variantBaseFen: null,
-            variantMovePointer: const [],
-            shapes: const ISet.empty(),
-          ),
-        );
-      }
-    }
+    _clearPvsOfAnotherPosition(currentState);
 
     void scheduleEvaluation() {
       if (!mounted) return;
@@ -8491,9 +8517,12 @@ List<Map<String, dynamic>> _analysisLinesWorker(Map<String, dynamic> payload) {
         (payload['pvs'] as List<dynamic>? ?? const [])
             .cast<Map<String, dynamic>>();
 
+    // The same position the engine was given: trimmed, and with dartchess's
+    // "impossible check" rule off, as in stockfishEngineFen.
     final basePosition = Position.setupPosition(
       Rule.chess,
-      Setup.parseFen(fen),
+      Setup.parseFen(fen.trim()),
+      ignoreImpossibleCheck: true,
     );
 
     // PV DISPLAY POLICY: Simple and flexible

@@ -15,8 +15,11 @@ class LocalEvalCache {
 
   static const _cacheKeyPrefix = 'cloud_eval_';
   static const _versionKey = 'cloud_eval_version';
-  static const _currentVersion =
-      14; // v14: width-honest keys — purge entries claiming more PVs than stored
+  // v14: width-honest keys — purge entries claiming more PVs than stored.
+  // v15: purge Stockfish 18 era entries (Stockfish 19 prints another
+  // centipawn scale) and the 39.17.4 to 39.30 entries that show one engine
+  // move on two lines.
+  static const _currentVersion = 15;
   /// Prevents concurrent version check/clear operations
   static Completer<void>? _versionCheckCompleter;
   static bool _versionVerified = false;
@@ -55,6 +58,7 @@ class LocalEvalCache {
   Future<void> save(String fen, CloudEval eval, {int? multiPV}) async {
     try {
       if (fen.isEmpty || eval.depth <= 0 || eval.pvs.isEmpty) return;
+      if (pvsRepeatARootMove(eval.pvs)) return;
 
       // Single synchronized version check
       await _ensureVersionChecked();
@@ -94,6 +98,7 @@ class LocalEvalCache {
           final eval = CloudEval.fromJson(jsonDecode(entry.value));
           if (eval.pvs.isEmpty) continue;
           if (eval.depth < minDepth) continue;
+          if (pvsRepeatARootMove(eval.pvs)) continue;
 
           final effectiveMultiPv = _effectiveMultiPv(eval);
           if (desired > 0 && effectiveMultiPv < desired) {
@@ -163,7 +168,9 @@ class LocalEvalCache {
       for (final entry in entries.values) {
         try {
           final eval = CloudEval.fromJson(jsonDecode(entry.value));
-          if (!requested.contains(eval.fen) || eval.pvs.isEmpty) {
+          if (!requested.contains(eval.fen) ||
+              eval.pvs.isEmpty ||
+              pvsRepeatARootMove(eval.pvs)) {
             continue;
           }
 

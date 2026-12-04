@@ -448,6 +448,19 @@ void main() {
       expect(mergeBoardPvProgress(previous, const []), isEmpty);
     });
 
+    test('padding never brings back a move the new frame already shows', () {
+      // The engine re-sorted its ranks: d2d4 is best now. Padding row 2 by
+      // index from the previous frame would show d2d4 twice.
+      final previous = [
+        _line('e2e4 e7e5', eval: 0.3),
+        _line('d2d4 d7d5', eval: 0.2),
+        _line('c2c4 c7c5', eval: 0.1),
+      ];
+      final incoming = [_line('d2d4 g8f6', eval: 0.35)];
+      final merged = mergeBoardPvProgress(previous, incoming);
+      expect(merged.map((l) => l.moves.first.uci), ['d2d4', 'c2c4']);
+    });
+
     test(
       'same-position multipv-1 progressive frame after 3 lines stays at 3',
       () {

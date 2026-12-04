@@ -459,8 +459,9 @@ class _LearnTargetsHostState extends State<LearnTargetsHost> {
 }
 
 /// The Opera Game after 15...Nxd7 (ply 30), White to move, and the three
-/// lines Stockfish gives there: Stockfish 18, MultiPV 3, depth 20, run once
-/// offline and kept as its own moves. Never an engine running in the app.
+/// lines Stockfish gives there: the app's Stockfish 19 build, with the app's
+/// options (one thread, 32 MB hash, MultiPV 3), depth 20, run once offline
+/// and kept as its own moves. Never an engine running in the app.
 abstract final class LearnOperaLines {
   /// Plies played: 15...Nxd7 is the 30th.
   static const int ply = 30;
@@ -470,18 +471,18 @@ abstract final class LearnOperaLines {
     (['b3b8', 'd7b8', 'd1d8'], null, 2),
     (
       [
-        'b3c3', 'f7f6', 'c3c8', 'e8e7', 'g5e3', 'g7g6', //
-        'c8c7', 'e7e8', 'e3a7', 'f8e7', 'c7c8', 'e8f7',
+        'b3b7', 'f7f6', 'b7c8', 'e8e7', 'g5e3', 'g7g6', //
+        'c8c7', 'e7e8', 'e3a7', 'f6f5', 'a2a4', 'f8e7',
       ],
-      3.66,
+      4.30,
       null,
     ),
     (
       [
-        'b3b7', 'f7f6', 'b7c8', 'e8e7', 'g5e3', 'g7g6', //
-        'c8c7', 'e7e8', 'e3a7', 'f8e7', 'c7c8', 'e8f7',
+        'b3c3', 'f7f6', 'c3c8', 'e8e7', 'g5e3', 'g7g6', //
+        'c8c7', 'e7e8', 'e3a7', 'f6f5', 'a2a4', 'f8e7',
       ],
-      3.62,
+      4.30,
       null,
     ),
   ];

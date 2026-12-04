@@ -124,12 +124,36 @@ extension PvQuality on Pv {
   int get fullMoveCount => (halfMoveCount / 2).floor();
 
   bool hasMinFullMoves(int minFullMoves) => fullMoveCount >= minFullMoves;
+
+  /// First move of the line, or null when it carries none.
+  String? get rootMove {
+    final trimmed = moves.trim();
+    if (trimmed.isEmpty) return null;
+    final end = trimmed.indexOf(RegExp(r'\s'));
+    return end < 0 ? trimmed : trimmed.substring(0, end);
+  }
+}
+
+/// Whether two of [pvs] start with the same move.
+///
+/// The lines of one engine search never do: each line is a different first
+/// move. A set that does was stitched together from different searches or
+/// depths, so it shows one candidate twice and loses another. Such a set is
+/// neither shown from a cache nor stored.
+bool pvsRepeatARootMove(Iterable<Pv> pvs) {
+  final roots = <String>{};
+  for (final pv in pvs) {
+    final root = pv.rootMove;
+    if (root != null && !roots.add(root)) return true;
+  }
+  return false;
 }
 
 extension CloudEvalQuality on CloudEval {
   bool meetsPersistenceThreshold({int minDepth = 20, int minFullMoves = 8}) {
     if (depth < minDepth) return false;
     if (pvs.isEmpty) return false;
+    if (pvsRepeatARootMove(pvs)) return false;
     return pvs.first.hasMinFullMoves(minFullMoves);
   }
 }

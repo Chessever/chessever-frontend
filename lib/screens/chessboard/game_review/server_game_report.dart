@@ -12,9 +12,11 @@
 /// The server reproduces the desktop app's search configuration instead:
 /// `go depth 14`, no time cap, one thread, and desktop's own hash configuration
 /// down to never sending `ucinewgame` between positions. The server uses
-/// Stockfish 18 while the desktop fallback remains on its bundled Stockfish
-/// 17.1, so server reports are deeper and reproducible but can differ from
-/// offline fallback evaluations.
+/// Stockfish 18, the phone's own fallback Stockfish 19 and the desktop
+/// fallback its bundled Stockfish 17.1, so server reports are deeper and
+/// reproducible but can differ from offline fallback evaluations. Stockfish 19
+/// also prints larger centipawn numbers than 18 once one side is clearly
+/// ahead, so the same game can get different labels and accuracy from the two.
 ///
 /// The engine path stays in place and is what runs if this is unavailable. That
 /// is deliberate: a review that cannot run offline is a worse app than one that

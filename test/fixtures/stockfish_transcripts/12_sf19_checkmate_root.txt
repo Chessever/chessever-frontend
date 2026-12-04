@@ -1,0 +1,11 @@
+# cell ver=sf19 pos=checkmate_backrank tag=checkmate mpv=3 mode=mt150 legal=0 worker=2 seq=34 flags=- fen=6k1/5ppp/8/8/8/8/5PPP/1r4K1 w - - 0 1
+#     5136.935 cell pos=checkmate_backrank mpv=3 mode=mt150
+>     5136.937 setoption name MultiPV value 3
+>     5136.945 position fen 6k1/5ppp/8/8/8/8/5PPP/1r4K1 w - - 0 1
+>     5136.946 go movetime 150
+<     5139.551 info string Available processors: 0-15
+<     5139.568 info string Using 1 thread
+<     5139.570 info string NNUE evaluation using nn-1a298aa575a0.nnue (109MiB, (86896, 1024, 32, 32, 1))
+<     5139.572 info string Network replica 1: Shared memory.
+<     5140.369 info depth 0 score mate 0
+<     5140.384 bestmove (none)

@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -39,9 +40,9 @@ class BoardEditorState {
 
   /// Whether the position is a legal chess position that can be evaluated.
   ///
-  /// Validates using dartchess to ensure the FEN won't crash Stockfish.
-  /// Requires both kings, no pawns on back ranks, and the side not to move
-  /// must not have their king in check.
+  /// Uses the same gate as the engine ([stockfishEngineFen]): both kings, no
+  /// pawns on back ranks, the side not to move not in check, and Stockfish
+  /// 19's material limits.
   bool get isEvaluatable {
     // Quick pre-check: need both kings
     bool hasWhiteKing = false;
@@ -54,14 +55,9 @@ class BoardEditorState {
     }
     if (!hasWhiteKing || !hasBlackKing) return false;
 
-    // Full legality check via dartchess
-    try {
-      final setup = Setup.parseFen(fullFen);
-      Chess.fromSetup(setup, ignoreImpossibleCheck: true);
-      return true;
-    } catch (_) {
-      return false;
-    }
+    // The engine's own gate: a setup Stockfish refuses (19 ends the process
+    // on one) gets no eval bar, not a level empty one.
+    return stockfishEngineFen(fullFen) != null;
   }
 
   String get boardFen => writeFen(pieces);
