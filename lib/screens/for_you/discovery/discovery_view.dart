@@ -10,7 +10,8 @@ import 'package:chessever2/screens/for_you/discovery/news_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
-import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
+// Head to Head is hidden for this version (see the last HubTileRow).
+// import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/todays_miniatures_section.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart'
     show openEventsScreen;
@@ -182,16 +183,22 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                     // under Discovery). Neither has hold-to-share: neither
                     // has a page on the web yet
                     // (test/app_share_url_contract_test.dart).
+                    //
+                    // Head to Head is hidden for this version: Events takes
+                    // the left slot and the right stays empty. To restore,
+                    // uncomment the tile, put it back as `left`, move Events
+                    // to `right`, and re-enable the VersusScreen import.
                     HubTileRow(
+                      // left: HubTile(
+                      //   key: const ValueKey('discovery_versus_tile'),
+                      //   dotId: 'discovery.tile.versus',
+                      //   title: 'Head to Head',
+                      //   caption: 'Players and countries',
+                      //   artwork: const HubSceneBackdrop(scene: HubScene.versus),
+                      //   onTap: () => VersusScreen.open(context),
+                      // ),
+                      right: const SizedBox.shrink(),
                       left: HubTile(
-                        key: const ValueKey('discovery_versus_tile'),
-                        dotId: 'discovery.tile.versus',
-                        title: 'Head to Head',
-                        caption: 'Players and countries',
-                        artwork: const HubSceneBackdrop(scene: HubScene.versus),
-                        onTap: () => VersusScreen.open(context),
-                      ),
-                      right: HubTile(
                         key: const ValueKey('discovery_events_tile'),
                         dotId: 'discovery.tile.events',
                         title: 'Events',

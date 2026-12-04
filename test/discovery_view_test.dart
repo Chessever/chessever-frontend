@@ -750,7 +750,7 @@ void main() {
           HubScene.feed,
           HubScene.reports,
           HubScene.miniatures,
-          HubScene.versus,
+          // HubScene.versus, // Head to Head hidden for this version.
           HubScene.events,
         ]);
         expect(find.byType(DiscoveryMiniBoard), findsNothing);
@@ -812,49 +812,46 @@ void main() {
       },
     );
 
-    testWidgets(
-      'eight destinations include News, Collections, Head to Head and Events in '
-      'reading order',
-      (tester) async {
-        final container = await _pump(tester);
-        for (final title in [
-          'Feed',
+    testWidgets('seven destinations include News, Collections and Events in '
+        'reading order', (tester) async {
+      final container = await _pump(tester);
+      for (final title in [
+        'Feed',
+        'Likes',
+        'News',
+        'Reports',
+        'Miniatures',
+        'Collections',
+        'Events',
+      ]) {
+        expect(find.text(title), findsOneWidget);
+      }
+      // Head to Head is hidden for this version.
+      expect(find.text('Head to Head'), findsNothing);
+      expect(find.text('Most Liked'), findsNothing);
+      expect(find.byType(HubTile), findsNWidgets(7));
+      expect(
+        tester
+            .widgetList<HubTile>(find.byType(HubTile))
+            .map((tile) => tile.title),
+        [
+          'Collections',
           'Likes',
           'News',
+          'Feed',
           'Reports',
           'Miniatures',
-          'Collections',
-          'Head to Head',
           'Events',
-        ]) {
-          expect(find.text(title), findsOneWidget);
-        }
-        expect(find.text('Most Liked'), findsNothing);
-        expect(find.byType(HubTile), findsNWidgets(8));
-        expect(
-          tester
-              .widgetList<HubTile>(find.byType(HubTile))
-              .map((tile) => tile.title),
-          [
-            'Collections',
-            'Likes',
-            'News',
-            'Feed',
-            'Reports',
-            'Miniatures',
-            'Head to Head',
-            'Events',
-          ],
-        );
-        // Events says what its page holds: its three lists, never a count.
-        expect(find.text('Current, upcoming and past'), findsOneWidget);
-        expect(find.byType(DiscoveryGameList), findsNothing);
-        expect(container.exists(feedProvider), isFalse);
-        expect(container.exists(feedNewsProvider), isFalse);
-        expect(tester.takeException(), isNull);
-        await _teardownCards(tester, container);
-      },
-    );
+        ],
+      );
+      // Events says what its page holds: its three lists, never a count.
+      expect(find.text('Current, upcoming and past'), findsOneWidget);
+      expect(find.byType(DiscoveryGameList), findsNothing);
+      expect(container.exists(feedProvider), isFalse);
+      expect(container.exists(feedNewsProvider), isFalse);
+      expect(tester.takeException(), isNull);
+      await _teardownCards(tester, container);
+    });
 
     testWidgets(
       'hearts stay simple and reports do not show a preview as a total',
@@ -999,7 +996,7 @@ void main() {
           mostLiked: (_) => Future.error(Exception('offline')),
         );
         expect(find.text('Community favorites'), findsOneWidget);
-        expect(find.byType(HubTile), findsNWidgets(8));
+        expect(find.byType(HubTile), findsNWidgets(7));
         await tester
             .widget<RefreshIndicator>(find.byType(RefreshIndicator))
             .onRefresh();
@@ -1070,15 +1067,16 @@ void main() {
         expect(box('likes').left, box('feed').left);
         expect(box('likes').left, box('miniatures').left);
         expect(box('collections').height, box('likes').height);
-        // Head to Head and Events pair the last row, Events in the right column
-        // under Likes, Feed and Miniatures.
-        expect(box('versus').top, greaterThan(box('reports').bottom));
-        expect(box('versus').top, box('events').top);
-        expect(box('versus').left, closeTo(box('reports').left, 0.01));
-        expect(box('events').left, closeTo(box('miniatures').left, 0.01));
-        expect(box('events').right, closeTo(box('miniatures').right, 0.01));
-        expect(box('events').height, closeTo(box('miniatures').height, 0.01));
-        expect(box('versus').height, closeTo(box('reports').height, 0.01));
+        // Head to Head is hidden for this version: Events closes the hub
+        // alone, in the left column under Collections, News and Reports.
+        expect(
+          find.byKey(const ValueKey('discovery_versus_tile')),
+          findsNothing,
+        );
+        expect(box('events').top, greaterThan(box('reports').bottom));
+        expect(box('events').left, closeTo(box('reports').left, 0.01));
+        expect(box('events').right, closeTo(box('reports').right, 0.01));
+        expect(box('events').height, closeTo(box('reports').height, 0.01));
         expect(tester.takeException(), isNull);
         await _teardownCards(tester, container);
       });
