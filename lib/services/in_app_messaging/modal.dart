@@ -27,14 +27,22 @@ class _MessageDialog extends StatelessWidget {
     final rgb = hex == null
         ? null
         : int.tryParse(hex.replaceFirst('#', ''), radix: 16);
-    final background = rgb == null ? null : Color(0xff000000 | rgb);
-    final foreground = background == null
+    final transparent = message.content['transparentBackground'] == true;
+    final background = transparent
+        ? Colors.transparent
+        : rgb == null
+        ? null
+        : Color(0xff000000 | rgb);
+    final foreground = transparent
+        ? Colors.white
+        : background == null
         ? null
         : background.computeLuminance() > .179
         ? Colors.black
         : Colors.white;
     return Dialog(
       backgroundColor: background,
+      elevation: transparent ? 0 : null,
       surfaceTintColor: background == null ? null : Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       constraints: const BoxConstraints(maxWidth: 1000),

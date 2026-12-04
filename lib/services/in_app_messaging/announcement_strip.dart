@@ -23,13 +23,25 @@ class InAppAnnouncementStrip extends StatelessWidget {
     final url = (content['url'] as String?)?.trim();
     final destination = url == null || url.isEmpty ? null : Uri.tryParse(url);
     final text = content['text'] as String;
-    final color = Color(
-      0xff000000 |
-          int.parse((content['color'] as String).substring(1), radix: 16),
-    );
-    final textColor = color.computeLuminance() > .179
+    final transparent = content['transparentBackground'] == true;
+    final color = transparent
+        ? Colors.transparent
+        : Color(
+            0xff000000 |
+                int.parse((content['color'] as String).substring(1), radix: 16),
+          );
+    final textHex = content['textColor'] as String?;
+    final textRgb = textHex == null
+        ? null
+        : int.tryParse(textHex.replaceFirst('#', ''), radix: 16);
+    final foreground = transparent
+        ? Theme.of(context).colorScheme.onSurface
+        : color.computeLuminance() > .179
         ? Colors.black
         : Colors.white;
+    final textColor = textRgb == null
+        ? foreground
+        : Color(0xff000000 | textRgb);
     final height = math.min(
       (content['height'] as num).toDouble(),
       math.max(
@@ -77,7 +89,7 @@ class InAppAnnouncementStrip extends StatelessWidget {
                       onTap: dismiss,
                       child: Icon(
                         Icons.close,
-                        color: textColor,
+                        color: foreground,
                         size: math.min(height, 24),
                       ),
                     ),

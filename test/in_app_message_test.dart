@@ -365,6 +365,58 @@ void main() {
       expect(find.byIcon(Icons.close), findsNothing);
     },
   );
+
+  testWidgets(
+    'transparent modals keep the content visible without a colored surface',
+    (tester) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: navigator, home: const Scaffold()),
+      );
+      final pending = presentModal(
+        navigator,
+        modalMessage({
+          'backgroundColor': '#123456',
+          'transparentBackground': true,
+        }),
+      );
+      await tester.pumpAndSettle();
+      final dialog = tester.widget<Dialog>(find.byType(Dialog));
+      expect(dialog.backgroundColor, Colors.transparent);
+      expect(dialog.elevation, 0);
+      final close = find.widgetWithIcon(IconButton, Icons.close);
+      expect(tester.widget<IconButton>(close).color, Colors.white);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(await pending, isNull);
+    },
+  );
+
+  testWidgets('transparent strips display the selected text color', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InAppAnnouncementStrip(
+            message: stripMessage(
+              '',
+              options: {'transparentBackground': true, 'textColor': '#aabbcc'},
+            ),
+            open: (_) {},
+            dismiss: () {},
+          ),
+        ),
+      ),
+    );
+    final material = find.descendant(
+      of: find.byType(InAppAnnouncementStrip),
+      matching: find.byType(Material),
+    );
+    expect(tester.widget<Material>(material).color, Colors.transparent);
+    final label = tester.widget<Text>(find.text('Tournament starts today'));
+    expect(label.style?.color, const Color(0xffaabbcc));
+  });
 }
 
 InAppMessage modalMessage(MessageJson options) => InAppMessage.fromJson({
