@@ -261,5 +261,8 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await pumpSheet(tester, shares: false);
     expect(said(), contains('nothing is sent to ChessEver'));
+    // A private game's video is never offered to ChessEver.
+    expect(said(), isNot(contains('review')));
+    expect(said(), isNot(contains('everyone')));
   });
 }

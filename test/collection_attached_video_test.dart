@@ -1,3 +1,4 @@
+import 'package:chessever2/providers/local_game_videos_provider.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -144,6 +145,13 @@ void main() {
       expect(() => game.collectionVideoStreams.clear(), throwsUnsupportedError);
     },
   );
+
+  test('a collection game is marked public, so added videos are reviewed', () {
+    final game = CollectionGame.fromCard(_card())!.game;
+    expect(game.isCollectionGame, isTrue);
+    expect(gameVideoSendsForReview(game), isTrue);
+    expect(gameVideoRemoteLookup(game).gameId, game.gameId);
+  });
 
   test('optional authors are not invented or required for analysis', () {
     for (final author in [null, '', '  ']) {

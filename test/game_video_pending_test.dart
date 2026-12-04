@@ -277,6 +277,22 @@ void main() {
       );
     });
 
+    test('a collection game is public whatever its access', () {
+      const pgn = '[White "Carlsen"]\n[Black "Anand"]\n\n1. e4 e5 1-0';
+      // Collection games read like an imported PGN; only the marker differs.
+      final imported = game(
+        GameSource.boardEditor,
+        id: 'card-1',
+      ).copyWith(pgn: pgn);
+      final collection = imported.copyWith(isCollectionGame: true);
+      expect(gameVideoSendsForReview(imported), isFalse);
+      expect(gameVideoSendsForReview(collection), isTrue);
+      expect(gameVideoRemoteLookup(imported), (gameId: '', pgn: null));
+      expect(gameVideoRemoteLookup(collection), (gameId: 'card-1', pgn: pgn));
+      expect(localGameVideoKeyFor(collection), 'card-1');
+      expect(localGameVideoKeyFor(imported), startsWith('pgn:'));
+    });
+
     test('a private game asks Gamebase nothing when the board opens', () {
       final private = game(
         GameSource.boardEditor,

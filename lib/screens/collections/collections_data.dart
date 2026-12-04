@@ -51,6 +51,7 @@ class CollectionGame {
       game: GamesTourModel(
         gameId: card.id,
         source: GameSource.localAnalysis,
+        isCollectionGame: true,
         whitePlayer: side(card.white),
         blackPlayer: side(card.black),
         whiteTimeDisplay: '--:--',
@@ -143,6 +144,7 @@ GamesTourModel hydrateCollectionGameCard(
   ]).where((stream) => stream.source.platform == VideoPlatform.youtube);
   return game.copyWith(
     collectionVideoStreams: List.unmodifiable(attachments),
+    isCollectionGame: true,
     whitePlayer: side(card.white, game.whitePlayer),
     blackPlayer: side(card.black, game.blackPlayer),
     boardNr: card.board,

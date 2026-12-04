@@ -117,20 +117,26 @@ String localVideoIdOf(VideoSource source) => switch (source.platform) {
 bool isLocalGameVideoId(String id) => id.startsWith(_localIdPrefix);
 
 /// Whether a video added to [game] is also sent to ChessEver for review.
-/// Only games ChessEver itself provides: broadcasts and the Gamebase and
-/// TWIC archive. A reader's own games (Prep downloads, imported PGN, Library
-/// and saved copies, collections, the board editor, a line explored on the
-/// opening explorer) are private: their videos stay on the device, and
-/// neither the video nor the game is ever sent ([gameVideoRemoteLookup]
-/// keeps the board's video lookup off them too).
-bool gameVideoSendsForReview(GamesTourModel game) => switch (game.source) {
-  GameSource.supabase => game.gameId.isNotEmpty,
-  GameSource.gamebase || GameSource.twic => true,
-  GameSource.openingExplorer ||
-  GameSource.boardEditor ||
-  GameSource.savedAnalysis ||
-  GameSource.localAnalysis => false,
-};
+/// Only public games, which ChessEver itself provides: broadcasts, the
+/// Gamebase and TWIC archive (event, home and player pages), and collection
+/// games, whatever the collection's access. A reader's own games (Prep
+/// downloads, imported PGN, Library databases, likes and saved copies, the
+/// board editor, a line explored on the opening explorer) are private: their
+/// videos stay on the device, and neither the video nor the game is ever
+/// sent ([gameVideoRemoteLookup] keeps the board's video lookup off them
+/// too).
+bool gameVideoSendsForReview(GamesTourModel game) {
+  // A collection is public whatever its access: like a broadcast game.
+  if (game.isCollectionGame) return game.gameId.isNotEmpty;
+  return switch (game.source) {
+    GameSource.supabase => game.gameId.isNotEmpty,
+    GameSource.gamebase || GameSource.twic => true,
+    GameSource.openingExplorer ||
+    GameSource.boardEditor ||
+    GameSource.savedAnalysis ||
+    GameSource.localAnalysis => false,
+  };
+}
 
 /// What the board asks Gamebase for when it looks up a game's videos. A
 /// ChessEver game is named by its id (and its PGN once finished, or for an

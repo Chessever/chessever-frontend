@@ -133,6 +133,11 @@ class GamesTourModel {
   /// Browse/preview models must never populate this field.
   final List<EventVideoStream> collectionVideoStreams;
 
+  /// A game of a ChessEver collection ([hydrateCollectionGameCard]): public
+  /// like a broadcast game whatever its access, so a video added to it goes
+  /// to ChessEver for review. Its [source] reads like an imported PGN's.
+  final bool isCollectionGame;
+
   GamesTourModel({
     required this.gameId,
     this.source = GameSource.supabase,
@@ -168,6 +173,7 @@ class GamesTourModel {
     this.isOnline = false,
     this.sourceGameId,
     this.collectionVideoStreams = const [],
+    this.isCollectionGame = false,
   });
 
   /// Identity used by the like/favorite system. Prefers [sourceGameId] (the
@@ -222,6 +228,7 @@ class GamesTourModel {
     bool? isOnline,
     String? sourceGameId,
     List<EventVideoStream>? collectionVideoStreams,
+    bool? isCollectionGame,
   }) {
     return GamesTourModel(
       gameId: gameId ?? this.gameId,
@@ -265,6 +272,7 @@ class GamesTourModel {
       sourceGameId: sourceGameId ?? this.sourceGameId,
       collectionVideoStreams:
           collectionVideoStreams ?? this.collectionVideoStreams,
+      isCollectionGame: isCollectionGame ?? this.isCollectionGame,
     );
   }
 
