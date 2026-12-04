@@ -43,6 +43,7 @@ class InAppAnnouncementStrip extends StatelessWidget {
       fontSize: (content['textSize'] as num?)?.toDouble(),
       linked: destination != null,
       allowScroll: !reduceMotion && content['textMode'] != 'multiline',
+      reverse: content['scrollDirection'] == 'right-to-left',
     );
     return SafeArea(
       left: false,
@@ -97,6 +98,7 @@ class _AnnouncementText extends StatelessWidget {
     required this.fontSize,
     required this.linked,
     required this.allowScroll,
+    required this.reverse,
   });
 
   final String text;
@@ -104,6 +106,7 @@ class _AnnouncementText extends StatelessWidget {
   final double? fontSize;
   final bool linked;
   final bool allowScroll;
+  final bool reverse;
 
   @override
   Widget build(BuildContext context) {
@@ -144,11 +147,12 @@ class _AnnouncementText extends StatelessWidget {
         painter.dispose();
         if (width <= constraints.maxWidth) return label;
         return _ScrollingAnnouncementText(
-          key: ValueKey(text),
+          key: ValueKey((text, reverse)),
           text: text,
           style: style,
           textWidth: width,
           viewportWidth: constraints.maxWidth,
+          reverse: reverse,
           height: height,
         );
       },
@@ -162,6 +166,7 @@ class _ScrollingAnnouncementText extends StatefulWidget {
     required this.style,
     required this.textWidth,
     required this.viewportWidth,
+    required this.reverse,
     required this.height,
     super.key,
   });
@@ -170,6 +175,7 @@ class _ScrollingAnnouncementText extends StatefulWidget {
   final TextStyle style;
   final double textWidth;
   final double viewportWidth;
+  final bool reverse;
   final double height;
 
   @override
@@ -239,7 +245,11 @@ class _ScrollingAnnouncementTextState extends State<_ScrollingAnnouncementText>
                     child: AnimatedBuilder(
                       animation: _motion,
                       builder: (context, child) => Transform.translate(
-                        offset: Offset(_motion.value * _distance, 0),
+                        offset: Offset(
+                          (widget.reverse ? 1 - _motion.value : _motion.value) *
+                              _distance,
+                          0,
+                        ),
                         child: child,
                       ),
                       child: label,

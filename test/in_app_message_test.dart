@@ -267,77 +267,104 @@ void main() {
     },
   );
 
-  testWidgets('overflowing strip text moves right and stops when it fits', (
-    tester,
-  ) async {
-    const text = 'Tournament coverage starts in twenty minutes';
-    Widget preview(
-      double width, {
-      bool reduceMotion = false,
-      MessageJson options = const {},
-    }) => MaterialApp(
-      home: Scaffold(
-        body: SizedBox(
-          width: width,
-          child: InAppAnnouncementStrip(
-            message: stripMessage('', text: text, options: options),
-            open: (_) {},
-            dismiss: () {},
-            reduceMotion: reduceMotion,
+  testWidgets(
+    'overflowing strip text follows its direction and stops when it fits',
+    (tester) async {
+      const text = 'Tournament coverage starts in twenty minutes';
+      Widget preview(
+        double width, {
+        bool reduceMotion = false,
+        MessageJson options = const {},
+      }) => MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: width,
+            child: InAppAnnouncementStrip(
+              message: stripMessage('', text: text, options: options),
+              open: (_) {},
+              dismiss: () {},
+              reduceMotion: reduceMotion,
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpWidget(
-      preview(
-        220,
-        options: {'showCloseButton': false, 'height': 19.5, 'textSize': 10.5},
-      ),
-    );
-    await tester.pump();
-    final copies = find.text(text);
-    expect(copies, findsOneWidget);
-    final strip = find.byType(InAppAnnouncementStrip);
-    expect(tester.getSize(strip), const Size(220, 19.5));
-    expect(tester.widget<Text>(copies).style?.fontSize, 10.5);
-    expect(
-      tester.getTopRight(copies).dx,
-      closeTo(tester.getTopLeft(strip).dx, 1),
-    );
-    final left = tester.getTopLeft(copies).dx;
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.getTopLeft(copies).dx, greaterThan(left));
-    final ticker = find.descendant(
-      of: strip,
-      matching: find.byType(AnimatedBuilder),
-    );
-    final motion =
-        tester.widget<AnimatedBuilder>(ticker).listenable
-            as AnimationController;
-    motion.value = 1;
-    await tester.pump();
-    expect(
-      tester.getTopLeft(copies).dx,
-      closeTo(tester.getTopRight(strip).dx, 1),
-    );
-    await tester.pumpWidget(preview(800));
-    expect(copies, findsOneWidget);
-    final stationary = tester.getTopLeft(copies).dx;
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(tester.getTopLeft(copies).dx, stationary);
-    await tester.pumpWidget(preview(220, reduceMotion: true));
-    expect(copies, findsOneWidget);
-    expect(tester.getSize(copies).height, greaterThan(20));
-    await tester.pumpWidget(
-      preview(
-        220,
-        options: {'textMode': 'multiline', 'showCloseButton': false},
-      ),
-    );
-    expect(copies, findsOneWidget);
-    expect(tester.getSize(copies).height, greaterThan(20));
-    expect(find.byIcon(Icons.close), findsNothing);
-  });
+      );
+      await tester.pumpWidget(
+        preview(
+          220,
+          options: {'showCloseButton': false, 'height': 19.5, 'textSize': 10.5},
+        ),
+      );
+      await tester.pump();
+      final copies = find.text(text);
+      expect(copies, findsOneWidget);
+      final strip = find.byType(InAppAnnouncementStrip);
+      expect(tester.getSize(strip), const Size(220, 19.5));
+      expect(tester.widget<Text>(copies).style?.fontSize, 10.5);
+      expect(
+        tester.getTopRight(copies).dx,
+        closeTo(tester.getTopLeft(strip).dx, 1),
+      );
+      final left = tester.getTopLeft(copies).dx;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopLeft(copies).dx, greaterThan(left));
+      final ticker = find.descendant(
+        of: strip,
+        matching: find.byType(AnimatedBuilder),
+      );
+      final motion =
+          tester.widget<AnimatedBuilder>(ticker).listenable
+              as AnimationController;
+      motion.value = 1;
+      await tester.pump();
+      expect(
+        tester.getTopLeft(copies).dx,
+        closeTo(tester.getTopRight(strip).dx, 1),
+      );
+      await tester.pumpWidget(
+        preview(
+          220,
+          options: {
+            'showCloseButton': false,
+            'scrollDirection': 'right-to-left',
+          },
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester.getTopLeft(copies).dx,
+        closeTo(tester.getTopRight(strip).dx, 1),
+      );
+      final right = tester.getTopLeft(copies).dx;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopLeft(copies).dx, lessThan(right));
+      final reverseMotion =
+          tester.widget<AnimatedBuilder>(ticker).listenable
+              as AnimationController;
+      reverseMotion.value = 1;
+      await tester.pump();
+      expect(
+        tester.getTopRight(copies).dx,
+        closeTo(tester.getTopLeft(strip).dx, 1),
+      );
+      await tester.pumpWidget(preview(800));
+      expect(copies, findsOneWidget);
+      final stationary = tester.getTopLeft(copies).dx;
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopLeft(copies).dx, stationary);
+      await tester.pumpWidget(preview(220, reduceMotion: true));
+      expect(copies, findsOneWidget);
+      expect(tester.getSize(copies).height, greaterThan(20));
+      await tester.pumpWidget(
+        preview(
+          220,
+          options: {'textMode': 'multiline', 'showCloseButton': false},
+        ),
+      );
+      expect(copies, findsOneWidget);
+      expect(tester.getSize(copies).height, greaterThan(20));
+      expect(find.byIcon(Icons.close), findsNothing);
+    },
+  );
 }
 
 InAppMessage modalMessage(MessageJson options) => InAppMessage.fromJson({
