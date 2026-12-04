@@ -406,6 +406,10 @@ class SpaceSheetSearchField extends StatelessWidget {
     required this.onClear,
     this.onSubmitted,
     this.maxLength = 80,
+    this.icon = Icons.search_rounded,
+    this.keyboardType,
+    this.textInputAction = TextInputAction.search,
+    this.trailing,
   });
 
   final TextEditingController controller;
@@ -417,6 +421,14 @@ class SpaceSheetSearchField extends StatelessWidget {
   /// The keyboard's search key; null leaves it to [onChanged].
   final ValueChanged<String>? onSubmitted;
   final int maxLength;
+
+  /// The leading glyph: the magnifier, or a link for a field that takes one.
+  final IconData icon;
+  final TextInputType? keyboardType;
+  final TextInputAction textInputAction;
+
+  /// A control after the clear (the add-video sheet's Paste).
+  final Widget? trailing;
 
   /// Where the clear's glyph centre sits in from its box's end.
   static const double _clearGlyphCentre =
@@ -436,7 +448,7 @@ class SpaceSheetSearchField extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(width: 12.w),
-            Icon(Icons.search_rounded, size: 20.w, color: colors.textSecondary),
+            Icon(icon, size: 20.w, color: colors.textSecondary),
             SizedBox(width: 8.w),
             Expanded(
               child: TextField(
@@ -444,7 +456,9 @@ class SpaceSheetSearchField extends StatelessWidget {
                 focusNode: focusNode,
                 onChanged: onChanged,
                 onSubmitted: onSubmitted,
-                textInputAction: TextInputAction.search,
+                keyboardType: keyboardType,
+                autocorrect: keyboardType != TextInputType.url,
+                textInputAction: textInputAction,
                 cursorColor: colors.accentText,
                 style: style,
                 inputFormatters: [LengthLimitingTextInputFormatter(maxLength)],
@@ -466,9 +480,12 @@ class SpaceSheetSearchField extends StatelessWidget {
               tapHeight: 44,
               onTap: onClear,
             ),
-            // The x's centre as far in from the end as the magnifier's
-            // (12.w, then half its 20.w) is from the start.
-            SizedBox(width: 22.w - _clearGlyphCentre),
+            if (trailing case final trailing?)
+              trailing
+            else
+              // The x's centre as far in from the end as the magnifier's
+              // (12.w, then half its 20.w) is from the start.
+              SizedBox(width: 22.w - _clearGlyphCentre),
           ],
         ),
       ),

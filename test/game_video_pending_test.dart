@@ -1,7 +1,5 @@
-import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/game_video_sources_provider.dart';
-import 'package:chessever2/repository/authentication/model/app_user.dart';
-import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/providers/local_game_videos_provider.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart';
 import 'package:chessever2/screens/chessboard/video/video_stream.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +31,7 @@ Map<String, Object?> analysis(
 
 void main() {
   setUp(() => addAnalysisVideoEnabled = true);
-  tearDown(() => addAnalysisVideoEnabled = false);
+  tearDown(() => addAnalysisVideoEnabled = true);
 
   test('only an analysis video can be pending', () {
     final streams = EventVideoStream.readList([
@@ -53,74 +51,97 @@ void main() {
     );
   });
 
-  test(
-    "the reader's own video in review leads, ahead of bigger channels",
-    () async {
-      final session = EventVideoSession(
-        repository: FakeVideoRepository(fixtureVideos()),
-      );
-      addTearDown(session.dispose);
-      session.openGame(gameId: 'g1', tourId: 'tour', roundId: 'round');
-      await Future<void>.delayed(Duration.zero);
-      session.setCompleted(true);
-      session.setAnalysisStreams(
-        EventVideoStream.readList([
-          analysis('analysis-big', 'Big Channel', audience: 3000000),
-          analysis('analysis-mine', 'Me', pending: true, video: 'bcdefghijkl'),
-        ]),
-      );
-      final analyses = session.streams.where((s) => s.isAnalysis).toList();
-      expect(analyses.map((s) => s.id), ['analysis-mine', 'analysis-big']);
-    },
-  );
+  test("the reader's own video ranks like every other one", () async {
+    final session = EventVideoSession(
+      repository: FakeVideoRepository(fixtureVideos()),
+    );
+    addTearDown(session.dispose);
+    session.openGame(gameId: 'g1', tourId: 'tour', roundId: 'round');
+    await Future<void>.delayed(Duration.zero);
+    session.setCompleted(true);
+    session.setAnalysisStreams(
+      EventVideoStream.readList([
+        analysis('analysis-mine', 'Me', pending: true, video: 'bcdefghijkl'),
+        analysis('analysis-big', 'Big Channel', audience: 3000000),
+      ]),
+    );
+    final analyses = session.streams.where((s) => s.isAnalysis).toList();
+    expect(analyses.map((s) => s.id), ['analysis-big', 'analysis-mine']);
+  });
 
-  group('Attach analysis video', () {
-    const finished = (gameId: 'g1', pgn: '1. e4 e5 1-0');
-    const live = (gameId: 'g1', pgn: null);
-
-    Future<bool> offered(
-      ({String gameId, String? pgn}) key, {
-      AppUser? user,
-      GameVideoRights rights = noGameVideoRights,
-    }) async {
-      final container = ProviderContainer(
-        overrides: [
-          currentUserProvider.overrideWithValue(user),
-          gameVideoViewerRightsProvider.overrideWith((ref) async => rights),
-        ],
-      );
+  group('Add video', () {
+    Future<bool> offered(({String gameId, String? pgn}) key) async {
+      final container = ProviderContainer();
       addTearDown(container.dispose);
       return container.read(gameVideoAttachRightProvider(key).future);
     }
 
-    final member = AppUser(id: 'member', createdAt: DateTime(2026));
-    const canSubmit = (
-      superadmin: false,
-      ownsCollections: false,
-      canAttach: false,
-      canSubmit: true,
-      verifiedEmail: true,
+    test(
+      'is offered on every game, live or finished, for every reader',
+      () async {
+        expect(await offered((gameId: 'g1', pgn: '1. e4 e5 1-0')), isTrue);
+        // A live broadcast passes no PGN: its id is enough.
+        expect(await offered((gameId: 'g1', pgn: null)), isTrue);
+        // An imported game with no id is known by its PGN.
+        expect(await offered((gameId: '', pgn: '1. e4 e5 *')), isTrue);
+        expect(await offered((gameId: '', pgn: null)), isFalse);
+      },
     );
-
-    test('is offered on a finished game to signed-out readers, who sign in '
-        'from it', () async {
-      expect(await offered(finished), isTrue);
-      expect(await offered(live), isFalse);
-    });
-
-    test('is offered to every member on a finished game', () async {
-      expect(await offered(finished, user: member, rights: canSubmit), isTrue);
-      expect(await offered(live, user: member, rights: canSubmit), isFalse);
-    });
 
     test('is offered to nobody while the feature is off', () async {
       addAnalysisVideoEnabled = false;
-      expect(await offered(finished), isFalse);
-      expect(await offered(finished, user: member, rights: canSubmit), isFalse);
+      expect(await offered((gameId: 'g1', pgn: '1. e4 e5 1-0')), isFalse);
+    });
+  });
+
+  group('videos added on this device', () {
+    final added = LocalGameVideo(
+      youtubeId: 'bcdefghijkl',
+      url: 'https://www.youtube.com/watch?v=bcdefghijkl',
+      authorName: 'Chess Coach',
+      addedAt: DateTime.utc(2026, 12, 4, 10),
+    );
+
+    test('read exactly like a Gamebase video', () {
+      final stream = EventVideoStream.readList([added.toStream()]).single;
+      final remote = EventVideoStream.readList([
+        analysis('analysis-x', 'Chess Coach', video: 'cdefghijklm'),
+      ]).single;
+      expect(stream.isAnalysis, isTrue);
+      expect(stream.pending, isFalse);
+      expect(stream.displayName, 'Chess Coach');
+      expect(stream.source.providerName, remote.source.providerName);
+      expect(stream.flagCode, remote.flagCode);
+      expect(stream.id, 'local-bcdefghijkl');
     });
 
-    test('an older Gamebase without canSubmit keeps the old rule', () async {
-      expect(await offered(finished, user: member), isFalse);
+    test('join Gamebase videos once, as the one added here', () {
+      final merged = withLocalGameVideos(
+        [
+          analysis('analysis-mine', 'Me', pending: true, video: 'bcdefghijkl'),
+          analysis('analysis-big', 'Big Channel', video: 'cdefghijklm'),
+        ],
+        [added],
+      );
+      expect(merged.map((s) => s['id']), ['local-bcdefghijkl', 'analysis-big']);
+      expect(withLocalGameVideos(const [], null), isEmpty);
+    });
+
+    test('are kept by game id, else by PGN', () {
+      expect(localGameVideoKey(gameId: 'g1', pgn: '1. e4 *'), 'g1');
+      final byPgn = localGameVideoKey(gameId: '', pgn: '1. e4 *');
+      expect(byPgn, startsWith('pgn:'));
+      expect(localGameVideoKey(gameId: '', pgn: '1. e4 *'), byPgn);
+      expect(localGameVideoKey(gameId: '', pgn: null), '');
+    });
+
+    test('survive a round trip through storage', () {
+      final back = LocalGameVideo.tryParse(added.toJson())!;
+      expect(back.youtubeId, added.youtubeId);
+      expect(back.url, added.url);
+      expect(back.authorName, added.authorName);
+      expect(back.addedAt, added.addedAt);
+      expect(LocalGameVideo.tryParse({'url': 'https://example.com'}), isNull);
     });
   });
 }

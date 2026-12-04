@@ -1,6 +1,7 @@
 import 'package:chessever2/services/toby/toby_board_request.dart';
 import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
 import 'package:chessever2/providers/game_video_sources_provider.dart';
+import 'package:chessever2/providers/local_game_videos_provider.dart';
 import 'video/game_analysis_sources.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_game_menu_host.dart';
 import 'package:chessever2/screens/chessboard/board_edge_guard.dart';
@@ -4019,6 +4020,13 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
     final videoLookup = _gameVideoLookup(currentGame);
     final analysisSources = ref.watch(gameVideoSourcesProvider(videoLookup));
+    final addedKey = localGameVideoKey(
+      gameId: videoLookup.gameId,
+      pgn: videoLookup.pgn,
+    );
+    final addedVideos = ref.watch(
+      localGameVideosProvider.select((games) => games[addedKey]),
+    );
     // The open event's categories share its stream. A list that spans several
     // of them (the Combined category) must page between their games the way a
     // single category does: without stopping the stream or swapping layouts.
@@ -4040,7 +4048,11 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     return EventVideoHost(
       completed: currentGame.gameStatus.isFinished,
       broadcastStackFrom: broadcastStackTime(currentGame),
-      analysisStreams: gameAnalysisStreams(currentGame, analysisSources),
+      analysisStreams: gameAnalysisStreams(
+        currentGame,
+        analysisSources,
+        added: addedVideos,
+      ),
       metadata: ref.watch(eventVideoMetadataProvider.notifier),
       configuration: ref.watch(eventVideoConfigurationProvider),
       onVideoInteraction: () {
@@ -5537,9 +5549,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
       return;
     }
     final lookup = _videoRightKey;
-    if (ref.read(gameVideoAttachRightProvider(lookup)).valueOrNull != true) {
-      return;
-    }
+    if (!gameVideoAddOffered(lookup)) return;
     bool sameActiveGame() =>
         mounted && widget.isActivePage && widget.game.gameId == lookup.gameId;
 
@@ -5557,14 +5567,33 @@ class _AppBarState extends ConsumerState<_AppBar> {
       final videoGame = await _resolveAppBarShareData();
       if (!mounted || !sameActiveGame()) return;
       // A sheet over the board: the reader stays on the game.
-      await showGameVideoSubmissionSheet(
+      final added = await showGameVideoSubmissionSheet(
         context,
         gameId: lookup.gameId,
         pgn: videoGame.pgn,
         videoSourcesPgn: lookup.pgn,
       );
+      if (added != null && mounted && sameActiveGame()) {
+        await _playAddedVideo(added);
+      }
     } finally {
       _openingAnalysisVideo = false;
+    }
+  }
+
+  /// The video just added is on the game: show the player and play it, the
+  /// way a tap on its flag would. The board takes a frame or two to hand
+  /// the new stream to the session.
+  Future<void> _playAddedVideo(String streamId) async {
+    for (var frame = 0; frame < 6; frame++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final session = EventVideoScope.sessionOf(context);
+      if (session == null) return;
+      if (!session.streams.any((s) => s.id == streamId)) continue;
+      if (!session.visible) session.toggle();
+      session.select(streamId);
+      return;
     }
   }
 
@@ -8209,15 +8238,7 @@ class _AddAnalysisVideoButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final finished = lookup.pgn?.isNotEmpty ?? false;
-    final offered = !live
-        ? finished
-        : ref.watch(
-            gameVideoAttachRightProvider(lookup).select(
-              (rights) => rights.valueOrNull ?? finished,
-            ),
-          );
-    if (!offered) return const SizedBox.shrink();
+    if (!gameVideoAddOffered(lookup)) return const SizedBox.shrink();
     return EventVideoAddChip(
       onPressed: () =>
           BoardGameMenuHost.maybeOf(context)?.attachAnalysisVideo(),

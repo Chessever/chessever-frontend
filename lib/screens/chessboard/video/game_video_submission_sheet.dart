@@ -1,86 +1,136 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../providers/game_video_sources_provider.dart';
+import '../../../providers/local_game_videos_provider.dart';
 import '../../../repository/gamebase/collections/collections_models.dart';
 import '../../../repository/gamebase/gamebase_repository.dart';
-import '../../../repository/gamebase/youtube_video_search.dart';
 import '../../../theme/app_colors.dart';
 import '../../../utils/haptic_feedback_service.dart';
 import '../../../utils/responsive_helper.dart';
 import '../../../utils/youtube_video.dart';
+import '../../../widgets/app_button.dart';
 import '../../../widgets/app_snack.dart';
 import '../../../widgets/smooth_bottom_sheet.dart';
 import '../../my_space/sheets/space_add_sheet.dart'
-    show
-        SpaceAddToggle,
-        SpaceMetricsSheet,
-        SpaceSheetDoneButton,
-        SpaceSheetSearchField;
+    show SpaceMetricsSheet, SpaceSheetDoneButton, SpaceSheetSearchField;
 import '../../my_space/widgets/space_tile_content.dart' show spaceText;
 
-/// Opens the add-analysis sheet over the board, so the reader never leaves
-/// the game. It is My Space's add sheet: a title with Done, the search
-/// field, and rows that each add with one tap. Whatever was sent is on the
-/// board, marked "In review", when the sheet closes.
-Future<void> showGameVideoSubmissionSheet(
+/// Opens the add-video sheet over the board (the reader never leaves the
+/// game) and answers the board stream id of the video added, if any.
+///
+/// The video is on the game on this device at once ([localGameVideosProvider]),
+/// shown like every other video, and sent to ChessEver for review
+/// (admin.chessever.com); once approved it is on the game for everyone.
+Future<String?> showGameVideoSubmissionSheet(
   BuildContext context, {
   required String gameId,
   required String pgn,
   required String? videoSourcesPgn,
-}) async {
+}) {
   final messenger = ScaffoldMessenger.maybeOf(context);
-  var sent = 0;
-  await showSmoothBottomSheet<void>(
+  final container = ProviderScope.containerOf(context, listen: false);
+  return showSmoothBottomSheet<String>(
     context: context,
-    maxHeight: MediaQuery.sizeOf(context).height * 0.88,
     builder: (_) => GameVideoSubmissionSheet(
       gameId: gameId,
       pgn: pgn,
       videoSourcesPgn: videoSourcesPgn,
-      onSent: () => sent++,
+      submit: (video) => _sendForReview(
+        container,
+        messenger,
+        gameId: gameId,
+        pgn: pgn,
+        video: video,
+      ),
     ),
   );
-  if (sent > 0 && messenger != null && messenger.mounted) {
+}
+
+/// Sends an added video to Gamebase's review queue. It stays on the game on
+/// this device whatever the answer; only a refusal is worth a word.
+Future<void> _sendForReview(
+  ProviderContainer container,
+  ScaffoldMessengerState? messenger, {
+  required String gameId,
+  required String pgn,
+  required LocalGameVideo video,
+}) async {
+  try {
+    await container
+        .read(gamebaseRepositoryProvider)
+        .submitGameAnalysisVideo(
+          gameId: gameId,
+          pgn: pgn,
+          url: video.url,
+          authorName: video.authorName,
+          language: '',
+        );
+    container.invalidate(gameVideoSourcesProvider);
+  } catch (error) {
+    if (messenger == null || !messenger.mounted) return;
     showAppSnackOn(
       messenger,
-      sent == 1
-          ? 'Sent for review. You can watch it on this game now.'
-          : 'Sent $sent videos for review. You can watch them on this game now.',
-      tone: AppSnackTone.success,
+      error is CollectionsRequestException
+          ? "The video is on this game, but it couldn't be sent to ChessEver: ${error.message}"
+          : "The video is on this game, but it couldn't be sent to ChessEver. Add it again later to retry.",
     );
   }
 }
 
-/// Search YouTube (the game's players and event to start with) or paste a
-/// link, then add a video with its row's toggle. Each add is sent for
-/// review at once, credited to the video's channel in its own language.
-class GameVideoSubmissionSheet extends ConsumerStatefulWidget {
-  /// YouTube search is off for now (2026-12-04): the shared YouTube key's
-  /// daily search quota is spent by Hermes' streamer live monitor, so every
-  /// search failed. The sheet adds pasted links only. Turn back on once
-  /// Gamebase has a key of its own (`YOUTUBE_API_KEY`, Coolify).
-  @visibleForTesting
-  static bool youtubeSearchEnabled = false;
+/// What YouTube says about a video (oEmbed: no key, no quota).
+typedef YoutubeVideoInfo = ({String title, String channel});
 
+/// Reads a video's title and channel; null when YouTube does not answer.
+typedef YoutubeVideoInfoReader = Future<YoutubeVideoInfo?> Function(String url);
+
+Future<YoutubeVideoInfo?> readYoutubeVideoInfo(String url) async {
+  try {
+    final response = await http
+        .get(
+          Uri.https('www.youtube.com', '/oembed', {
+            'url': url,
+            'format': 'json',
+          }),
+        )
+        .timeout(const Duration(seconds: 6));
+    if (response.statusCode != 200) return null;
+    final body = jsonDecode(response.body);
+    if (body is! Map) return null;
+    final title = '${body['title'] ?? ''}'.trim();
+    final channel = '${body['author_name'] ?? ''}'.trim();
+    if (title.isEmpty && channel.isEmpty) return null;
+    return (title: title, channel: channel);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Paste a YouTube link (a live stream or an analysis of this game), see it,
+/// add it: the field with its Paste button, the video's preview, and Add.
+class GameVideoSubmissionSheet extends ConsumerStatefulWidget {
   const GameVideoSubmissionSheet({
     super.key,
     required this.gameId,
     required this.pgn,
     required this.videoSourcesPgn,
-    this.onSent,
+    required this.submit,
+    this.readInfo = readYoutubeVideoInfo,
   });
 
   final String gameId, pgn;
   final String? videoSourcesPgn;
 
-  /// Told about each video the sheet sent, for the closing snack.
-  final VoidCallback? onSent;
+  /// Sends an added video for review; runs on after the sheet closes.
+  final Future<void> Function(LocalGameVideo video) submit;
+  final YoutubeVideoInfoReader readInfo;
 
   @override
   ConsumerState<GameVideoSubmissionSheet> createState() =>
@@ -93,129 +143,64 @@ class _GameVideoSubmissionSheetState
   final _focus = FocusNode();
   static const _maxAuthorLength = 80;
 
-  List<YoutubeSearchVideo> _results = const [];
-  bool _searching = false;
-  int _request = 0;
-
-  /// One line under the field: why an add was refused.
+  YoutubeVideo? _video;
+  YoutubeVideoInfo? _info;
+  String? _infoFor;
   String? _notice;
-
-  /// Why the last search found nothing to show (search off, a limit).
-  String? _searchError;
-
-  /// The words the shown results (or [_searchError]) answer. Once the field
-  /// says something else, the sheet asks for the search key instead of
-  /// claiming there is nothing.
-  String? _searchedFor;
-
-  /// Sent from this sheet, and the one being sent now.
-  final _sent = <String>{};
-  String? _sending;
-
-  /// The reader's own submissions for this game (any status).
-  Set<String> _submitted = const {};
+  bool _adding = false;
 
   @override
   void initState() {
     super.initState();
-    if (GameVideoSubmissionSheet.youtubeSearchEnabled) _search(fromGame: true);
-    _loadSubmitted();
+    _controller.addListener(_read);
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_read);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _loadSubmitted() async {
-    try {
-      final items = await ref
-          .read(gamebaseRepositoryProvider)
-          .getOwnGameAnalysisVideos(widget.gameId);
-      if (!mounted) return;
-      setState(
-        () => _submitted = {for (final item in items) ?_videoId(item['url'])},
-      );
-    } catch (_) {
-      /* Only marks rows as added; the server refuses a duplicate anyway. */
+  void _read() {
+    final text = _controller.text.trim();
+    YoutubeVideo? video;
+    if (text.isNotEmpty) {
+      try {
+        video = YoutubeVideo.parse(text);
+      } on FormatException {
+        video = null;
+      }
     }
-  }
-
-  static String? _videoId(Object? url) {
-    if (url is! String || url.trim().isEmpty) return null;
-    try {
-      return YoutubeVideo.parse(url.trim()).id;
-    } on FormatException {
-      return null;
-    }
-  }
-
-  /// A pasted YouTube link, as a row of its own.
-  YoutubeSearchVideo? get _pasted {
-    final id = _videoId(_controller.text);
-    if (id == null) return null;
-    return YoutubeSearchVideo(
-      id: id,
-      url: YoutubeVideo.parse(_controller.text.trim()).url.toString(),
-      title: 'YouTube video',
-      channelTitle: 'Link',
-      thumbnailUrl: 'https://i.ytimg.com/vi/$id/mqdefault.jpg',
+    if (video?.id == _video?.id && _notice == null) return;
+    setState(() {
+      _video = video;
+      _notice = null;
+    });
+    final id = video?.id;
+    if (id == null || _infoFor == id) return;
+    _infoFor = id;
+    _info = null;
+    unawaited(
+      widget.readInfo(video!.url.toString()).then((info) {
+        if (mounted && _infoFor == id) setState(() => _info = info);
+      }),
     );
   }
 
-  Future<void> _search({bool fromGame = false}) async {
-    final words = _controller.text.trim();
-    if (!fromGame && (words.length < 2 || _pasted != null)) return;
-    final request = ++_request;
-    setState(() {
-      _searching = true;
-      _notice = null;
-      _searchError = null;
-    });
-    try {
-      final answer = await ref
-          .read(gamebaseRepositoryProvider)
-          .searchGameAnalysisVideos(
-            query: fromGame ? null : words,
-            pgn: widget.pgn,
-          );
-      if (!mounted || request != _request) return;
-      setState(() {
-        _results = answer.items;
-        if (fromGame && _controller.text.isEmpty) {
-          _controller.text = answer.query;
-        }
-        _searchedFor = fromGame ? answer.query.trim() : words;
-      });
-    } on CollectionsRequestException catch (error) {
-      if (!mounted || request != _request) return;
-      setState(() {
-        _results = const [];
-        _searchedFor = words;
-        _searchError = switch (error.code) {
-          'video_search_query_required' when fromGame => null,
-          'video_search_query_required' ||
-          'video_search_limit' => error.message,
-          'auth_required' => 'Sign in again to search YouTube.',
-          _ => _unavailable,
-        };
-      });
-    } catch (_) {
-      if (!mounted || request != _request) return;
-      setState(() {
-        _results = const [];
-        _searchedFor = words;
-        _searchError = _unavailable;
-      });
-    } finally {
-      if (mounted && request == _request) setState(() => _searching = false);
+  Future<void> _paste() async {
+    HapticFeedbackService.buttonPress();
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      setState(() => _notice = 'Nothing to paste. Copy a YouTube link first.');
+      return;
     }
+    _controller.text = text;
+    _controller.selection = TextSelection.collapsed(offset: text.length);
   }
-
-  static const _unavailable =
-      "YouTube search isn't available right now. Paste a video's link instead.";
 
   String get _readerName {
     final metadata = Supabase.instance.client.auth.currentUser?.userMetadata;
@@ -231,44 +216,38 @@ class _GameVideoSubmissionSheetState
     return out.toString();
   }
 
-  Future<void> _send(YoutubeSearchVideo video, {required bool pasted}) async {
-    if (_sending != null || _isAdded(video.id)) return;
-    // A pasted link names no channel: it is credited to the reader.
-    var author = _fit(pasted ? _readerName : video.channelTitle);
-    if (author.length < 2) author = _fit(video.channelTitle);
-    if (author.length < 2) author = 'ChessEver reader';
-    setState(() {
-      _sending = video.id;
-      _notice = null;
-    });
-    try {
-      await ref
-          .read(gamebaseRepositoryProvider)
-          .submitGameAnalysisVideo(
-            gameId: widget.gameId,
-            pgn: widget.pgn,
-            url: video.url,
-            authorName: author,
-            language: video.language ?? '',
-          );
-      if (!mounted) return;
-      HapticFeedbackService.success();
-      setState(() => _sent.add(video.id));
-      widget.onSent?.call();
-      // The board asks again: the video is there, "In review", on close.
-      ref.invalidate(gameVideoSourcesProvider);
-    } on CollectionsRequestException catch (error) {
-      if (mounted) setState(() => _notice = error.message);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _notice = "Couldn't send the video. Try again.");
-      }
-    } finally {
-      if (mounted) setState(() => _sending = null);
+  Future<void> _add() async {
+    if (_adding) return;
+    final video = _video;
+    if (video == null) {
+      setState(
+        () => _notice = _controller.text.trim().isEmpty
+            ? 'Paste a YouTube link first.'
+            : 'That is not a YouTube video link.',
+      );
+      return;
     }
+    _adding = true;
+    // Credited to the channel when YouTube names it, else to the reader.
+    var author = _fit(_info?.channel ?? '');
+    if (author.length < 2) author = _fit(_readerName);
+    if (author.length < 2) author = 'YouTube';
+    final added = LocalGameVideo(
+      youtubeId: video.id,
+      url: video.url.toString(),
+      authorName: author,
+      addedAt: DateTime.now(),
+    );
+    HapticFeedbackService.success();
+    await ref
+        .read(localGameVideosProvider.notifier)
+        .add(
+          localGameVideoKey(gameId: widget.gameId, pgn: widget.videoSourcesPgn),
+          added,
+        );
+    unawaited(widget.submit(added));
+    if (mounted) Navigator.of(context).pop(added.toStream()['id'] as String);
   }
-
-  bool _isAdded(String id) => _sent.contains(id) || _submitted.contains(id);
 
   void _close() => Navigator.of(context).maybePop();
 
@@ -277,38 +256,8 @@ class _GameVideoSubmissionSheetState
     final colors = context.colors;
     final gutter = SpaceMetricsSheet.gutter;
     final inset = MediaQuery.viewInsetsOf(context).bottom;
-    final attached = ref
-        .watch(
-          gameVideoSourcesProvider((
-            gameId: widget.gameId,
-            pgn: widget.videoSourcesPgn,
-          )),
-        )
-        .valueOrNull;
-    final onGame = {
-      for (final item in [...?attached]) ?_videoId(item['url']),
-    };
-    final pasted = _pasted;
-    final rows = pasted != null ? [pasted] : _results;
-
-    final words = _controller.text.trim();
-    final answered = pasted != null || _searching || words == _searchedFor;
-    final notice = _notice ?? (answered ? _searchError : null);
-    String? note;
-    if (notice == null && rows.isEmpty) {
-      note = _searching
-          ? 'Searching YouTube'
-          : words.isEmpty
-          ? GameVideoSubmissionSheet.youtubeSearchEnabled
-                ? "Search a player, event or channel, or paste a video's link."
-                : "Paste a YouTube video's link to add it to this game."
-          : !GameVideoSubmissionSheet.youtubeSearchEnabled
-          ? 'That is not a YouTube video link.'
-          : !answered
-          ? 'Tap search on your keyboard to look for “$words”.'
-          : 'No videos found';
-    }
-
+    final video = _video;
+    final notice = _notice;
     return Padding(
       padding: EdgeInsets.only(bottom: inset),
       child: Column(
@@ -323,7 +272,7 @@ class _GameVideoSubmissionSheetState
                   child: Semantics(
                     header: true,
                     child: Text(
-                      'Add Analysis',
+                      'Add Video',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: spaceText(
@@ -340,26 +289,34 @@ class _GameVideoSubmissionSheetState
             ),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(gutter, 4.w, gutter, 0),
+            padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 8.w),
+            child: Text(
+              'A YouTube live stream or analysis of this game.',
+              style: spaceText(
+                context,
+                size: 13,
+                line: 18,
+                color: colors.textSecondary,
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: gutter),
             child: SpaceSheetSearchField(
               controller: _controller,
               focusNode: _focus,
-              hint: GameVideoSubmissionSheet.youtubeSearchEnabled
-                  ? 'Search YouTube or paste a link'
-                  : 'Paste a YouTube link',
-              maxLength: 300,
-              // Each search spends shared YouTube quota: it runs on the
-              // search key, not on every pause in typing. A pasted link
-              // shows its row at once.
-              onChanged: (_) => setState(() => _notice = null),
-              onSubmitted: (_) {
-                if (GameVideoSubmissionSheet.youtubeSearchEnabled) _search();
-              },
+              hint: 'Paste a YouTube link',
+              icon: Icons.link_rounded,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.done,
+              maxLength: 2048,
+              onChanged: (_) {},
+              onSubmitted: (_) => _add(),
               onClear: () {
                 _controller.clear();
-                setState(() => _notice = null);
                 if (!_focus.hasFocus) _focus.requestFocus();
               },
+              trailing: _PasteButton(onTap: _paste),
             ),
           ),
           if (notice != null)
@@ -378,35 +335,18 @@ class _GameVideoSubmissionSheetState
                 ),
               ),
             ),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: EdgeInsets.only(top: 8.w, bottom: 16.w),
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              children: [
-                if (note != null)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(gutter, 12.w, gutter, 12.w),
-                    child: Text(
-                      note,
-                      style: spaceText(
-                        context,
-                        size: 14,
-                        line: 20,
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                  ),
-                for (final video in rows)
-                  _VideoRow(
-                    key: ValueKey('video_add_${video.id}'),
-                    video: video,
-                    pasted: identical(video, pasted),
-                    added: _isAdded(video.id) || onGame.contains(video.id),
-                    sending: _sending == video.id,
-                    onAdd: () => _send(video, pasted: identical(video, pasted)),
-                  ),
-              ],
+          if (video != null)
+            _VideoPreview(
+              key: ValueKey('video_preview_${video.id}'),
+              id: video.id,
+              info: _infoFor == video.id ? _info : null,
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 12.w, gutter, 16.w),
+            child: AppButton.primary(
+              key: const ValueKey('video_add_button'),
+              text: 'Add',
+              onPressed: _add,
             ),
           ),
         ],
@@ -415,155 +355,119 @@ class _GameVideoSubmissionSheetState
   }
 }
 
-/// A video to add, laid out as My Space's add rows: the thumbnail in the
-/// lead column, title and one line of detail, the add toggle at the end.
-/// The whole row adds; an added video's row is done.
-class _VideoRow extends StatelessWidget {
-  const _VideoRow({
-    super.key,
-    required this.video,
-    required this.pasted,
-    required this.added,
-    required this.sending,
-    required this.onAdd,
-  });
+/// "Paste", inside the field's end: a 44pt target, the label in the accent.
+class _PasteButton extends StatelessWidget {
+  const _PasteButton({required this.onTap});
 
-  final YoutubeSearchVideo video;
-  final bool pasted, added, sending;
-  final VoidCallback onAdd;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Paste link',
+    excludeSemantics: true,
+    onTap: onTap,
+    child: GestureDetector(
+      key: const ValueKey('video_paste_button'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 56, minHeight: 44),
+        child: Padding(
+          padding: EdgeInsets.only(left: 8.w, right: 12.w),
+          child: Center(
+            widthFactor: 1,
+            child: Text(
+              'Paste',
+              style: spaceText(
+                context,
+                size: 15,
+                line: 20,
+                weight: FontWeight.w600,
+                color: context.colors.accentText,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The pasted video as a row of the sheet: thumbnail, title, channel.
+class _VideoPreview extends StatelessWidget {
+  const _VideoPreview({super.key, required this.id, required this.info});
+
+  final String id;
+  final YoutubeVideoInfo? info;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final gutter = SpaceMetricsSheet.gutter;
-    final thumbHeight = SpaceMetricsSheet.lead;
-    final duration = video.durationSeconds;
-    final meta = pasted
-        ? video.url
-        : [
-            video.channelTitle,
-            if (duration != null) _videoLength(duration),
-            if (video.viewCount case final views?)
-              views == 1 ? '1 view' : '${_compactCount.format(views)} views',
-            if (video.publishedAt case final at?) _timeAgo(at, DateTime.now()),
-          ].where((part) => part.isNotEmpty).join(' · ');
-    void add() {
-      if (added || sending) return;
-      onAdd();
-    }
-
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: add,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: SpaceMetricsSheet.rowMin),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(gutter, 6.w, gutter - 8, 6.w),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6.w),
-                child: SizedBox(
-                  width: thumbHeight * 16 / 9,
-                  height: thumbHeight,
-                  child: ColoredBox(
-                    color: colors.textPrimary.withValues(alpha: 0.08),
-                    child: video.thumbnailUrl == null
-                        ? null
-                        : CachedNetworkImage(
-                            imageUrl: video.thumbnailUrl!,
-                            fit: BoxFit.cover,
-                            memCacheWidth: 256,
-                            fadeInDuration: const Duration(milliseconds: 120),
-                            errorWidget: (_, _, _) => const SizedBox(),
-                          ),
+    final height = SpaceMetricsSheet.lead;
+    final title = info?.title.isNotEmpty == true
+        ? info!.title
+        : 'YouTube video';
+    final channel = info?.channel ?? '';
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: SpaceMetricsSheet.rowMin),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(gutter, 10.w, gutter, 0),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6.w),
+              child: SizedBox(
+                width: height * 16 / 9,
+                height: height,
+                child: ColoredBox(
+                  color: colors.textPrimary.withValues(alpha: 0.08),
+                  child: CachedNetworkImage(
+                    imageUrl: 'https://i.ytimg.com/vi/$id/mqdefault.jpg',
+                    fit: BoxFit.cover,
+                    memCacheWidth: 256,
+                    fadeInDuration: const Duration(milliseconds: 120),
+                    errorWidget: (_, _, _) => const SizedBox(),
                   ),
                 ),
               ),
-              SizedBox(width: 12.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: spaceText(
+                      context,
+                      size: 15,
+                      line: 20,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                  if (channel.isNotEmpty)
                     Text(
-                      pasted ? 'Add this link' : video.title,
-                      maxLines: 2,
+                      channel,
+                      maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: spaceText(
                         context,
-                        size: 15,
-                        line: 20,
-                        weight: FontWeight.w600,
-                      ),
-                    ),
-                    if (meta.isNotEmpty)
-                      Text(
-                        meta,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: spaceText(
-                          context,
-                          size: 13,
-                          line: 18,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (sending)
-                SizedBox.square(
-                  dimension: SpaceMetricsSheet.toggle,
-                  child: Center(
-                    child: SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
+                        size: 13,
+                        line: 18,
                         color: colors.textSecondary,
-                        semanticsLabel: 'Sending',
                       ),
                     ),
-                  ),
-                )
-              else
-                SpaceAddToggle(
-                  added: added,
-                  onTap: add,
-                  label: added
-                      ? '${video.title} is added'
-                      : 'Add ${pasted ? 'this link' : video.title}',
-                ),
-            ],
-          ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
-}
-
-/// "9:41", "1:02:03".
-String _videoLength(int seconds) {
-  final h = seconds ~/ 3600, m = seconds ~/ 60 % 60, s = seconds % 60;
-  String two(int v) => v.toString().padLeft(2, '0');
-  return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
-}
-
-/// "1.2K", "908K", "3.1M".
-final _compactCount = NumberFormat.compact(locale: 'en');
-
-/// "today", "yesterday", "3 days ago", "2 weeks ago", "5 months ago".
-String _timeAgo(DateTime then, DateTime now) {
-  final days = DateTime.utc(
-    now.year,
-    now.month,
-    now.day,
-  ).difference(DateTime.utc(then.year, then.month, then.day)).inDays;
-  if (days <= 0) return 'today';
-  if (days == 1) return 'yesterday';
-  if (days < 14) return '$days days ago';
-  if (days < 60) return '${days ~/ 7} weeks ago';
-  if (days < 365) return '${days ~/ 30} months ago';
-  final years = days ~/ 365;
-  return years == 1 ? '1 year ago' : '$years years ago';
 }
