@@ -273,8 +273,8 @@ class _PrepStarStageState extends State<_PrepStarStage> {
                     child: SegmentedSwitcher(
                       height: prepSegmentHeight(context),
                       options: MyPrepHomeScreen.tabs,
-                      initialSelection: 1,
-                      currentSelection: 1,
+                      initialSelection: MyPrepHomeScreen.profilesTab,
+                      currentSelection: MyPrepHomeScreen.profilesTab,
                       onSelectionChanged: (_) {},
                     ),
                   ),

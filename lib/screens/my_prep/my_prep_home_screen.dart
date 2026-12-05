@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
@@ -39,17 +42,25 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
-/// My Prep: the reader's own games, the profiles they prepare against, and
-/// players to study, with database and online sources.
+/// Prep for opponents, or My Games for the reader’s own accounts. Both
+/// use the same profile and source controls.
 ///
 /// The top bar and the tabs scroll away with the lists and come back as
 /// they scroll up; the add button slides away with them.
 class MyPrepHomeScreen extends ConsumerStatefulWidget {
-  const MyPrepHomeScreen({super.key, this.initialTab = 0});
+  const MyPrepHomeScreen({super.key, this.initialTab = profilesTab})
+    : isMyGames = false;
+
+  const MyPrepHomeScreen.myGames({super.key})
+    : initialTab = profilesTab,
+      isMyGames = true;
 
   final int initialTab;
+  final bool isMyGames;
 
-  static const List<String> tabs = ['Games', 'Profiles', 'Players'];
+  static const int profilesTab = 0;
+  static const int playersTab = 1;
+  static const List<String> tabs = ['Profiles', 'Players'];
 
   @override
   ConsumerState<MyPrepHomeScreen> createState() => _MyPrepHomeScreenState();
@@ -58,7 +69,7 @@ class MyPrepHomeScreen extends ConsumerStatefulWidget {
 class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
     with SingleTickerProviderStateMixin {
   late int _tab = widget.initialTab.clamp(0, MyPrepHomeScreen.tabs.length - 1);
-  late final PageController _pages = PageController(initialPage: _tab);
+  late final PageController _pageController = PageController(initialPage: _tab);
   bool _refreshedOnOpen = false;
 
   /// The top bar and the tabs, pushed away by the lists' scrolls.
@@ -70,10 +81,11 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
   /// Profiles alike. Kept here, so a list stays as the reader left it after
   /// visiting another tab.
   final _unfolded = <String>{};
+  String? _justAddedProfile;
 
   @override
   void dispose() {
-    _pages.dispose();
+    if (!widget.isMyGames) _pageController.dispose();
     _chrome.dispose();
     super.dispose();
   }
@@ -87,23 +99,21 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
     setState(() => _tab = index);
     // Another tab opens with its header in place.
     _chrome.show();
-    _pages.springTo(index, context: context);
+    _pageController.springTo(index, context: context);
   }
 
-  String get _addLabel => _tab == 0 ? 'Attach your username' : 'Add opponent';
-
-  /// [source] is the one picked from the floating button's popover; the
-  /// other adds leave the choice to the dialog.
-  void _add([PrepSource? source]) {
-    if (_tab == 0) {
-      prepAddMine(context, ref, source: source);
-    } else {
-      prepAddOpponent(context, ref, source: source);
-    }
+  void _openAddedProfile(PrepProfile profile) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    setState(() {
+      _tab = MyPrepHomeScreen.profilesTab;
+      _justAddedProfile = profile.id;
+    });
+    _chrome.show();
+    _pageController.jumpToPage(MyPrepHomeScreen.profilesTab);
+    unawaited(PrepProfileScreen.open(context, profile.id));
   }
 
-  /// Opening My Prep is when stale games are brought up to date: the
-  /// reader's own every eight hours, opponents daily.
+  /// Opening Prep brings the opponent profiles’ stale games up to date.
   void _refreshOnce(List<PrepProfile> profiles) {
     if (_refreshedOnOpen) return;
     _refreshedOnOpen = true;
@@ -111,7 +121,7 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
       if (!mounted) return;
       ref
           .read(prepSyncProvider.notifier)
-          .refreshStale(profiles.where((p) => p.kind != PrepKind.favorite));
+          .refreshStale(profiles.where((p) => p.kind == PrepKind.opponent));
     });
   }
 
@@ -119,20 +129,13 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
   /// floating button only joins once the reader has added one. Players is
   /// a fixed ranking with nothing to add, so it never has one.
   bool _hasAdd(List<PrepProfile> profiles) {
-    final kind = switch (_tab) {
-      0 => PrepKind.mine,
-      1 => PrepKind.opponent,
-      _ => null,
-    };
-    if (kind == null) return false;
-    // My Games shows the empty state until a source is attached.
-    return profiles.any(
-      (p) => p.kind == kind && (kind != PrepKind.mine || p.accounts.isNotEmpty),
-    );
+    return _tab == MyPrepHomeScreen.profilesTab &&
+        profiles.any((p) => p.kind == PrepKind.opponent);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isMyGames) return const _MyGamesHome();
     inAppMessageRoutes.identify(context, 'prep');
     final profiles = ref.watch(prepProfilesProvider).valueOrNull;
     if (profiles != null) _refreshOnce(profiles);
@@ -151,7 +154,7 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
                 children: [
                   PopoverAddFab<PrepSource>(
                     key: const ValueKey('prep_add_floating'),
-                    label: _addLabel,
+                    label: 'Add opponent',
                     choices: [
                       for (final source in PrepSource.playerSources)
                         PopoverAddChoice(
@@ -160,7 +163,8 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
                           value: source,
                         ),
                     ],
-                    onPicked: _add,
+                    onPicked: (source) =>
+                        prepAddOpponent(context, ref, source: source),
                   ),
                 ],
               ),
@@ -182,7 +186,7 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const _AppBar(),
+                      const _AppBar(title: 'Prep'),
                       SizedBox(height: 8.h),
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: gutter),
@@ -204,16 +208,19 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
                 child: ScrollChromeRegion(
                   controller: _chrome,
                   child: PageView(
-                    controller: _pages,
+                    controller: _pageController,
                     onPageChanged: (index) {
                       if (index == _tab) return;
                       _chrome.show();
                       setState(() => _tab = index);
                     },
                     children: [
-                      _MyGamesTab(unfolded: _unfolded, onFold: _fold),
-                      _OpponentsTab(unfolded: _unfolded, onFold: _fold),
-                      const _FavoritesTab(),
+                      _OpponentsTab(
+                        unfolded: _unfolded,
+                        onFold: _fold,
+                        justAddedProfile: _justAddedProfile,
+                      ),
+                      _FavoritesTab(onAdded: _openAddedProfile),
                     ],
                   ),
                 ),
@@ -227,7 +234,9 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
 }
 
 class _AppBar extends StatelessWidget {
-  const _AppBar();
+  const _AppBar({required this.title});
+
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -247,7 +256,7 @@ class _AppBar extends StatelessWidget {
             ),
           ),
           // Named as every pushed page is.
-          const Expanded(child: Center(child: PageTitle('Prep'))),
+          Expanded(child: Center(child: PageTitle(title))),
           // Balances the back button so the title stays centred.
           const SizedBox(width: kMinInteractiveDimension),
         ],
@@ -260,60 +269,121 @@ double get _gutter => ResponsiveHelper.adaptive(phone: 16.w, tablet: 24.w);
 
 // ------------------------------------------------------------------ my games
 
-class _MyGamesTab extends ConsumerWidget {
-  const _MyGamesTab({required this.unfolded, required this.onFold});
+final _myGamesAboutSeenProvider = NotifierProvider<_MyGamesAboutSeen, String?>(
+  _MyGamesAboutSeen.new,
+);
 
-  /// The profiles whose sources are listed under their card.
-  final Set<String> unfolded;
-  final ValueChanged<String> onFold;
+/// Device-local, tied to the profile id rather than the username.
+class _MyGamesAboutSeen extends Notifier<String?> {
+  static const _key = 'my_games_about_seen_profile_v1';
+
+  @override
+  String? build() =>
+      SharedPreferencesService.instance.prefsOrNull?.getString(_key);
+
+  void setProfile(String? id) {
+    if (state == id) return;
+    state = id;
+    final prefs = SharedPreferencesService.instance.prefsOrNull;
+    if (prefs == null) return;
+    unawaited(id == null ? prefs.remove(_key) : prefs.setString(_key, id));
+  }
+}
+
+class _MyGamesHome extends ConsumerWidget {
+  const _MyGamesHome();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mine = ref.watch(prepProfilesOfKindProvider(PrepKind.mine));
-    if (mine == null) return const _ListSkeleton();
-    final profile = mine.firstOrNull;
-    // A profile whose every source was detached asks again like a new one.
-    if (profile == null || profile.accounts.isEmpty) {
-      return _EmptyState(
-        title: 'Attach your own usernames',
-        body:
-            'Add your Lichess and Chess.com accounts here. Their games stay together. You can also attach your ChessEver player record.',
-        sources: PrepSource.playerSources,
-        actionLabel: 'Attach your username',
-        onAction: () => prepAddMine(context, ref),
-      );
+    final provider = prepProfilesOfKindProvider(PrepKind.mine);
+    final mine = ref.watch(provider);
+    ref.listen(provider, (previous, next) {
+      if (next != null &&
+          next.firstOrNull?.accounts.isNotEmpty != true &&
+          previous?.firstOrNull?.accounts.isNotEmpty == true) {
+        ref.read(_myGamesAboutSeenProvider.notifier).setProfile(null);
+      }
+    });
+    final profile = mine?.firstOrNull;
+    if (profile != null && profile.accounts.isNotEmpty) {
+      return _MyGamesProfile(key: ValueKey(profile.id), profileId: profile.id);
     }
-    return RefreshIndicator(
-      color: context.colors.textPrimary,
-      backgroundColor: context.colors.surface,
-      onRefresh: () => prepRefreshProfile(context, ref, profile.id),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        // Clear of the floating add button at the list's end.
-        padding: EdgeInsets.only(
-          top: 8.h,
-          bottom: InkFabStack.reach(context) + 24.h,
-        ),
-        children: [
-          // The reader's own card reads as every card on Profiles: their
-          // usernames fold away under it.
-          _ProfileRow(
-            profile: profile,
-            open: unfolded.contains(profile.id),
-            onFold: onFold,
+    inAppMessageRoutes.identify(context, 'my_games');
+    return Scaffold(
+      backgroundColor: context.colors.background,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: ResponsiveHelper.contentMaxWidth,
           ),
-        ],
+          child: Column(
+            children: [
+              SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
+              const _AppBar(title: 'My Games'),
+              SizedBox(height: 8.h),
+              Expanded(
+                child: mine == null
+                    ? const _ListSkeleton()
+                    : _EmptyState(
+                        title: 'Attach your own usernames',
+                        body:
+                            'Add your Lichess and Chess.com accounts here. Their games stay together. You can also attach your ChessEver player record.',
+                        sources: PrepSource.playerSources,
+                        actionLabel: 'Attach your username',
+                        onAction: () => prepAddMine(context, ref),
+                      ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
+class _MyGamesProfile extends ConsumerStatefulWidget {
+  const _MyGamesProfile({super.key, required this.profileId});
+  final String profileId;
+
+  @override
+  ConsumerState<_MyGamesProfile> createState() => _MyGamesProfileState();
+}
+
+class _MyGamesProfileState extends ConsumerState<_MyGamesProfile> {
+  late final int _initialTab;
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.profileId;
+    _initialTab = ref.read(_myGamesAboutSeenProvider) == id
+        ? prepProfileGamesTab
+        : 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          ref.read(prepProfileProvider(id))?.accounts.isNotEmpty == true) {
+        ref.read(_myGamesAboutSeenProvider.notifier).setProfile(id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => PrepProfileScreen(
+    profileId: widget.profileId,
+    initialTab: _initialTab,
+    inMyGames: true,
+  );
+}
+
 // ------------------------------------------------------------------ opponents
 
 class _OpponentsTab extends ConsumerWidget {
-  const _OpponentsTab({required this.unfolded, required this.onFold});
+  const _OpponentsTab({
+    required this.unfolded,
+    required this.onFold,
+    this.justAddedProfile,
+  });
+  final String? justAddedProfile;
 
   /// The profiles whose sources are listed under their card.
   final Set<String> unfolded;
@@ -333,7 +403,12 @@ class _OpponentsTab extends ConsumerWidget {
         onAction: () => prepAddOpponent(context, ref),
       );
     }
+    final added = opponents.where((p) => p.id == justAddedProfile).firstOrNull;
+    final visible = added == null
+        ? opponents
+        : [added, ...opponents.where((p) => p.id != added.id)];
     return ListView.builder(
+      key: ValueKey(justAddedProfile),
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
@@ -342,9 +417,9 @@ class _OpponentsTab extends ConsumerWidget {
         top: 8.h,
         bottom: InkFabStack.reach(context) + 24.h,
       ),
-      itemCount: opponents.length,
+      itemCount: visible.length,
       itemBuilder: (context, index) {
-        final profile = opponents[index];
+        final profile = visible[index];
         return _ProfileRow(
           key: ValueKey(profile.id),
           profile: profile,
@@ -420,14 +495,14 @@ class _ProfileRow extends StatelessWidget {
 
 /// A profile's sources under its card, each on its own source card.
 /// Nothing is ruled between the card and them: they are one profile.
-class _ProfileSources extends StatelessWidget {
+class _ProfileSources extends ConsumerWidget {
   const _ProfileSources({required this.profile, required this.open});
 
   final PrepProfile profile;
   final bool open;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     return SingleMotionBuilder(
       value: open ? 1.0 : 0.0,
@@ -475,8 +550,21 @@ class _ProfileSources extends StatelessWidget {
                 profileId: profile.id,
               ),
             ),
-          // With the last card's own gap, as far from the rule below as the
-          // profile card is from it when folded.
+          Padding(
+            padding: EdgeInsets.fromLTRB(12.w, 0, 8.w, 8.h),
+            child: TextButton.icon(
+              onPressed: () => prepAddAccountTo(context, ref, profile),
+              style: TextButton.styleFrom(
+                alignment: Alignment.centerLeft,
+                minimumSize: const Size(0, 44),
+                padding: EdgeInsets.symmetric(horizontal: 16.w),
+                foregroundColor: colors.textPrimary,
+                textStyle: AppTypography.textSmMedium,
+              ),
+              icon: Icon(Icons.add_rounded, size: 20.sp),
+              label: const Text('Attach source'),
+            ),
+          ),
           SizedBox(height: 4.h),
         ],
       ),
@@ -487,7 +575,8 @@ class _ProfileSources extends StatelessWidget {
 // ------------------------------------------------------------------ favorites
 
 class _FavoritesTab extends ConsumerStatefulWidget {
-  const _FavoritesTab();
+  const _FavoritesTab({required this.onAdded});
+  final ValueChanged<PrepProfile> onAdded;
 
   @override
   ConsumerState<_FavoritesTab> createState() => _FavoritesTabState();
@@ -541,7 +630,13 @@ class _FavoritesTabState extends ConsumerState<_FavoritesTab> {
   void _add(ChessPlayer player) => _resolve(
     player,
     'Opening…',
-    (resolved) => prepAddFavorite(context, ref, player, onResolved: resolved),
+    (resolved) => prepAddFavorite(
+      context,
+      ref,
+      player,
+      onResolved: resolved,
+      onAdded: widget.onAdded,
+    ),
   );
 
   @override
@@ -642,8 +737,12 @@ class _FavoritesTabState extends ConsumerState<_FavoritesTab> {
               child: PrepProfileCard(
                 profile: profile,
                 action: _OpponentAction(
-                  onAdd: () =>
-                      prepMoveFavoriteToOpponents(context, ref, profile),
+                  onAdd: () => prepMoveFavoriteToOpponents(
+                    context,
+                    ref,
+                    profile,
+                    onAdded: widget.onAdded,
+                  ),
                 ),
                 onTap: () {
                   HapticFeedbackService.cardTap();

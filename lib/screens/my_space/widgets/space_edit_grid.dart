@@ -340,6 +340,7 @@ class SpaceEditGrid extends StatefulWidget {
     required this.gutter,
     this.onReorder,
     this.columns = 1,
+    this.afterLeadingTools,
     this.gap,
     this.runSpacing,
     this.itemWidth,
@@ -366,6 +367,9 @@ class SpaceEditGrid extends StatefulWidget {
   final void Function(String key, List<String> bandOrder)? onReorder;
   final double gutter;
   final int columns;
+
+  /// A companion strip below the given item, outside the edit cells.
+  final ({String key, Widget child})? afterLeadingTools;
 
   /// Between two cards of a row; [runSpacing] between rows.
   final double? gap;
@@ -1116,7 +1120,7 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
                   )
                 : cells;
           }
-          return Padding(
+          final cells = Padding(
             padding: EdgeInsets.fromLTRB(
               widget.gutter,
               i == 0 ? 0 : runSpacing,
@@ -1125,6 +1129,14 @@ class _SpaceEditGridState extends State<SpaceEditGrid>
             ),
             child: Align(alignment: Alignment.topLeft, child: content),
           );
+          final following = widget.afterLeadingTools;
+          if (following != null && keys.contains(following.key)) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [cells, following.child],
+            );
+          }
+          return cells;
         }
 
         return IgnorePointer(

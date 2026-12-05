@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/my_prep/data/prep_favorites.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_actions.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
@@ -16,7 +18,6 @@ import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
 import 'package:chessever2/screens/my_prep/prep_sources_screen.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
@@ -53,9 +54,17 @@ class PrepProfileScreen extends ConsumerStatefulWidget {
     this.accountKey,
     this.newGames,
     this.initialTab = 0,
+    this.inMyGames = false,
+    this.refreshOnOpen = true,
   });
 
   final String profileId;
+
+  /// My Games embeds this view and owns the empty state and route.
+  final bool inMyGames;
+
+  /// A My Space portrait opens the local profile without refreshing sources.
+  final bool refreshOnOpen;
 
   /// Set when a "new games" push opened the profile: how many new games the
   /// push announced. The profile fetches them and says so.
@@ -74,11 +83,15 @@ class PrepProfileScreen extends ConsumerStatefulWidget {
     BuildContext context,
     String profileId, {
     String? accountKey,
+    bool refreshOnOpen = true,
   }) {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            PrepProfileScreen(profileId: profileId, accountKey: accountKey),
+        builder: (_) => PrepProfileScreen(
+          profileId: profileId,
+          accountKey: accountKey,
+          refreshOnOpen: refreshOnOpen,
+        ),
       ),
     );
   }
@@ -312,7 +325,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
   /// Opening a profile brings stale games and the sources' details up to
   /// date in the background.
   void _checkFreshness(PrepProfile profile) {
-    if (_checkedFreshness) return;
+    if (_checkedFreshness || !widget.refreshOnOpen) return;
     _checkedFreshness = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -459,12 +472,15 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
 
   @override
   Widget build(BuildContext context) {
-    inAppMessageRoutes.identify(context, 'prep');
+    inAppMessageRoutes.identify(
+      context,
+      widget.inMyGames ? 'my_games' : 'prep',
+    );
     final profile = ref.watch(prepProfileProvider(widget.profileId));
     if (profile == null) {
       // Removed from its own menu: leave once this frame settles.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && Navigator.of(context).canPop()) {
+        if (mounted && !widget.inMyGames && Navigator.of(context).canPop()) {
           Navigator.of(context).pop();
         }
       });
@@ -819,7 +835,7 @@ class _TopBar extends ConsumerWidget {
   final VoidCallback onSources;
   final PrepGamesController? games;
 
-  /// The menu's square target.
+  /// Square targets for Add and the overflow menu.
   static const double _menuTarget = 44;
 
   /// The flag, the title in its accent and the name, as one line.
@@ -857,7 +873,7 @@ class _TopBar extends ConsumerWidget {
       0.0,
       SearchHeaderMetrics.gutter - SearchHeaderMetrics.trailingReach,
     );
-    final ends = end + kPrepWatchStarSlot + _menuTarget;
+    final ends = end + 2 * _menuTarget;
     final starts =
         SearchHeaderMetrics.leadingInset + SearchHeaderMetrics.backTarget;
     return Padding(
@@ -868,7 +884,7 @@ class _TopBar extends ConsumerWidget {
       child: Row(
         children: [
           const PageBackButton(),
-          // Balances the star and the menu on the right, so the name stays
+          // Balances Add and the menu on the right, so the name stays
           // centred on the screen.
           SizedBox(width: math.max(0.0, ends - starts)),
           // Named as every pushed page is ([PageTitle]): the one title
@@ -884,18 +900,35 @@ class _TopBar extends ConsumerWidget {
               ),
             ),
           ),
-          PrepWatchStar(profileId: profile.id),
+          SizedBox.square(
+            dimension: _menuTarget,
+            child: IconButton(
+              tooltip: 'Attach source',
+              icon: const Icon(Icons.add_rounded),
+              onPressed: () => prepAddAccountTo(context, ref, profile),
+            ),
+          ),
           CardMoreButton(
             vertical: true,
             color: colors.iconPrimary,
             actions: (_) => [
               ...prepGamesMenu(games),
+              if (profile.kind == PrepKind.mine && prepCanStar(profile))
+                LibraryMenuAction(
+                  icon: profile.isStarred
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  label: profile.isStarred
+                      ? 'Unstar My Games'
+                      : 'Star My Games',
+                  onSelected: () => togglePrepWatch(context, profile),
+                ),
               LibraryMenuAction(
                 icon: Icons.tune_rounded,
                 label: 'Manage sources',
                 onSelected: onSources,
               ),
-              ...prepProfileMenu(context, ref, profile),
+              ...prepProfileMenu(context, ref, profile, showAttach: false),
             ],
           ),
         ],

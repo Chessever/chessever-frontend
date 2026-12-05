@@ -213,10 +213,17 @@ Future<void> Function(String profileId) prepProfileAutoPinner(
   final messenger = ScaffoldMessenger.maybeOf(context);
   return (profileId) async {
     try {
+      if (container.read(prepProfileProvider(profileId))?.kind == PrepKind.mine) {
+        return;
+      }
       // Do not overwrite a cache still loading or miss a pin it already holds.
       await container.read(spaceShortcutsProvider.future);
       final profile = container.read(prepProfileProvider(profileId));
-      if (profile == null || profile.accounts.isEmpty) return;
+      if (profile == null ||
+          profile.kind == PrepKind.mine ||
+          profile.accounts.isEmpty) {
+        return;
+      }
       final draft = prepProfileSpaceDraft(profile);
       // Read after the await: a removal while the store loads must also win.
       if (container.read(spaceHiddenAutoKeysProvider).contains(draft.key)) {

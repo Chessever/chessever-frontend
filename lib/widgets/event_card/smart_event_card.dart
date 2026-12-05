@@ -87,11 +87,14 @@ class SmartEventCard extends StatelessWidget {
     this.live = false,
     this.disclosure = true,
     this.starRequest,
+    this.star,
+    this.showMeta = true,
     this.stacked = false,
     this.editing = false,
     this.deckEvents,
     this.metaText,
     this.opening,
+    this.plateContent,
     this.fillPlate = false,
     this.lead,
     super.key,
@@ -119,6 +122,9 @@ class SmartEventCard extends StatelessWidget {
   /// The opening the smart event is built on: its plate shows the position
   /// its line reaches.
   final SmartPlateLine? opening;
+
+  /// Overrides the board artwork while keeping the standard event-card frame.
+  final Widget? plateContent;
 
   /// Average rating across the gathered events (0 hides the Ø figure).
   final int avgElo;
@@ -165,6 +171,8 @@ class SmartEventCard extends StatelessWidget {
   /// smart event's push subscription (Trello #1411), so the menu has no
   /// notifications row of its own. My Space sets it (Trello #1225).
   final SmartEventRequest? starRequest;
+  final Widget? star;
+  final bool showMeta;
   final bool stacked;
 
   /// The half card's plate fills the card's width instead of the event
@@ -257,20 +265,29 @@ class SmartEventCard extends StatelessWidget {
 
   /// The plate, [width] x [height]: the same plate in the row and the half
   /// card.
-  Widget _plate(double width, double height) => SmartEventPlate(
-    width: width,
-    height: height,
-    minElo: minElo,
-    formatsAndStates: formatsAndStates,
-    events: deckEvents ?? liveCount,
-    opening: opening,
-    seed: smartDeckSeed([
-      tierLabel,
-      titleSuffix,
-      minElo,
-      ...formatsAndStates.toList()..sort(),
-    ]),
-  );
+  Widget _plate(double width, double height) {
+    if (plateContent case final child?) {
+      return SizedBox(
+        width: width,
+        height: height,
+        child: Center(child: child),
+      );
+    }
+    return SmartEventPlate(
+      width: width,
+      height: height,
+      minElo: minElo,
+      formatsAndStates: formatsAndStates,
+      events: deckEvents ?? liveCount,
+      opening: opening,
+      seed: smartDeckSeed([
+        tierLabel,
+        titleSuffix,
+        minElo,
+        ...formatsAndStates.toList()..sort(),
+      ]),
+    );
+  }
 
   /// Title, meta line and third line. [titleEnd] keeps the title clear of
   /// a trailing control laid over its row (the half card's star).
@@ -293,23 +310,25 @@ class SmartEventCard extends StatelessWidget {
           ),
         ),
         SizedBox(height: 4.h),
-        if (metaText case final meta?)
-          Text(
-            meta,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.textXsMedium.copyWith(
-              color: colors.textPrimaryMuted,
-              fontFeatures: const [FontFeature.tabularFigures()],
+        if (showMeta) ...[
+          if (metaText case final meta?)
+            Text(
+              meta,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.textXsMedium.copyWith(
+                color: colors.textPrimaryMuted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            )
+          else
+            _MetaLine(
+              count: liveCount,
+              avgElo: avgElo,
+              countSingular: countSingular,
+              countPlural: countPlural,
             ),
-          )
-        else
-          _MetaLine(
-            count: liveCount,
-            avgElo: avgElo,
-            countSingular: countSingular,
-            countPlural: countPlural,
-          ),
+        ],
         _ThirdLine(live: live, text: summary ?? caption ?? _fallbackCaption),
       ],
     );
@@ -326,6 +345,8 @@ class SmartEventCard extends StatelessWidget {
   /// The star or the chevron in its full target, ending the title of a
   /// filled half card or a lead card; null where neither is drawn.
   Widget? _titleEnd(BuildContext context) {
+    if (star case final custom?)
+      return SpaceEditFade(hidden: editing, child: custom);
     if (starRequest case final request?) {
       return SpaceEditFade(
         hidden: editing,
@@ -383,7 +404,9 @@ class SmartEventCard extends StatelessWidget {
               child: CardPlateLayout(
                 plate: _plate(imageW, imageH),
                 details: _details(context),
-                trailing: starRequest != null
+                trailing: star != null
+                    ? SpaceEditFade(hidden: editing, child: star!)
+                    : starRequest != null
                     ? SpaceEditFade(
                         hidden: editing,
                         child: SmartEventStar(request: starRequest!),

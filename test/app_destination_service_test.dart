@@ -338,7 +338,18 @@ void main() {
       CollectionsTab.authors,
     );
     expect(await open('/app/my-prep?tab=profiles'), isTrue);
-    expect((opened.last as MyPrepHomeScreen).initialTab, 1);
+    expect(
+      (opened.last as MyPrepHomeScreen).initialTab,
+      MyPrepHomeScreen.profilesTab,
+    );
+    expect((opened.last as MyPrepHomeScreen).isMyGames, isFalse);
+    expect(await open('/app/my-prep?tab=players'), isTrue);
+    expect(
+      (opened.last as MyPrepHomeScreen).initialTab,
+      MyPrepHomeScreen.playersTab,
+    );
+    expect(await open('/app/my-prep?tab=games'), isTrue);
+    expect((opened.last as MyPrepHomeScreen).isMyGames, isTrue);
     expect(await open('/app/versus/countries'), isTrue);
     expect((opened.last as VersusScreen).initialKind, VersusKind.countries);
     expect(await open('/app/likes/about'), isTrue);

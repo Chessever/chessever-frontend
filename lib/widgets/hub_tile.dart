@@ -60,6 +60,7 @@ class HubTile extends StatelessWidget {
     this.mark,
     required this.onTap,
     this.caption = kHubTileCaption,
+    this.captionContent,
     this.titleIcon,
     this.ramp = true,
     this.onLongPressStart,
@@ -73,6 +74,9 @@ class HubTile extends StatelessWidget {
 
   /// The quiet line under the title, led into its arrow.
   final String caption;
+
+  /// Replaces the visible caption; [caption] is still announced.
+  final Widget? captionContent;
 
   /// A glyph set before the title at its size ("+" on a tile that adds).
   final IconData? titleIcon;
@@ -104,6 +108,7 @@ class HubTile extends StatelessWidget {
         mark: mark,
         ramp: ramp,
         caption: caption,
+        captionContent: captionContent,
         titleIcon: titleIcon,
       ),
     );
@@ -174,6 +179,7 @@ class HubTileFace extends StatelessWidget {
     this.mark,
     this.ramp = true,
     this.caption = kHubTileCaption,
+    this.captionContent,
     this.titleIcon,
     this.lightGround,
   }) : assert(
@@ -186,6 +192,7 @@ class HubTileFace extends StatelessWidget {
   final Widget? mark;
   final bool ramp;
   final String caption;
+  final Widget? captionContent;
   final IconData? titleIcon;
 
   /// The tile's ground in light mode, under its artwork and its ramp, in
@@ -403,24 +410,26 @@ class HubTileFace extends StatelessWidget {
         child: FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                caption,
-                style: captionStyle,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.visible,
+          child:
+              captionContent ??
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    caption,
+                    style: captionStyle,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.visible,
+                  ),
+                  SizedBox(width: 4.w),
+                  SpaceGlyph(
+                    SpaceGlyphKind.arrowUpRight,
+                    size: (captionSize * 0.8).roundToDouble(),
+                    ink: Color.alphaBlend(quiet, isLight ? base : Colors.black),
+                  ),
+                ],
               ),
-              SizedBox(width: 4.w),
-              SpaceGlyph(
-                SpaceGlyphKind.arrowUpRight,
-                size: (captionSize * 0.8).roundToDouble(),
-                ink: Color.alphaBlend(quiet, isLight ? base : Colors.black),
-              ),
-            ],
-          ),
         ),
       ),
     );

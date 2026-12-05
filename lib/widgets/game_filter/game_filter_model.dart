@@ -162,7 +162,27 @@ extension GameTournamentTypeFilterX on GameTournamentTypeFilter {
 
 /// ECO opening filter - supports individual codes and safe family prefixes.
 class GameEcoFilter {
-  const GameEcoFilter({this.code});
+  const GameEcoFilter({this.code}) : _union = null;
+  GameEcoFilter._union(List<String> codes)
+    : code = null,
+      _union = List.unmodifiable(codes);
+
+  final List<String>? _union;
+
+  /// OR across existing opening selections; expand families only once so a
+  /// game matched by both a family and a named variation is queried once.
+  factory GameEcoFilter.anyOf(Iterable<GameEcoFilter> picks) {
+    final codes = {for (final pick in picks) ...pick.exactEcoCodes}.toList()
+      ..sort();
+    return switch (codes.length) {
+      0 => all,
+      1 => GameEcoFilter(code: codes.single),
+      _ => GameEcoFilter._union(codes),
+    };
+  }
+
+  /// Existing single/family keys stay unchanged.
+  String? get criteriaKey => _union?.join(',') ?? code;
 
   /// A specific ECO code (B90), a family ID/range (B9, D30-D42, or
   /// E6+E7+E8+E9), or null.
@@ -199,7 +219,7 @@ class GameEcoFilter {
   }
 
   /// Whether this filter shows all openings
-  bool get isAll => code == null;
+  bool get isAll => code == null && _union == null;
 
   bool get isFamily => EcoOpenings.getFamily(code) != null;
 
@@ -207,6 +227,7 @@ class GameEcoFilter {
   /// one-decade families remain one-element lists; broad families safely use
   /// several prefixes with OR semantics.
   List<String> get ecoPrefixes {
+    if (_union case final codes?) return codes;
     if (isAll) return const [];
     final family = EcoOpenings.getFamily(code);
     return family?.codePrefixes ?? [code!];
@@ -219,6 +240,7 @@ class GameEcoFilter {
   /// That lets PostgreSQL use the ordinary B-tree ECO index for exact codes,
   /// full families, and irregular inclusive ranges alike.
   List<String> get exactEcoCodes {
+    if (_union case final codes?) return codes;
     if (isAll) return const [];
     final family = EcoOpenings.getFamily(code);
     if (family == null) return [code!];
@@ -240,7 +262,9 @@ class GameEcoFilter {
   /// Display text for the filter
   String get displayText => isUnknownEco
       ? unknownEcoLabel
-      : (_familyDisplayText ?? code ?? 'All Openings');
+      : (_union != null
+            ? 'Multiple openings'
+            : (_familyDisplayText ?? code ?? 'All Openings'));
 
   String? get _familyDisplayText {
     final family = EcoOpenings.getFamily(code);
@@ -261,11 +285,13 @@ class GameEcoFilter {
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    return other is GameEcoFilter && other.code == code;
+    return other is GameEcoFilter &&
+        other.code == code &&
+        listEquals(other._union, _union);
   }
 
   @override
-  int get hashCode => code.hashCode;
+  int get hashCode => _union == null ? code.hashCode : Object.hashAll(_union);
 }
 
 /// A single ordered sort key: a field plus its direction. Multiple criteria

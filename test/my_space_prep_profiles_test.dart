@@ -142,100 +142,120 @@ void main() {
   });
 
   for (final kind in PrepKind.values) {
-    testWidgets('pin and remove a ${kind.name} card without changing My Prep', (
-      tester,
-    ) async {
-      final directory = Directory.systemTemp.createTempSync('prep_space_');
-      addTearDown(() => directory.deleteSync(recursive: true));
-      final profile = _profile(kind, PrepSource.lichess);
-      final source = File('${directory.path}/prep/profiles.json');
-      source.parent.createSync(recursive: true);
-      final sourceJson = jsonEncode({
-        'version': 1,
-        'profiles': [profile.toJson()],
-      });
-      source.writeAsStringSync(sourceJson);
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        const MethodChannel('plugins.flutter.io/path_provider'),
-        (_) async => directory.path,
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(
+    testWidgets(
+      kind == PrepKind.mine
+          ? 'the own profile cannot be pinned separately from My Games'
+          : 'pin and remove a ${kind.name} card without changing My Prep',
+      (tester) async {
+        final directory = Directory.systemTemp.createTempSync('prep_space_');
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final profile = _profile(kind, PrepSource.lichess);
+        final source = File('${directory.path}/prep/profiles.json');
+        source.parent.createSync(recursive: true);
+        final sourceJson = jsonEncode({
+          'version': 1,
+          'profiles': [profile.toJson()],
+        });
+        source.writeAsStringSync(sourceJson);
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        ),
-      );
-      final store = _Store();
-      final container = ProviderContainer(
-        overrides: [
-          spaceShortcutsProvider.overrideWith(() => store),
-          spaceHiddenAutoKeysProvider.overrideWith(_Hidden.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      await tester.runAsync(() async {
-        final ready = Completer<void>();
-        final sub = container.listen(prepProfilesProvider, (_, value) {
-          if (!value.isLoading && !ready.isCompleted) ready.complete();
-        }, fireImmediately: true);
-        await ready.future;
-        sub.close();
-      });
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: AppTheme.darkTheme,
-            home: Consumer(
-              builder: (context, ref, _) {
-                ResponsiveHelper.init(context);
-                final profiles = ref.watch(prepProfilesProvider);
-                ref.watch(spaceShortcutsProvider);
-                return Scaffold(
-                  body: profiles.hasValue
-                      ? PrepProfileCard(profile: profile, onTap: () {})
-                      : const SizedBox(),
-                );
-              },
+          (_) async => directory.path,
+        );
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          ),
+        );
+        final store = _Store();
+        final container = ProviderContainer(
+          overrides: [
+            spaceShortcutsProvider.overrideWith(() => store),
+            spaceHiddenAutoKeysProvider.overrideWith(_Hidden.new),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.runAsync(() async {
+          final ready = Completer<void>();
+          final sub = container.listen(prepProfilesProvider, (_, value) {
+            if (!value.isLoading && !ready.isCompleted) ready.complete();
+          }, fireImmediately: true);
+          await ready.future;
+          sub.close();
+        });
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: Consumer(
+                builder: (context, ref, _) {
+                  ResponsiveHelper.init(context);
+                  final profiles = ref.watch(prepProfilesProvider);
+                  ref.watch(spaceShortcutsProvider);
+                  return Scaffold(
+                    body: profiles.hasValue
+                        ? PrepProfileCard(profile: profile, onTap: () {})
+                        : const SizedBox(),
+                  );
+                },
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
-      await tester.longPress(find.byType(PrepProfileCard));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add to My Space'));
-      await tester.pumpAndSettle();
-      expect(store.contains(SpaceShortcutKind.prepProfile, profile.id), isTrue);
-      expect(
-        container.read(prepProfileProvider(profile.id))!.toJson(),
-        profile.toJson(),
-      );
+        );
+        await tester.pump();
+        await tester.longPress(find.byType(PrepProfileCard));
+        await tester.pumpAndSettle();
+        if (kind == PrepKind.mine) {
+          expect(find.text('Add to My Space'), findsNothing);
+          expect(
+            store.contains(SpaceShortcutKind.prepProfile, profile.id),
+            isFalse,
+          );
+          expect(source.readAsStringSync(), sourceJson);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(seconds: 1));
+          return;
+        }
+        await tester.tap(find.text('Add to My Space'));
+        await tester.pumpAndSettle();
+        expect(
+          store.contains(SpaceShortcutKind.prepProfile, profile.id),
+          isTrue,
+        );
+        expect(
+          container.read(prepProfileProvider(profile.id))!.toJson(),
+          profile.toJson(),
+        );
 
-      await tester.longPress(find.byType(PrepProfileCard));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove from My Space'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(
-        store.contains(SpaceShortcutKind.prepProfile, profile.id),
-        isFalse,
-      );
-      expect(
-        container.read(prepProfileProvider(profile.id))!.toJson(),
-        profile.toJson(),
-      );
-      expect(source.readAsStringSync(), sourceJson);
-      await tester.tap(find.text('Undo'));
-      await tester.pumpAndSettle();
-      expect(store.contains(SpaceShortcutKind.prepProfile, profile.id), isTrue);
-      expect(source.readAsStringSync(), sourceJson);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
-    });
+        await tester.longPress(find.byType(PrepProfileCard));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Remove from My Space'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          store.contains(SpaceShortcutKind.prepProfile, profile.id),
+          isFalse,
+        );
+        expect(
+          container.read(prepProfileProvider(profile.id))!.toJson(),
+          profile.toJson(),
+        );
+        expect(source.readAsStringSync(), sourceJson);
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(
+          store.contains(SpaceShortcutKind.prepProfile, profile.id),
+          isTrue,
+        );
+        expect(source.readAsStringSync(), sourceJson);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+      },
+    );
   }
 
   for (final width in [175.0, 358.0]) {

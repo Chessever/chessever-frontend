@@ -262,18 +262,28 @@ class _ClearAllButton extends StatelessWidget {
 /// under it. Every tile shares the same picture height and two-line
 /// caption space.
 class SearchRecentTile extends StatelessWidget {
-  const SearchRecentTile({super.key, required this.pick, required this.onTap});
+  const SearchRecentTile({
+    super.key,
+    required this.pick,
+    required this.onTap,
+    this.playerPhotoUrl,
+    this.singleLineCaption = false,
+  });
 
   static const _captionLines = 2;
 
   final SearchRecentPick pick;
   final VoidCallback onTap;
+  final String? playerPhotoUrl;
+  final bool singleLineCaption;
 
   /// One tile's width.
   static double get width => 76.w;
 
   /// Between two tiles.
   static double get gap => 8.w;
+
+  static double get singleLineWidth => width + 8.w;
 
   /// The picture's height: a face's diameter, a plate's height.
   static double get visual => 56.w;
@@ -316,7 +326,8 @@ class SearchRecentTile extends StatelessWidget {
       textScaler: MediaQuery.textScalerOf(context),
       strutStyle: strut,
     );
-    final captionHeight = painter.preferredLineHeight * _captionLines;
+    final lines = singleLineCaption ? 1 : _captionLines;
+    final captionHeight = painter.preferredLineHeight * lines;
     painter.dispose();
 
     return Semantics(
@@ -334,14 +345,19 @@ class SearchRecentTile extends StatelessWidget {
           onTap();
         },
         child: Container(
-          width: width,
+          width: singleLineCaption ? singleLineWidth : width,
           color: Colors.transparent,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
                 height: visual,
-                child: Center(child: _RecentVisual(pick: pick)),
+                child: Center(
+                  child: _RecentVisual(
+                    pick: pick,
+                    playerPhotoUrl: playerPhotoUrl,
+                  ),
+                ),
               ),
               SizedBox(height: 6.h),
               SizedBox(
@@ -350,7 +366,7 @@ class SearchRecentTile extends StatelessWidget {
                   alignment: Alignment.topCenter,
                   child: Text(
                     label,
-                    maxLines: _captionLines,
+                    maxLines: lines,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: style,
@@ -368,9 +384,10 @@ class SearchRecentTile extends StatelessWidget {
 
 /// A tile's picture, from the building blocks its card draws.
 class _RecentVisual extends ConsumerWidget {
-  const _RecentVisual({required this.pick});
+  const _RecentVisual({required this.pick, this.playerPhotoUrl});
 
   final SearchRecentPick pick;
+  final String? playerPhotoUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -379,7 +396,11 @@ class _RecentVisual extends ConsumerWidget {
       case SearchRecentKind.player:
         final player = pick.player;
         if (player == null) return const SizedBox.shrink();
-        return _PlayerFace(player: player, size: size);
+        return _PlayerFace(
+          player: player,
+          size: size,
+          photoUrl: playerPhotoUrl,
+        );
       case SearchRecentKind.event:
         final event = pick.event;
         if (event == null) return const SizedBox.shrink();
@@ -425,10 +446,11 @@ class _RecentVisual extends ConsumerWidget {
 /// A player's face as My Space draws one, with their FIDE photo when there
 /// is one.
 class _PlayerFace extends ConsumerWidget {
-  const _PlayerFace({required this.player, required this.size});
+  const _PlayerFace({required this.player, required this.size, this.photoUrl});
 
   final SearchPlayer player;
   final double size;
+  final String? photoUrl;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -439,7 +461,7 @@ class _PlayerFace extends ConsumerWidget {
     return SpacePlayerAvatar(
       size: size,
       name: player.name,
-      photoUrl: photo,
+      photoUrl: photoUrl ?? photo,
       title: player.title,
       federation: player.fed,
       ring: context.colors.background,
