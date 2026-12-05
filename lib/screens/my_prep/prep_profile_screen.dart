@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/my_prep/data/prep_favorites.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_actions.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
@@ -53,12 +55,16 @@ class PrepProfileScreen extends ConsumerStatefulWidget {
     this.newGames,
     this.initialTab = 0,
     this.inMyGames = false,
+    this.refreshOnOpen = true,
   });
 
   final String profileId;
 
   /// My Games embeds this view and owns the empty state and route.
   final bool inMyGames;
+
+  /// A My Space portrait opens the local profile without refreshing sources.
+  final bool refreshOnOpen;
 
   /// Set when a "new games" push opened the profile: how many new games the
   /// push announced. The profile fetches them and says so.
@@ -77,11 +83,15 @@ class PrepProfileScreen extends ConsumerStatefulWidget {
     BuildContext context,
     String profileId, {
     String? accountKey,
+    bool refreshOnOpen = true,
   }) {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) =>
-            PrepProfileScreen(profileId: profileId, accountKey: accountKey),
+        builder: (_) => PrepProfileScreen(
+          profileId: profileId,
+          accountKey: accountKey,
+          refreshOnOpen: refreshOnOpen,
+        ),
       ),
     );
   }
@@ -315,7 +325,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
   /// Opening a profile brings stale games and the sources' details up to
   /// date in the background.
   void _checkFreshness(PrepProfile profile) {
-    if (_checkedFreshness) return;
+    if (_checkedFreshness || !widget.refreshOnOpen) return;
     _checkedFreshness = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -903,6 +913,16 @@ class _TopBar extends ConsumerWidget {
             color: colors.iconPrimary,
             actions: (_) => [
               ...prepGamesMenu(games),
+              if (profile.kind == PrepKind.mine && prepCanStar(profile))
+                LibraryMenuAction(
+                  icon: profile.isStarred
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  label: profile.isStarred
+                      ? 'Unstar My Games'
+                      : 'Star My Games',
+                  onSelected: () => togglePrepWatch(context, profile),
+                ),
               LibraryMenuAction(
                 icon: Icons.tune_rounded,
                 label: 'Manage sources',

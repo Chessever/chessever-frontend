@@ -5,6 +5,7 @@ import 'package:chessever2/screens/group_event/smart_event/smart_event_tiers.dar
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_profile_identity.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_dialog.dart';
@@ -147,16 +148,14 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     );
     final query = repertoire.gamesFilter;
     final gamesSelected = _selectedTab == _games;
+    final title = ref.watch(repertoireTitleProvider);
     return Scaffold(
       backgroundColor: context.colors.background,
       appBar: AppBar(
         backgroundColor: context.colors.background,
-        title: Text(
-          ref.watch(repertoireTitleProvider),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          if (query != null) RepertoireStar(title: title),
           if (gamesSelected && query != null) ...[
             const SmartEventGamesLayoutButton(),
             Badge.count(

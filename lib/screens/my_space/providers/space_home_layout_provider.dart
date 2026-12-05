@@ -17,6 +17,12 @@ const String kSpaceHomeLikes = 'home:likes';
 const String kSpaceHomeMyGames = 'home:my_games';
 const String kSpaceHomeRepertoire = 'home:repertoire';
 
+/// The two illustrated cards in the first row of the default home.
+const List<String> kSpaceHomePersonalRow = [
+  kSpaceHomeMyGames,
+  kSpaceHomeRepertoire,
+];
+
 /// The page's own cards in the order a new reader meets them.
 const List<String> kSpaceHomeFixed = [
   kSpaceHomeMyPrep,
@@ -35,11 +41,11 @@ typedef SpaceHomePlace = ({String key, int pinsBefore});
 
 /// Every fixed card at the top, in their default order.
 const List<SpaceHomePlace> kSpaceHomeDefaultPlaces = [
+  (key: kSpaceHomeMyGames, pinsBefore: 0),
+  (key: kSpaceHomeRepertoire, pinsBefore: 0),
   (key: kSpaceHomeMyPrep, pinsBefore: 0),
   (key: kSpaceHomeLibrary, pinsBefore: 0),
   (key: kSpaceHomeLikes, pinsBefore: 0),
-  (key: kSpaceHomeMyGames, pinsBefore: 0),
-  (key: kSpaceHomeRepertoire, pinsBefore: 0),
 ];
 
 /// The whole page's order: [pins] in store order, each fixed card of

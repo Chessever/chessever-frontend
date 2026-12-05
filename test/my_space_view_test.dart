@@ -1,3 +1,4 @@
+import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
@@ -22,13 +23,21 @@ import 'package:chessever2/screens/library/providers/gamebase_database_games_pro
 import 'package:chessever2/screens/library/providers/library_auth_provider.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/my_space_view.dart';
+import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart'
     show MyProfileScreen, myProfileIdentityProvider;
 import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
 import 'package:chessever2/screens/my_space/my_prep_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
+    show PrepSourceMark;
+import 'package:chessever2/screens/search/search_recents_view.dart'
+    show SearchRecentTile;
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
+import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
+import 'package:chessever2/screens/my_prep/services/prep_analysis.dart'
+    show PrepAnalysis;
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_space/providers/space_home_layout_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_home_card_size_provider.dart';
@@ -43,6 +52,7 @@ import 'package:chessever2/screens/my_space/providers/space_game_card_provider.d
 import 'package:chessever2/screens/my_space/providers/space_players_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/space_database.dart';
+import 'package:chessever2/screens/my_space/widgets/space_avatar.dart';
 import 'package:chessever2/screens/my_space/widgets/space_add_fab.dart';
 import 'package:chessever2/screens/my_space/widgets/space_player_strip.dart'
     show SpacePlayerFace;
@@ -164,6 +174,19 @@ class _FakeSpaceShortcuts extends SpaceShortcutsNotifier {
       if (s.section == section) s.key,
   ];
 }
+
+class _LegacyHomeLayout extends SpaceHomeLayout {
+  @override
+  List<SpaceHomePlace> build() => const [
+    (key: kSpaceHomeMyPrep, pinsBefore: 0),
+    (key: kSpaceHomeLibrary, pinsBefore: 0),
+    (key: kSpaceHomeLikes, pinsBefore: 0),
+    (key: kSpaceHomeMyGames, pinsBefore: 0),
+    (key: kSpaceHomeRepertoire, pinsBefore: 0),
+  ];
+}
+
+final _legacyHome = spaceHomeLayoutProvider.overrideWith(_LegacyHomeLayout.new);
 
 class _HomeSizes extends SpaceHomeCardSizes {
   _HomeSizes(this.seed);
@@ -835,6 +858,225 @@ class _ChromeHostState extends State<_ChromeHost>
 
 void main() {
   testWidgets(
+    'illustrated My Games has a larger portrait and three marks below its title',
+    (tester) async {
+      const mine = PrepProfile(
+        id: 'own',
+        kind: PrepKind.mine,
+        name: 'Me',
+        createdAtMs: 0,
+        accounts: [PrepAccount(source: PrepSource.chesscom, username: 'me')],
+      );
+      await _pumpSpace(
+        tester,
+        const [],
+        ownProfiles: const [mine],
+        favorites: _Favorites([_follow('Carlsen, Magnus', 1503014, 2837)]),
+      );
+      final gameTile = find.byKey(const ValueKey('my_space_my_games_card'));
+      final marks = find.descendant(
+        of: gameTile,
+        matching: find.byType(PrepSourceMark),
+      );
+      expect(
+        tester.widgetList<PrepSourceMark>(marks).map((x) => x.source),
+        orderedEquals([
+          PrepSource.chessever,
+          PrepSource.chesscom,
+          PrepSource.lichess,
+        ]),
+      );
+      final portrait = find.descendant(
+        of: gameTile,
+        matching: find.byType(SpacePlayerAvatar),
+      );
+      final portraitRect = tester.getRect(portrait);
+      expect(portraitRect.width, greaterThan(52));
+      final markRects = List.generate(3, (i) => tester.getRect(marks.at(i)));
+      final title = tester.getRect(find.text('My Games'));
+      expect(portraitRect.right, greaterThan(title.right));
+      expect(find.text('Your played games'), findsNothing);
+      for (var i = 0; i < markRects.length; i++) {
+        expect(markRects[i].top, greaterThanOrEqualTo(title.bottom));
+        expect(markRects[i].center.dy, markRects.first.center.dy);
+        if (i > 0) {
+          expect(markRects[i].left, greaterThan(markRects[i - 1].right));
+        }
+      }
+      final face = find.byType(SearchRecentTile);
+      expect(face, findsOneWidget);
+      expect(
+        tester.getTopLeft(face).dy,
+        greaterThan(tester.getBottomLeft(find.text('Library')).dy),
+      );
+      expect(find.text('Players'), findsNothing);
+      expect(find.text('See all'), findsNothing);
+      await _drain(tester);
+    },
+  );
+
+  testWidgets(
+    'My Space portraits dedupe Prep and Favorites by FIDE id and rank by recency',
+    (tester) async {
+      const carlsen = PrepProfile(
+        id: 'magnus',
+        kind: PrepKind.opponent,
+        name: 'Carlsen, Magnus',
+        fideIdentity: '1503014',
+        createdAtMs: 42,
+      );
+      await _pumpSpace(
+        tester,
+        const [],
+        favorites: _Favorites([
+          _follow('Carlsen, Magnus', 1503014, 2837),
+          _follow('Mamedyarov, Shakhriyar', 13401319, 2700),
+        ]),
+        extra: [
+          prepProfilesOfKindProvider(
+            PrepKind.opponent,
+          ).overrideWith((ref) => const [carlsen]),
+          prepProfileProvider(carlsen.id).overrideWith((ref) => carlsen),
+          prepAnalysisProvider.overrideWith(
+            (ref, id) async => PrepAnalysis.empty(id),
+          ),
+        ],
+      );
+      List<String> shown() => tester
+          .widgetList<SearchRecentTile>(find.byType(SearchRecentTile))
+          .map((x) => x.pick.name)
+          .toList();
+      expect(shown(), ['Carlsen, Magnus', 'Mamedyarov, Shakhriyar']);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(MySpaceView)),
+      );
+      scope
+          .read(spacePlayerVisitsProvider.notifier)
+          .visit('fide:13401319', at: DateTime.fromMillisecondsSinceEpoch(50));
+      await tester.pump();
+      expect(shown(), ['Mamedyarov, Shakhriyar', 'Carlsen, Magnus']);
+      await tester.tap(find.byKey(const ValueKey('fide:1503014')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 480));
+      final opened = tester.widget<PrepProfileScreen>(
+        find.byType(PrepProfileScreen),
+      );
+      expect(opened.profileId, carlsen.id);
+      expect(opened.refreshOnOpen, isFalse);
+      await _drain(tester);
+    },
+  );
+
+  for (final width in [320.0, 390.0, 430.0]) {
+    testWidgets('the fifth My Space portrait peeks at $width px', (
+      tester,
+    ) async {
+      await _pumpSpace(
+        tester,
+        const [],
+        screen: Size(width, 844),
+        favorites: _Favorites([
+          for (var i = 1; i <= 5; i++) _follow('Player $i', 100 + i, 2700),
+        ]),
+      );
+      final rail = find.byKey(const ValueKey('my_space_portraits'));
+      final viewport = tester.getRect(rail);
+      final faces = find.descendant(
+        of: rail,
+        matching: find.byType(SpacePlayerAvatar),
+      );
+      expect(faces, findsNWidgets(5));
+      final fourth = tester.getRect(faces.at(3));
+      final fifth = tester.getRect(faces.at(4));
+      expect(fourth.right, lessThan(fifth.left));
+      expect(fifth.right, greaterThan(viewport.right));
+      expect(viewport.right - fifth.left, greaterThan(fifth.width * .25));
+
+      await tester.drag(rail, const Offset(-120, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(faces.at(4)).right, lessThan(viewport.right));
+      await _drain(tester);
+    });
+  }
+
+  testWidgets(
+    'My Space pairs personal cards above Prep and puts Likes below portraits',
+    (tester) async {
+      await _pumpSpace(
+        tester,
+        const [],
+        screen: const Size(320, 640),
+        favorites: _Favorites([_follow('Carlsen, Magnus', 1503014, 2837)]),
+      );
+      final games = find.byKey(const ValueKey('my_space_my_games_card'));
+      final repertoire = find.byKey(const ValueKey('my_space_repertoire_card'));
+      final likes = find.byKey(const ValueKey('my_space_likes_card'));
+      final prep = find.byKey(const ValueKey('my_space_my_prep_tile'));
+      final library = find.ancestor(
+        of: find.text('Library'),
+        matching: find.byType(HubTile),
+      );
+      final cards = [games, repertoire, prep, library, likes];
+      final layout = cards.map(tester.getRect).toList();
+      final [g, r, p, l, saved] = layout;
+      expect(g.top, r.top);
+      expect(g.right, lessThan(r.left));
+      expect(g.width, closeTo(p.width, .01));
+      expect(g.height, closeTo(p.height, .01));
+      expect(r.width, closeTo(l.width, .01));
+      expect(r.height, closeTo(l.height, .01));
+      expect(g.left, p.left);
+      expect(r.left, l.left);
+      expect(g.bottom, lessThan(p.top));
+      expect(p.top, l.top);
+      expect(
+        tester.getRect(find.byType(SearchRecentTile)).bottom,
+        lessThan(saved.top),
+      );
+      expect(saved.left, g.left);
+      expect(saved.right, closeTo(r.right, .01));
+      expect(saved.height, lessThan(g.height));
+      expect(find.text('Your saved games'), findsOneWidget);
+      expect(find.text('Follow your openings'), findsNothing);
+      expect(find.text('No likes yet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(MySpaceView)),
+      );
+      scope.read(spaceEditModeProvider.notifier).state = true;
+      await _settleEdit(tester);
+      expect(cards.map(tester.getRect).toList(), layout);
+      scope.read(spaceEditModeProvider.notifier).state = false;
+      await _settleEdit(tester);
+      await tester.tap(repertoire);
+      await tester.pumpAndSettle();
+      expect(find.byType(MyRepertoireScreen), findsOneWidget);
+      await _drain(tester);
+    },
+  );
+
+  testWidgets('My Games can expand out of the default two-card row', (
+    tester,
+  ) async {
+    await _pumpSpace(tester, const []);
+    final card = find.byKey(const ValueKey('my_space_my_games_card'));
+    final initialWidth = tester.getSize(card).width;
+    final view = ProviderScope.containerOf(
+      tester.element(find.byType(MySpaceView)),
+    );
+    view.read(spaceEditModeProvider.notifier).state = true;
+    await _settleEdit(tester);
+    _resizeHomeCard(tester, kSpaceHomeMyGames);
+    await _settleEdit(tester);
+    expect(
+      view.read(spaceHomeCardSizesProvider)[kSpaceHomeMyGames],
+      SpaceHomeCardSize.fullRow,
+    );
+    expect(tester.getSize(card).width, greaterThan(initialWidth * 1.9));
+    await _drain(tester);
+  });
+
+  testWidgets(
     'My Games uses the source photo and star without a legacy duplicate',
     (tester) async {
       const picture = 'https://example.com/source-photo.png';
@@ -855,7 +1097,10 @@ void main() {
         tester,
         [_pin(prepProfileSpaceDraft(mine), 'legacy', 1)],
         ownProfiles: [mine],
-        extra: [prepProfileProvider(mine.id).overrideWith((ref) => mine)],
+        extra: [
+          _legacyHome,
+          prepProfileProvider(mine.id).overrideWith((ref) => mine),
+        ],
       );
       final card = find.byKey(const ValueKey('my_space_my_games_card'));
       final image = find.descendant(
@@ -875,10 +1120,15 @@ void main() {
     },
   );
 
-  testWidgets('My Games sits directly above Repertoire and reuses Add photo', (
+  testWidgets('a saved layout keeps My Games placement and photo action', (
     tester,
   ) async {
-    await _pumpSpace(tester, const [], repertoireOwner: 'Vasif Example');
+    await _pumpSpace(
+      tester,
+      const [],
+      repertoireOwner: 'Vasif Example',
+      extra: [_legacyHome],
+    );
     final games = find.byKey(const ValueKey('my_space_my_games_card'));
     final repertoire = find.byKey(const ValueKey('my_space_repertoire_card'));
     expect(games, findsOneWidget);
@@ -915,7 +1165,7 @@ void main() {
         tester,
         const [],
         repertoireOwner: 'Vasif Example',
-        extra: [_subscribed],
+        extra: [_subscribed, _legacyHome],
       );
       final card = find.byKey(const ValueKey('my_space_repertoire_card'));
       expect(tester.widget(card), isA<SmartEventCard>());
@@ -1244,7 +1494,7 @@ void main() {
     expect(find.byType(SpaceEditCheck), findsNothing);
     expect(store.state.requireValue, seed);
     expect(find.text('Najdorf prep'), findsOneWidget);
-    expect(find.text('Carlsen'), findsNothing);
+    expect(find.text('Carlsen'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _drain(tester);
   });
@@ -1341,11 +1591,11 @@ void main() {
   group('home arrangement', () {
     test('fixed cards slot in after their count of pins', () {
       expect(spaceHomeOrder(['a', 'b'], kSpaceHomeDefaultPlaces), [
+        kSpaceHomeMyGames,
+        kSpaceHomeRepertoire,
         kSpaceHomeMyPrep,
         kSpaceHomeLibrary,
         kSpaceHomeLikes,
-        kSpaceHomeMyGames,
-        kSpaceHomeRepertoire,
         'a',
         'b',
       ]);
@@ -1518,7 +1768,10 @@ void main() {
       [a, b],
       height: 844,
       withAddFab: true,
-      extra: [spaceEditTutorialStoreProvider.overrideWithValue(tips)],
+      extra: [
+        _legacyHome,
+        spaceEditTutorialStoreProvider.overrideWithValue(tips),
+      ],
     );
     final prep = find.byKey(const ValueKey('my_space_my_prep_tile'));
     final library = find.byKey(const ValueKey('my_space_library_tile'));
@@ -1802,7 +2055,6 @@ void main() {
     expect(find.text('Likes'), findsOneWidget);
     expect(find.text('No likes yet'), findsOneWidget);
     expect(find.text('Repertoire'), findsOneWidget);
-    expect(find.byIcon(Icons.account_tree_outlined), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('my_space_likes_card')),
       findsOneWidget,
@@ -1997,35 +2249,37 @@ void main() {
     await _drain(tester);
   });
 
-  testWidgets('followed players do not populate the clean first screen', (
-    tester,
-  ) async {
-    final store = await _pumpSpace(
-      tester,
-      const [],
-      favorites: _Favorites([_follow('Carlsen, Magnus', 1503014, 2837)]),
-    );
-    expect(_groupTitles(tester), isEmpty);
-    expect(find.text('Carlsen'), findsNothing);
-    expect(
-      find.text('Add a database or build a smart event using +.'),
-      findsNothing,
-    );
-    expect(find.byType(SpaceSaveToggle), findsNothing);
-    await store.add(_folder);
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(_groupTitles(tester), isEmpty);
-    expect(find.text('Najdorf prep'), findsOneWidget);
-    expect(
-      find.text('Add a database or build a smart event using +.'),
-      findsNothing,
-    );
-    expect(find.byType(SpaceSaveToggle), findsNothing);
-    expect(tester.takeException(), isNull);
-    await _drain(tester);
-  });
+  testWidgets(
+    'followed players sit in the portrait rail without adding cards',
+    (tester) async {
+      final store = await _pumpSpace(
+        tester,
+        const [],
+        favorites: _Favorites([_follow('Carlsen, Magnus', 1503014, 2837)]),
+      );
+      expect(_groupTitles(tester), isEmpty);
+      expect(find.text('Carlsen'), findsOneWidget);
+      expect(store.state.requireValue, isEmpty);
+      expect(
+        find.text('Add a database or build a smart event using +.'),
+        findsNothing,
+      );
+      expect(find.byType(SpaceSaveToggle), findsNothing);
+      await store.add(_folder);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(_groupTitles(tester), isEmpty);
+      expect(find.text('Najdorf prep'), findsOneWidget);
+      expect(
+        find.text('Add a database or build a smart event using +.'),
+        findsNothing,
+      );
+      expect(find.byType(SpaceSaveToggle), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _drain(tester);
+    },
+  );
 
   testWidgets('a saved event is LIVE by the live feed only, never by the '
       'category it was saved with', (tester) async {

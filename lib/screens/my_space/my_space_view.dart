@@ -23,6 +23,8 @@ import 'package:chessever2/screens/library/library_screen.dart';
 import 'package:chessever2/widgets/hub_context_art.dart';
 // import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_edit_mode_provider.dart';
+import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart'
+    show spaceHiddenAutoKeysProvider;
 import 'package:chessever2/screens/my_space/providers/space_home_layout_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_home_card_size_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_hub_providers.dart';
@@ -40,6 +42,8 @@ import 'package:chessever2/utils/responsive_helper.dart';
 // import 'package:chessever2/widgets/event_card/event_context_menu.dart'
 //     show eventSpaceDraft;
 import 'package:chessever2/widgets/event_card/smart_event_card.dart';
+import 'package:chessever2/screens/my_space/widgets/space_personal_shortcut.dart';
+import 'package:chessever2/screens/my_space/widgets/space_home_portraits.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 // import 'package:chessever2/widgets/hub_tile_art.dart';
 import 'package:chessever2/widgets/hub_tile_captions.dart';
@@ -47,6 +51,7 @@ import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/discovery_dot.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -185,6 +190,22 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
     });
     final editing = ref.watch(spaceEditModeProvider);
     _holdChrome(editing);
+    final places = ref.watch(spaceHomeLayoutProvider);
+    final sizes = ref.watch(spaceHomeCardSizesProvider);
+    final usePersonalRow =
+        listEquals(places, kSpaceHomeDefaultPlaces) &&
+        !kSpaceHomePersonalRow.any(sizes.containsKey);
+    final hidden = usePersonalRow
+        ? ref.watch(spaceHiddenAutoKeysProvider)
+        : const <String>{};
+    final opponents = usePersonalRow
+        ? ref.watch(prepProfilesOfKindProvider(PrepKind.opponent))
+        : null;
+    final portraits = [
+      for (final p in opponents ?? const <PrepProfile>[])
+        if (!hidden.contains(prepProfileSpaceDraft(p).key)) p,
+    ];
+    final portraitIds = {for (final p in portraits) p.id};
     final groups = ref.watch(spaceCompactDatabaseGroupsProvider);
     final mine =
         ref.watch(prepProfilesOfKindProvider(PrepKind.mine)) ??
@@ -197,14 +218,13 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
           // shortcut for older clients, but do not render a second card here.
           if (pin.kind != SpaceShortcutKind.prepProfile ||
               (!ownIds.contains(pin.targetId) &&
-                  prepProfileFromPin(pin)?.kind != PrepKind.mine))
+                  prepProfileFromPin(pin)?.kind != PrepKind.mine &&
+                  (editing || !portraitIds.contains(pin.targetId))))
             pin,
     ];
     final keys = {for (final pin in pins) pin.key};
     _selected.retainAll(keys);
-    final order = spaceHomeOrder([
-      for (final pin in pins) pin.key,
-    ], ref.watch(spaceHomeLayoutProvider));
+    final order = spaceHomeOrder([for (final pin in pins) pin.key], places);
     final tablet = ResponsiveHelper.isTablet;
 
     Widget frame(Widget child) => tablet
@@ -223,8 +243,15 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
 
     final grid = SpaceHomeGrid(
       pins: pins,
-      fixed: _fixedCards(context),
+      fixed: _fixedCards(context, compactPersonal: usePersonalRow),
       order: order,
+      portraits: usePersonalRow
+          ? SpaceHomePortraits(
+              profiles: portraits,
+              padding: hubGutter,
+              editing: editing,
+            )
+          : null,
       editing: editing,
       selected: _selected,
       onToggle: _toggle,
@@ -285,7 +312,10 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
 
   /// The page's own cards. Any of them moves
   /// anywhere; none is ever removed.
-  Map<String, SpaceEditItem> _fixedCards(BuildContext context) {
+  Map<String, SpaceEditItem> _fixedCards(
+    BuildContext context, {
+    required bool compactPersonal,
+  }) {
     final sizes = ref.watch(spaceHomeCardSizesProvider);
     final repertoireTitle = ref.watch(repertoireTitleProvider);
     final mine = ref
@@ -296,8 +326,20 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
         spaceHomeCardSizeFor(key, sizes) == SpaceHomeCardSize.small;
     void resize(String key) {
       HapticFeedbackService.selection();
-      ref.read(spaceHomeCardSizesProvider.notifier).toggle(key);
+      final cards = ref.read(spaceHomeCardSizesProvider.notifier);
+      if (compactPersonal && kSpaceHomePersonalRow.contains(key)) {
+        cards.setSize(key, SpaceHomeCardSize.fullRow);
+      } else {
+        cards.toggle(key);
+      }
     }
+
+    void openGames(BuildContext context) => Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const MyPrepHomeScreen.myGames()),
+    );
+    const gamesKey = ValueKey('my_space_my_games_card');
+    const repertoireKey = ValueKey('my_space_repertoire_card');
+    const likesKey = ValueKey('my_space_likes_card');
 
     return {
       kSpaceHomeMyPrep: SpaceEditItem(
@@ -325,59 +367,73 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
         wide: !small(kSpaceHomeLikes),
         onResize: () => resize(kSpaceHomeLikes),
         builder: (_, _) => _MyLikesCard(
-          key: const ValueKey<String>('my_space_likes_card'),
+          key: likesKey,
           small: small(kSpaceHomeLikes),
+          compact: compactPersonal && !small(kSpaceHomeLikes),
         ),
       ),
       kSpaceHomeMyGames: SpaceEditItem(
         key: kSpaceHomeMyGames,
         label: 'My Games',
         selectable: false,
-        wide: !small(kSpaceHomeMyGames),
+        wide: !compactPersonal && !small(kSpaceHomeMyGames),
         onResize: () => resize(kSpaceHomeMyGames),
-        radius: 8.br,
-        builder: (tileContext, _) => SmartEventCard(
-          key: const ValueKey('my_space_my_games_card'),
-          tierLabel: 'My Games',
-          titleSuffix: '',
-          showMeta: false,
-          editing: editing,
-          caption: 'Games you played',
-          minElo: 0,
-          liveCount: 0,
-          avgElo: 0,
-          stacked: small(kSpaceHomeMyGames),
-          star: mine == null || mine.accounts.isEmpty
-              ? null
-              : PrepWatchStar(profileId: mine.id),
-          plateContent: RepertoireProfilePhoto(fallbackUrl: mine?.avatarUrl),
-          onTap: () => Navigator.of(tileContext).push<void>(
-            MaterialPageRoute(builder: (_) => const MyPrepHomeScreen.myGames()),
-          ),
-        ),
+        radius: compactPersonal ? 14.br : 8.br,
+        builder: (tileContext, _) => compactPersonal
+            ? SpacePersonalShortcut(
+                key: gamesKey,
+                kind: SpacePersonalKind.games,
+                mine: mine,
+                onTap: () => openGames(tileContext),
+              )
+            : SmartEventCard(
+                key: gamesKey,
+                tierLabel: 'My Games',
+                titleSuffix: '',
+                showMeta: false,
+                editing: editing,
+                caption: 'Games you played',
+                minElo: 0,
+                liveCount: 0,
+                avgElo: 0,
+                stacked: small(kSpaceHomeMyGames),
+                star: mine == null || mine.accounts.isEmpty
+                    ? null
+                    : PrepWatchStar(profileId: mine.id),
+                plateContent: RepertoireProfilePhoto(
+                  fallbackUrl: mine?.avatarUrl,
+                ),
+                onTap: () => openGames(tileContext),
+              ),
       ),
       kSpaceHomeRepertoire: SpaceEditItem(
         key: kSpaceHomeRepertoire,
         label: repertoireTitle,
         selectable: false,
-        wide: !small(kSpaceHomeRepertoire),
+        wide: !compactPersonal && !small(kSpaceHomeRepertoire),
         onResize: () => resize(kSpaceHomeRepertoire),
-        radius: 8.br,
-        builder: (tileContext, _) => SmartEventCard(
-          key: const ValueKey('my_space_repertoire_card'),
-          tierLabel: repertoireTitle,
-          titleSuffix: '',
-          showMeta: false,
-          star: RepertoireStar(title: repertoireTitle),
-          editing: editing,
-          caption: 'Follow your openings',
-          minElo: 0,
-          liveCount: 0,
-          avgElo: 0,
-          stacked: small(kSpaceHomeRepertoire),
-          plateContent: const RepertoireProfilePhoto(),
-          onTap: () => MyRepertoireScreen.open(tileContext),
-        ),
+        radius: compactPersonal ? 14.br : 8.br,
+        builder: (tileContext, _) => compactPersonal
+            ? SpacePersonalShortcut(
+                key: repertoireKey,
+                kind: SpacePersonalKind.repertoire,
+                onTap: () => MyRepertoireScreen.open(tileContext),
+              )
+            : SmartEventCard(
+                key: repertoireKey,
+                tierLabel: repertoireTitle,
+                titleSuffix: '',
+                showMeta: false,
+                star: RepertoireStar(title: repertoireTitle),
+                editing: editing,
+                caption: 'Follow your openings',
+                minElo: 0,
+                liveCount: 0,
+                avgElo: 0,
+                stacked: small(kSpaceHomeRepertoire),
+                plateContent: const RepertoireProfilePhoto(),
+                onTap: () => MyRepertoireScreen.open(tileContext),
+              ),
       ),
     };
   }
@@ -409,9 +465,10 @@ class _MyPrepTile extends StatelessWidget {
 
 /// Permanent archive entry, sharing the saved cards' horizontal event frame.
 class _MyLikesCard extends ConsumerWidget {
-  const _MyLikesCard({super.key, this.small = false});
+  const _MyLikesCard({super.key, this.small = false, this.compact = false});
 
   final bool small;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -440,7 +497,8 @@ class _MyLikesCard extends ConsumerWidget {
       stacked: small,
       // The heart the Library's My Likes card wears, at the size it wears
       // it there, so the destination has one mark on both pages.
-      plate: Center(child: LikesHeartMark(size: 64.0.h)),
+      plateSize: compact ? Size(108.w, 62.sp) : null,
+      plate: Center(child: LikesHeartMark(size: compact ? 52.sp : 64.0.h)),
       title: 'Likes',
       meta: 'Your saved games',
       tally: caption,
