@@ -73,6 +73,7 @@ enum ChessboardView {
   forYou,
   favorites,
   smartEvent,
+  myRepertoire,
 }
 
 /// Whether board navigation may replace the caller's games with a larger
@@ -99,6 +100,7 @@ extension ChessboardViewNavigationContext on ChessboardView {
     ChessboardView.favorites ||
     ChessboardView.countryman ||
     ChessboardView.smartEvent ||
+    ChessboardView.myRepertoire ||
     ChessboardView.favScorecard ||
     ChessboardView.playerProfile => true,
     ChessboardView.tour || ChessboardView.forYou => false,
@@ -113,7 +115,8 @@ extension ChessboardViewNavigationContext on ChessboardView {
     ChessboardView.tour ||
     ChessboardView.countryman ||
     ChessboardView.playerProfile ||
-    ChessboardView.smartEvent => false,
+    ChessboardView.smartEvent ||
+    ChessboardView.myRepertoire => false,
   };
 }
 

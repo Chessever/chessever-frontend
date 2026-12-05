@@ -35,7 +35,7 @@ bool starNotificationsEnabled(FavoriteEvent favorite) {
   return true;
 }
 
-enum StarNotificationSubject { event, collection, player, author }
+enum StarNotificationSubject { event, collection, player, author, repertoire }
 
 /// Dismissing the dialog is equivalent to Just star.
 Future<bool> askStarNotifications(

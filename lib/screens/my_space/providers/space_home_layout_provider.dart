@@ -14,12 +14,16 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const String kSpaceHomeMyPrep = 'home:my_prep';
 const String kSpaceHomeLibrary = 'home:library';
 const String kSpaceHomeLikes = 'home:likes';
+const String kSpaceHomeMyGames = 'home:my_games';
+const String kSpaceHomeRepertoire = 'home:repertoire';
 
 /// The page's own cards in the order a new reader meets them.
 const List<String> kSpaceHomeFixed = [
   kSpaceHomeMyPrep,
   kSpaceHomeLibrary,
   kSpaceHomeLikes,
+  kSpaceHomeMyGames,
+  kSpaceHomeRepertoire,
 ];
 
 /// Whether [key] names one of the page's own cards rather than a pin. Pin
@@ -34,6 +38,8 @@ const List<SpaceHomePlace> kSpaceHomeDefaultPlaces = [
   (key: kSpaceHomeMyPrep, pinsBefore: 0),
   (key: kSpaceHomeLibrary, pinsBefore: 0),
   (key: kSpaceHomeLikes, pinsBefore: 0),
+  (key: kSpaceHomeMyGames, pinsBefore: 0),
+  (key: kSpaceHomeRepertoire, pinsBefore: 0),
 ];
 
 /// The whole page's order: [pins] in store order, each fixed card of
@@ -83,6 +89,27 @@ List<SpaceHomePlace> normalizeSpaceHomePlaces(List<SpaceHomePlace> places) {
   ];
   // Stable: equal counts keep the order they were given in.
   final all = [...missing, ...kept];
+  // Legacy layouts predate Repertoire. Keep existing fixed cards in place
+  // and insert the new card next to Likes in the same pin gap.
+  if (!seen.contains(kSpaceHomeRepertoire)) {
+    all.removeWhere((place) => place.key == kSpaceHomeRepertoire);
+    final likes = all.indexWhere((place) => place.key == kSpaceHomeLikes);
+    all.insert(likes + 1, (
+      key: kSpaceHomeRepertoire,
+      pinsBefore: all[likes].pinsBefore,
+    ));
+  }
+  // Keep saved placements; put a newly introduced My Games above Repertoire.
+  if (!seen.contains(kSpaceHomeMyGames)) {
+    all.removeWhere((place) => place.key == kSpaceHomeMyGames);
+    final repertoire = all.indexWhere(
+      (place) => place.key == kSpaceHomeRepertoire,
+    );
+    all.insert(repertoire, (
+      key: kSpaceHomeMyGames,
+      pinsBefore: all[repertoire].pinsBefore,
+    ));
+  }
   final indexed = [for (var i = 0; i < all.length; i++) (i, all[i])];
   indexed.sort((a, b) {
     final by = a.$2.pinsBefore.compareTo(b.$2.pinsBefore);

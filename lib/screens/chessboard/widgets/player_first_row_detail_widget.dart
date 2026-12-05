@@ -730,12 +730,14 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
           break;
         case ChessboardView.tour:
         case ChessboardView.smartEvent:
+        case ChessboardView.myRepertoire:
           final selectedBroadcast = ref.read(selectedBroadcastModelProvider);
           final hasExplicitGames = scoreCardGamesContext.isNotEmpty;
           final shouldUseOwnedGames =
               playerProfileDataSource == PlayerProfileDataSource.twic ||
               effectiveGameModel.source != GameSource.supabase ||
               view == ChessboardView.smartEvent ||
+              view == ChessboardView.myRepertoire ||
               (hasExplicitGames && selectedBroadcast == null);
           if (shouldUseOwnedGames) {
             // Archive/TWIC previews have no authoritative broadcast provider.

@@ -13,6 +13,12 @@ import 'package:chessever2/screens/my_likes/my_likes_screen.dart';
 import 'package:chessever2/screens/collections/collection_plate_row.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/my_prep_screen.dart';
+import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
+import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
+import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/library/library_screen.dart';
 import 'package:chessever2/widgets/hub_context_art.dart';
 // import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
@@ -21,6 +27,8 @@ import 'package:chessever2/screens/my_space/providers/space_home_layout_provider
 import 'package:chessever2/screens/my_space/providers/space_home_card_size_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_hub_providers.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_profile_identity.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/screens/my_space/widgets/space_database.dart';
 import 'package:chessever2/screens/my_space/widgets/space_edit_grid.dart';
 import 'package:chessever2/screens/my_space/widgets/space_edit_tutorial.dart';
@@ -31,6 +39,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 // import 'package:chessever2/widgets/event_card/event_card.dart';
 // import 'package:chessever2/widgets/event_card/event_context_menu.dart'
 //     show eventSpaceDraft;
+import 'package:chessever2/widgets/event_card/smart_event_card.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 // import 'package:chessever2/widgets/hub_tile_art.dart';
 import 'package:chessever2/widgets/hub_tile_captions.dart';
@@ -177,8 +186,19 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
     final editing = ref.watch(spaceEditModeProvider);
     _holdChrome(editing);
     final groups = ref.watch(spaceCompactDatabaseGroupsProvider);
+    final mine =
+        ref.watch(prepProfilesOfKindProvider(PrepKind.mine)) ??
+        const <PrepProfile>[];
+    final ownIds = {for (final profile in mine) profile.id};
     final pins = [
-      for (final group in groups ?? <SpaceDatabaseGroup>[]) ...group.items,
+      for (final group in groups ?? <SpaceDatabaseGroup>[])
+        for (final pin in group.items)
+          // Older builds pinned the own profile separately. Keep its stored
+          // shortcut for older clients, but do not render a second card here.
+          if (pin.kind != SpaceShortcutKind.prepProfile ||
+              (!ownIds.contains(pin.targetId) &&
+                  prepProfileFromPin(pin)?.kind != PrepKind.mine))
+            pin,
     ];
     final keys = {for (final pin in pins) pin.key};
     _selected.retainAll(keys);
@@ -263,10 +283,15 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
     );
   }
 
-  /// My Prep, Library and My Likes: the page's own cards. Any of them moves
+  /// The page's own cards. Any of them moves
   /// anywhere; none is ever removed.
   Map<String, SpaceEditItem> _fixedCards(BuildContext context) {
     final sizes = ref.watch(spaceHomeCardSizesProvider);
+    final repertoireTitle = ref.watch(repertoireTitleProvider);
+    final mine = ref
+        .watch(prepProfilesOfKindProvider(PrepKind.mine))
+        ?.firstOrNull;
+    final editing = ref.watch(spaceEditModeProvider);
     bool small(String key) =>
         spaceHomeCardSizeFor(key, sizes) == SpaceHomeCardSize.small;
     void resize(String key) {
@@ -304,6 +329,56 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
           small: small(kSpaceHomeLikes),
         ),
       ),
+      kSpaceHomeMyGames: SpaceEditItem(
+        key: kSpaceHomeMyGames,
+        label: 'My Games',
+        selectable: false,
+        wide: !small(kSpaceHomeMyGames),
+        onResize: () => resize(kSpaceHomeMyGames),
+        radius: 8.br,
+        builder: (tileContext, _) => SmartEventCard(
+          key: const ValueKey('my_space_my_games_card'),
+          tierLabel: 'My Games',
+          titleSuffix: '',
+          showMeta: false,
+          editing: editing,
+          caption: 'Games you played',
+          minElo: 0,
+          liveCount: 0,
+          avgElo: 0,
+          stacked: small(kSpaceHomeMyGames),
+          star: mine == null || mine.accounts.isEmpty
+              ? null
+              : PrepWatchStar(profileId: mine.id),
+          plateContent: RepertoireProfilePhoto(fallbackUrl: mine?.avatarUrl),
+          onTap: () => Navigator.of(tileContext).push<void>(
+            MaterialPageRoute(builder: (_) => const MyPrepHomeScreen.myGames()),
+          ),
+        ),
+      ),
+      kSpaceHomeRepertoire: SpaceEditItem(
+        key: kSpaceHomeRepertoire,
+        label: repertoireTitle,
+        selectable: false,
+        wide: !small(kSpaceHomeRepertoire),
+        onResize: () => resize(kSpaceHomeRepertoire),
+        radius: 8.br,
+        builder: (tileContext, _) => SmartEventCard(
+          key: const ValueKey('my_space_repertoire_card'),
+          tierLabel: repertoireTitle,
+          titleSuffix: '',
+          showMeta: false,
+          star: RepertoireStar(title: repertoireTitle),
+          editing: editing,
+          caption: 'Follow your openings',
+          minElo: 0,
+          liveCount: 0,
+          avgElo: 0,
+          stacked: small(kSpaceHomeRepertoire),
+          plateContent: const RepertoireProfilePhoto(),
+          onTap: () => MyRepertoireScreen.open(tileContext),
+        ),
+      ),
     };
   }
 }
@@ -324,7 +399,7 @@ class _MyPrepTile extends StatelessWidget {
       key: const ValueKey('my_space_my_prep_tile'),
       dotId: 'my_space.tile.my_prep',
       title: 'Prep',
-      caption: 'Your games and opponents',
+      caption: 'Profiles and players',
       ramp: false,
       artwork: const HubSceneBackdrop(scene: HubScene.myPrep),
       onTap: () => openMyPrep(context),

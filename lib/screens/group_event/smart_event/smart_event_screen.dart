@@ -2,9 +2,12 @@ import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
+import 'package:chessever2/widgets/paywall/past_event_access.dart'
+    show ensureEventGameAccess;
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:chessever2/widgets/ink_fab.dart';
+import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart'
     show BoardViewToggleButton;
 import 'package:chessever2/widgets/scroll_chrome.dart';
@@ -485,7 +488,7 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
                                 // the header there is none here either: the two
                                 // are one shared glyph.
                                 trailing: [
-                                  const _LayoutToggle(),
+                                  const SmartEventGamesLayoutButton(),
                                   if (widget.showFilters)
                                     SearchModeShared(
                                       id: SearchModeFilterButton,
@@ -677,8 +680,8 @@ class _ListEnd extends StatelessWidget {
 /// The games layout toggle: the list toolbar's own board-view button (a bare
 /// 20pt glyph on a 44pt target, the Filters glyph's size beside it), in the
 /// page header and in the search header alike, as every Games list draws it.
-class _LayoutToggle extends ConsumerWidget {
-  const _LayoutToggle();
+class SmartEventGamesLayoutButton extends ConsumerWidget {
+  const SmartEventGamesLayoutButton({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1040,7 +1043,7 @@ class _AppBar extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const _LayoutToggle(),
+              const SmartEventGamesLayoutButton(),
               menu,
               // Reachable without opening the search, and last, on the
               // gutter, as the search header carries it: one glyph that
@@ -1616,8 +1619,49 @@ class _GameCardShimmerColumn extends StatelessWidget {
   }
 }
 
+/// Reuses the Smart Event game rows, date pagination, live updates and Board
+/// navigation without its public event header, starring or share actions.
+class RepertoireSmartEventGames extends StatelessWidget {
+  const RepertoireSmartEventGames({required this.filter, super.key});
+
+  final GameFilter filter;
+
+  @override
+  Widget build(BuildContext context) => _SmartEventRequestScope(
+    request: SmartEventRequest(
+      source: SmartEventSource.forYou,
+      tierLabel: 'My Repertoire',
+      titleSuffix: '',
+      minElo: GameFilter.defaultMinRating,
+      maxElo: GameFilter.absoluteMaxRating,
+      caption: '',
+      countSingular: 'game',
+      countPlural: 'games',
+      events: const [],
+      eco: filter.eco,
+    ),
+    child: _SmartTierFilterScope(
+      tier: 'All',
+      onTierChanged: (_) {},
+      filter: filter,
+      onFilterChanged: (_) {},
+      changedCriteria: filter
+          .copyWith(eco: GameEcoFilter.all)
+          .activeFilterCount,
+      tabIndex: smartEventGamesTab,
+      searchQuery: '',
+      // This route has no floating search button to leave clearance for.
+      searching: true,
+      onClearSearch: () {},
+      child: const _GamesTab(isRepertoire: true),
+    ),
+  );
+}
+
 class _GamesTab extends ConsumerStatefulWidget {
-  const _GamesTab();
+  const _GamesTab({this.isRepertoire = false});
+
+  final bool isRepertoire;
 
   @override
   ConsumerState<_GamesTab> createState() => _GamesTabState();
@@ -1655,6 +1699,12 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   late final StateController<Set<String>> _liveGameCardsPauseReasons;
 
   String get _liveCardsPauseReason => 'smart_event_games_scroll_$hashCode';
+
+  bool _repertoireLiveFirst = false;
+
+  ChessboardView get _viewSource => widget.isRepertoire
+      ? ChessboardView.myRepertoire
+      : ChessboardView.smartEvent;
 
   /// The dialog filter is owned by the screen state (seeded from the smart
   /// event's generating criteria, applied + saved on confirmed exit); this
@@ -1858,6 +1908,29 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       searchQuery: _query,
     );
     final async = ref.watch(smartAggregateEventRepositoryProvider(smartQuery));
+    // Query the newest qualifying live day independently of the pages the
+    // reader has already scrolled through. The ordinary feed remains intact.
+    final live = widget.isRepertoire
+        ? ref.watch(
+            smartAggregateEventRepositoryProvider(
+              SmartEventGamesQuery(
+                request: smartQuery.request,
+                filter: (smartQuery.filter ?? GameFilter()).copyWith(
+                  live: GameLiveFilter.live,
+                ),
+              ),
+            ),
+          )
+        : null;
+    final liveEvent = live?.valueOrNull;
+    final promoted = liveEvent == null
+        ? const <GamesTourModel>[]
+        : _applySmartGameControls(
+            liveEvent.games,
+            liveEvent.gameEventNames,
+          ).where(GameFilterHelper.isInPlay).toList();
+    final showLiveButton =
+        widget.isRepertoire && (_repertoireLiveFirst || promoted.isNotEmpty);
     final viewMode = ref.watch(gamesListViewModeProvider);
     final inset = _listInset();
 
@@ -1868,14 +1941,6 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       required String shownQuery,
     }) {
       final hitsOpen = shownQuery.isNotEmpty;
-      final gamesData = GamesScreenModel(
-        gamesTourModels: games,
-        pinnedGamedIs: event.pinnedGameIds,
-      );
-      final liveBatchKeyByGameId = liveBatchKeysForGames(
-        games: games,
-        scopePrefix: 'smart_event:${request.scopeId}',
-      );
 
       final isGrid = viewMode == GamesListViewMode.chessBoardGrid;
       // Size boards from their width budget, including near-square unfolded
@@ -1890,12 +1955,39 @@ class _GamesTabState extends ConsumerState<_GamesTab>
         minColumns: 2,
         maxColumns: 4,
       );
-      final rows = _buildDayRows(
-        games,
-        gridColumns: isGrid ? gridColumns : 1,
-        expandAll: hitsOpen,
+      final columns = isGrid ? gridColumns : 1;
+      final liveIds = _repertoireLiveFirst
+          ? {for (final game in promoted) game.gameId}
+          : const <String>{};
+      final rest = games
+          .where((game) => !liveIds.contains(game.gameId))
+          .toList();
+      final flatSort =
+          widget.isRepertoire &&
+          _filter.sorts.isNotEmpty &&
+          _filter.sorts.first.field != GamebaseSortField.date;
+      final rows = [
+        if (liveIds.isNotEmpty) ...[
+          _GameListRow.header(
+            _DateHeaderData(dateKey: 'live', gameCount: liveIds.length),
+          ),
+          ..._flatRows(promoted, columns),
+        ],
+        if (flatSort)
+          ..._flatRows(rest, columns)
+        else
+          ..._buildDayRows(rest, gridColumns: columns, expandAll: hitsOpen),
+      ];
+      final displayed = [if (liveIds.isNotEmpty) ...promoted, ...rest];
+      final gamesData = GamesScreenModel(
+        gamesTourModels: displayed,
+        pinnedGamedIs: event.pinnedGameIds,
       );
-      final rowCount = games.isEmpty
+      final liveBatchKeyByGameId = liveBatchKeysForGames(
+        games: displayed,
+        scopePrefix: 'smart_event:${request.scopeId}',
+      );
+      final rowCount = displayed.isEmpty
           ? 1
           : rows.length + (event.hasMore || event.isLoadingMore ? 1 : 0);
       return NotificationListener<ScrollNotification>(
@@ -1915,7 +2007,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             scrollCacheExtent: kListScrollCacheExtent,
             // Narrowed to nothing, the no-hits line keeps the list's gutter
             // itself ([SearchNoMatches]).
-            padding: games.isEmpty
+            padding: displayed.isEmpty
                 ? EdgeInsets.zero
                 : EdgeInsets.fromLTRB(inset, 8.sp, inset, 0),
             physics: const AlwaysScrollableScrollPhysics(
@@ -1924,8 +2016,12 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             // Its last row is the list's end ([_ListEnd]).
             itemCount: rowCount + 1,
             itemBuilder: (context, i) {
-              if (i == rowCount) return const _ListEnd();
-              if (games.isEmpty) {
+              if (i == rowCount) {
+                if (showLiveButton)
+                  return SizedBox(height: InkFabStack.extent());
+                return const _ListEnd();
+              }
+              if (displayed.isEmpty) {
                 // Narrowed to nothing: the one no-hits line every searched
                 // list shows, with the words echoed and a way to clear them.
                 return narrowed
@@ -1949,14 +2045,16 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                 return Padding(
                   padding: EdgeInsets.only(bottom: 12.h),
                   child: _DateHeader(
-                    dateLabel: _formatDateHeader(header.dateKey),
+                    dateLabel: header.dateKey == 'live'
+                        ? 'Live'
+                        : _formatDateHeader(header.dateKey),
                     gameCount: header.gameCount,
                     isExpanded:
                         hitsOpen || !_collapsedDates.contains(header.dateKey),
                     // A search's hits keep every day open (and its own
                     // collapsed state untouched), as the event page's
                     // rounds do.
-                    onToggle: hitsOpen
+                    onToggle: hitsOpen || header.dateKey == 'live'
                         ? null
                         : () => _toggleDateSection(header.dateKey),
                   ),
@@ -1976,7 +2074,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                           child: j < rowGames.length
                               ? _buildGridGame(
                                   rowGames[j],
-                                  games,
+                                  displayed,
                                   gamesData,
                                   liveBatchKeyByGameId[rowGames[j].gameId],
                                   allowStockfishFallback,
@@ -2002,7 +2100,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                   gamesData: gamesData,
                   gameIndex: gameIndex < 0 ? 0 : gameIndex,
                   isChessBoardVisible: viewMode == GamesListViewMode.chessBoard,
-                  viewSource: ChessboardView.smartEvent,
+                  viewSource: _viewSource,
                   onReturnFromChessboard: (_) {},
                   liveBatchKey: liveBatchKeyByGameId[game.gameId],
                   allowStockfishFallback: allowStockfishFallback,
@@ -2060,6 +2158,29 @@ class _GamesTabState extends ConsumerState<_GamesTab>
               narrowed: narrowed,
               shownQuery: shownQuery,
             ),
+            if (showLiveButton)
+              PositionedDirectional(
+                end: kFloatingActionButtonMargin,
+                bottom: kFloatingActionButtonMargin,
+                child: InkFabStack(
+                  children: [
+                    LiveFirstCapsule(
+                      key: const ValueKey('repertoire_live_first'),
+                      on: _repertoireLiveFirst,
+                      liveCount: promoted.length,
+                      onTap: () {
+                        setState(
+                          () => _repertoireLiveFirst = !_repertoireLiveFirst,
+                        );
+                        if (_repertoireLiveFirst &&
+                            _scrollController.hasClients) {
+                          _scrollController.jumpTo(0);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
             _QueryProgress(loading: stale != null),
           ],
         ),
@@ -2159,7 +2280,9 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   }
 
   Future<bool> _guardGameOpen(BuildContext context, GamesTourModel game) =>
-      ensureSmartEventGameAccess(context);
+      widget.isRepertoire
+      ? ensureEventGameAccess(context, tourId: game.tourId)
+      : ensureSmartEventGameAccess(context);
 
   Widget _buildGridGame(
     GamesTourModel game,
@@ -2180,7 +2303,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       allowStockfishFallback: allowStockfishFallback,
       // Carried for the player-name tap, which opens the score card straight
       // from the card without going through [navigateToChessBoard].
-      viewSource: ChessboardView.smartEvent,
+      viewSource: _viewSource,
       onPinToggle: (g) async => await ref
           .read(gamesTourScreenProvider.notifier)
           .togglePinGame(g.gameId, sourceTourId: g.tourId),
@@ -2194,7 +2317,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
               orderedGames: updatedGames,
               gameIndex: safeIndex,
               onReturnFromChessboard: (_) {},
-              viewSource: ChessboardView.smartEvent,
+              viewSource: _viewSource,
             );
       },
     );
@@ -2204,6 +2327,19 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   /// collapsed state unless [expandAll] (a search's hits). Games arrive
   /// pre-sorted (day desc, pinned, avg Elo). With [gridColumns] > 1 each
   /// section's games are chunked into grid rows.
+  List<_GameListRow> _flatRows(List<GamesTourModel> games, int columns) {
+    return [
+      for (var i = 0; i < games.length; i += columns)
+        if (columns == 1)
+          _GameListRow.game(games[i], isLastInSection: i + 1 == games.length)
+        else
+          _GameListRow.grid(
+            games.sublist(i, (i + columns).clamp(0, games.length)),
+            isLastInSection: i + columns >= games.length,
+          ),
+    ];
+  }
+
   List<_GameListRow> _buildDayRows(
     List<GamesTourModel> games, {
     int gridColumns = 1,
@@ -2214,8 +2350,10 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       final dateKey = DateFormat('yyyy-MM-dd').format(_gameDay(game));
       gamesByDate.putIfAbsent(dateKey, () => []).add(game);
     }
-    final sortedKeys = gamesByDate.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
+    final sortedKeys = gamesByDate.keys.toList();
+    if (!widget.isRepertoire || _filter.sorts.isEmpty) {
+      sortedKeys.sort((a, b) => b.compareTo(a));
+    }
 
     final rows = <_GameListRow>[];
     for (final dateKey in sortedKeys) {

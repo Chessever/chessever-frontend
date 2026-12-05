@@ -9,6 +9,8 @@ import 'package:chessever2/providers/event_video_provider.dart';
 import 'dart:io' show Platform;
 
 import 'package:app_links/app_links.dart';
+import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
+import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
@@ -2156,6 +2158,26 @@ class DeepLinkService {
             navigatorKey,
             reason: 'notification_missing_collection_slug',
             extras: {'type': type, 'appReady': wasAppReady},
+          );
+        }
+        return;
+      case 'repertoire_game_added':
+        final repertoireAccount = ref.read(currentUserProvider);
+        final repertoireContext = navigatorKey.currentContext;
+        if (repertoireAccount != null &&
+            !repertoireAccount.isAnonymous &&
+            repertoireContext != null &&
+            ref
+                .read(myRepertoireProvider(repertoireAccount.id))
+                .openings
+                .isNotEmpty) {
+          unawaited(MyRepertoireScreen.open(repertoireContext));
+        } else if (gameId != null && gameId.isNotEmpty) {
+          _navigateToGame(gameId, navigatorKey, ref);
+        } else {
+          _navigateToHome(
+            navigatorKey,
+            reason: 'notification_missing_repertoire',
           );
         }
         return;

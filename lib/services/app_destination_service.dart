@@ -360,15 +360,13 @@ Future<bool> openAppDestination(
           ),
         );
       case AppDestinationKind.myPrep:
-        push(
-          MyPrepHomeScreen(
-            initialTab: switch (destination.section) {
-              'profiles' => 1,
-              'players' => 2,
-              _ => 0,
-            },
+        push(switch (destination.section) {
+          'games' => const MyPrepHomeScreen.myGames(),
+          'players' => const MyPrepHomeScreen(
+            initialTab: MyPrepHomeScreen.playersTab,
           ),
-        );
+          _ => const MyPrepHomeScreen(),
+        });
       case AppDestinationKind.prepProfile:
         final profile = await _prepProfile(context, destination.id!);
         if (!canOpen()) return true;
