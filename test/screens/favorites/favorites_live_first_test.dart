@@ -105,6 +105,97 @@ String _liveLabel(int count) =>
     LiveFirstCapsule.semanticsLabelFor(on: false, liveCount: count);
 
 void main() {
+  testWidgets(
+    'No favorites opens the Players browser and Back returns to setup',
+    (tester) async {
+      final world = _FakeWorldPlayers([]);
+      final harness = await _pumpScreen(
+        tester,
+        favorites: [],
+        overrides: [
+          worldPlayersSearchProvider.overrideWith((ref) => world),
+          favoritePlayersProviderNew.overrideWith(_NoFollowedPlayers.new),
+        ],
+      );
+      expect(find.text('No favorite players selected yet'), findsOneWidget);
+      expect(
+        find.text(
+          'Tap the heart on a player’s profile to add them to your favorites.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+      expect(harness.created, isEmpty);
+
+      await tester.tap(find.text('Browse players'));
+      await _settle(tester);
+      expect(find.text('Players'), findsOneWidget);
+      expect(find.byType(FavoritesPlayersTab), findsOneWidget);
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+      expect(harness.created, isEmpty);
+
+      await tester.tap(_back);
+      await _settle(tester);
+      expect(find.text('No favorite players selected yet'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Adding the first favorite reveals tabs when returning from Players; '
+    'removing the last hides them again',
+    (tester) async {
+      final player = _standing('Carlsen, Magnus', 1503014, 2833);
+      final favorites = _NoFavoritePlayers();
+      final world = _FakeWorldPlayers([]);
+      await _pumpScreen(
+        tester,
+        favoriteNotifier: favorites,
+        overrides: [
+          worldPlayersSearchProvider.overrideWith((ref) => world),
+          favoritePlayersProviderNew.overrideWith(_NoFollowedPlayers.new),
+          playerPhotoProvider.overrideWith((ref, id) async => null),
+        ],
+      );
+
+      await tester.tap(find.text('Browse players'));
+      await _settle(tester);
+      favorites.setPlayers([player]);
+      await _settle(tester);
+      expect(find.byType(FavoritesPlayersTab), findsOneWidget);
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      final tabs = tester.widget<SegmentedSwitcher>(
+        find.byType(SegmentedSwitcher),
+      );
+      expect(tabs.options, ['Favorites', 'Games', 'Players']);
+      expect(find.text('No favorite players selected yet'), findsNothing);
+
+      favorites.setPlayers([]);
+      await _settle(tester);
+      expect(find.text('No favorite players selected yet'), findsOneWidget);
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+    },
+  );
+
+  testWidgets('A loading or failed favorites list is not shown as empty', (
+    tester,
+  ) async {
+    final favorites = _NoFavoritePlayers();
+    await _pumpScreen(tester, favoriteNotifier: favorites);
+    favorites.setResult(const AsyncLoading());
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('No favorite players selected yet'), findsNothing);
+
+    favorites.setResult(AsyncError(StateError('offline'), StackTrace.empty));
+    await _settle(tester);
+    expect(find.text('Couldn’t load favorite players'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Browse players'), findsNothing);
+  });
+
   group('Favorites header and floating buttons (Trello #1420)', () {
     testWidgets('Games ends the title row with its toolbar; back sits at '
         'the page\'s leading inset', (tester) async {
@@ -491,6 +582,7 @@ void main() {
       final harness = await _pumpScreen(
         tester,
         initialMode: FavoritesScreenMode.players,
+        favorites: [],
         overrides: [
           worldPlayersSearchProvider.overrideWith((ref) => world),
           favoritePlayersProviderNew.overrideWith(_NoFollowedPlayers.new),
@@ -498,6 +590,7 @@ void main() {
         ],
       );
       expect(find.byType(TextField), findsNothing);
+      expect(find.text('Rankings'), findsOneWidget);
       // Active / All lead the ranking's one filter rail.
       expect(
         tester.getCenter(find.text('Active')).dy,
@@ -1360,7 +1453,8 @@ Future<_Harness> _pumpScreen(
   bool? anyLive,
   List<GamesTourModel> games = const [],
   GamesListViewMode viewMode = GamesListViewMode.gamesCard,
-  List<PlayerStandingModel> favorites = const [],
+  List<PlayerStandingModel>? favorites,
+  _NoFavoritePlayers? favoriteNotifier,
   List<Override> overrides = const [],
   Set<String>? serverLive,
   bool serverAnswered = true,
@@ -1384,7 +1478,11 @@ Future<_Harness> _pumpScreen(
       ),
       discoveryDotsSourceProvider.overrideWithValue(_NoDiscoveryDots()),
       favoritePlayersNotifierProvider.overrideWith(
-        () => _NoFavoritePlayers(favorites),
+        () =>
+            favoriteNotifier ??
+            _NoFavoritePlayers(
+              favorites ?? [_standing('Carlsen, Magnus', 1503014, 2833)],
+            ),
       ),
       gamesListViewModeProvider.overrideWithValue(viewMode),
       engineSettingsProviderNew.overrideWith(_NoEngine.new),
@@ -1541,6 +1639,11 @@ class _NoFavoritePlayers extends FavoritePlayersNotifier {
   _NoFavoritePlayers([this.players = const []]);
 
   final List<PlayerStandingModel> players;
+
+  void setPlayers(List<PlayerStandingModel> players) =>
+      setResult(AsyncData(FavoritePlayersState(players: players)));
+
+  void setResult(AsyncValue<FavoritePlayersState> value) => state = value;
 
   @override
   Future<FavoritePlayersState> build() async =>
