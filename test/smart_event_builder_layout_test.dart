@@ -232,6 +232,7 @@ void main() {
     await _settle(tester);
 
     expect(find.text('GM Sicilian: Najdorf'), findsOneWidget);
+    expect(find.byKey(const ValueKey('opening-position-preview')), findsOneWidget);
     await tester.tap(find.byKey(_cta));
     await _settle(tester);
     expect(store.added, ['smartEvent:2500-3200:blitz|live:eco=B9']);

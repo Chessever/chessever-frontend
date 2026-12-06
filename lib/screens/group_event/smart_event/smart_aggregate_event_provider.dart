@@ -810,7 +810,7 @@ class SmartEventCriteria {
     final base = '$minElo-$maxElo:${criteria.join('|')}';
     // Preserve every pre-ECO identity byte-for-byte. Only opening smart
     // events add a suffix, so legacy favorites continue resolving unchanged.
-    return eco.isAll ? base : '$base:eco=${eco.code}';
+    return eco.isAll ? base : '$base:eco=${eco.criteriaKey}';
   }
 
   /// Projects only event-level criteria onto the home tabs' filter state.

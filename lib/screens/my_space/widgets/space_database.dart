@@ -47,6 +47,8 @@ import 'package:chessever2/screens/my_space/providers/space_hub_providers.dart';
 import 'package:chessever2/screens/my_space/providers/space_players_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_home_card_size_provider.dart';
+import 'package:chessever2/screens/my_space/providers/space_home_layout_provider.dart'
+    show kSpaceHomeLibrary;
 import 'package:chessever2/screens/my_space/widgets/pixel_art.dart';
 import 'package:chessever2/screens/my_space/widgets/space_edit_fade.dart';
 import 'package:chessever2/screens/my_space/widgets/space_edit_grid.dart';
@@ -1929,6 +1931,7 @@ class SpaceHomeGrid extends ConsumerWidget {
     this.top = 0,
     this.bottom = 0,
     this.footer,
+    this.portraits,
   });
 
   final List<SpaceShortcut> pins;
@@ -1942,6 +1945,7 @@ class SpaceHomeGrid extends ConsumerWidget {
   final double top;
   final double bottom;
   final Widget? footer;
+  final Widget? portraits;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2021,6 +2025,9 @@ class SpaceHomeGrid extends ConsumerWidget {
       editing: editing,
       emptySlots: true,
       columns: 2,
+      afterLeadingTools: portraits == null
+          ? null
+          : (key: kSpaceHomeLibrary, child: portraits!),
       gutter: hubGutter,
       gap: 12.sp,
       runSpacing: 12.sp,

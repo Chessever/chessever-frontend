@@ -1,7 +1,105 @@
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
+import 'package:dartchess/dartchess.dart';
 
 const int minimumOpeningSearchCharacters = 3;
+
+// Clock counters don't identify a position. dartchess's FEN includes an
+// en passant square only when a legal capture is available.
+String _openingPositionKey(Position position) =>
+    position.fen.split(' ').take(4).join(' ');
+
+// Index each catalog position once. Each position gets the named lines that
+// end there or continue from it, independent of the order that reached it.
+final _openingPositions = _buildOpeningPositions();
+
+typedef _CatalogPosition = ({List<_OpeningCandidate> entries, int endingCount});
+
+Map<String, _CatalogPosition> _buildOpeningPositions() {
+  final candidates = <_OpeningCandidate>[
+    for (final family in EcoOpenings.families)
+      _OpeningCandidate.forFamily(family, score: 0),
+    for (final record in EcoOpenings.exactCatalog)
+      _OpeningCandidate.forRecord(record, score: 0),
+  ];
+  final seen = <String>{};
+  final lines = [
+    for (final candidate in candidates)
+      if (candidate.moves.isNotEmpty && seen.add(candidate.id))
+        (candidate: candidate, moves: EcoOpenings.moveTokens(candidate.moves)),
+  ];
+  lines.sort((left, right) {
+    final pathOrder = EcoOpenings.compareMovePaths(left.moves, right.moves);
+    if (pathOrder != 0) return pathOrder;
+    final leftFamily = left.candidate.family != null;
+    final rightFamily = right.candidate.family != null;
+    if (leftFamily != rightFamily) return leftFamily ? -1 : 1;
+    return left.candidate.id.compareTo(right.candidate.id);
+  });
+  final positionsByPrefix = <String, (Position, String)>{};
+  final endings = <String, List<_OpeningCandidate>>{};
+  final continuations = <String, List<_OpeningCandidate>>{};
+  final initialKey = _openingPositionKey(Chess.initial);
+  for (final line in lines) {
+    Position position = Chess.initial;
+    var path = '';
+    final keys = <String>{};
+    var finalKey = initialKey;
+    var valid = true;
+    for (final san in line.moves) {
+      path = '$path\u0001$san';
+      final cached = positionsByPrefix[path];
+      if (cached != null) {
+        (position, finalKey) = cached;
+      } else {
+        final move = position.parseSan(san);
+        if (move == null) {
+          valid = false;
+          break;
+        }
+        position = position.playUnchecked(move);
+        finalKey = _openingPositionKey(position);
+        positionsByPrefix[path] = (position, finalKey);
+      }
+      if (finalKey != initialKey) keys.add(finalKey);
+    }
+    if (!valid) continue;
+    for (final key in keys) {
+      final target = key == finalKey ? endings : continuations;
+      (target[key] ??= []).add(line.candidate);
+    }
+  }
+  return {
+    for (final key in {...endings.keys, ...continuations.keys})
+      key: (
+        entries: [...?endings[key], ...?continuations[key]],
+        endingCount: endings[key]?.length ?? 0,
+      ),
+  };
+}
+
+/// Named openings at the board position, then catalog continuations through
+/// it. The untouched starting board has no opening results.
+class OpeningLineMatches {
+  OpeningLineMatches.empty() : this._(null);
+
+  OpeningLineMatches.atPosition(Position position)
+    : this._(_openingPositions[_openingPositionKey(position)]);
+
+  OpeningLineMatches._(_CatalogPosition? catalog)
+    : _entries = catalog?.entries ?? const [],
+      endingCount = catalog?.endingCount ?? 0;
+
+  final List<_OpeningCandidate> _entries;
+
+  /// Entries before this index name the current board, not a continuation.
+  final int endingCount;
+  final _resolved = <int, OpeningSearchSuggestion>{};
+
+  int get length => _entries.length;
+  OpeningSearchSuggestion operator [](int index) =>
+      _resolved.putIfAbsent(index, () => _buildSuggestion(_entries[index]));
+}
 
 /// A locally indexed, hierarchy-aware ECO destination shown alongside remote
 /// search results and in the vertical filter browser.
@@ -68,10 +166,9 @@ class OpeningSearchSelection {
 
   factory OpeningSearchSelection.forFilter(GameEcoFilter filter) {
     final family = EcoOpenings.getFamily(filter.code);
-    final record =
-        family == null
-            ? EcoOpenings.canonicalRecordForCode(filter.code!)
-            : null;
+    final record = family == null
+        ? EcoOpenings.canonicalRecordForCode(filter.code!)
+        : null;
     return OpeningSearchSelection(
       filter: filter,
       hierarchyLabel:
@@ -294,10 +391,9 @@ class _OpeningCandidate {
   }) {
     final fullTitle = titleOverride ?? record.name;
     return _OpeningCandidate(
-      id:
-          aggregate
-              ? record.code
-              : '${record.code}:${record.name}:${record.moves}',
+      id: aggregate
+          ? record.code
+          : '${record.code}:${record.name}:${record.moves}',
       filter: GameEcoFilter.forCode(record.code),
       fullTitle: fullTitle,
       moves: record.moves,
@@ -381,8 +477,9 @@ OpeningSearchSuggestion _buildSuggestion(_OpeningCandidate candidate) {
 
   final primary = hierarchy.isEmpty ? candidate.fullTitle : hierarchy.first;
   final childPath = hierarchy.skip(1).join(' › ');
-  final variantCount =
-      record == null ? 0 : EcoOpenings.variantCountForCode(record.code);
+  final variantCount = record == null
+      ? 0
+      : EcoOpenings.variantCountForCode(record.code);
   late final String subtitle;
   if (family != null) {
     final scope = '${family.codeCount} ECO codes';
@@ -552,12 +649,11 @@ int? _fuzzyTokenScore(String value, String query) {
         best = best < 260 ? 260 : best;
         continue;
       }
-      final maxDistance =
-          queryToken.length <= 4
-              ? 1
-              : queryToken.length <= 7
-              ? 2
-              : 3;
+      final maxDistance = queryToken.length <= 4
+          ? 1
+          : queryToken.length <= 7
+          ? 2
+          : 3;
       final distance = _damerauLevenshtein(valueToken, queryToken);
       if (distance <= maxDistance) {
         final score = 220 - distance * 45;

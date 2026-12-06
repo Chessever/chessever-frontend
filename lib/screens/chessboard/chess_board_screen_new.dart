@@ -3926,6 +3926,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       case ChessboardView.forYou:
       case ChessboardView.favorites:
       case ChessboardView.smartEvent:
+      case ChessboardView.myRepertoire:
         // The route owns its list, including Home's background expansion.
         gamesAsync = AsyncValue.data(
           GamesScreenModel(gamesTourModels: widget.games, pinnedGamedIs: []),

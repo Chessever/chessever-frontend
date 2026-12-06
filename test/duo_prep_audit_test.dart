@@ -143,7 +143,7 @@ const _chesscom = PrepAccount(
   ratings: {'bullet': 1750, 'rapid': 1950, 'blitz': 1850},
 );
 
-/// A long name, so the top bar has to share its row with the star.
+/// A long name, so the top bar has to share its row with the actions.
 const _name = 'Alexandra Konstantinopoulou-Vasquez';
 
 List<PrepGame> _games(PrepAccount account) => [
@@ -385,22 +385,27 @@ void main() {
   group('Prep home', () {
     for (final window in duoWindowCases) {
       for (final scale in scales) {
-        testWidgets(
-          'empty Games and Profiles fit ${window.name} at ${scale}x',
-          (tester) async {
-            await pump(tester, window, scale, const MyPrepHomeScreen());
-            expect(tester.takeException(), isNull);
-            expect(find.text('Attach your own usernames'), findsOneWidget);
-            await expectHittable(tester, find.text('Attach your username'));
-            expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
-            await tester.tap(find.text('Profiles'));
-            await tester.pumpAndSettle();
-            expect(tester.takeException(), isNull);
-            expect(find.text('Prepare for your next opponent'), findsOneWidget);
-            await expectHittable(tester, find.text('Add opponent'));
-            expect(tester.takeException(), isNull);
-          },
-        );
+        testWidgets('empty My Games fits ${window.name} at ${scale}x', (
+          tester,
+        ) async {
+          await pump(tester, window, scale, const MyPrepHomeScreen.myGames());
+          expect(tester.takeException(), isNull);
+          expect(find.text('Attach your own usernames'), findsOneWidget);
+          await expectHittable(tester, find.text('Attach your username'));
+          expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
+          expect(find.text('Profiles'), findsNothing);
+          expect(find.text('Players'), findsNothing);
+        });
+
+        testWidgets('empty Profiles fits ${window.name} at ${scale}x', (
+          tester,
+        ) async {
+          await pump(tester, window, scale, const MyPrepHomeScreen());
+          expect(tester.takeException(), isNull);
+          expect(find.text('Prepare for your next opponent'), findsOneWidget);
+          await expectHittable(tester, find.text('Add opponent'));
+          expect(tester.takeException(), isNull);
+        });
 
         testWidgets('populated Profiles, fab and Players fit ${window.name} '
             'at ${scale}x', (tester) async {
@@ -408,7 +413,7 @@ void main() {
             tester,
             window,
             scale,
-            const MyPrepHomeScreen(initialTab: 1),
+            const MyPrepHomeScreen(),
             seed: (p) {
               seedOpponent(p, two: true);
               p.create(
@@ -435,7 +440,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           expect(find.textContaining('Carlsen'), findsWidgets);
-          await tester.tap(find.text('Games'));
+          await tester.tap(find.text('Profiles'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
         });
@@ -449,7 +454,7 @@ void main() {
           tester,
           transition.from,
           1.3,
-          const MyPrepHomeScreen(initialTab: 1),
+          const MyPrepHomeScreen(),
           seed: (p) => seedOpponent(p, two: true),
         );
         await tester.tap(find.byTooltip('Show sources').first);
@@ -459,7 +464,7 @@ void main() {
         await move(tester, transition.to, mirror: true);
         expect(tester.state(find.byType(MyPrepHomeScreen)), same(state));
         expect(find.byTooltip('Hide sources'), findsOneWidget);
-        // Still on Profiles: the opponent card, not the empty Games tab.
+        // Still on Profiles, with the opponent card.
         expect(find.text(_name), findsWidgets);
         expect(find.text('Attach your own usernames'), findsNothing);
         await expectHittable(
@@ -478,7 +483,7 @@ void main() {
   group('Prep profile', () {
     for (final window in duoWindowCases) {
       for (final scale in scales) {
-        testWidgets('header, star and About, Games, Build Tree fit '
+        testWidgets('header, Attach source and About, Games, Build Tree fit '
             '${window.name} at ${scale}x', (tester) async {
           late String id;
           final container = await pump(
@@ -508,30 +513,18 @@ void main() {
             ],
           );
           expect(tester.takeException(), isNull);
-          // The star sits in the top bar beside the name.
-          final star = find.bySemanticsLabel('Star $_name');
-          expect(star.hitTestable(), findsOneWidget);
+          final attach = find.byTooltip('Attach source');
+          expect(attach.hitTestable(), findsOneWidget);
+          expect(find.bySemanticsLabel('Star $_name'), findsNothing);
           expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
-          await tester.tap(star);
+          await tester.tap(attach);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          // A new star asks first; its answer fits this window too.
-          expect(
-            find.text('Get notifications for this player?'),
-            findsOneWidget,
-          );
+          expect(find.text('Add accounts'), findsOneWidget);
+          await expectHittable(tester, find.text('Lichess'));
+          await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
+          await tester.pumpAndSettle();
           expect(container.read(prepProfileProvider(id))?.watching, isFalse);
-          await expectHittable(tester, find.text('Notify me'));
-          await tester.tap(find.text('Notify me'));
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-          expect(container.read(prepProfileProvider(id))?.watching, isTrue);
-          await tester.pump(const Duration(seconds: 5));
-          await tester.pumpAndSettle();
-          expect(
-            find.bySemanticsLabel('Unstar $_name').hitTestable(),
-            findsOneWidget,
-          );
           expect(find.text('Games analyzed'), findsOneWidget);
           await expectHittable(tester, find.text('Games analyzed'));
 

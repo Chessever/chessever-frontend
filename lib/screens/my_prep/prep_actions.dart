@@ -66,7 +66,6 @@ Future<void> prepAddMine(
     profiles.attach(existing.id, result.accounts);
     profileId = existing.id;
   }
-  unawaited(prepAutoPinProfile(context, profileId));
   _readNewDetails(ref, profileId, result.accounts);
   // The card itself reports the download; no snack is needed.
   await prepStartDownloads(
@@ -212,6 +211,7 @@ Future<void> prepAddFavorite(
   WidgetRef ref,
   ChessPlayer player, {
   VoidCallback? onResolved,
+  ValueChanged<PrepProfile>? onAdded,
 }) async {
   HapticFeedbackService.buttonPress();
   final existing = _favoriteProfile(ref, '${player.fideid}');
@@ -221,10 +221,18 @@ Future<void> prepAddFavorite(
       ref,
       existing,
       ScaffoldMessenger.maybeOf(context),
+      onAdded: onAdded,
     );
     return;
   }
-  await _addRanked(context, ref, player, add: true, onResolved: onResolved);
+  await _addRanked(
+    context,
+    ref,
+    player,
+    add: true,
+    onResolved: onResolved,
+    onAdded: onAdded,
+  );
 }
 
 /// The add sheet Profiles uses, opened on a ranked [player] with ChessEver
@@ -239,6 +247,7 @@ Future<void> _addRanked(
   ChessPlayer player, {
   required bool add,
   VoidCallback? onResolved,
+  ValueChanged<PrepProfile>? onAdded,
 }) async {
   final fide = '${player.fideid}';
   final sources = await _favoriteSources(ref, player);
@@ -250,7 +259,13 @@ Future<void> _addRanked(
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (sources.free.isEmpty) {
     if (add) {
-      await _moveToOpponents(context, ref, sources.owner!, messenger);
+      await _moveToOpponents(
+        context,
+        ref,
+        sources.owner!,
+        messenger,
+        onAdded: onAdded,
+      );
     } else {
       unawaited(PrepProfileScreen.open(context, sources.owner!.id));
     }
@@ -265,7 +280,11 @@ Future<void> _addRanked(
     initial: sources.free,
     favoriteId: kPrepFavoritesByFide[fide]?.id ?? fide,
   );
-  if (profile == null) return;
+  if (profile == null || !context.mounted) return;
+  if (add && onAdded != null) {
+    onAdded(profile);
+    return;
+  }
   if (messenger != null) {
     showAppSnackOn(messenger, '${profile.name} added to Profiles');
   }
@@ -276,14 +295,16 @@ Future<void> _addRanked(
 Future<void> prepMoveFavoriteToOpponents(
   BuildContext context,
   WidgetRef ref,
-  PrepProfile profile,
-) async {
+  PrepProfile profile, {
+  ValueChanged<PrepProfile>? onAdded,
+}) async {
   HapticFeedbackService.buttonPress();
   await _moveToOpponents(
     context,
     ref,
     profile,
     ScaffoldMessenger.maybeOf(context),
+    onAdded: onAdded,
   );
 }
 
@@ -294,8 +315,9 @@ Future<void> _moveToOpponents(
   BuildContext context,
   WidgetRef ref,
   PrepProfile profile,
-  ScaffoldMessengerState? messenger,
-) async {
+  ScaffoldMessengerState? messenger, {
+  ValueChanged<PrepProfile>? onAdded,
+}) async {
   if (profile.kind != PrepKind.favorite) {
     if (messenger != null) {
       showAppSnackOn(
@@ -313,10 +335,11 @@ Future<void> _moveToOpponents(
   unawaited(prepAutoPinProfile(context, profile.id));
   _readNewDetails(ref, profile.id, profile.accounts);
   unawaited(prepAttachFavoriteDatabase(ref, profile));
-  if (messenger != null) {
+  if (onAdded == null && messenger != null) {
     showAppSnackOn(messenger, '${profile.name} added to Profiles');
   }
   await prepStartDownloads(context, ref, profile.id, profile.accounts);
+  if (context.mounted) onAdded?.call(profile);
 }
 
 const _favoriteUnavailable =
@@ -544,6 +567,7 @@ List<LibraryMenuAction> prepProfileMenu(
   WidgetRef ref,
   PrepProfile profile, {
   bool fromLibrary = false,
+  bool showAttach = true,
 }) {
   final sync = ref.read(prepSyncProvider.notifier);
   final profiles = ref.read(prepProfilesProvider.notifier);
@@ -570,11 +594,12 @@ List<LibraryMenuAction> prepProfileMenu(
         label: 'Show in Library',
         onSelected: () => PrepLibraryFolderScreen.open(context, profile.id),
       ),
-    spaceMenuAction(
-      context: context,
-      ref: ref,
-      draft: prepProfileSpaceDraft(profile),
-    ),
+    if (profile.kind != PrepKind.mine)
+      spaceMenuAction(
+        context: context,
+        ref: ref,
+        draft: prepProfileSpaceDraft(profile),
+      ),
     LibraryMenuAction(
       icon: Icons.ios_share_rounded,
       label: 'Export combined PGN',
@@ -595,11 +620,12 @@ List<LibraryMenuAction> prepProfileMenu(
           }
         },
       ),
-    LibraryMenuAction(
-      icon: Icons.add_link_rounded,
-      label: 'Attach source',
-      onSelected: () => prepAddAccountTo(context, ref, profile),
-    ),
+    if (showAttach)
+      LibraryMenuAction(
+        icon: Icons.add_link_rounded,
+        label: 'Attach source',
+        onSelected: () => prepAddAccountTo(context, ref, profile),
+      ),
     if (profile.kind != PrepKind.favorite)
       LibraryMenuAction(
         icon: Icons.edit_rounded,

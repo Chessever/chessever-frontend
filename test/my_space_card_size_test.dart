@@ -65,7 +65,16 @@ void main() {
     expect(spaceHomeCardSizeFor('event:b', before), SpaceHomeCardSize.fullRow);
     expect(
       spaceHomeOrder(['folder:a'], reloaded.read(spaceHomeLayoutProvider)),
-      ['folder:a', kSpaceHomeLikes, kSpaceHomeLibrary, kSpaceHomeMyPrep],
+      // A layout saved before My Games and Repertoire keeps its order; the
+      // two new cards join after Likes.
+      [
+        'folder:a',
+        kSpaceHomeLikes,
+        kSpaceHomeMyGames,
+        kSpaceHomeRepertoire,
+        kSpaceHomeLibrary,
+        kSpaceHomeMyPrep,
+      ],
     );
   });
 

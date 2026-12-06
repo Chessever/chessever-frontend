@@ -128,23 +128,41 @@ class SmartEventStar extends ConsumerWidget {
     final busy = ref.watch(smartEventMutationBusyProvider);
     final starred =
         ref.watch(smartEventSavedFavoriteProvider(request.criteriaKey)) != null;
+    return SmartEventStarButton(
+      starred: starred,
+      title: request.displayName,
+      onTap: busy
+          ? null
+          : () => toggleSmartEventFavorite(context: context, request: request),
+    );
+  }
+}
+
+/// Shared outline/gold star and hit target. The caller owns the subscription.
+class SmartEventStarButton extends StatelessWidget {
+  const SmartEventStarButton({
+    super.key,
+    required this.starred,
+    required this.title,
+    this.onTap,
+  });
+
+  final bool starred;
+  final String title;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: starred
-          ? 'Unstar ${request.displayName}'
-          : 'Star ${request.displayName}',
+      label: starred ? 'Unstar $title' : 'Star $title',
       // Match the Prep player's centered target so both My Space cards
       // place their star at the same inset from the trailing edge.
       child: SizedBox.square(
         dimension: 44,
         child: InkResponse(
           radius: 22,
-          onTap: busy
-              ? null
-              : () => toggleSmartEventFavorite(
-                  context: context,
-                  request: request,
-                ),
+          onTap: onTap,
           child: Center(
             child: ExcludeSemantics(
               child: SvgWidget(

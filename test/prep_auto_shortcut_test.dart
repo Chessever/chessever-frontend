@@ -339,11 +339,17 @@ void main() {
       expect(profile.kind, kind);
       expect(profile.accounts.single.source, PrepSource.manual);
       expect(profile.gameCount, 2);
-      expect(
-        container.read(spaceShortcutsProvider).requireValue.single.key,
-        prepProfileSpaceDraft(profile).key,
-      );
-      expect(store.attempts, hasLength(1));
+      if (kind == PrepKind.mine) {
+        // Your own games have My Games' own card in My Space: no pin.
+        expect(container.read(spaceShortcutsProvider).requireValue, isEmpty);
+        expect(store.attempts, isEmpty);
+      } else {
+        expect(
+          container.read(spaceShortcutsProvider).requireValue.single.key,
+          prepProfileSpaceDraft(profile).key,
+        );
+        expect(store.attempts, hasLength(1));
+      }
       expect(repo.synced, isEmpty);
     });
   }
@@ -525,6 +531,16 @@ void main() {
             .read(prepProfilesProvider)
             .requireValue
             .single;
+        if (button == 'Mine') {
+          // Your own games have My Games' own card in My Space: no pin.
+          expect(profile.kind, PrepKind.mine);
+          expect(profile.accounts.single.key, account.key);
+          expect(repo.synced, [account.key]);
+          expect(container.read(spaceShortcutsProvider).requireValue, isEmpty);
+          expect(store.attempts, isEmpty);
+          expect(tester.takeException(), isNull);
+          return;
+        }
         final pin = container.read(spaceShortcutsProvider).requireValue.single;
         expect(pin.key, prepProfileSpaceDraft(profile).key);
         expect(pin.kind, SpaceShortcutKind.prepProfile);
@@ -595,6 +611,15 @@ void main() {
           original.key,
           _account(source).key,
         ]);
+        if (button == 'Mine') {
+          // Your own games have My Games' own card in My Space: no pin.
+          expect(container.read(spaceShortcutsProvider).requireValue, isEmpty);
+          target = live;
+          await add(tester, button, [_account(firstSource, 'Another')]);
+          expect(profiles.byId(target!.id)!.accounts, hasLength(3));
+          expect(container.read(spaceShortcutsProvider).requireValue, isEmpty);
+          return;
+        }
         final pin = container.read(spaceShortcutsProvider).requireValue.single;
         expect(pin.targetId, target!.id);
         expect(pin.title, target!.name);
@@ -965,7 +990,12 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     });
     expect(
-      container.read(prepProfileProvider(target!.id))!.accounts.single.key,
+      container
+          .read(prepProfilesProvider.notifier)
+          .byId(target!.id)!
+          .accounts
+          .single
+          .key,
       replacement.key,
     );
     expect(

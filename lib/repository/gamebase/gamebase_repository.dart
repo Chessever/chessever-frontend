@@ -310,6 +310,7 @@ class GamebaseRepository {
     int? maxRating,
     int? yearFrom,
     int? yearTo,
+    String? onDate,
     GamebaseSortField? sortBy,
     GamebaseSortDirection? sortDirection,
     bool? isOnline,
@@ -322,6 +323,7 @@ class GamebaseRepository {
     final trimmedUci = position.continuationUci(uci);
     return <String, dynamic>{
       'fen': position.fen,
+      if (onDate != null) 'onDate': onDate,
       ...gamebaseExplorerPageFields(
         pageNumber: pageNumber,
         pageSize: pageSize,
@@ -2209,6 +2211,7 @@ class GamebaseRepository {
     int? maxRating,
     int? yearFrom,
     int? yearTo,
+    String? onDate,
     GamebaseSortField? sortBy,
     GamebaseSortDirection? sortDirection,
     bool? isOnline,
@@ -2230,6 +2233,7 @@ class GamebaseRepository {
         maxRating: maxRating,
         yearFrom: yearFrom,
         yearTo: yearTo,
+        onDate: onDate,
         sortBy: sortBy,
         sortDirection: sortDirection,
         isOnline: isOnline,
@@ -2364,19 +2368,7 @@ class GamebaseRepository {
         pageNumber: pageNumber,
         pageSize: pageSize,
       );
-      final response = await _dio.get(
-        request.url,
-        queryParameters: request.payload,
-        options: Options(headers: _headers),
-      );
-
-      final data = response.data;
-      if (data is! Map) {
-        throw Exception('Unexpected response format');
-      }
-      return GamebaseSearchQueryResponse.fromJson(
-        Map<String, dynamic>.from(data),
-      );
+      return await _fetchFenPositionGames(request);
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) {
         return GamebaseSearchQueryResponse(
@@ -2393,6 +2385,30 @@ class GamebaseRepository {
     } catch (e) {
       throw Exception('Failed to load FEN position games: $e');
     }
+  }
+
+  /// Finished games that reached the FEN on the given UTC game date.
+  Future<GamebaseSearchQueryResponse> getFinishedFenPositionGamesOnDate({
+    required String fen,
+    required String onDate,
+    required int pageNumber,
+  }) => _fetchFenPositionGames(
+    fenPositionGamesRequest(fen: fen, onDate: onDate, pageNumber: pageNumber),
+  );
+
+  Future<GamebaseSearchQueryResponse> _fetchFenPositionGames(
+    GamebaseWireRequest request,
+  ) async {
+    final response = await _dio.get(
+      request.url,
+      queryParameters: request.payload,
+      options: Options(headers: _headers),
+    );
+    final data = response.data;
+    if (data is! Map) throw Exception('Unexpected response format');
+    return GamebaseSearchQueryResponse.fromJson(
+      Map<String, dynamic>.from(data),
+    );
   }
 
   /// The same ChessEver player export used by desktop Prepare. An unavailable

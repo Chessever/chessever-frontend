@@ -42,7 +42,9 @@ class SpaceHomeCardSizes extends Notifier<Map<String, SpaceHomeCardSize>> {
   }
 
   void setSize(String key, SpaceHomeCardSize size) {
-    if (spaceHomeCardSizeFor(key, state) == size) return;
+    // A visible default layout may display a different size from the
+    // custom-layout fallback. Persist an explicit choice even if they match.
+    if (state[key] == size) return;
     state = {...state, key: size};
     final prefs = SharedPreferencesService.instance.prefsOrNull;
     if (prefs == null) return;

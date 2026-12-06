@@ -24,6 +24,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
+import 'package:chessever2/widgets/search/opening_position_preview.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:flutter/material.dart';
@@ -384,6 +385,7 @@ class _SmartEventBuilderState extends ConsumerState<SmartEventBuilder> {
                           ),
                           child: _Controls(
                             filter: filter,
+                            opening: opening,
                             onLevel: _pickLevel,
                             onToggle: _toggle,
                             onOpenOpening: _openPicker,
@@ -404,7 +406,7 @@ class _SmartEventBuilderState extends ConsumerState<SmartEventBuilder> {
                 ),
                 if (_picking)
                   Positioned.fill(
-                    child: _OpeningBrowser(
+                    child: SmartEventOpeningBrowser(
                       selected: filter.eco,
                       selection: opening,
                       onPick: _setOpening,
@@ -523,6 +525,7 @@ class _Header extends StatelessWidget {
 class _Controls extends StatelessWidget {
   const _Controls({
     required this.filter,
+    required this.opening,
     required this.onLevel,
     required this.onToggle,
     required this.onOpenOpening,
@@ -530,6 +533,7 @@ class _Controls extends StatelessWidget {
   });
 
   final FilterPopupState filter;
+  final OpeningSearchSelection? opening;
   final ValueChanged<int?> onLevel;
   final ValueChanged<String> onToggle;
   final VoidCallback onOpenOpening;
@@ -549,7 +553,48 @@ class _Controls extends StatelessWidget {
             onClear: onClearOpening,
           ),
         ),
+        if (opening case final selected? when selected.movePath.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: OpeningPositionPreview(
+              title: selected.hierarchyLabel,
+              moves: selected.movePath,
+              size: 66,
+            ),
+          ),
         gap,
+        SmartEventGameFilterControls(
+          selected: filter.formatsAndStates,
+          minimumElo: filter.minElo,
+          onToggle: onToggle,
+          onLevel: onLevel,
+        ),
+      ],
+    );
+  }
+}
+
+/// The compact game filters shared by Smart Event and My Repertoire.
+class SmartEventGameFilterControls extends StatelessWidget {
+  const SmartEventGameFilterControls({
+    super.key,
+    required this.selected,
+    required this.minimumElo,
+    required this.onToggle,
+    required this.onLevel,
+  });
+
+  final Set<String> selected;
+  final int? minimumElo;
+  final ValueChanged<String> onToggle;
+  final ValueChanged<int?> onLevel;
+
+  @override
+  Widget build(BuildContext context) {
+    final gap = SizedBox(height: SmartBuilderMetrics.groupGap);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         _Group(
           label: 'Time control',
           child: _ToggleRow(
@@ -561,7 +606,7 @@ class _Controls extends StatelessWidget {
                   glyph: TimeControlGlyph.assetForLabel(f.name),
                 ),
             ],
-            selected: filter.formatsAndStates,
+            selected: selected,
             onToggle: onToggle,
           ),
         ),
@@ -573,7 +618,7 @@ class _Controls extends StatelessWidget {
               for (final s in kSmartBuilderStatuses)
                 _ToggleItem(raw: s.name, label: s.caption),
             ],
-            selected: filter.formatsAndStates,
+            selected: selected,
             onToggle: onToggle,
           ),
         ),
@@ -581,7 +626,7 @@ class _Controls extends StatelessWidget {
         _Group(
           label: 'Level',
           child: _LevelTrack(
-            selected: switch (filter.minElo) {
+            selected: switch (minimumElo) {
               final min? => smartTierAtOrBelow(min)?.floor,
               null => null,
             },
@@ -1413,24 +1458,27 @@ class _PlusCheckMark extends CustomPainter {
 /// on top, then Any opening and the five ECO groups; a group lists its
 /// families and codes as the dialog's tree does, a family opening to show
 /// what it holds. A pick returns straight to the controls.
-class _OpeningBrowser extends StatefulWidget {
-  const _OpeningBrowser({
+class SmartEventOpeningBrowser extends StatefulWidget {
+  const SmartEventOpeningBrowser({
+    super.key,
+    this.allowAny = true,
     required this.selected,
     required this.selection,
     required this.onPick,
     required this.onBack,
   });
 
+  final bool allowAny;
   final GameEcoFilter selected;
   final OpeningSearchSelection? selection;
   final ValueChanged<OpeningSearchSuggestion?> onPick;
   final VoidCallback onBack;
 
   @override
-  State<_OpeningBrowser> createState() => _OpeningBrowserState();
+  State<SmartEventOpeningBrowser> createState() => _SmartEventOpeningBrowserState();
 }
 
-class _OpeningBrowserState extends State<_OpeningBrowser> {
+class _SmartEventOpeningBrowserState extends State<SmartEventOpeningBrowser> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
   final _selectedKey = GlobalKey();
@@ -1624,7 +1672,7 @@ class _OpeningBrowserState extends State<_OpeningBrowser> {
         padding: EdgeInsets.only(bottom: 12.w),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
-          _OpeningRow(
+          if (widget.allowAny) _OpeningRow(
             key: const ValueKey('smart-builder-opening-any'),
             title: 'Any opening',
             picked: widget.selected.isAll,
