@@ -443,10 +443,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Position · Today · Finished games'), findsOneWidget);
       expect(find.text('Position Match'), findsNothing);
+      // A Gamebase without the day filter answers with every game: none is
+      // shown, and nothing reads as a failure.
       expect(
-        find.text('Couldn’t load position games. Try again.'),
+        find.text('Today’s games for saved positions aren’t available yet.'),
         findsOneWidget,
       );
+      expect(
+        find.text('Couldn’t load position games. Try again.'),
+        findsNothing,
+      );
+      expect(find.text('Retry'), findsNothing);
       // The clock can emit its fixture day after the first build; only
       // assert the request for the settled day, not the fallback clock.
       final todayRequest = requests.last;
@@ -455,7 +462,12 @@ void main() {
       expect(todayRequest.queryParameters['fen'], expectedFen);
       expect(todayRequest.queryParameters.containsKey('moves'), isFalse);
       legacy = false;
-      await tester.tap(find.text('Retry'));
+      // Once the server has it, pulling the list down shows the day's games.
+      await tester.fling(
+        find.text('Today’s games for saved positions aren’t available yet.'),
+        const Offset(0, 400),
+        1000,
+      );
       await tester.pumpAndSettle();
       expect(find.text('Position Match'), findsOneWidget);
       expect(find.text('Never show live'), findsNothing);

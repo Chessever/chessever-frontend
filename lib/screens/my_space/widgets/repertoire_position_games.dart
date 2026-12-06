@@ -66,6 +66,10 @@ class _DayGamesState extends ConsumerState<_DayGames> {
   List<GamesTourModel> _games = const [];
   bool _loading = false;
   bool _failed = false;
+
+  /// The server answered but ignored the day: a Gamebase older than the
+  /// day filter. Nothing failed; the games simply aren't offered yet.
+  bool _unsupported = false;
   bool _retryRefresh = true;
   bool _hasMore = false;
   int _nextPage = 0;
@@ -82,6 +86,7 @@ class _DayGamesState extends ConsumerState<_DayGames> {
     setState(() {
       _loading = true;
       _failed = false;
+      _unsupported = false;
     });
     try {
       final result = await ref
@@ -93,6 +98,10 @@ class _DayGamesState extends ConsumerState<_DayGames> {
           );
       // Older Gamebase versions silently ignore unknown query parameters. Do
       // not render the unscoped archive on a server that hasn't deployed yet.
+      if (result.status == 'success' && result.metadata.onDate == null) {
+        if (mounted) setState(() => _unsupported = true);
+        return;
+      }
       if (result.status != 'success' ||
           result.metadata.onDate != widget.day ||
           result.metadata.pageNumber != page ||
@@ -131,7 +140,7 @@ class _DayGamesState extends ConsumerState<_DayGames> {
     if (_loading && _games.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
-    final showFooter = _hasMore || _failed || _games.isEmpty;
+    final showFooter = _hasMore || _failed || _unsupported || _games.isEmpty;
     return RefreshIndicator(
       onRefresh: () => _load(refresh: true),
       child: ListView.builder(
@@ -140,6 +149,17 @@ class _DayGamesState extends ConsumerState<_DayGames> {
         itemCount: _games.length + (showFooter ? 1 : 0),
         itemBuilder: (context, index) {
           if (index == _games.length) {
+            if (_unsupported) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(
+                  child: Text(
+                    'Today’s games for saved positions aren’t available yet.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              );
+            }
             if (_failed) {
               return Column(
                 children: [

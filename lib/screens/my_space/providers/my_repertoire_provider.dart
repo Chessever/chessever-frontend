@@ -7,6 +7,7 @@ import 'package:chessever2/screens/my_space/providers/repertoire_positions_provi
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 /// How many entries Repertoire saves without a paid subscription, openings
 /// and positions together. A watched ad opens Games, never more room, and
@@ -94,10 +95,16 @@ final repertoireAlertWriterProvider = Provider<RepertoireAlertWriter>((ref) {
     if (user == null || user.isAnonymous || user.id != account) {
       throw StateError('Repertoire account changed');
     }
-    await supabase.rpc(
-      'set_repertoire_alerts',
-      params: repertoireAlertParameters(filter),
-    );
+    try {
+      await supabase.rpc(
+        'set_repertoire_alerts',
+        params: repertoireAlertParameters(filter),
+      );
+    } on PostgrestException catch (error) {
+      // A server without Repertoire alerts yet (PGRST202: no such function)
+      // has nothing to subscribe; the repertoire itself still saves.
+      if (error.code != 'PGRST202') rethrow;
+    }
   };
 });
 

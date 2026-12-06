@@ -2142,6 +2142,13 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
+    // The bar holds Attach source; the opponent's star is in its menu.
+    expect(find.byTooltip('Attach source'), findsOneWidget);
+    await tester.tap(find.byType(CardMoreButton).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Star'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
     // The summary is free to read.
     expect(find.text('Games analyzed'), findsOneWidget);
 

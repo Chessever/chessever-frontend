@@ -913,14 +913,18 @@ class _TopBar extends ConsumerWidget {
             color: colors.iconPrimary,
             actions: (_) => [
               ...prepGamesMenu(games),
-              if (profile.kind == PrepKind.mine && prepCanStar(profile))
+              // The bar holds Attach source, so the profile's star is here.
+              if (prepCanStar(profile))
                 LibraryMenuAction(
                   icon: profile.isStarred
                       ? Icons.star_rounded
                       : Icons.star_outline_rounded,
-                  label: profile.isStarred
-                      ? 'Unstar My Games'
-                      : 'Star My Games',
+                  label: switch ((profile.kind, profile.isStarred)) {
+                    (PrepKind.mine, true) => 'Unstar My Games',
+                    (PrepKind.mine, false) => 'Star My Games',
+                    (_, true) => 'Unstar',
+                    (_, false) => 'Star',
+                  },
                   onSelected: () => togglePrepWatch(context, profile),
                 ),
               LibraryMenuAction(

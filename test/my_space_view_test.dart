@@ -967,6 +967,60 @@ void main() {
     },
   );
 
+  testWidgets('a portrait holds into the menu its card had: a Prep profile '
+      'keeps its star, a followed player leaves My Space and stays followed', (
+    tester,
+  ) async {
+    const carlsen = PrepProfile(
+      id: 'magnus',
+      kind: PrepKind.opponent,
+      name: 'Carlsen, Magnus',
+      fideIdentity: '1503014',
+      createdAtMs: 42,
+    );
+    final favorites = _Favorites([
+      _follow('Carlsen, Magnus', 1503014, 2837),
+      _follow('Mamedyarov, Shakhriyar', 13401319, 2700),
+    ]);
+    await _pumpSpace(
+      tester,
+      const [],
+      favorites: favorites,
+      extra: [
+        prepProfilesOfKindProvider(
+          PrepKind.opponent,
+        ).overrideWith((ref) => const [carlsen]),
+        prepProfileProvider(carlsen.id).overrideWith((ref) => carlsen),
+        prepAnalysisProvider.overrideWith(
+          (ref, id) async => PrepAnalysis.empty(id),
+        ),
+      ],
+    );
+    await tester.longPress(find.byKey(const ValueKey('fide:1503014')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Star'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp('(Add to|Remove from) My Space')),
+      findsOneWidget,
+    );
+    expect(find.text('Delete profile'), findsNothing);
+    await tester.tapAt(const Offset(4, 4));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    await tester.longPress(find.byKey(const ValueKey('fide:13401319')));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Star'), findsNothing);
+    await tester.tap(find.text('Remove from My Space'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.byKey(const ValueKey('fide:13401319')), findsNothing);
+    expect(favorites.unfollows, 0);
+    await _drain(tester);
+  });
+
   for (final width in [320.0, 390.0, 430.0]) {
     testWidgets('the fifth My Space portrait peeks at $width px', (
       tester,

@@ -3,8 +3,23 @@ import 'dart:math' as math;
 
 import 'package:chessever2/repository/supabase/game/games.dart'
     show SearchPlayer;
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_providers.dart'
+    show prepProfileProvider;
+import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart'
+    show prepProfileSpaceDraft;
+import 'package:chessever2/screens/my_prep/services/prep_watch.dart'
+    show prepCanStar;
+import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart'
+    show togglePrepWatch, unstarPrepFromSpace;
+import 'package:chessever2/screens/my_space/actions/space_menu_action.dart'
+    show spaceOpenLabel;
+import 'package:chessever2/screens/my_space/actions/space_player_actions.dart'
+    show spaceRemovePlayerAction;
+import 'package:chessever2/screens/my_space/actions/space_prep_actions.dart';
+import 'package:chessever2/screens/my_space/actions/space_shortcut_removal.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/navigation/space_shortcut_navigator.dart';
 import 'package:chessever2/screens/my_space/providers/space_players_provider.dart';
@@ -12,6 +27,8 @@ import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart'
     show spaceFavoriteDraft;
 import 'package:chessever2/screens/search/search_recents_store.dart';
 import 'package:chessever2/screens/search/search_recents_view.dart';
+import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -43,6 +60,7 @@ class SpaceHomePortraits extends ConsumerWidget {
             SearchPlayer player,
             PrepProfile? profile,
             SpaceShortcut? shortcut,
+            SpacePlayerEntry? follow,
             int recent,
           })
         >[];
@@ -63,6 +81,7 @@ class SpaceHomePortraits extends ConsumerWidget {
         ),
         profile: p,
         shortcut: null,
+        follow: null,
         recent: math.max(p.createdAtMs, visits[identity] ?? 0),
       ));
     }
@@ -83,6 +102,7 @@ class SpaceHomePortraits extends ConsumerWidget {
         ),
         profile: null,
         shortcut: shortcut,
+        follow: e,
         recent: math.max(
           visits[e.identity] ?? 0,
           e.visitedAt?.millisecondsSinceEpoch ?? 0,
@@ -136,31 +156,42 @@ class SpaceHomePortraits extends ConsumerWidget {
                     SizedBox(
                       key: ValueKey(e.identity),
                       width: slot,
-                      child: SearchRecentTile(
-                        pick: SearchRecentPick.player(e.player),
-                        playerPhotoUrl: e.profile?.avatarUrl,
-                        singleLineCaption: true,
-                        onTap: () {
-                          final visit = ref.read(
-                            spacePlayerVisitsProvider.notifier,
-                          );
-                          if (e.profile case final local?) {
-                            unawaited(
-                              PrepProfileScreen.open(
-                                context,
-                                local.id,
-                                refreshOnOpen: false,
-                              ),
+                      child: Builder(
+                        builder: (context) {
+                          void open() {
+                            final visit = ref.read(
+                              spacePlayerVisitsProvider.notifier,
                             );
-                          } else if (e.shortcut case final favorite?) {
+                            if (e.profile case final local?) {
+                              unawaited(
+                                PrepProfileScreen.open(
+                                  context,
+                                  local.id,
+                                  refreshOnOpen: false,
+                                ),
+                              );
+                            } else if (e.shortcut case final favorite?) {
+                              unawaited(
+                                openSpaceShortcut(context, ref, favorite),
+                              );
+                            }
                             unawaited(
-                              openSpaceShortcut(context, ref, favorite),
+                              spaceAfterOpenTransition().then((_) {
+                                if (context.mounted) visit.visit(e.identity);
+                              }),
                             );
                           }
-                          unawaited(
-                            spaceAfterOpenTransition().then((_) {
-                              if (context.mounted) visit.visit(e.identity);
-                            }),
+
+                          return _PortraitMenu(
+                            profile: e.profile,
+                            follow: e.follow,
+                            onOpen: open,
+                            child: SearchRecentTile(
+                              pick: SearchRecentPick.player(e.player),
+                              playerPhotoUrl: e.profile?.avatarUrl,
+                              singleLineCaption: true,
+                              onTap: open,
+                            ),
                           );
                         },
                       ),
@@ -172,6 +203,80 @@ class SpaceHomePortraits extends ConsumerWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+/// A portrait holds into the menu its My Space card or face had before the
+/// portraits. A Prep profile: its star (unstarring here also takes it out
+/// of My Space, as on the card) and the Prep page's rows, with "Remove from
+/// My Space" and nothing that deletes ([spacePrepProfileMenu]). A followed
+/// player: Open, and "Remove from My Space", which keeps the follow
+/// ([spaceRemovePlayerAction]).
+class _PortraitMenu extends ConsumerWidget {
+  const _PortraitMenu({
+    required this.profile,
+    required this.follow,
+    required this.onOpen,
+    required this.child,
+  });
+
+  final PrepProfile? profile;
+  final SpacePlayerEntry? follow;
+  final VoidCallback onOpen;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = this.profile;
+    final follow = this.follow;
+    if (profile == null) {
+      if (follow == null) return child;
+      return CardContextMenu(
+        onPreviewTap: onOpen,
+        actions: (menuContext) => [
+          LibraryMenuAction(
+            icon: Icons.open_in_new_rounded,
+            label: spaceOpenLabel(follow.shortcut.kind),
+            onSelected: onOpen,
+          ),
+          spaceRemovePlayerAction(
+            context: menuContext,
+            ref: ref,
+            entry: follow,
+          ),
+        ],
+        child: child,
+      );
+    }
+    return CardContextMenu(
+      onPreviewTap: onOpen,
+      actions: (menuContext) {
+        // The pin itself when there is one: a pin made on another device
+        // keys as it was saved there.
+        final draft = prepProfileSpaceDraft(profile);
+        final pins = ref.read(spaceShortcutsProvider).valueOrNull ?? const [];
+        final pin = pins.where((s) => s.key == draft.key).firstOrNull ?? draft;
+        final live = ref.read(prepProfileProvider(profile.id)) ?? profile;
+        return [
+          if (prepCanStar(live))
+            LibraryMenuAction(
+              icon: live.isStarred
+                  ? Icons.star_rounded
+                  : Icons.star_outline_rounded,
+              label: live.isStarred ? 'Unstar' : 'Star',
+              onSelected: () => live.isStarred
+                  ? unstarPrepFromSpace(
+                      context,
+                      live,
+                      removeFromSpace: spaceShortcutRemover(ref, pin),
+                    )
+                  : togglePrepWatch(context, live),
+            ),
+          ...spacePrepProfileMenu(menuContext, ref, pin, live),
+        ];
+      },
+      child: child,
     );
   }
 }
