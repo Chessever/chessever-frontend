@@ -23,8 +23,8 @@
 // (lookup key web_tier{n}_annual), charged once. There is no promotion-code
 // box, deliberately: Checkout's box accepts any active code on the account,
 // including 100% ones, which would make free gifts. The campaign code named
-// by GIFT_PROMOTION_CODE (default NEWYEAR) is applied automatically while it
-// is active and nothing else is ever applied.
+// first active code of GIFT_PROMOTION_CODES (default CYBER, then NEWYEAR) is
+// applied automatically and nothing else is ever applied.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import Stripe from "npm:stripe@17.5.0";
@@ -70,7 +70,13 @@ type GiftRow = {
   ends_at: string | null;
 };
 
-const PROMOTION_CODE = Deno.env.get("GIFT_PROMOTION_CODE") ?? "NEWYEAR";
+/**
+ * Campaign codes to apply automatically, first active one wins: chessever.com
+ * advertises whichever campaign is running (CYBER until Dec 6, 11:59 p.m.
+ * Central, then NEWYEAR), and a gift is charged what the page says.
+ */
+const PROMOTION_CODES = (Deno.env.get("GIFT_PROMOTION_CODES") ?? Deno.env.get("GIFT_PROMOTION_CODE") ?? "CYBER,NEWYEAR")
+  .split(",").map((code) => code.trim()).filter(Boolean);
 
 function route(req: Request): string {
   const path = new URL(req.url).pathname;
@@ -91,19 +97,20 @@ function forEmail(row: GiftRow): GiftForEmail {
   };
 }
 
-/** The campaign promotion code, when it is active right now. */
+/** The first campaign promotion code that is active right now. */
 async function activePromotion(stripe: Stripe): Promise<string | null> {
-  if (!PROMOTION_CODE) return null;
-  try {
-    const found = await stripe.promotionCodes.list({ code: PROMOTION_CODE, active: true, limit: 1 });
-    const promo = found.data[0];
-    if (!promo) return null;
-    if (promo.expires_at && promo.expires_at * 1000 <= Date.now()) return null;
-    return promo.id;
-  } catch (e) {
-    console.error("gift: promotion lookup failed", e);
-    return null;
+  for (const code of PROMOTION_CODES) {
+    try {
+      const found = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
+      const promo = found.data[0];
+      if (!promo) continue;
+      if (promo.expires_at && promo.expires_at * 1000 <= Date.now()) continue;
+      return promo.id;
+    } catch (e) {
+      console.error(`gift: promotion lookup failed for ${code}`, e);
+    }
   }
+  return null;
 }
 
 async function checkout(req: Request): Promise<Response> {

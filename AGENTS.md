@@ -494,8 +494,8 @@ and `20261206170000_gift_email_token.sql` are owned by this repository.
 - **Price**: the annual price of the buyer's tier (`web_tier{n}_annual`),
   charged once (Checkout `mode: payment`). There is no promotion-code box on
   purpose: Checkout's box takes any active code, 100% ones included. The
-  campaign code in `GIFT_PROMOTION_CODE` (default `NEWYEAR`) is applied
-  automatically while it is active.
+  first active code in `GIFT_PROMOTION_CODES` (default `CYBER,NEWYEAR`) is
+  applied automatically, so a gift is charged what chessever.com advertises.
 - **Webhook**: its own Stripe endpoint (`/gift/webhook`,
   `GIFT_STRIPE_WEBHOOK_SECRET`). `stripe-webhook` ignores gift sessions.
   Fulfilment is `gift_fulfil()`, locked and idempotent; the buyer's success
