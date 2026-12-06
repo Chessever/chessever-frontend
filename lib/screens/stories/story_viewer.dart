@@ -1498,8 +1498,8 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   // ---------------------------------------------------------------- actions
 
   /// Pauses, opens the story's game on the board at the position on screen
-  /// (the one before it while a move is asked for), through its source's
-  /// gate, and resumes once the reader is back.
+  /// (the one before it while a move is asked for, or before a missed win),
+  /// through its source's gate, and resumes once the reader is back.
   Future<void> _openGame() async {
     final batch = _activeBatch;
     final index = _story[_activeSlug] ?? 0;
@@ -1524,7 +1524,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
         story: frame.game,
         moveIndex:
             _readingMoveIndex ??
-            (segment.isStill ? -1 : segment.boardMoveIndex(before: asking)),
+            (segment.isStill ? -1 : segment.openBoardMoveIndex(asking: asking)),
       );
     } finally {
       if (mounted) {

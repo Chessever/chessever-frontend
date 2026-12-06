@@ -28,6 +28,8 @@ import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
     show discoveryGutter;
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart'
+    show FinishedFooterStyle;
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/widgets/pixel_art.dart';
 import 'package:chessever2/screens/my_space/widgets/space_database.dart'
@@ -2575,6 +2577,9 @@ class _GamesPageState extends ConsumerState<_GamesPage>
             limit: perRow,
             viewMode: widget.viewMode,
             streamEnabled: false,
+            // A collection game's strip names it (event, code, date) rather
+            // than printing its last move.
+            finishedFooter: FinishedFooterStyle.event,
             onOpen: (_, local) => widget.onOpen(ordered, local),
             menuActionsFor: (_, local) =>
                 _collectionGameActions(() => widget.onOpen(ordered, local)),
@@ -2760,6 +2765,7 @@ class _GamesPageState extends ConsumerState<_GamesPage>
             limit: perRow,
             viewMode: viewMode,
             streamEnabled: false,
+            finishedFooter: FinishedFooterStyle.event,
             onOpen: (_, local) => widget.onOpen(ordered, group.offset + local),
             menuActionsFor: (_, local) => _collectionGameActions(
               () => widget.onOpen(ordered, group.offset + local),

@@ -9,6 +9,8 @@ import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart'
+    show FinishedFooterStyle;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -454,6 +456,7 @@ class _PublishedCollectionGamesViewState
                           games: [game.game],
                           viewMode: GamesListViewMode.gamesCard,
                           streamEnabled: false,
+                          finishedFooter: FinishedFooterStyle.event,
                           onOpen: (_, _) => _open(index - 1),
                         ),
                       ],

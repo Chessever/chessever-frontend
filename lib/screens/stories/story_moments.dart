@@ -243,6 +243,13 @@ class StorySegment {
   int boardMoveIndex({required bool before}) =>
       math.max(-1, before ? ply - 2 : ply - 1);
 
+  /// Where Open game puts the board for this position. A missed win opens
+  /// where the win was still there, as Reports opens it, and so does a
+  /// puzzle the reader has not answered; any other moment opens after its
+  /// move, the position on screen.
+  int openBoardMoveIndex({required bool asking}) =>
+      boardMoveIndex(before: asking || moveClass == MoveClass.missedWin);
+
   /// The words the reader reads on this segment, for its reading time.
   int get readLength => (label?.length ?? 0) + (comment?.length ?? 0);
 

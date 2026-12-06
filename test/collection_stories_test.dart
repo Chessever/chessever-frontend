@@ -2660,6 +2660,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.byKey(const ValueKey('story_label')), findsOneWidget);
       expect(find.textContaining('d6 was played'), findsOneWidget);
+      // Answered, a missed win still opens where the win was there, as
+      // Reports opens it, not after the move that let it go (Trello #1497).
+      await tester.tap(find.byKey(const ValueKey('story_open_game')));
+      await tester.pump();
+      expect(harness.opened.last, (kMissedChancesSlug, 'm0', 8));
+      await tester.pump(const Duration(milliseconds: 100));
       // Go to event: the game's own.
       await tester.tap(find.byKey(const ValueKey('story_view_collection')));
       await tester.pump();
