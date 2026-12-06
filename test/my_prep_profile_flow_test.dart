@@ -1210,6 +1210,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the add sheet asks before an account past a limit joins', (
+    tester,
+  ) async {
+    final asks = <int>[];
+    await pump(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showPrepSourcePicker(
+              context,
+              kind: PrepKind.mine,
+              multiple: true,
+              // Room for one more account only.
+              mayAdd: (chosen) async {
+                asks.add(chosen);
+                return chosen < 1;
+              },
+            ),
+            child: const Text('Start'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    for (final source in [PrepSource.lichess, PrepSource.chesscom]) {
+      await tester.tap(find.text(source.label));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('prep_source_query')),
+        'ClubPlayer',
+      );
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump();
+      await tester.tap(find.text('Club Player'));
+      await tester.pumpAndSettle();
+    }
+    expect(asks, [0, 1]);
+    expect(find.text('Attach account'), findsOneWidget);
+    expect(find.text('Attach 2 accounts'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the add sheet rests on the bottom edge and back steps a page', (
     tester,
   ) async {
@@ -1797,13 +1841,15 @@ void main() {
     },
   );
 
-  testWidgets('without a subscription Prep holds two profiles, your own and '
-      'an opponent alike, each with any number of sources', (tester) async {
+  testWidgets('without a subscription My Games links three sources and Prep '
+      'holds three opponents', (tester) async {
     final container = await pump(tester, const MyPrepHomeScreen());
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       final profiles = container.read(prepProfilesProvider.notifier);
-      profiles.create(kind: PrepKind.opponent, name: 'Rival', accounts: []);
+      for (final name in ['Rival', 'Second', 'Third']) {
+        profiles.create(kind: PrepKind.opponent, name: name, accounts: []);
+      }
       profiles.create(
         kind: PrepKind.mine,
         name: 'Me',
@@ -1818,18 +1864,15 @@ void main() {
     await tester.pumpAndSettle();
     final fab = find.byKey(const ValueKey('prep_add_floating'));
 
-    // A fourth account of your own joins without asking: a profile already
-    // kept takes any number of sources.
+    // A fourth source of your own asks for the subscription, not an ad.
     await tester.tap(fab);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Lichess').last);
     await tester.pumpAndSettle();
-    expect(asked, isEmpty);
-    expect(find.text('Attach your usernames'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
-    await tester.pumpAndSettle();
+    expect(asked, [('prep_own_sources', false)]);
+    expect(find.text('Attach your usernames'), findsNothing);
 
-    // A third profile asks for the subscription, not an ad.
+    // So does a fourth opponent.
     await tester.tap(find.text('Profiles'));
     await tester.pumpAndSettle();
     expect(find.text('Rival'), findsOneWidget);
@@ -1837,7 +1880,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Chess.com').last);
     await tester.pumpAndSettle();
-    expect(asked, [('prep_profiles', false)]);
+    expect(asked.last, ('prep_opponents', false));
     expect(find.text('Add an opponent'), findsNothing);
 
     // Subscribed, the sheet opens.
@@ -1849,23 +1892,40 @@ void main() {
     expect(find.text('Add an opponent'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
     await tester.pumpAndSettle();
+    // Nothing kept past a limit is ever removed.
+    final kept = container.read(prepProfilesProvider).valueOrNull ?? const [];
+    expect(kept.where((p) => p.kind == PrepKind.opponent), hasLength(3));
+    expect(
+      kept.singleWhere((p) => p.kind == PrepKind.mine).accounts,
+      hasLength(3),
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('your own profile counts towards the two like any other, from '
-      'its first source', (tester) async {
+  testWidgets('My Games is not one of the three opponents, and an opponent '
+      'takes any number of sources', (tester) async {
     final container = await pump(tester, const MyPrepHomeScreen());
     await tester.pumpAndSettle();
     await tester.runAsync(() async {
       final profiles = container.read(prepProfilesProvider.notifier);
-      profiles.create(kind: PrepKind.opponent, name: 'Rival', accounts: []);
-      // Every source detached: Games shows it as empty, and it is not kept.
+      profiles.create(
+        kind: PrepKind.opponent,
+        name: 'Rival',
+        accounts: const [
+          PrepAccount(source: PrepSource.lichess, username: 'rival-one'),
+          PrepAccount(source: PrepSource.lichess, username: 'rival-two'),
+          PrepAccount(source: PrepSource.chesscom, username: 'rival-three'),
+        ],
+      );
+      for (final name in ['Second', 'Third']) {
+        profiles.create(kind: PrepKind.opponent, name: name, accounts: []);
+      }
       profiles.create(kind: PrepKind.mine, name: 'Me', accounts: []);
       await profiles.debugDrainWrites();
     });
     await tester.pumpAndSettle();
 
-    // One opponent kept: your own accounts are the second profile.
+    // Three opponents kept: your own accounts still join without asking.
     await tester.tap(find.text('Attach your username'));
     await tester.pumpAndSettle();
     expect(asked, isEmpty);
@@ -1873,17 +1933,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
     await tester.pumpAndSettle();
 
-    // Two opponents kept: your own accounts would be a third.
-    await tester.runAsync(() async {
-      final profiles = container.read(prepProfilesProvider.notifier);
-      profiles.create(kind: PrepKind.opponent, name: 'Second', accounts: []);
-      await profiles.debugDrainWrites();
-    });
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Attach your username'));
-    await tester.pumpAndSettle();
-    expect(asked, [('prep_profiles', false)]);
-    expect(find.text('Attach your usernames'), findsNothing);
+    // A kept opponent takes a fourth source without asking.
+    final element = tester.element(find.byType(MyPrepHomeScreen));
+    final rival = (container.read(prepProfilesProvider).valueOrNull ?? const [])
+        .firstWhere((p) => p.name == 'Rival');
+    expect(await prepMayAttach(element, rival), isTrue);
+    expect(asked, isEmpty);
     expect(tester.takeException(), isNull);
   });
 

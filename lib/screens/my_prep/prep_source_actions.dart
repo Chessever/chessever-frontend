@@ -335,16 +335,26 @@ int _exportCombined((String, List<String>) input) =>
 
 /// Whose games a PGN holds is read from the games themselves (see
 /// [readPrepPgnPlayer]), so their side is never guessed and nobody types a
-/// name. Each imported file is a source. Without a [profile] the files
-/// start a new one of [kind], named after the player in the PGN and counted
-/// towards [kFreePrepProfiles].
+/// name. Each imported file is a source, so My Games counts it towards
+/// [kFreePrepOwnSources]. Without a [profile] the files start a new one of
+/// [kind], named after the player in the PGN; a new opponent counts towards
+/// [kFreePrepOpponents].
 Future<void> prepImportSource(
   BuildContext context,
   WidgetRef ref,
   PrepProfile? profile, {
   PrepKind kind = PrepKind.opponent,
 }) async {
-  if (!await prepMayAttach(context, profile) || !context.mounted) return;
+  if (!await prepMayAttach(context, profile, kind: kind) || !context.mounted) {
+    return;
+  }
+  final mine = (profile?.kind ?? kind) == PrepKind.mine;
+  final held = profile?.accounts.length ?? 0;
+  // At the limit already, the check above let the reader on only through a
+  // subscription, which may not have reached the subscription state yet:
+  // the files are not counted against the free limit then.
+  final subscribedPastLimit = held >= kFreePrepOwnSources;
+  final container = ProviderScope.containerOf(context, listen: false);
   final repo = ref.read(prepRepositoryProvider);
   final profiles = ref.read(prepProfilesProvider.notifier);
   final pinProfile = prepProfileAutoPinner(context);
@@ -358,6 +368,16 @@ Future<void> prepImportSource(
         withData: false,
       );
       if (files == null || files.files.isEmpty) return null;
+      if (mine &&
+          !subscribedPastLimit &&
+          held + files.files.length > kFreePrepOwnSources &&
+          !container.read(prepUnlimitedProvider)) {
+        final room = kFreePrepOwnSources - held;
+        throw PrepException(
+          'My Games links $kFreePrepOwnSources sources without Premium. '
+          '${room == 1 ? 'Choose one file.' : 'Choose up to $room files.'}',
+        );
+      }
       final inputs = <PrepPgnInput>[];
       for (final file in files.files) {
         if (file.size > kPrepImportMaxBytes) {
