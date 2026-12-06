@@ -1,0 +1,27 @@
+-- Run by hand with psql (NOT inside a transaction, NOT via `supabase db push`,
+-- which wraps files in a transaction and would reject CONCURRENTLY):
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/manual/20261206194500_chess_players_rating_nulls_last_index_concurrently.sql
+--
+-- Applied to production (oelbsuggrzyqwzmvidju) on 2026-12-06.
+--
+-- Every app sorts players with `.order('rating', ascending: false)`, which
+-- PostgREST sends as ORDER BY rating DESC NULLS LAST. The older rating indexes
+-- (chess_players_rating_idx, idx_chess_players_rating_desc) can only be read
+-- as DESC NULLS FIRST, so Postgres read every rated player and sorted them:
+-- about 2 s for the Players list, 0.8 s for a search, and statement timeouts
+-- whenever the database was busy (2026-12-06). This index has the order the
+-- apps ask for, so builds already on phones are served by it as well.
+--
+-- Measured on production after the build:
+--   Players list (active, rated, top 30)       2,100 ms -> 0.5 ms
+--   search, common term ('%ma%')               2,500 ms -> 7 ms
+--   search, rare term                          unchanged (trigram index)
+--
+-- Standard rating only. The rapid and blitz lists sorted this way ran 31
+-- times in 8 days, not worth two more 117 MB indexes.
+--
+-- Safe to re-run: IF NOT EXISTS skips a valid index. If a previous concurrent
+-- build was interrupted it leaves an INVALID index of the same name; drop that
+-- one (DROP INDEX CONCURRENTLY) and re-run.
+create index concurrently if not exists chess_players_rating_nulls_last_fideid_idx
+  on public.chess_players (rating desc nulls last, fideid);
