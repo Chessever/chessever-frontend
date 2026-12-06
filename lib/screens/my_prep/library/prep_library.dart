@@ -192,7 +192,7 @@ class PrepAccountTreeTarget extends GameTreeTarget {
   final PrepRepository repository;
 
   @override
-  String get scopeId => PrepIndex.accountScope(account);
+  String get scopeId => PrepIndex.accountScope(profile.id, account);
   @override
   String get title => '${profile.name} · ${account.source.label}';
   @override

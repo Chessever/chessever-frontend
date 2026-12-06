@@ -8,6 +8,8 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/gamebase/models/gamebase_player.dart';
 import 'package:chessever2/services/fide_photo_service.dart';
+import 'package:chessever2/services/game_tree/game_tree_builder.dart'
+    show gameTreeExclusionKey;
 import 'package:chessever2/services/game_tree/game_tree_codec.dart';
 import 'package:chessever2/services/game_tree/time_control_classifier.dart';
 import 'package:crypto/crypto.dart';
@@ -631,6 +633,7 @@ int _countIndexed(String stored) {
 int writeCombinedPrepGames({
   required String path,
   required List<String> sources,
+  Set<String> excludedGames = const {},
 }) {
   final temporary = File('$path.tmp');
   final output = temporary.openSync(mode: FileMode.write);
@@ -640,6 +643,10 @@ int writeCombinedPrepGames({
       final source = File(sourcePath);
       if (!source.existsSync()) continue;
       for (final pgn in splitPrepPgn(source.readAsStringSync())) {
+        if (excludedGames.isNotEmpty &&
+            excludedGames.contains(gameTreeExclusionKey(scanPgnGame(pgn)))) {
+          continue;
+        }
         if (!seen.add(_snapshotGameKey(pgn))) continue;
         output.writeStringSync('${seen.length == 1 ? '' : '\n\n'}$pgn');
       }

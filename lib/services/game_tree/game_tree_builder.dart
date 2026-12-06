@@ -18,6 +18,26 @@ class GameTreeSourceFile {
   final String kind;
 }
 
+/// Stable across offsets, comment edits, and result corrections.
+String gameTreeExclusionKey(PgnScan scan) {
+  final provider = treeGameKey(scan.headers);
+  if (provider != null) return 'url:$provider';
+  final identity = jsonEncode([
+    for (final key in [
+      'White',
+      'Black',
+      'Date',
+      'Event',
+      'Site',
+      'Round',
+      'FEN',
+    ])
+      scan.tag(key)?.toLowerCase(),
+    ...scan.sans.take(kGameTreeMaxPly),
+  ]);
+  return 'pgn:${sha256.convert(utf8.encode(identity))}';
+}
+
 /// Everything one build needs, all sendable to an isolate.
 class GameTreeBuildRequest {
   const GameTreeBuildRequest({
@@ -27,6 +47,7 @@ class GameTreeBuildRequest {
     this.fideId,
     this.revision,
     this.cancelPath,
+    this.excludedGames = const {},
   });
 
   final String dbPath;
@@ -47,10 +68,12 @@ class GameTreeBuildRequest {
   /// While a file exists here the build stops at its next commit, keeping
   /// everything indexed so far; the next build resumes from there.
   final String? cancelPath;
+  final Set<String> excludedGames;
 
   String get signature => jsonEncode({
     'v': kGameTreeSchemaVersion,
     'aliases': [...aliases]..sort(),
+    if (excludedGames.isNotEmpty) 'excludedGames': [...excludedGames]..sort(),
     if (fideId != null) 'fide': fideId,
     'sources': [
       for (final s in [...sources]..sort((a, b) => a.path.compareTo(b.path)))
@@ -163,6 +186,7 @@ class _GameTreeBuilder {
   final Database db;
   final GameTreeBuildRequest request;
   final void Function(double)? onProgress;
+
   /// The player's names as [treePlayerKey]s.
   final Set<String> aliases;
   final String? fideId;
@@ -179,9 +203,19 @@ class _GameTreeBuilder {
     if (aliases.isEmpty && fideId == null) return 0;
     bool named(String name) => aliases.contains(treePlayerKey(name));
     final id = fideId;
-    if (id == null) return named(white) ? 1 : named(black) ? 2 : 0;
-    final whiteId = _fideKey(scan.tag('WhiteFideId') ?? scan.tag('WhiteFideID'));
-    final blackId = _fideKey(scan.tag('BlackFideId') ?? scan.tag('BlackFideID'));
+    if (id == null) {
+      return named(white)
+          ? 1
+          : named(black)
+          ? 2
+          : 0;
+    }
+    final whiteId = _fideKey(
+      scan.tag('WhiteFideId') ?? scan.tag('WhiteFideID'),
+    );
+    final blackId = _fideKey(
+      scan.tag('BlackFideId') ?? scan.tag('BlackFideID'),
+    );
     if (whiteId == id) return 1;
     if (blackId == id) return 2;
     if (whiteId == null && named(white)) return 1;
@@ -522,6 +556,10 @@ class _GameTreeBuilder {
         ? scanPgnGame(text, sanLimit: 1 << 20)
         : scanPgnGame(text);
     if (!treeReadsGame(scan)) return;
+    if (request.excludedGames.isNotEmpty &&
+        request.excludedGames.contains(gameTreeExclusionKey(scan))) {
+      return;
+    }
 
     final white = scan.tag('White') ?? 'White';
     final black = scan.tag('Black') ?? 'Black';

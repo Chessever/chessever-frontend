@@ -40,11 +40,13 @@ class SwipeActionCard extends StatefulWidget {
     this.swipeHintKey,
     this.demoExtent,
     this.demoRelease,
+    this.onSwipeLeft,
   });
 
   final Key dismissKey;
   final Widget child;
   final Future<void> Function() onAction;
+  final Future<void> Function()? onSwipeLeft;
 
   final IconData icon;
   final Color backgroundColor;
@@ -196,7 +198,9 @@ class _SwipeActionCardState extends State<SwipeActionCard>
     if (_isDismissing || !widget.enabled || _isShowingHint) return;
 
     setState(() {
-      if (widget.dismissDirection == DismissDirection.endToStart) {
+      if (widget.onSwipeLeft != null) {
+        _dragExtent += details.delta.dx;
+      } else if (widget.dismissDirection == DismissDirection.endToStart) {
         _dragExtent = (_dragExtent + details.delta.dx).clamp(
           -double.infinity,
           0,
@@ -217,7 +221,13 @@ class _SwipeActionCardState extends State<SwipeActionCard>
     final threshold = screenWidth * widget.dismissThreshold;
 
     if (_dragExtent.abs() > threshold) {
-      _triggerAction();
+      final delete = widget.onSwipeLeft;
+      if (_dragExtent < 0 && delete != null) {
+        setState(() => _dragExtent = 0);
+        delete();
+      } else {
+        _triggerAction();
+      }
     } else {
       // Spring back
       setState(() => _dragExtent = 0);
@@ -268,9 +278,13 @@ class _SwipeActionCardState extends State<SwipeActionCard>
     // Paper: the ink or white, whichever reads on this action's fill (ink
     // is 3:1 on the danger red, white is 3.6:1 on the add green). Dark keeps
     // the page ink, which is white.
+    final deleting = widget.onSwipeLeft != null && _dragExtent < 0;
+    final fill = deleting ? context.colors.danger : widget.backgroundColor;
+    final label = deleting ? 'Delete' : widget.label;
+    final icon = deleting ? Icons.delete_outline_rounded : widget.icon;
     final actionInk = labelOnFill(
       context,
-      widget.backgroundColor,
+      fill,
       dark: context.colors.textPrimary,
     );
     if (!_isVisible) {
@@ -281,11 +295,13 @@ class _SwipeActionCardState extends State<SwipeActionCard>
           .slideX(begin: 0, end: -0.3, duration: 200.ms, curve: Curves.easeIn);
     }
 
-    final isRtl = widget.dismissDirection == DismissDirection.endToStart;
+    final isRtl =
+        deleting || widget.dismissDirection == DismissDirection.endToStart;
 
     return GestureDetector(
       onHorizontalDragUpdate: _handleDragUpdate,
       onHorizontalDragEnd: _handleDragEnd,
+      onHorizontalDragCancel: () => setState(() => _dragExtent = 0),
       child: Stack(
         children: [
           // Background action indicator
@@ -294,7 +310,7 @@ class _SwipeActionCardState extends State<SwipeActionCard>
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(widget.borderRadius.br),
                 child: Container(
-                  color: widget.backgroundColor,
+                  color: fill,
                   padding: EdgeInsets.symmetric(horizontal: 20.w),
                   child: Align(
                     alignment: isRtl
@@ -303,20 +319,20 @@ class _SwipeActionCardState extends State<SwipeActionCard>
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (isRtl && widget.label != null) ...[
+                        if (isRtl && label != null) ...[
                           Text(
-                            widget.label!,
+                            label,
                             style: AppTypography.textSmMedium.copyWith(
                               color: actionInk,
                             ),
                           ),
                           SizedBox(width: 10.w),
                         ],
-                        Icon(widget.icon, color: actionInk, size: 22.sp),
-                        if (!isRtl && widget.label != null) ...[
+                        Icon(icon, color: actionInk, size: 22.sp),
+                        if (!isRtl && label != null) ...[
                           SizedBox(width: 10.w),
                           Text(
-                            widget.label!,
+                            label,
                             style: AppTypography.textSmMedium.copyWith(
                               color: actionInk,
                             ),

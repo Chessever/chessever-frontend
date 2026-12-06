@@ -7,8 +7,6 @@ import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_actions.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
-import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
-    show LibraryMenuAction;
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
@@ -53,6 +51,7 @@ class PrepProfileScreen extends ConsumerStatefulWidget {
     this.accountKey,
     this.newGames,
     this.initialTab = 0,
+    this.refreshOnOpen = true,
   });
 
   final String profileId;
@@ -65,6 +64,8 @@ class PrepProfileScreen extends ConsumerStatefulWidget {
   /// "new games" push. A tab that needs Premium or an ad asks first, as its
   /// tab does, and stays on About if the reader declines.
   final int initialTab;
+
+  final bool refreshOnOpen;
 
   /// The source to open on alone. Without one, and for a profile with a
   /// single source, the profile opens on every source together.
@@ -111,8 +112,14 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     if (mounted) setState(() {});
   }
 
-  /// What each tab asks Premium or a watched ad for. About's summary is
-  /// free; its statistics open with [_kStatistics].
+  void _onGamesSelection() {
+    if (mounted && _tab == 1 && _gamesController.selection.value != null) {
+      _chrome.show();
+    }
+  }
+
+  /// What each tab asks Premium or a watched ad for. Prep's About summary
+  /// is free; detailed statistics and My Games stats use [_kStatistics].
   static const _tabFeatures = [null, 'prep_games', 'build_tree'];
   static const _kStatistics = 'prep_statistics';
   int _tab = 0;
@@ -244,6 +251,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
       ..removeListener(_onSearchMode)
       ..dispose();
     _query.dispose();
+    _gamesController.selection.removeListener(_onGamesSelection);
     _gamesController.dispose();
     _chrome.dispose();
     super.dispose();
@@ -274,6 +282,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
   void initState() {
     super.initState();
     _search.addListener(_onSearchMode);
+    _gamesController.selection.addListener(_onGamesSelection);
     final wanted = widget.initialTab.clamp(0, _tabs.length - 1);
     if (wanted == 0) return;
     if (_tabFeatures[wanted] == null || hasPrepAccess(ref)) {
@@ -312,7 +321,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
   /// Opening a profile brings stale games and the sources' details up to
   /// date in the background.
   void _checkFreshness(PrepProfile profile) {
-    if (_checkedFreshness) return;
+    if (_checkedFreshness || !widget.refreshOnOpen) return;
     _checkedFreshness = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -351,6 +360,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     PrepProfile profile,
     PrepFilter filter, {
     required bool waiting,
+    required bool statsLocked,
   }) => PrepIdentity(
     profile: profile,
     accountKey: _account,
@@ -360,7 +370,9 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         .firstOrNull
         ?.fideId,
     chosen: filter.speed,
-    onRating: waiting ? null : (speed) => _choose(filter.toggleSpeed(speed)),
+    onRating: waiting || statsLocked
+        ? null
+        : (speed) => _choose(filter.toggleSpeed(speed)),
   );
 
   /// About for the source being read. Its identity and heading are there in
@@ -404,7 +416,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     final filter = _aboutWithin(
       profile.accounts.where((a) => a.key == _shownKey).firstOrNull,
     );
-    final stats = shown == null
+    final statsLocked = profile.kind == PrepKind.mine && !unlocked;
+    final stats = shown == null || statsLocked
         ? null
         : _statsOf(
             shown.games,
@@ -412,6 +425,28 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
             rating: main == null ? null : PrepRepository.gamesFileName(main),
           );
     _matching = stats?.matching ?? 0;
+    final message = reading
+        ? Padding(
+            padding: EdgeInsets.symmetric(vertical: 24.h),
+            child: PrepMessage(
+              title: progress,
+              body: 'Your downloaded games are being indexed.',
+              busy: true,
+            ),
+          )
+        : failed
+        ? PrepMessage(
+            title: 'Could not read these games',
+            body: 'Try reading the downloaded games again.',
+            actionLabel: 'Retry',
+            onAction: () => ref.invalidate(provider),
+          )
+        : shown == null
+        ? Padding(
+            padding: EdgeInsets.only(top: 24.h),
+            child: _NoGames(profile: profile, account: account),
+          )
+        : null;
     return PrepOverviewTab(
       profile: profile,
       stats: stats,
@@ -419,7 +454,12 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
       stale: stale,
       arriving: arriving,
       filter: filter,
-      header: _identity(profile, filter, waiting: stale),
+      header: _identity(
+        profile,
+        filter,
+        waiting: stale,
+        statsLocked: statsLocked,
+      ),
       // With one source there is nothing to switch, so only statistics
       // carry a heading.
       heading: shown == null && profile.accounts.length < 2
@@ -431,26 +471,19 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
               onAccount: (key) => setState(() => _chooseAccount(profile, key)),
               onSources: () => PrepSourcesScreen.open(context, profile.id),
             ),
-      message: reading
-          ? Padding(
-              padding: EdgeInsets.symmetric(vertical: 24.h),
-              child: PrepMessage(
-                title: progress,
-                body: 'Your downloaded games are being indexed.',
-                busy: true,
-              ),
+      message: statsLocked
+          ? Column(
+              children: [
+                TextButton.icon(
+                  icon: const Icon(Icons.lock_outline_rounded),
+                  label: const Text('Stats · Premium'),
+                  onPressed: () =>
+                      ensurePrepAccess(context, feature: _kStatistics),
+                ),
+                ?message,
+              ],
             )
-          : failed
-          ? PrepMessage(
-              title: 'Could not read these games',
-              body: 'Try reading the downloaded games again.',
-              actionLabel: 'Retry',
-              onAction: () => ref.invalidate(provider),
-            )
-          : Padding(
-              padding: EdgeInsets.only(top: 24.h),
-              child: _NoGames(profile: profile, account: account),
-            ),
+          : message,
       onSources: () => PrepSourcesScreen.open(context, profile.id),
       onFilterChanged: _choose,
       onUnlockDetails: _unlockStatistics(unlocked),
@@ -505,7 +538,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
           .firstOrNull;
       final scope = source == null
           ? profile.id
-          : PrepIndex.accountScope(source);
+          : PrepIndex.accountScope(profile.id, source);
       return ref.watch(gameTreeStatusProvider.select((s) => s[scope]?.percent));
     }
 
@@ -514,6 +547,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     final indexing = indexingOf(_filter.accountKey);
     final games = analysis.valueOrNull?.games ?? const <PrepGame>[];
     final unlocked = ref.watch(premiumAccessProvider);
+    final labelGamesPremium = profile.kind == PrepKind.mine && !unlocked;
     // Built first: the Games tab names what About's choices come to.
     final about = _about(
       profile,
@@ -579,7 +613,9 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
               optionLabels: [
                 for (final (i, tab) in _tabs.indexed)
                   Text(
-                    i == 1 && cue != null
+                    i == prepProfileGamesTab && labelGamesPremium
+                        ? '$tab · Premium'
+                        : i == prepProfileGamesTab && cue != null
                         ? '$tab ${formatCompactCount(cue)}'
                         : tab,
                     maxLines: 2,
@@ -629,7 +665,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
           games: listed.games,
           filter: _filter,
           controller: _gamesController,
-          busy: shown != null,
+          busy: shown != null || analysis.isLoading,
+          selectionInHeader: !_search.isSearching,
           // Typed in the search header.
           search: _query,
           onClearSearch: _search.text.clear,
@@ -850,6 +887,23 @@ class _TopBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final controller = games;
+    if (controller == null) return _normalBar(context, ref);
+    return ValueListenableBuilder(
+      valueListenable: controller.selection,
+      builder: (context, state, _) {
+        if (state == null) return _normalBar(context, ref);
+        return Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: SearchHeaderMetrics.leadingInset,
+          ),
+          child: controller.selectionBar(state),
+        );
+      },
+    );
+  }
+
+  Widget _normalBar(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     // The menu's glyph ends on the gutter, as a search header's last glyph
     // does; the chevron sits where the search header's does.
@@ -888,15 +942,13 @@ class _TopBar extends ConsumerWidget {
           CardMoreButton(
             vertical: true,
             color: colors.iconPrimary,
-            actions: (_) => [
-              ...prepGamesMenu(games),
-              LibraryMenuAction(
-                icon: Icons.tune_rounded,
-                label: 'Manage sources',
-                onSelected: onSources,
-              ),
-              ...prepProfileMenu(context, ref, profile),
-            ],
+            actions: (_) => prepProfileOverflowMenu(
+              context,
+              ref,
+              profile,
+              games: games,
+              onSources: onSources,
+            ),
           ),
         ],
       ),
@@ -932,7 +984,7 @@ class _NoGames extends ConsumerWidget {
       body:
           error ??
           (profile.accounts.isEmpty
-              ? 'Start with ChessEver, Lichess or Chess.com. Attach the other sources whenever you like.'
+              ? 'Start with ChessEver, Lichess or Chess.com. Add the other sources whenever you like.'
               : 'Download games from your sources, or choose a longer period in download options.'),
       actionLabel: 'Manage sources',
       onAction: () => PrepSourcesScreen.open(context, profile.id),

@@ -145,7 +145,7 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
         if (profile.accounts.isEmpty)
           TextButton(
             onPressed: widget.onSources,
-            child: const Text('Attach a source'),
+            child: const Text('Add source'),
           ),
       ],
     );

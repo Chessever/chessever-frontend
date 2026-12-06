@@ -21,7 +21,8 @@ String _game({
   String date = '2026.09.01',
   String tc = '180+0',
   String site = 'https://lichess.org/abc',
-}) => '''
+}) =>
+    '''
 [Event "Rated Blitz game"]
 [Site "$site"]
 [Date "$date"]
@@ -78,7 +79,8 @@ void main() {
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('game_tree_test');
-    pgn = File('${dir.path}/lichess.pgn')..writeAsStringSync(games.join('\n\n'));
+    pgn = File('${dir.path}/lichess.pgn')
+      ..writeAsStringSync(games.join('\n\n'));
     dbPath = '${dir.path}/tree.sqlite';
   });
 
@@ -93,6 +95,26 @@ void main() {
       sources: [GameTreeSourceFile(path: pgn.path, kind: 'lichess')],
       aliases: const ['me'],
     ),
+  );
+
+  test(
+    'profile exclusions survive source rewrites and undo restores the tree',
+    () {
+      final original = pgn.readAsStringSync();
+      final excluded = gameTreeExclusionKey(scanPgnGame(games.first));
+      expect(build().games, 3);
+      final request = GameTreeBuildRequest(
+        dbPath: dbPath,
+        sources: [GameTreeSourceFile(path: pgn.path, kind: 'lichess')],
+        aliases: const ['me'],
+        excludedGames: {excluded},
+      );
+      expect(runGameTreeBuild(request).games, 2);
+      expect(pgn.readAsStringSync(), original);
+      pgn.writeAsStringSync(games.reversed.join('\n\n'));
+      expect(runGameTreeBuild(request).games, 2);
+      expect(build().games, 3);
+    },
   );
 
   test('scans headers and the main line past comments and variations', () {
@@ -240,27 +262,30 @@ void main() {
     expect(replaced.games, 1);
   });
 
-  test('a background build reports progress from a callback that cannot cross isolates', () async {
-    // A ReceivePort cannot be sent; capturing one proves the isolate's
-    // closure does not carry the caller's callback along.
-    final unsendable = ReceivePort();
-    addTearDown(unsendable.close);
-    final seen = <double>[];
-    final result = await buildGameTreeInBackground(
-      GameTreeBuildRequest(
-        dbPath: dbPath,
-        sources: [GameTreeSourceFile(path: pgn.path, kind: 'lichess')],
-        aliases: const ['me'],
-      ),
-      onProgress: (f) {
-        unsendable.hashCode;
-        seen.add(f);
-      },
-    );
-    expect(result.games, 3);
-    expect(seen, isNotEmpty);
-    expect(seen.last, 1);
-  });
+  test(
+    'a background build reports progress from a callback that cannot cross isolates',
+    () async {
+      // A ReceivePort cannot be sent; capturing one proves the isolate's
+      // closure does not carry the caller's callback along.
+      final unsendable = ReceivePort();
+      addTearDown(unsendable.close);
+      final seen = <double>[];
+      final result = await buildGameTreeInBackground(
+        GameTreeBuildRequest(
+          dbPath: dbPath,
+          sources: [GameTreeSourceFile(path: pgn.path, kind: 'lichess')],
+          aliases: const ['me'],
+        ),
+        onProgress: (f) {
+          unsendable.hashCode;
+          seen.add(f);
+        },
+      );
+      expect(result.games, 3);
+      expect(seen, isNotEmpty);
+      expect(seen.last, 1);
+    },
+  );
 
   test('a canceled build keeps its progress and the next one resumes', () {
     final many = [

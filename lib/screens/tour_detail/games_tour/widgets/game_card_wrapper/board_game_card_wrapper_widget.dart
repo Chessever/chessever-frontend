@@ -1,6 +1,8 @@
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
+    show LibraryMenuAction;
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -29,6 +31,8 @@ class BoardGameCardWrapperWidget extends ConsumerWidget {
   /// Whether the long-press menu offers Pin. Off for lists with no tour scope
   /// to pin into (Favorites, Countrymen).
   final bool showPin;
+  final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
+  final bool showMenuPreview;
 
   const BoardGameCardWrapperWidget({
     super.key,
@@ -44,6 +48,8 @@ class BoardGameCardWrapperWidget extends ConsumerWidget {
     this.viewSource = ChessboardView.tour,
     this.playerProfileDataSource = PlayerProfileDataSource.supabase,
     this.showPin = true,
+    this.menuActions,
+    this.showMenuPreview = true,
   });
 
   @override
@@ -90,6 +96,8 @@ class BoardGameCardWrapperWidget extends ConsumerWidget {
       scoreCardGamesContext: getUpdatedGamesList(),
       playerProfileDataSource: playerProfileDataSource,
       showPin: showPin,
+      menuActions: menuActions,
+      showMenuPreview: showMenuPreview,
     );
   }
 }
