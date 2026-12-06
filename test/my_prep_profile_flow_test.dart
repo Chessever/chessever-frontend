@@ -672,6 +672,13 @@ void main() {
       expect(find.text(title), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
       await tester.pumpAndSettle();
+      // Or the tab starts from a PGN, read on this device.
+      await tester.tap(find.byKey(const ValueKey('prep_import_empty')));
+      await tester.pumpAndSettle();
+      expect(find.byType(PrepImportDialog), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(PrepImportDialog), findsNothing);
     }
     await tester.runAsync(() async {
       final profiles = container.read(prepProfilesProvider.notifier);
@@ -685,7 +692,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My study player'), findsOneWidget);
     expect(find.byKey(const ValueKey('prep_add_empty')), findsNothing);
-    // The floating button offers the three sources, then asks in a dialog.
+    // The floating button offers the three sources and Import PGN, then
+    // asks in a dialog.
     final fab = find.byKey(const ValueKey('prep_add_floating'));
     expect(tester.widget<PopoverAddFab<PrepSource>>(fab).label, 'Add opponent');
     await tester.tap(fab);
@@ -693,12 +701,20 @@ void main() {
     for (final source in PrepSource.playerSources) {
       expect(find.text(source.label), findsOneWidget);
     }
+    expect(find.text('Import PGN'), findsOneWidget);
     await tester.tap(find.text('Chess.com'));
     await tester.pumpAndSettle();
     expect(find.text('Add an opponent'), findsOneWidget);
     expect(find.byKey(const ValueKey('prep_source_query')), findsOneWidget);
     expect(find.text('Lichess'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
+    await tester.pumpAndSettle();
+    await tester.tap(fab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Import PGN'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepImportDialog), findsOneWidget);
+    await tester.pageBack();
     await tester.pumpAndSettle();
     // Players is a fixed ranking: no floating button and no in-page add.
     await tester.tap(find.text('Players'));
