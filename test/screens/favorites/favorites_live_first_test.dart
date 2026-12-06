@@ -30,6 +30,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:chessever2/widgets/live_first_capsule.dart';
+import 'package:chessever2/widgets/page_back_row.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
@@ -105,6 +106,133 @@ String _liveLabel(int count) =>
     LiveFirstCapsule.semanticsLabelFor(on: false, liveCount: count);
 
 void main() {
+  testWidgets(
+    'No favorites opens the Players browser and Back returns to setup',
+    (tester) async {
+      final world = _FakeWorldPlayers([]);
+      final harness = await _pumpScreen(
+        tester,
+        favorites: [],
+        overrides: [
+          worldPlayersSearchProvider.overrideWith((ref) => world),
+          favoritePlayersProviderNew.overrideWith(_NoFollowedPlayers.new),
+        ],
+      );
+      expect(find.text('No favorite players selected yet'), findsOneWidget);
+      expect(
+        find.text(
+          'Tap the heart on a player’s profile to add them to your favorites.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+      expect(harness.created, isEmpty);
+
+      await tester.tap(find.text('Browse players'));
+      await _settle(tester);
+      expect(find.text('Players'), findsOneWidget);
+      expect(find.byType(FavoritesPlayersTab), findsOneWidget);
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+      expect(harness.created, isEmpty);
+
+      await tester.tap(_back);
+      await _settle(tester);
+      expect(find.text('No favorite players selected yet'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Adding the first favorite reveals tabs when returning from Players; '
+    'removing the last hides them again',
+    (tester) async {
+      final player = _standing('Carlsen, Magnus', 1503014, 2833);
+      final favorites = _NoFavoritePlayers();
+      final world = _FakeWorldPlayers([]);
+      await _pumpScreen(
+        tester,
+        favoriteNotifier: favorites,
+        overrides: [
+          worldPlayersSearchProvider.overrideWith((ref) => world),
+          favoritePlayersProviderNew.overrideWith(_NoFollowedPlayers.new),
+          playerPhotoProvider.overrideWith((ref, id) async => null),
+        ],
+      );
+
+      await tester.tap(find.text('Browse players'));
+      await _settle(tester);
+      favorites.setPlayers([player]);
+      await _settle(tester);
+      expect(find.byType(FavoritesPlayersTab), findsOneWidget);
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      final tabs = tester.widget<SegmentedSwitcher>(
+        find.byType(SegmentedSwitcher),
+      );
+      expect(tabs.options, ['Favorites', 'Games', 'Players']);
+      expect(find.text('No favorite players selected yet'), findsNothing);
+
+      favorites.setPlayers([]);
+      await _settle(tester);
+      expect(find.text('No favorite players selected yet'), findsOneWidget);
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+    },
+  );
+
+  testWidgets('A loading or failed favorites list is not shown as empty', (
+    tester,
+  ) async {
+    final favorites = _PendingFavoritePlayers();
+    await _pumpScreen(tester, favoriteNotifier: favorites, settle: false);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('No favorite players selected yet'), findsNothing);
+
+    favorites.answer.completeError(StateError('offline'));
+    await _settle(tester);
+    expect(find.text('Couldn’t load favorite players'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Browse players'), findsNothing);
+  });
+
+  testWidgets(
+    'The Favorites title holds its place as the first favorite arrives',
+    (tester) async {
+      final favorites = _NoFavoritePlayers();
+      await _pumpScreen(tester, favoriteNotifier: favorites);
+      Offset title() => tester.getCenter(
+        find.descendant(
+          of: find.byType(PageBackRow),
+          matching: find.byType(PageTitle),
+        ),
+      );
+      final setup = title();
+
+      favorites.setPlayers([_standing('Carlsen, Magnus', 1503014, 2833)]);
+      await _settle(tester);
+      expect(find.byType(SegmentedSwitcher), findsOneWidget);
+      expect(title(), setup);
+    },
+  );
+
+  testWidgets('A refresh keeps the setup on screen, not a spinner', (
+    tester,
+  ) async {
+    final favorites = _NoFavoritePlayers();
+    await _pumpScreen(tester, favoriteNotifier: favorites);
+    expect(find.text('No favorite players selected yet'), findsOneWidget);
+
+    // What `ref.invalidate` leaves while it reloads: loading, last list kept.
+    favorites.setResult(
+      const AsyncLoading<FavoritePlayersState>().copyWithPrevious(
+        const AsyncData(FavoritePlayersState(players: [])),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('No favorite players selected yet'), findsOneWidget);
+  });
+
   group('Favorites header and floating buttons (Trello #1420)', () {
     testWidgets('Games ends the title row with its toolbar; back sits at '
         'the page\'s leading inset', (tester) async {
@@ -491,6 +619,7 @@ void main() {
       final harness = await _pumpScreen(
         tester,
         initialMode: FavoritesScreenMode.players,
+        favorites: [],
         overrides: [
           worldPlayersSearchProvider.overrideWith((ref) => world),
           favoritePlayersProviderNew.overrideWith(_NoFollowedPlayers.new),
@@ -498,6 +627,7 @@ void main() {
         ],
       );
       expect(find.byType(TextField), findsNothing);
+      expect(find.text('Rankings'), findsOneWidget);
       // Active / All lead the ranking's one filter rail.
       expect(
         tester.getCenter(find.text('Active')).dy,
@@ -1360,10 +1490,13 @@ Future<_Harness> _pumpScreen(
   bool? anyLive,
   List<GamesTourModel> games = const [],
   GamesListViewMode viewMode = GamesListViewMode.gamesCard,
-  List<PlayerStandingModel> favorites = const [],
+  List<PlayerStandingModel>? favorites,
+  _NoFavoritePlayers? favoriteNotifier,
   List<Override> overrides = const [],
   Set<String>? serverLive,
   bool serverAnswered = true,
+  // A spinner never settles: pump a fixed second instead.
+  bool settle = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -1384,7 +1517,11 @@ Future<_Harness> _pumpScreen(
       ),
       discoveryDotsSourceProvider.overrideWithValue(_NoDiscoveryDots()),
       favoritePlayersNotifierProvider.overrideWith(
-        () => _NoFavoritePlayers(favorites),
+        () =>
+            favoriteNotifier ??
+            _NoFavoritePlayers(
+              favorites ?? [_standing('Carlsen, Magnus', 1503014, 2833)],
+            ),
       ),
       gamesListViewModeProvider.overrideWithValue(viewMode),
       engineSettingsProviderNew.overrideWith(_NoEngine.new),
@@ -1438,7 +1575,11 @@ Future<_Harness> _pumpScreen(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await _settle(tester);
+  }
   return _Harness(container, created, polls);
 }
 
@@ -1537,10 +1678,23 @@ class _NoSpoilers extends EventNoSpoilersController {
   }
 }
 
+/// Favorites whose first load has not answered yet.
+class _PendingFavoritePlayers extends _NoFavoritePlayers {
+  final answer = Completer<FavoritePlayersState>();
+
+  @override
+  Future<FavoritePlayersState> build() => answer.future;
+}
+
 class _NoFavoritePlayers extends FavoritePlayersNotifier {
   _NoFavoritePlayers([this.players = const []]);
 
   final List<PlayerStandingModel> players;
+
+  void setPlayers(List<PlayerStandingModel> players) =>
+      setResult(AsyncData(FavoritePlayersState(players: players)));
+
+  void setResult(AsyncValue<FavoritePlayersState> value) => state = value;
 
   @override
   Future<FavoritePlayersState> build() async =>

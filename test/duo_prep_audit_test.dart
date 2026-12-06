@@ -815,6 +815,10 @@ void main() {
             tester,
             find.byKey(const ValueKey('prep_attach_chesscom')),
           );
+          await expectHittable(
+            tester,
+            find.byKey(const ValueKey('prep_attach_manual')),
+          );
           await tester.tapAt(Offset(window.landscape ? 70 : 8, 200));
           await tester.pumpAndSettle();
 

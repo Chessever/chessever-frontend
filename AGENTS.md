@@ -191,7 +191,7 @@ stripe-webhook             revenuecat-webhook        revenuecat-sync
 onesignal-dispatch         github-webhook            fetch-fide-photo-webp
 fetch-lichess-annotations  stripe-checkout           stripe-portal
 entitlement                prep-games-check          finish-live-saved-games
-collection-purchase        collection-stripe-webhook
+collection-purchase        collection-stripe-webhook gift
 ```
 
 ### How to deploy
@@ -483,6 +483,34 @@ the three copies).
   store products, then the clients. With nothing switched on, every app reads
   every collection exactly as before. Before rolling gamebase back below
   1.17.0, run `npm run db:collection-offers-rollback`.
+
+## Gift subscriptions (chessever.com/gift)
+
+A year of Premium bought on chessever.com for someone else. The Edge
+Function `gift` (`supabase/functions/gift`, self-contained: it imports no
+`_shared` Stripe helper) and migrations `20261206160000_gift_subscriptions.sql`
+and `20261206170000_gift_email_token.sql` are owned by this repository.
+
+- **Price**: the annual price of the buyer's tier (`web_tier{n}_annual`),
+  charged once (Checkout `mode: payment`). There is no promotion-code box on
+  purpose: Checkout's box takes any active code, 100% ones included. The
+  first active code in `GIFT_PROMOTION_CODES` (default `CYBER,NEWYEAR`) is
+  applied automatically, so a gift is charged what chessever.com advertises.
+- **Webhook**: its own Stripe endpoint (`/gift/webhook`,
+  `GIFT_STRIPE_WEBHOOK_SECRET`). `stripe-webhook` ignores gift sessions.
+  Fulfilment is `gift_fulfil()`, locked and idempotent; the buyer's success
+  page (`/gift/status`) fulfils too when the webhook is late.
+- **Emails** go through the admin portal's SES queue (`gift_queue_email`):
+  the gift to the recipient at the buyer's time, the link and code to the
+  buyer at once. Never add a Supabase Auth email to this flow: the project
+  mailer sends 2 emails an hour.
+- **Claim**: `gift_claim()` writes one `subscriptions` row (provider
+  `stripe`, interval `year`, id `gift_<uuid>`), from now or from the end of
+  current Premium. The entitlement function, so every app, reads it. Only
+  the recipient's email carries `email_token`, which signs them in with one
+  click (`/gift/email-sign-in`); the buyer's link needs Google or Apple.
+- Refunds and disputes run `gift_reverse()`. Tests:
+  `deno test --allow-env supabase/functions/gift/lib_test.ts`.
 
 ## Starred smart event pushes (Trello #1411)
 

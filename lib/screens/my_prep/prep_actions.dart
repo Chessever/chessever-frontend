@@ -24,9 +24,9 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Adds the reader's own accounts to Games. They all live on one profile,
-/// so their games read together. Its first source makes it a profile like
-/// any other, counted towards [kFreePrepProfiles].
+/// Adds the reader's own accounts to My Games. They all live on one
+/// profile, so their games read together. Without a paid subscription it
+/// links [kFreePrepOwnSources] of them.
 Future<void> prepAddMine(
   BuildContext context,
   WidgetRef ref, {
@@ -36,7 +36,10 @@ Future<void> prepAddMine(
   final profiles = ref.read(prepProfilesProvider.notifier);
   final mine = ref.read(prepProfilesOfKindProvider(PrepKind.mine)) ?? const [];
   final existing = mine.isEmpty ? null : mine.first;
-  if (!await prepMayAttach(context, existing) || !context.mounted) return;
+  final held = existing?.accounts.length ?? 0;
+  if (!await prepMayHoldOwnSources(context, held + 1) || !context.mounted) {
+    return;
+  }
   final result = await showPrepSourcePicker(
     context,
     kind: PrepKind.mine,
@@ -45,6 +48,7 @@ Future<void> prepAddMine(
     attaching: existing != null,
     multiple: true,
     lockedFideId: existing?.fideId,
+    mayAdd: (chosen) => prepMayHoldOwnSources(context, held + chosen + 1),
   );
   if (result == null || !context.mounted) return;
   await _releaseFromFavorites(ref, result.accounts);
@@ -75,7 +79,7 @@ Future<void> prepAddMine(
 
 /// Adds an opponent with every account the reader typed. They stay on the
 /// list, where the new card reports its download. Without a paid
-/// subscription Prep holds [kFreePrepProfiles] profiles.
+/// subscription Prep holds [kFreePrepOpponents] of them.
 Future<void> prepAddOpponent(
   BuildContext context,
   WidgetRef ref, {
@@ -89,7 +93,7 @@ Future<void> _prepAddPlayer(
   PrepSource? source,
 ) async {
   HapticFeedbackService.buttonPress();
-  if (!await prepMayAddProfile(context) || !context.mounted) return;
+  if (!await prepMayAddOpponent(context) || !context.mounted) return;
   await _prepPickPlayer(context, ref, kind, only: source);
 }
 
@@ -138,7 +142,8 @@ Future<PrepProfile?> _prepPickPlayer(
 }
 
 /// Attaches a database player or online account to an existing profile.
-/// A profile takes any number of them.
+/// An opponent takes any number of them; My Games keeps to
+/// [kFreePrepOwnSources] without a paid subscription.
 Future<void> prepAddAccountTo(
   BuildContext context,
   WidgetRef ref,
@@ -146,6 +151,7 @@ Future<void> prepAddAccountTo(
   PrepSource? source,
 }) async {
   if (!await prepMayAttach(context, profile) || !context.mounted) return;
+  final held = profile.accounts.length;
   final result = await showPrepSourcePicker(
     context,
     kind: profile.kind,
@@ -154,6 +160,9 @@ Future<void> prepAddAccountTo(
     multiple: true,
     lockedFideId: profile.fideId,
     existingKeys: {for (final a in profile.accounts) a.key},
+    mayAdd: profile.kind == PrepKind.mine
+        ? (chosen) => prepMayHoldOwnSources(context, held + chosen + 1)
+        : null,
   );
   if (result == null || !context.mounted) return;
   await _releaseFromFavorites(ref, result.accounts);
@@ -262,7 +271,7 @@ Future<void> _addRanked(
     }
     return;
   }
-  if (!await prepMayAddProfile(context) || !context.mounted) return;
+  if (!await prepMayAddOpponent(context) || !context.mounted) return;
   onResolved?.call();
   final profile = await _prepPickPlayer(
     context,
@@ -319,7 +328,7 @@ Future<void> _moveToOpponents(
     }
     return;
   }
-  if (!await prepMayAddProfile(context) || !context.mounted) return;
+  if (!await prepMayAddOpponent(context) || !context.mounted) return;
   ref
       .read(prepProfilesProvider.notifier)
       .edit(profile.id, (p) => p.copyWith(kind: PrepKind.opponent));
@@ -603,7 +612,7 @@ List<LibraryMenuAction> prepProfileMenu(
         label: 'Add to Profiles',
         prominent: true,
         onSelected: () async {
-          if (!context.mounted || !await prepMayAddProfile(context)) return;
+          if (!context.mounted || !await prepMayAddOpponent(context)) return;
           profiles.edit(profile.id, (p) => p.copyWith(kind: PrepKind.opponent));
           unawaited(pinProfile(profile.id));
           if (messenger != null && messenger.mounted) {

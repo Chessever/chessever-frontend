@@ -84,5 +84,12 @@ verify_jwt = false
 [functions.collection-stripe-webhook]
 verify_jwt = false
 
+# Gift subscriptions (chessever.com/gift). Stripe calls POST /gift/webhook
+# (HMAC against GIFT_STRIPE_WEBHOOK_SECRET, its own endpoint); signed-out
+# buyers and recipients call checkout, status, card and email-sign-in. Only
+# /claim needs a user, and it checks the Bearer JWT itself. NEVER true.
+[functions.gift]
+verify_jwt = false
+
 # partner-news-sync is owned/deployed by chessever-web-frontend beside create-news.
 # Its existing live deployment and cron remain; do not deploy a mobile copy.

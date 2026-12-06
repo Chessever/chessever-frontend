@@ -51,10 +51,14 @@ class PrepSourcesScreen extends ConsumerWidget {
               tooltip: 'Add source',
               icon: const Icon(Icons.add_rounded),
               color: colors.surfaceElevated,
-              onSelected: (source) =>
-                  prepAddAccountTo(context, ref, profile, source: source),
+              onSelected: (source) => source == PrepSource.manual
+                  ? prepImportSource(context, ref, profile)
+                  : prepAddAccountTo(context, ref, profile, source: source),
               itemBuilder: (_) => [
-                for (final source in PrepSource.playerSources)
+                for (final source in [
+                  ...PrepSource.playerSources,
+                  PrepSource.manual,
+                ])
                   PopupMenuItem(
                     key: ValueKey('prep_attach_${source.name}'),
                     value: source,
@@ -67,7 +71,9 @@ class PrepSourcesScreen extends ConsumerWidget {
                         SizedBox(width: 12.w),
                         Expanded(
                           child: Text(
-                            source.label,
+                            source == PrepSource.manual
+                                ? 'Import PGN'
+                                : source.label,
                             style: AppTypography.textSmRegular,
                           ),
                         ),
