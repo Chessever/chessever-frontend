@@ -394,7 +394,7 @@ void main() {
         // The search holds its tab: close it before turning to another.
         await $(const ValueKey('games_search_close')).tap();
         await $.pumpAndTrySettle(timeout: const Duration(seconds: 8));
-        await $('Rankings').tap();
+        await $('Players').tap();
         providerContainer().read(selectedFavoritesModeProvider.notifier).state =
             FavoritesScreenMode.games;
         await popRoute($);
