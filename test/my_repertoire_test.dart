@@ -1,6 +1,7 @@
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,45 +61,79 @@ void main() {
     },
   );
 
-  test(
-    'fourth free opening gates, but replace and remove still work',
-    () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final provider = myRepertoireProvider('quota-account');
-      final store = container.read(provider.notifier);
-      for (final code in ['B97', 'C42', 'D02']) {
-        expect(
-          await store.save(opening(code), premium: false),
-          RepertoireSave.saved,
+  test('a fifth free entry gates, openings and positions counted together, but '
+      'replace and remove still work', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final provider = myRepertoireProvider('quota-account');
+    final store = container.read(provider.notifier);
+    final positions = container.read(
+      repertoirePositionsProvider('quota-account').notifier,
+    );
+    RepertoirePosition position(String board, String title) =>
+        RepertoirePosition(
+          fen: '$board b KQkq - 0 1',
+          title: title,
+          moves: const [],
         );
-      }
+    for (final code in ['B97', 'C42']) {
       expect(
-        await store.save(opening('B97'), premium: false),
-        RepertoireSave.duplicate,
-      );
-      expect(
-        await store.save(opening('A15'), premium: false),
-        RepertoireSave.limit,
-      );
-      final key = container.read(provider).openings.first.id;
-      expect(
-        await store.save(
-          opening('B97', label: 'Different variation'),
-          replaceId: key,
-          premium: false,
-        ),
+        await store.save(opening(code), premium: false),
         RepertoireSave.saved,
       );
-      expect(container.read(provider).openings, hasLength(3));
+    }
+    for (final (board, title) in [
+      ('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'King pawn'),
+      ('rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR', 'Queen pawn'),
+    ]) {
       expect(
-        await store.save(opening('A15'), premium: true),
-        RepertoireSave.saved,
+        await positions.save(position(board, title), premium: false),
+        PositionSave.saved,
       );
-      await store.remove(container.read(provider).openings.last.id);
-      expect(container.read(provider).openings, hasLength(3));
-    },
-  );
+    }
+    expect(
+      await store.save(opening('B97'), premium: false),
+      RepertoireSave.duplicate,
+    );
+    expect(
+      await store.save(opening('A15'), premium: false),
+      RepertoireSave.limit,
+    );
+    final english = position(
+      'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR',
+      'English',
+    );
+    expect(await positions.save(english, premium: false), PositionSave.limit);
+    final key = container.read(provider).openings.first.id;
+    expect(
+      await store.save(
+        opening('B97', label: 'Different variation'),
+        replaceId: key,
+        premium: false,
+      ),
+      RepertoireSave.saved,
+    );
+    expect(container.read(provider).openings, hasLength(2));
+    // A subscriber saves past the free four; nothing is removed when the
+    // subscription ends.
+    expect(await positions.save(english, premium: true), PositionSave.saved);
+    expect(
+      await store.save(opening('A15'), premium: true),
+      RepertoireSave.saved,
+    );
+    expect(
+      container.read(provider).openings.length +
+          container.read(repertoirePositionsProvider('quota-account')).length,
+      6,
+    );
+    expect(
+      await store.save(opening('D02'), premium: false),
+      RepertoireSave.limit,
+    );
+    await store.remove(container.read(provider).openings.last.id);
+    await positions.remove(english.id);
+    expect(container.read(provider).openings, hasLength(2));
+  });
 
   test(
     'private state survives reopen and is not shared with another account',

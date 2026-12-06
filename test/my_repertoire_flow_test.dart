@@ -19,6 +19,7 @@ import 'package:chessever2/screens/my_space/providers/repertoire_positions_provi
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/date_time_provider.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -50,6 +51,19 @@ class _ReaderAuth extends AuthController {
 }
 
 const _positionAccount = 'repertoire-position-test-user';
+
+const _gateAccount = 'repertoire-gate-test-user';
+
+class _ReaderAuthForGate extends AuthController {
+  @override
+  Future<AppAuthState> build() async => AppAuthState.authenticated(
+    AppUser(
+      id: _gateAccount,
+      displayName: 'Gate Test',
+      createdAt: DateTime(2026),
+    ),
+  );
+}
 
 class _ReaderAuthForPosition extends AuthController {
   @override
@@ -593,6 +607,9 @@ void main() {
         overrides: [
           authStateProvider.overrideWith(_ReaderAuth.new),
           subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+          // A free reader with an ad unlock running: Games opens, and the
+          // free limit still counts.
+          premiumAccessProvider.overrideWithValue(true),
           gameRepositoryProvider.overrideWithValue(repo),
           dateTimeProvider.overrideWith((_) => Stream.value(repo.today)),
           boardSettingsProviderNew.overrideWith(_Settings.new),
@@ -784,7 +801,7 @@ void main() {
       expect(find.text('Filters (optional)'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('repertoire-save-opening')));
       await tester.pumpAndSettle();
-      expect(find.text('2 / 3'), findsOneWidget);
+      expect(find.text('2 of 4 free'), findsOneWidget);
       expect(find.byTooltip('Manage opening'), findsNothing);
       expect(find.byTooltip('Delete opening'), findsNWidgets(2));
       await _capture(tester, '04-saved-openings');
@@ -860,7 +877,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Delete opening').first);
       await tester.pumpAndSettle();
-      expect(find.text('1 / 3'), findsOneWidget);
+      expect(find.text('1 of 4 free'), findsOneWidget);
       await tester.tap(find.byTooltip('Delete opening'));
       await tester.pumpAndSettle();
       expect(find.text('Games'), findsNothing);
@@ -926,6 +943,140 @@ void main() {
       RepertoireStarChoice.off,
     );
     expect(writes, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a free reader keeps four entries, and watches an ad or '
+      'subscribes before opening games', (tester) async {
+    final repo = _Repository();
+    final asked = <(String, bool)>[];
+    var grant = false;
+    final scope = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith(_ReaderAuthForGate.new),
+        subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+        // No unlock in hand: the prompt stands in for the ad and the paywall.
+        premiumAccessProvider.overrideWithValue(false),
+        repertoirePremiumPromptProvider.overrideWithValue((
+          _,
+          feature, {
+          required rewarded,
+        }) async {
+          asked.add((feature, rewarded));
+          return grant;
+        }),
+        gameRepositoryProvider.overrideWithValue(repo),
+        dateTimeProvider.overrideWith((_) => Stream.value(repo.today)),
+        boardSettingsProviderNew.overrideWith(_Settings.new),
+        engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+        eventNoSpoilersProvider.overrideWith(
+          (ref, tourId) => _NoSpoilers(ref: ref, tourId: tourId),
+        ),
+      ],
+    );
+    addTearDown(scope.dispose);
+    final openings = scope.read(myRepertoireProvider(_gateAccount).notifier);
+    final positions = scope.read(
+      repertoirePositionsProvider(_gateAccount).notifier,
+    );
+    addTearDown(() async {
+      for (final item
+          in scope.read(myRepertoireProvider(_gateAccount)).openings) {
+        await openings.remove(item.id);
+      }
+      for (final item in scope.read(
+        repertoirePositionsProvider(_gateAccount),
+      )) {
+        await positions.remove(item.id);
+      }
+    });
+    for (final code in ['B97', 'C42']) {
+      await openings.save(
+        OpeningSearchSelection.forFilter(GameEcoFilter.forCode(code)),
+        premium: false,
+      );
+    }
+    for (final (board, title) in [
+      ('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR', 'King pawn'),
+      ('rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR', 'Queen pawn'),
+    ]) {
+      await positions.save(
+        RepertoirePosition(
+          fen: '$board b KQkq - 0 1',
+          title: title,
+          moves: const [],
+        ),
+        premium: false,
+      );
+    }
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const MyRepertoireScreen();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Without access the list comes first; the four entries fill the free
+    // allowance.
+    expect(find.text('Saved openings'), findsOneWidget);
+    expect(find.text('4 of 4 free'), findsOneWidget);
+
+    // A fifth entry, opening or position, asks for the subscription only.
+    await tester.tap(find.byTooltip('Add Opening'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Add Position'));
+    await tester.pumpAndSettle();
+    expect(asked, [
+      ('my_repertoire_entries', false),
+      ('my_repertoire_entries', false),
+    ]);
+    expect(find.byType(RepertoireOpeningPicker), findsNothing);
+
+    // Games asks with the ad beside the subscription; declined, the list
+    // stays.
+    final games = find.descendant(
+      of: find.byType(SegmentedSwitcher),
+      matching: find.text('Games'),
+    );
+    await tester.tap(games);
+    await tester.pumpAndSettle();
+    expect(asked.last, ('my_repertoire_games', true));
+    expect(find.text('Saved openings'), findsOneWidget);
+    expect(find.byTooltip('Filters'), findsNothing);
+
+    // The ad watched, Games opens.
+    grant = true;
+    await tester.tap(games);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Filters'), findsOneWidget);
+    expect(find.text('Saved openings'), findsNothing);
+
+    // The unlock opens Games, never a fifth entry.
+    asked.clear();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(SegmentedSwitcher),
+        matching: find.text('Repertoire'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('4 of 4 free'), findsOneWidget);
+    await tester.tap(find.byTooltip('Add Opening'));
+    await tester.pumpAndSettle();
+    expect(asked, [('my_repertoire_entries', false)]);
+    expect(
+      scope.read(myRepertoireProvider(_gateAccount)).openings,
+      hasLength(2),
+    );
     expect(tester.takeException(), isNull);
   });
 }

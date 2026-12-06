@@ -7,6 +7,7 @@ import 'package:chessever2/screens/my_space/providers/repertoire_positions_provi
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_position_games.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_dialog.dart';
@@ -16,6 +17,27 @@ import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// Asks for Premium for [feature]: the paywall sheet, with the watch-an-ad
+/// unlock beside the subscription where [rewarded] allows it. Resolves to
+/// whether the reader may go on.
+typedef RepertoirePremiumPrompt =
+    Future<bool> Function(
+      BuildContext context,
+      String feature, {
+      required bool rewarded,
+    });
+
+/// The sheet Repertoire asks with, a provider so tests can stand in for it.
+final repertoirePremiumPromptProvider = Provider<RepertoirePremiumPrompt>(
+  (ref) =>
+      (context, feature, {required rewarded}) => showPremiumPaywallSheet(
+        context: context,
+        featureId: feature,
+        returnTo: 'my_space/my_repertoire',
+        allowRewarded: rewarded,
+      ),
+);
 
 class MyRepertoireScreen extends ConsumerWidget {
   const MyRepertoireScreen({super.key});
@@ -43,9 +65,12 @@ class _PrivateRepertoire extends ConsumerStatefulWidget {
 class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   static const _games = 0;
   static const _repertoire = 1;
-  late int _selectedTab = ref.read(_provider).openings.isEmpty
+  // Without access the screen opens on the list: Games asks first.
+  late int _selectedTab =
+      ref.read(_provider).openings.isEmpty || !ref.read(premiumAccessProvider)
       ? _repertoire
       : _games;
+  bool _asking = false;
   bool _justAdded = false;
   bool _editing = false;
   RepertoirePosition? _activePosition;
@@ -65,11 +90,31 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     super.dispose();
   }
 
-  Future<void> _upgrade() => showPremiumPaywallSheet(
-    context: context,
-    featureId: 'my_repertoire_openings',
-    allowRewarded: false,
-  );
+  /// Past [freeRepertoireEntries] only a paid subscription saves more.
+  Future<void> _upgrade() => _ask('my_repertoire_entries', rewarded: false);
+
+  /// Whether a free reader's openings and positions fill every free slot.
+  bool get _full =>
+      !ref.read(subscriptionProvider).isSubscribed &&
+      repertoireFull(
+        openings: ref.read(_provider).openings.length,
+        positions: ref.read(_positionsProvider).length,
+      );
+
+  /// One prompt at a time: a second tap while one is open is a no.
+  Future<bool> _ask(String feature, {required bool rewarded}) async {
+    if (_asking) return false;
+    _asking = true;
+    try {
+      return await ref.read(repertoirePremiumPromptProvider)(
+        context,
+        feature,
+        rewarded: rewarded,
+      );
+    } finally {
+      _asking = false;
+    }
+  }
 
   void _showMessage(String message) {
     showAppSnack(context, message, tone: AppSnackTone.danger);
@@ -79,9 +124,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     if (_editing) return;
     _editing = true;
     try {
-      final current = ref.read(_provider);
-      final premium = ref.read(subscriptionProvider).isSubscribed;
-      if (!premium && current.openings.length >= freeRepertoireOpenings) {
+      if (_full) {
         await _upgrade();
         return;
       }
@@ -115,6 +158,10 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     if (_editing) return;
     _editing = true;
     try {
+      if (_full) {
+        await _upgrade();
+        return;
+      }
       final followed =
           ref.read(_provider).gamesFilter?.eco.exactEcoCodes.toSet() ??
           <String>{};
@@ -125,7 +172,9 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
         ),
       );
       if (position == null || !_sameAccount) return;
-      final result = await ref.read(_positionsProvider.notifier).save(position);
+      final result = await ref
+          .read(_positionsProvider.notifier)
+          .save(position, premium: ref.read(subscriptionProvider).isSubscribed);
       if (!_sameAccount) return;
       switch (result) {
         case PositionSave.saved:
@@ -135,6 +184,8 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
           });
         case PositionSave.duplicate:
           _showMessage('That position is already in your repertoire.');
+        case PositionSave.limit:
+          await _upgrade();
         case PositionSave.unavailable:
           _showMessage('Couldn’t save this position. Try again.');
       }
@@ -188,18 +239,30 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     }
   }
 
-  void _select(int tab) => setState(() {
-    _selectedTab = tab;
-    if (tab == _games) {
-      _justAdded = false;
-      _activePosition = null;
+  /// Opening games are Premium, with the watch-an-ad unlock beside the
+  /// subscription. Declined, the list stays where it is.
+  Future<void> _select(int tab) async {
+    if (tab == _games &&
+        ref.read(_provider).openings.isNotEmpty &&
+        !ref.read(premiumAccessProvider)) {
+      // The switch stays on the list while access is asked for.
+      setState(() {});
+      if (!await _ask('my_repertoire_games', rewarded: true)) return;
+      if (!_sameAccount) return;
     }
-  });
+    setState(() {
+      _selectedTab = tab;
+      if (tab == _games) {
+        _justAdded = false;
+        _activePosition = null;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final repertoire = ref.watch(_provider);
-    final premium = ref.watch(
+    final subscribed = ref.watch(
       subscriptionProvider.select((state) => state.isSubscribed),
     );
     final query = repertoire.gamesFilter;
@@ -277,7 +340,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                           ))
                   : _RepertoireList(
                       repertoire: repertoire,
-                      premium: premium,
+                      subscribed: subscribed,
                       justAdded: _justAdded,
                       onAdd: _pickOpening,
                       onSeeGames: () => _select(_games),
@@ -372,7 +435,7 @@ class _PrivacyNote extends StatelessWidget {
 class _RepertoireList extends StatelessWidget {
   const _RepertoireList({
     required this.repertoire,
-    required this.premium,
+    required this.subscribed,
     required this.justAdded,
     required this.onAdd,
     required this.onSeeGames,
@@ -384,7 +447,9 @@ class _RepertoireList extends StatelessWidget {
   });
 
   final RepertoireState repertoire;
-  final bool premium;
+
+  /// Only a paid subscription lifts [freeRepertoireEntries].
+  final bool subscribed;
   final bool justAdded;
   final VoidCallback onAdd;
   final VoidCallback onSeeGames;
@@ -442,6 +507,19 @@ class _RepertoireList extends StatelessWidget {
             ),
           ),
         ),
+      // One free allowance for openings and positions together.
+      if (!subscribed)
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            '${repertoire.openings.length + positions.length} of '
+            '$freeRepertoireEntries free',
+            key: const ValueKey('repertoire_free_count'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ),
       Row(
         children: [
           Expanded(
@@ -450,11 +528,6 @@ class _RepertoireList extends StatelessWidget {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
-          if (!premium)
-            Text(
-              '${repertoire.openings.length} / $freeRepertoireOpenings',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
           if (!justAdded)
             IconButton(
               tooltip: 'Add Opening',

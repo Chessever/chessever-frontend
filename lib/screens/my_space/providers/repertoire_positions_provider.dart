@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -46,7 +47,7 @@ class RepertoirePosition {
   }
 }
 
-enum PositionSave { saved, duplicate, unavailable }
+enum PositionSave { saved, duplicate, limit, unavailable }
 
 // Keep positions separate from the existing named-opening data and push
 // subscriptions. Older clients must not drop positions when editing openings.
@@ -82,9 +83,21 @@ class RepertoirePositionsNotifier
     }
   }
 
-  Future<PositionSave> save(RepertoirePosition position) async {
+  /// Saves [position]; without [premium] only within
+  /// [freeRepertoireEntries], counted with the saved openings.
+  Future<PositionSave> save(
+    RepertoirePosition position, {
+    required bool premium,
+  }) async {
     if (state.any((item) => item.id == position.id)) {
       return PositionSave.duplicate;
+    }
+    if (!premium &&
+        repertoireFull(
+          openings: ref.read(myRepertoireProvider(arg)).openings.length,
+          positions: state.length,
+        )) {
+      return PositionSave.limit;
     }
     return await _write([...state, position])
         ? PositionSave.saved

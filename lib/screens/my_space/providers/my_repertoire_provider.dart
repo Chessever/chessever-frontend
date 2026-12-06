@@ -3,11 +3,20 @@ import 'package:chessever2/repository/supabase/supabase.dart';
 import 'dart:convert';
 
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-const freeRepertoireOpenings = 3;
+/// How many entries Repertoire saves without a paid subscription, openings
+/// and positions together. A watched ad opens Games, never more room, and
+/// nothing saved past the limit is removed.
+const freeRepertoireEntries = 4;
+
+/// Whether a free reader with [openings] and [positions] saved has no room
+/// for another entry.
+bool repertoireFull({required int openings, required int positions}) =>
+    openings + positions >= freeRepertoireEntries;
 
 enum RepertoireSave { saved, duplicate, limit, unavailable }
 
@@ -230,7 +239,11 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
     if (replaceIndex >= 0) {
       items[replaceIndex] = opening;
     } else {
-      if (!premium && items.length >= freeRepertoireOpenings) {
+      if (!premium &&
+          repertoireFull(
+            openings: items.length,
+            positions: ref.read(repertoirePositionsProvider(arg)).length,
+          )) {
         return RepertoireSave.limit;
       }
       items.add(opening);
