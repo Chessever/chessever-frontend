@@ -15,28 +15,32 @@ class OpeningPositionPreview extends StatelessWidget {
     required this.title,
     required this.moves,
     this.code,
+    this.fen,
     this.size = 80,
   });
 
   final String title;
   final List<String> moves;
   final String? code;
+  final String? fen;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final fen = spaceFenAfter(moves);
+    final boardFen = fen ?? spaceFenAfter(moves);
     return Row(
       key: const ValueKey('opening-position-preview'),
       children: [
-        if (fen != null) ...[
+        if (boardFen != null) ...[
           Semantics(
-            label: 'Position after the displayed opening moves',
+            label: fen != null
+                ? 'Saved board position'
+                : 'Position after the displayed opening moves',
             image: true,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: GameCardChessboard(
-                fen: fen,
+                fen: boardFen,
                 lastMove: null,
                 boardSize: size,
                 orientation: Side.white,
@@ -66,6 +70,8 @@ class OpeningPositionPreview extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 3),
                   child: Text(
                     formatOpeningMovePath(moves),
+                    maxLines: fen == null ? null : 2,
+                    overflow: fen == null ? null : TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: context.colors.textSecondary,
                     ),

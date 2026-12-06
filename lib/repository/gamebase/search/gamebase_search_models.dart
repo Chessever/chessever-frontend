@@ -5,6 +5,7 @@ class GamebasePaginationMetadata {
     this.totalCount,
     this.hasMoreValue,
     this.totalCountIsEstimate = false,
+    this.onDate,
   });
 
   final int pageNumber;
@@ -12,6 +13,7 @@ class GamebasePaginationMetadata {
   final int? totalCount;
   final bool? hasMoreValue;
   final bool totalCountIsEstimate;
+  final String? onDate;
 
   factory GamebasePaginationMetadata.fromJson(Map<String, dynamic> json) {
     return GamebasePaginationMetadata(
@@ -20,6 +22,7 @@ class GamebasePaginationMetadata {
       totalCount: (json['totalCount'] as num?)?.toInt(),
       hasMoreValue: json['hasMore'] as bool?,
       totalCountIsEstimate: json['totalCountIsEstimate'] as bool? ?? false,
+      onDate: json['onDate'] as String?,
     );
   }
 
@@ -32,6 +35,7 @@ class GamebasePaginationMetadata {
     if (totalCount != null) 'totalCount': totalCount,
     if (hasMoreValue != null) 'hasMore': hasMoreValue,
     'totalCountIsEstimate': totalCountIsEstimate,
+    if (onDate != null) 'onDate': onDate,
   };
 
   bool get hasTotal => totalCount != null;
@@ -83,12 +87,11 @@ class GamebaseSearchColumnMetadata {
               .where((e) => e.isNotEmpty)
               .toList() ??
           const [],
-      enumValues:
-          (json['enumValues'] as List?)
-              ?.whereType<String>()
-              .map((e) => e.trim())
-              .where((e) => e.isNotEmpty)
-              .toList(),
+      enumValues: (json['enumValues'] as List?)
+          ?.whereType<String>()
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList(),
     );
   }
 }

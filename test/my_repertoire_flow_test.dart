@@ -5,9 +5,9 @@ import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
-import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -15,6 +15,8 @@ import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -22,9 +24,11 @@ import 'package:chessever2/utils/date_time_provider.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
+import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessground/chessground.dart'
     show Chessboard, ChessgroundImages, PieceShiftMethod;
 import 'package:dartchess/dartchess.dart' show Chess, Position, Side;
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -43,6 +47,19 @@ final _reader = AppUser(
 class _ReaderAuth extends AuthController {
   @override
   Future<AppAuthState> build() async => AppAuthState.authenticated(_reader);
+}
+
+const _positionAccount = 'repertoire-position-test-user';
+
+class _ReaderAuthForPosition extends AuthController {
+  @override
+  Future<AppAuthState> build() async => AppAuthState.authenticated(
+    AppUser(
+      id: _positionAccount,
+      displayName: 'Position Test',
+      createdAt: DateTime(2026),
+    ),
+  );
 }
 
 class _Settings extends BoardSettingsNotifierNew {
@@ -196,6 +213,320 @@ OpeningLineMatches _matches(List<String> moves) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets(
+    'empty Repertoire exposes Add Position and explains finished games',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith(_ReaderAuth.new),
+            subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+            boardSettingsProviderNew.overrideWith(_Settings.new),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const MyRepertoireScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Add Opening'), findsOneWidget);
+      await tester.tap(find.text('Add Position'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Chessboard), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining('Live games aren’t included'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Add Position'),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'play, save and open an exact position without mixing the opening feed',
+    (tester) async {
+      final broadcast = _Repository();
+      final requests = <RequestOptions>[];
+      var legacy = true;
+      var empty = false;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              requests.add(request);
+              final page = request.queryParameters['pageNumber'];
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  statusCode: 200,
+                  data: {
+                    'status': 'success',
+                    'data': [
+                      if (!empty)
+                        {
+                          'id': page == 0 ? 'fixture-finished' : 'fixture-next',
+                          'white': page == 0
+                              ? 'Position Match'
+                              : 'Another Match',
+                          'black': 'Opponent',
+                          'result': 'D',
+                          'date': '2026-12-05T00:00:00.000Z',
+                        },
+                      if (!empty)
+                        {
+                          'id': 'fixture-live',
+                          'white': 'Never show live',
+                          'result': '*',
+                        },
+                    ],
+                    'metadata': {
+                      'pageNumber': page,
+                      'pageSize': 20,
+                      'hasMore': !empty && page == 0,
+                      if (!legacy) 'onDate': '2026-12-05',
+                    },
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final container = ProviderContainer(
+        overrides: [
+          authStateProvider.overrideWith(() => _ReaderAuthForPosition()),
+          subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+          boardSettingsProviderNew.overrideWith(_Settings.new),
+          engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+          dateTimeProvider.overrideWith(
+            (_) => Stream.value(DateTime.parse('2026-12-04T20:00:00-06:00')),
+          ),
+          gameRepositoryProvider.overrideWithValue(broadcast),
+          eventNoSpoilersProvider.overrideWith(
+            (ref, tourId) => _NoSpoilers(ref: ref, tourId: tourId),
+          ),
+          gamebaseRepositoryProvider.overrideWithValue(
+            GamebaseRepository(
+              dio,
+              baseUrl: 'https://fixture.invalid',
+              apiKey: 'fixture-only',
+            ),
+          ),
+        ],
+      );
+      addTearDown(() {
+        container.dispose();
+        dio.close();
+      });
+      final opening = searchOpeningSuggestions(
+        'sicilian defense',
+      ).firstWhere((s) => s.filter.code == 'B20-B99');
+      final named = container.read(
+        myRepertoireProvider(_positionAccount).notifier,
+      );
+      expect(
+        await named.save(opening.selection, premium: false),
+        RepertoireSave.saved,
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const MyRepertoireScreen();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SegmentedSwitcher),
+          matching: find.text('Repertoire'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Saved openings'), findsOneWidget);
+      expect(find.text('Saved positions'), findsOneWidget);
+      await tester.tap(find.text('Add Position'));
+      await tester.pumpAndSettle();
+      final board = find.byType(Chessboard);
+      final area = tester.getRect(board);
+      Future<void> square(int file, int rank) async {
+        await tester.tapAt(
+          area.topLeft +
+              Offset(
+                (file + .5) * area.width / 8,
+                (8.5 - rank) * area.height / 8,
+              ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await square(4, 2);
+      await square(4, 4); // e4
+      await square(2, 7);
+      await square(2, 5); // ...c5
+      final e4 = find.byKey(const ValueKey('repertoire-ply:e2e4'));
+      final sicilian = find.byKey(const ValueKey('repertoire-ply:e2e4/c7c5'));
+      final french = find.byKey(const ValueKey('repertoire-ply:e2e4/e7e6'));
+      await tester.tap(e4);
+      await tester.pumpAndSettle();
+      await square(4, 7);
+      await square(4, 6); // ...e6, fork off 1.e4
+      expect(sicilian, findsOneWidget);
+      expect(french, findsOneWidget);
+      await tester.tap(sicilian);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Chessboard>(board).controller.lastMove?.uci, 'c7c5');
+      expect(
+        find.text(
+          'Some games may appear under both this opening and the saved position.',
+        ),
+        findsOneWidget,
+      );
+      final boardPosition = Chess.initial.play(Chess.initial.parseSan('e4')!);
+      final expectedFen = boardPosition.play(boardPosition.parseSan('c5')!).fen;
+      await tester.tap(find.byKey(const ValueKey('repertoire-save-position')));
+      await tester.pumpAndSettle();
+      final saved = container
+          .read(repertoirePositionsProvider(_positionAccount))
+          .single;
+      expect(saved.fen, expectedFen);
+      expect(saved.title.toLowerCase(), contains('sicilian'));
+      expect(saved.moves, ['e4', 'c5']);
+      expect(
+        container
+            .read(myRepertoireProvider(_positionAccount))
+            .openings
+            .single
+            .selection
+            .filter,
+        opening.filter,
+      );
+      final reloaded = ProviderContainer();
+      addTearDown(reloaded.dispose);
+      expect(
+        reloaded.read(repertoirePositionsProvider(_positionAccount)).single.fen,
+        expectedFen,
+      );
+      expect(
+        reloaded.read(repertoirePositionsProvider('different-account')),
+        isEmpty,
+      );
+      final row = find.byKey(ValueKey(saved.id));
+      await tester.tap(
+        find.descendant(of: row, matching: find.byType(InkWell)).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Position · Today · Finished games'), findsOneWidget);
+      expect(find.text('Position Match'), findsNothing);
+      expect(
+        find.text('Couldn’t load position games. Try again.'),
+        findsOneWidget,
+      );
+      // The clock can emit its fixture day after the first build; only
+      // assert the request for the settled day, not the fallback clock.
+      final todayRequest = requests.last;
+      expect(todayRequest.path, endsWith('/api/game-position/fen/games'));
+      expect(todayRequest.queryParameters['onDate'], '2026-12-05');
+      expect(todayRequest.queryParameters['fen'], expectedFen);
+      expect(todayRequest.queryParameters.containsKey('moves'), isFalse);
+      legacy = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Position Match'), findsOneWidget);
+      expect(find.text('Never show live'), findsNothing);
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(requests.last.queryParameters['pageNumber'], 1);
+      expect(find.text('Another Match'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+      await tester.tap(find.byTooltip('Clear position filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Position · Today · Finished games'), findsNothing);
+      empty = true;
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SegmentedSwitcher),
+          matching: find.text('Repertoire'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: row, matching: find.byType(InkWell)).first,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('No finished games reached this position today.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('opening notation jumps back and replaces the continuation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(786, 1704);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [boardSettingsProviderNew.overrideWith(_Settings.new)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: const RepertoireOpeningPicker(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final board = find.byType(Chessboard);
+    final area = tester.getRect(board);
+    Future<void> playSquare(int file, int rank) async {
+      await tester.tapAt(
+        area.topLeft +
+            Offset(
+              (file + .5) * area.width / 8,
+              (8.5 - rank) * area.height / 8,
+            ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await playSquare(4, 2);
+    await playSquare(4, 4);
+    await playSquare(2, 7);
+    await playSquare(2, 5);
+    final e4 = find.byKey(const ValueKey('repertoire-ply:e2e4'));
+    final c5 = find.byKey(const ValueKey('repertoire-ply:e2e4/c7c5'));
+    expect(c5, findsOneWidget);
+    await tester.tap(e4);
+    await tester.pumpAndSettle();
+    await playSquare(4, 7);
+    await playSquare(4, 6);
+    expect(c5, findsNothing);
+    expect(
+      find.byKey(const ValueKey('repertoire-ply:e2e4/e7e6')),
+      findsOneWidget,
+    );
+    expect(find.text('Play moves'), findsOneWidget);
+    expect(find.text('White to move'), findsNothing);
+    final strip = find.byKey(const ValueKey('repertoire-opening-notation'));
+    final search = find.byKey(const ValueKey('smart-builder-opening-search'));
+    expect(
+      tester.getBottomLeft(strip).dy,
+      lessThanOrEqualTo(tester.getTopLeft(search).dy),
+    );
+  });
+
   test('both move orders recognize the B25 Botvinnik line', () {
     const line = 'e4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 d3 d6 Nge2 e5';
     const transposed = 'e4 c5 g3 Nc6 Nc3 g6 Bg2 Bg7 d3 d6 Nge2 e5';
@@ -306,16 +637,16 @@ void main() {
       );
       await tester.tap(find.text('Open repertoire'));
       await tester.pumpAndSettle();
-      expect(find.text("Vasif's Repertoire"), findsOneWidget);
+      expect(find.text('Repertoire'), findsOneWidget);
+      expect(find.text("Vasif's Repertoire"), findsNothing);
       expect(find.text('Games'), findsNothing);
-      expect(find.text('Repertoire'), findsNothing);
       expect(find.byIcon(Icons.account_tree_outlined), findsNothing);
-      await tester.tap(find.text('Add photo'));
-      await tester.pumpAndSettle();
-      expect(find.byType(MyProfileScreen), findsOneWidget);
-      expect(find.text('Add photo'), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
+      expect(find.text('Add photo'), findsNothing);
+      final addOpening = find.widgetWithText(FilledButton, 'Add Opening');
+      final addPosition = find.widgetWithText(FilledButton, 'Add Position');
+      expect(addOpening, findsOneWidget);
+      expect(addPosition, findsOneWidget);
+      expect(tester.getSize(addOpening), tester.getSize(addPosition));
       expect(find.text('Only you can see your repertoire'), findsOneWidget);
       expect(repo.filters, isEmpty);
       await _capture(tester, '01-empty');
@@ -325,9 +656,10 @@ void main() {
       final board = find.byKey(const ValueKey('repertoire-opening-board'));
       expect(board, findsOneWidget);
       expect(find.text('Flank Openings'), findsNothing);
+      expect(find.text('Play moves'), findsOneWidget);
       expect(
         find.text('Play moves or search by opening name or ECO.'),
-        findsOneWidget,
+        findsNothing,
       );
       final save = find.byKey(const ValueKey('repertoire-save-opening'));
       expect(tester.widget<FilledButton>(save).onPressed, isNull);
@@ -440,7 +772,7 @@ void main() {
       expect(board, findsNothing, reason: 'saving returns to My Repertoire');
       expect(find.text('Opening added'), findsOneWidget);
       expect(find.text('Games'), findsOneWidget);
-      expect(find.text('Repertoire'), findsOneWidget);
+      expect(find.text('Repertoire'), findsNWidgets(2));
       expect(find.text('See Games'), findsOneWidget);
       await _capture(tester, '03-opening-added');
 
@@ -519,7 +851,12 @@ void main() {
       await tester.tap(liveFirst);
       await tester.pumpAndSettle();
       expect(find.text('Live • 1 game'), findsNothing);
-      await tester.tap(find.text('Repertoire'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SegmentedSwitcher),
+          matching: find.text('Repertoire'),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Delete opening').first);
       await tester.pumpAndSettle();
@@ -527,7 +864,7 @@ void main() {
       await tester.tap(find.byTooltip('Delete opening'));
       await tester.pumpAndSettle();
       expect(find.text('Games'), findsNothing);
-      expect(find.text('Repertoire'), findsNothing);
+      expect(find.text('Repertoire'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -575,9 +912,8 @@ void main() {
     );
     await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
     await tester.pumpAndSettle();
-    expect(find.text('Get notifications for this repertoire?'), findsOneWidget);
-    expect(find.text('Notify me'), findsOneWidget);
-    await tester.tap(find.text('Just star'));
+    expect(find.text('Get notifications for this repertoire?'), findsNothing);
+    expect(find.text('Notify me'), findsNothing);
     await tester.pumpAndSettle();
     expect(
       scope.read(myRepertoireProvider(user.id)).star,

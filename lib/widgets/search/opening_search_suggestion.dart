@@ -13,7 +13,9 @@ String _openingPositionKey(Position position) =>
 // end there or continue from it, independent of the order that reached it.
 final _openingPositions = _buildOpeningPositions();
 
-Map<String, List<_OpeningCandidate>> _buildOpeningPositions() {
+typedef _CatalogPosition = ({List<_OpeningCandidate> entries, int endingCount});
+
+Map<String, _CatalogPosition> _buildOpeningPositions() {
   final candidates = <_OpeningCandidate>[
     for (final family in EcoOpenings.families)
       _OpeningCandidate.forFamily(family, score: 0),
@@ -69,19 +71,29 @@ Map<String, List<_OpeningCandidate>> _buildOpeningPositions() {
   }
   return {
     for (final key in {...endings.keys, ...continuations.keys})
-      key: [...?endings[key], ...?continuations[key]],
+      key: (
+        entries: [...?endings[key], ...?continuations[key]],
+        endingCount: endings[key]?.length ?? 0,
+      ),
   };
 }
 
 /// Named openings at the board position, then catalog continuations through
 /// it. The untouched starting board has no opening results.
 class OpeningLineMatches {
-  OpeningLineMatches.empty() : _entries = const [];
+  OpeningLineMatches.empty() : this._(null);
 
   OpeningLineMatches.atPosition(Position position)
-    : _entries = _openingPositions[_openingPositionKey(position)] ?? const [];
+    : this._(_openingPositions[_openingPositionKey(position)]);
+
+  OpeningLineMatches._(_CatalogPosition? catalog)
+    : _entries = catalog?.entries ?? const [],
+      endingCount = catalog?.endingCount ?? 0;
 
   final List<_OpeningCandidate> _entries;
+
+  /// Entries before this index name the current board, not a continuation.
+  final int endingCount;
   final _resolved = <int, OpeningSearchSuggestion>{};
 
   int get length => _entries.length;
@@ -154,10 +166,9 @@ class OpeningSearchSelection {
 
   factory OpeningSearchSelection.forFilter(GameEcoFilter filter) {
     final family = EcoOpenings.getFamily(filter.code);
-    final record =
-        family == null
-            ? EcoOpenings.canonicalRecordForCode(filter.code!)
-            : null;
+    final record = family == null
+        ? EcoOpenings.canonicalRecordForCode(filter.code!)
+        : null;
     return OpeningSearchSelection(
       filter: filter,
       hierarchyLabel:
@@ -380,10 +391,9 @@ class _OpeningCandidate {
   }) {
     final fullTitle = titleOverride ?? record.name;
     return _OpeningCandidate(
-      id:
-          aggregate
-              ? record.code
-              : '${record.code}:${record.name}:${record.moves}',
+      id: aggregate
+          ? record.code
+          : '${record.code}:${record.name}:${record.moves}',
       filter: GameEcoFilter.forCode(record.code),
       fullTitle: fullTitle,
       moves: record.moves,
@@ -467,8 +477,9 @@ OpeningSearchSuggestion _buildSuggestion(_OpeningCandidate candidate) {
 
   final primary = hierarchy.isEmpty ? candidate.fullTitle : hierarchy.first;
   final childPath = hierarchy.skip(1).join(' › ');
-  final variantCount =
-      record == null ? 0 : EcoOpenings.variantCountForCode(record.code);
+  final variantCount = record == null
+      ? 0
+      : EcoOpenings.variantCountForCode(record.code);
   late final String subtitle;
   if (family != null) {
     final scope = '${family.codeCount} ECO codes';
@@ -638,12 +649,11 @@ int? _fuzzyTokenScore(String value, String query) {
         best = best < 260 ? 260 : best;
         continue;
       }
-      final maxDistance =
-          queryToken.length <= 4
-              ? 1
-              : queryToken.length <= 7
-              ? 2
-              : 3;
+      final maxDistance = queryToken.length <= 4
+          ? 1
+          : queryToken.length <= 7
+          ? 2
+          : 3;
       final distance = _damerauLevenshtein(valueToken, queryToken);
       if (distance <= maxDistance) {
         final score = 220 - distance * 45;
