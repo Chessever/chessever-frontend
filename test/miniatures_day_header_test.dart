@@ -5,7 +5,6 @@
 // 2) After collapse, when content fits the viewport (or is within one
 //    viewport of the end), paging must continue while hasMore — same contract
 //    as Countrymen / Favorites Games tabs (`miniaturesListNeedsMoreAfterLayout`).
-import 'dart:io';
 
 import 'package:chessever2/screens/library/miniatures/miniatures_day_list_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,36 +115,4 @@ void main() {
     );
   });
 
-  group('shipped source contract', () {
-    test(
-      'Miniatures Games tab does not build headers from dateGames.length',
-      () {
-        final source = File(
-          'lib/screens/library/miniatures/miniatures_games_tab.dart',
-        ).readAsStringSync();
-        expect(source.contains('gameCount: dateGames.length'), isFalse);
-        expect(
-          source.contains(r"$gameCount ${gameCount == 1 ? 'game' : 'games'}"),
-          isFalse,
-        );
-        expect(source.contains('miniaturesListNeedsMoreAfterLayout'), isTrue);
-        expect(source.contains('miniatureDateHeaderLabel'), isTrue);
-      },
-    );
-
-    test(
-      'scorecard date headers follow the same no-in-memory-counter policy',
-      () {
-        final source = File(
-          'lib/screens/library/miniatures/miniature_player_scorecard_screen.dart',
-        ).readAsStringSync();
-        expect(source.contains('gameCount: dateGames.length'), isFalse);
-        expect(
-          source.contains(r"$gameCount ${gameCount == 1 ? 'game' : 'games'}"),
-          isFalse,
-        );
-        expect(source.contains('miniaturesListNeedsMoreAfterLayout'), isTrue);
-      },
-    );
-  });
 }

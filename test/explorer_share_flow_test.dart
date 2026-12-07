@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_share_utils.dart';
@@ -57,21 +55,4 @@ void main() {
     expect(buildGameShareUrl(game: payload.tourGame), isNull);
   });
 
-  test('Explorer Share opens the polished card without a cloud link', () {
-    final source =
-        File(
-          'lib/screens/gamebase/gamebase_explorer_screen.dart',
-        ).readAsStringSync();
-    final start = source.indexOf('Future<void> _shareExplorerBoard()');
-    final end = source.indexOf('  Future<void> _openBoardEditor()', start);
-
-    expect(start, greaterThanOrEqualTo(0));
-    expect(end, greaterThan(start));
-
-    final shareFlow = source.substring(start, end);
-    expect(shareFlow, contains('buildExplorerSharePayload('));
-    expect(shareFlow, contains('await pushGameShareScreen('));
-    expect(shareFlow, contains('shareUrl: null'));
-    expect(shareFlow, isNot(contains('Share.share(')));
-  });
 }

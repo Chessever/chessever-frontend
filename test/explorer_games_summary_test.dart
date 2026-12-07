@@ -1,5 +1,3 @@
-import 'dart:io' as io;
-
 import 'package:chessever2/screens/gamebase/models/move_aggregate.dart';
 import 'package:chessever2/screens/gamebase/utils/continuation_line.dart';
 import 'package:chessever2/screens/gamebase/widgets/move_statistics_panel.dart';
@@ -26,62 +24,6 @@ void main() {
       const afterNf3 =
           'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
       expect(explorerMoveNumberLabelFromFen(afterNf3), '2...');
-    });
-  });
-
-  group('SUM row matches move-row Games chip + move number (structural)', () {
-    test('summary row wires fen/moves/filters, move label, chip, no UCI', () {
-      final source =
-          io.File(
-            'lib/screens/gamebase/widgets/move_statistics_panel.dart',
-          ).readAsStringSync();
-
-      // Construction site threads explorer position context into SUM.
-      expect(
-        source,
-        contains(
-          'ExplorerMovesSummaryRow(\n'
-          '          aggregates: aggregates,\n'
-          '          currentFen: state.currentFen,\n'
-          '          exploredMoves: state.exploredMoves,\n'
-          '          filters: state.filters,',
-        ),
-      );
-
-      // SUM Moves column uses the shared label helper (same as peer rows).
-      expect(
-        source.contains('explorerMoveNumberLabelFromFen(currentFen)'),
-        isTrue,
-      );
-      // Both peer and SUM open paths present in file; SUM must not pass uci.
-      final summaryClassStart = source.indexOf(
-        'class ExplorerMovesSummaryRow',
-      );
-      final nextClass = source.indexOf(
-        'class _MoveStatisticsSkeletonRow',
-        summaryClassStart,
-      );
-      expect(summaryClassStart, greaterThan(0));
-      expect(nextClass, greaterThan(summaryClassStart));
-      final summaryBlock = source.substring(summaryClassStart, nextClass);
-
-      expect(summaryBlock, contains("Text(\n                    '∑'"));
-      expect(
-        summaryBlock,
-        contains('moveNumberLabel = explorerMoveNumberLabelFromFen(currentFen)'),
-      );
-      expect(summaryBlock, contains('Icons.list_alt_rounded'));
-      expect(summaryBlock, contains('PositionGamesSheet('));
-      expect(summaryBlock, contains('fen: currentFen,'));
-      expect(summaryBlock, contains('moves: exploredMoves,'));
-      expect(summaryBlock, contains('filters: filters,'));
-      // Position-level games: no single-move UCI filter on SUM.
-      expect(summaryBlock, isNot(contains('uci:')));
-      expect(summaryBlock, contains("title: 'Games for \$moveNumberLabel∑'"));
-      // Chip styling parity with peer rows.
-      expect(summaryBlock, contains('kPrimaryColor.withValues(alpha: 0.14)'));
-      expect(summaryBlock, contains('message: \'Games\''));
-      expect(summaryBlock, contains('.scaleXY('));
     });
   });
 

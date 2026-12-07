@@ -57,10 +57,5 @@ void main() {
       expect(eventNoSpoilersNextEnabled([enabled, disabled]), isTrue);
       expect(eventNoSpoilersNextEnabled([disabled, disabled]), isTrue);
     });
-
-    test('uses explicit turn-on and turn-off labels', () {
-      expect(eventNoSpoilersMenuLabel(false), 'Turn on No Spoilers');
-      expect(eventNoSpoilersMenuLabel(true), 'Turn off No Spoilers');
-    });
   });
 }

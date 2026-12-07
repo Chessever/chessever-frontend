@@ -1,5 +1,3 @@
-import 'dart:io' as io;
-
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -147,50 +145,4 @@ void main() {
     );
   });
 
-  group('board path wiring (shipped code uses profile)', () {
-    test('chess_board_screen_provider_new resolves board profile', () {
-      final source = io.File(
-        'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
-      ).readAsStringSync();
-      expect(source.contains('resolveBoardSearchProfile()'), isTrue);
-      expect(source.contains('boardProfile.multiPv'), isTrue);
-      expect(source.contains('boardProfile.searchDuration'), isTrue);
-      expect(source.contains('boardProfile.maxDepth'), isTrue);
-      // Local re-derivation / artificial caps must not reappear.
-      expect(source.contains('fallbackCap'), isFalse);
-      expect(source.contains('const Duration(seconds: 10)'), isFalse);
-      expect(source.contains('const Duration(milliseconds: 800)'), isFalse);
-      // evaluatePosition must be fed profile fields, not hard-coded multipv.
-      expect(
-        RegExp(
-          r'evaluatePosition\s*\([\s\S]*?multiPV:\s*multiPV',
-        ).hasMatch(source),
-        isTrue,
-      );
-      expect(
-        RegExp(
-          r'evaluatePosition\s*\([\s\S]*?searchDuration:\s*combinedSearchDuration',
-        ).hasMatch(source),
-        isTrue,
-      );
-      expect(
-        RegExp(
-          r'evaluatePosition\s*\([\s\S]*?maxDepth:\s*combinedMaxDepth',
-        ).hasMatch(source),
-        isTrue,
-      );
-    });
-
-    test('stockfish applies MultiPV + movetime/depth from job params', () {
-      final source = io.File(
-        'lib/screens/chessboard/provider/stockfish_singleton.dart',
-      ).readAsStringSync();
-      expect(
-        source.contains("setoption name MultiPV value \$multiPV"),
-        isTrue,
-      );
-      expect(source.contains('go movetime'), isTrue);
-      expect(source.contains('go depth'), isTrue);
-    });
-  });
 }

@@ -217,8 +217,4 @@ void main() {
     }
   }
 
-  // Keeps the import honest at HEAD and after: the sheet opener exists.
-  test('showSmoothBottomSheet is the sheet opener', () {
-    expect(showSmoothBottomSheet, isA<Function>());
-  });
 }

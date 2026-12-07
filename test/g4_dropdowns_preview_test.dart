@@ -224,27 +224,5 @@ void main() {
       }
     });
 
-    for (final scene in g4Scenes) {
-      testWidgets('${scene.name} open over live boards, $theme', (
-        tester,
-      ) async {
-        // Real shadows: flutter_test otherwise draws them as hard blocks.
-        debugDisableShadows = false;
-        try {
-          await scene.pump(tester, light: light);
-          await _precache(tester);
-          final frames = await g4Open(tester, scene);
-          expect(frames, lessThan(12), reason: 'the popover never showed');
-          await g4Settle(tester, cap: 90);
-          await _precache(tester);
-          expect(tester.takeException(), isNull);
-          await _shot(tester, '${scene.name}_$theme');
-          await tester.pumpWidget(const SizedBox.shrink());
-          await tester.pump(const Duration(seconds: 30));
-        } finally {
-          debugDisableShadows = true;
-        }
-      });
-    }
   }
 }

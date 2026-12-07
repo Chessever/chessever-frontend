@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_fallen_king_overlay.dart';
 import 'package:chessever2/screens/chessboard/widgets/chess_board_bottom_navbar.dart';
@@ -24,7 +22,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../support/feed_shell_harness.dart' show loadFeedFonts;
 import '../../support/learn_stage_harness.dart';
 
 class _BoardSettings extends BoardSettingsNotifierNew {
@@ -239,65 +236,4 @@ void main() {
     });
   });
 
-  testWidgets('snapshot', (tester) async {
-    await _warmFontsAndPieces(tester);
-    for (final (id, scene) in <(String, LearnLiveScene)>[
-      ('board-hold-arrows', LearnHoldArrowsScene()),
-      ('board-hold-engine', LearnHoldEngineScene()),
-      ('board-hold-move', LearnHoldMoveScene()),
-      ('board-engine-lines', LearnEngineLinesScene()),
-    ]) {
-      await _warmImages(tester, id, scene);
-      await writeLearnSnapshot(tester, id, scene, overrides: _app);
-    }
-  }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
-}
-
-/// Real fonts and the piece set, decoded for real, for the pictures.
-Future<void> _warmFontsAndPieces(WidgetTester tester) async {
-  await loadFeedFonts();
-  for (final family in ['Roboto', 'FlutterTest']) {
-    final platform = FontLoader(family);
-    for (final weight in ['Regular', 'Medium', 'Bold']) {
-      platform.addFont(
-        Future.value(
-          ByteData.sublistView(
-            File('assets/fonts/Inter-$weight.otf').readAsBytesSync(),
-          ),
-        ),
-      );
-    }
-    await platform.load();
-  }
-  await tester.runAsync(
-    () => ChessgroundImages.instance.loadAll(
-      const BoardSettingsNew().pieceAssets,
-      devicePixelRatio: 2,
-    ),
-  );
-}
-
-/// Decodes every image [scene] shows (board texture, figurines) at both
-/// ends of its loop, so every frame of the snapshot has them.
-Future<void> _warmImages(
-  WidgetTester tester,
-  String id,
-  LearnLiveScene scene,
-) async {
-  tester.view.physicalSize = const Size(393, 852);
-  tester.view.devicePixelRatio = 1;
-  for (final t in [0.05, scene.stillAt, 0.8]) {
-    LearnClock.debugPhase = t;
-    await tester.pumpWidget(learnStageHost(id, scene, overrides: _app));
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.runAsync(() async {
-      for (final element in find.byType(Image).evaluate()) {
-        try {
-          await precacheImage((element.widget as Image).image, element);
-        } catch (_) {}
-      }
-    });
-  }
-  LearnClock.debugPhase = null;
-  tester.view.reset();
 }

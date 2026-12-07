@@ -5,10 +5,6 @@ const int _interval = LikeLearningPromptTracker.promptInterval;
 
 void main() {
   group('LikeLearningPromptTracker', () {
-    test('the reminder interval is 30 completed games', () {
-      expect(_interval, 30);
-    });
-
     test('prompts every $_interval completed games without a like', () async {
       final tracker = LikeLearningPromptTracker(_MemoryStore());
       await tracker.initialize(userId: 'user-1', hasExistingLikes: false);

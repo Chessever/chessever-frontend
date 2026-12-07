@@ -20,42 +20,15 @@
 import 'dart:async';
 
 import 'package:chessever2/providers/board_settings_provider_new.dart';
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
-import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_interstitial_intro.dart';
 import 'package:chessground/chessground.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'dialogs_harness.dart';
 import 'support/premium_popup_harness.dart';
 
-const _outDir = String.fromEnvironment('TRY_ANOTHER_AD_DIR');
-
 const _title = 'Try another ad?';
-const _small = Size(320, 568);
-
-class _Subscription extends StateNotifier<SubscriptionState>
-    implements SubscriptionNotifier {
-  _Subscription()
-    : super(SubscriptionState(isSubscribed: false, isLoading: false));
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
-/// The chooser's Watch ad as the app runs it when the first ad fails: a
-/// beat of loading, then the intro over the chooser.
-class _FailingFirstAd extends RewardedAccessNotifier {
-  @override
-  Future<bool> unlock(BuildContext context) async {
-    await Future<void>.delayed(const Duration(seconds: 1));
-    if (!context.mounted) return false;
-    await showRewardedInterstitialIntro(context);
-    return false;
-  }
-}
 
 Future<void> _openIntro(WidgetTester tester, BuildContext context) async {
   unawaited(showRewardedInterstitialIntro(context));
@@ -77,68 +50,6 @@ void main() {
 
   for (final light in [false, true]) {
     final theme = light ? 'light' : 'dark';
-    for (final (device, screen, scale) in [
-      ('phone', premiumPopupPhone, 1.0),
-      ('tablet', premiumPopupTablet, 1.0),
-      ('small_large_text', _small, 1.5),
-    ]) {
-      testWidgets('render intro, $theme, $device', (tester) async {
-        debugDisableShadows = false;
-        tester.platformDispatcher.textScaleFactorTestValue = scale;
-        try {
-          muteDialogsPlatform(tester);
-          final context = await pumpPremiumPopupHost(
-            tester,
-            light: light,
-            screen: screen,
-          );
-          await _openIntro(tester, context);
-          await premiumPopupShot(tester, _outDir, 'intro_${theme}_$device');
-          await tester.pumpWidget(const SizedBox());
-        } finally {
-          tester.platformDispatcher.clearTextScaleFactorTestValue();
-          debugDisableShadows = true;
-        }
-      });
-    }
-
-    testWidgets('render in flow over the chooser, $theme, phone', (
-      tester,
-    ) async {
-      debugDisableShadows = false;
-      try {
-        muteDialogsPlatform(tester);
-        final context = await pumpPremiumPopupHost(
-          tester,
-          light: light,
-          screen: premiumPopupPhone,
-          overrides: [
-            subscriptionProvider.overrideWith((ref) => _Subscription()),
-            rewardedAccessProvider.overrideWith((ref) => _FailingFirstAd()),
-          ],
-        );
-        debugResetRewardedAccessChoice();
-        unawaited(
-          showRewardedAccessChoice(
-            context,
-            upgrade: (_) => Completer<bool>().future,
-          ),
-        );
-        await tester.pump();
-        await settleDialogs(tester);
-        await tester.tap(find.text('Watch ad'));
-        await tester.pump();
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pump();
-        await settleDialogs(tester);
-        expect(find.text(_title), findsOneWidget);
-        await premiumPopupShot(tester, _outDir, 'in_flow_${theme}_phone');
-        await tester.pumpWidget(const SizedBox());
-      } finally {
-        debugResetRewardedAccessChoice();
-        debugDisableShadows = true;
-      }
-    });
 
     testWidgets('check labels clear 4.5:1 on what they sit on, $theme', (
       tester,

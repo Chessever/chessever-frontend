@@ -34,7 +34,6 @@ import 'support/premium_popup_harness.dart';
 const _outDir = String.fromEnvironment('PREMIUM_POPUP_DIR');
 
 const _phone = premiumPopupPhone;
-const _tablet = premiumPopupTablet;
 
 class _Subscription extends StateNotifier<SubscriptionState>
     implements SubscriptionNotifier {
@@ -118,27 +117,6 @@ void main() {
 
   for (final light in [false, true]) {
     final theme = light ? 'light' : 'dark';
-    for (final (device, screen) in [('phone', _phone), ('tablet', _tablet)]) {
-      testWidgets('choice, $theme, $device', (tester) async {
-        debugDisableShadows = false;
-        try {
-          muteDialogsPlatform(tester);
-          final reward = _Reward();
-          final context = await _host(
-            tester,
-            light: light,
-            screen: screen,
-            reward: reward,
-          );
-          await _open(tester, context);
-          expect(find.text('Upgrade'), findsOneWidget);
-          await _shot(tester, 'choice_${theme}_$device');
-          await tester.pumpWidget(const SizedBox());
-        } finally {
-          debugDisableShadows = true;
-        }
-      });
-    }
 
     for (final state in ['expired', 'pending', 'loading_ad', 'opening']) {
       testWidgets('$state, $theme, phone', (tester) async {

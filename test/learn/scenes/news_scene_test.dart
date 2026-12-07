@@ -1,12 +1,9 @@
-import 'dart:io';
-
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
 import 'package:chessever2/screens/learn/scenes/news_scene.dart';
 import 'package:chessever2/screens/learn/stage/learn_stage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../support/feed_shell_harness.dart' show loadFeedFonts;
 import '../../support/learn_stage_harness.dart';
 
 void main() {
@@ -42,8 +39,4 @@ void main() {
     }
   });
 
-  testWidgets('snapshot', (tester) async {
-    await loadFeedFonts();
-    await writeLearnSnapshot(tester, id, scene);
-  }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
 }

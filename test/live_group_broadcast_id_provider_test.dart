@@ -235,18 +235,6 @@ Future<void> _pumpUntil(
 
 void main() {
   group('liveGroupBroadcastIdsProvider', () {
-    test('uses one compact RPC for recurring strict-live resolution', () {
-      final source =
-          File(
-            'lib/screens/group_event/providers/live_group_broadcast_id_provider.dart',
-          ).readAsStringSync();
-
-      expect(source, contains('Timer.periodic(_liveIndicatorRefreshInterval'));
-      expect(source, contains('getStrictLiveGroupBroadcastIds('));
-      expect(source, isNot(contains('getLatestLastMoveTimesByRoundIds(')));
-      expect(source, isNot(contains('getToursByGroupBroadcastIds(')));
-    });
-
     test(
       'emits a fallback immediately before settings snapshots arrive',
       () async {

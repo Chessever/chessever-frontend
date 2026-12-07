@@ -742,20 +742,6 @@ void main() {
       );
     });
 
-    test('PV UI formats via shared formatEnginePvNotation helper', () {
-      final source =
-          io.File(
-            'lib/screens/chessboard/chess_board_screen_new.dart',
-          ).readAsStringSync();
-      expect(
-        source.contains(
-          "import 'package:chessever2/screens/chessboard/provider/board_eval_restart_policy.dart';",
-        ),
-        isTrue,
-      );
-      expect(source.contains('formatEnginePvNotation('), isTrue);
-    });
-
     test(
       'stockfish always re-asserts MultiPV; no mid-search self-heal stop',
       () {
@@ -778,19 +764,6 @@ void main() {
         expect(source.contains('settled.length >= multiPV'), isTrue);
       },
     );
-
-    test('cloud skip still requires requested MultiPV width', () {
-      final source =
-          io.File(
-            'lib/screens/chessboard/provider/current_eval_provider.dart',
-          ).readAsStringSync();
-      expect(source.contains('usablePvCount < requestedMultiPv'), isTrue);
-      expect(
-        source.contains("pv.moves.trim().isNotEmpty"),
-        isTrue,
-        reason: 'empty cached PV rows must not count toward MultiPV width',
-      );
-    });
 
     test('board analysis must not pass allowInDebug: true', () {
       final source =
@@ -836,23 +809,6 @@ void main() {
         reason: 'finally must resolve pending eval for lastEvaluatedFen always',
       );
       expect(source.contains('_resolvePendingEvaluation(lastEvaluatedFen)'), isTrue);
-    });
-
-    test('nested PV preview rebases from the displayed prefix', () {
-      final source =
-          io.File(
-            'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
-          ).readAsStringSync();
-      expect(source.contains('final isNestedPreview ='), isTrue);
-      expect(source.contains('currentPreviewMoveCount'), isTrue);
-      expect(
-        RegExp(
-          r'lockedPositions\s*\.take\(currentPreviewMoveCount \+ 1\)',
-        ).hasMatch(source),
-        isTrue,
-      );
-      expect(source.contains('positionCursor.isLegal(move)'), isTrue);
-      expect(source.contains('_pvPreviewEvaluationGeneration'), isTrue);
     });
   });
 

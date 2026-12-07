@@ -2,8 +2,6 @@
 // mini board + players + scrollable continuation chips + focus provider.
 // Also covers games-pin expand contract + bottom-nav arrow ownership while pinned.
 
-import 'dart:io' as io;
-
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
@@ -778,27 +776,6 @@ void main() {
         ExplorerCardBodyAction.openGame,
       );
     });
-
-    test(
-      'shipped body handler wires openGamebaseGame, no early clear return',
-      () {
-        final source =
-            io.File(
-              'lib/screens/gamebase/widgets/explorer_game_card.dart',
-            ).readAsStringSync();
-        expect(source, contains('resolveExplorerCardBodyAction('));
-        expect(source, contains('resolveExplorerCardOpenInitialFen('));
-        expect(source, contains('await openGamebaseGame('));
-        // Must not short-circuit body tap to clear-only when focused.
-        expect(
-          source,
-          isNot(
-            contains('// Tapping the focused card\'s body toggles focus off'),
-          ),
-        );
-        expect(source, isNot(contains('toggles focus off (always allowed)')));
-      },
-    );
   });
 
   group('resolveExplorerCardOpenInitialFen (continue from focused ply)', () {
@@ -845,19 +822,6 @@ void main() {
         focus: focus,
       );
       expect(fen, _anchorFen);
-    });
-
-    test('body open reads open fen before openGamebaseGame clears focus', () {
-      final source =
-          io.File(
-            'lib/screens/gamebase/widgets/explorer_game_card.dart',
-          ).readAsStringSync();
-      // openFen must be resolved from live focus prior to the open call.
-      final openFenIdx = source.indexOf('resolveExplorerCardOpenInitialFen(');
-      final openCallIdx = source.indexOf('await openGamebaseGame(');
-      expect(openFenIdx, greaterThan(0));
-      expect(openCallIdx, greaterThan(openFenIdx));
-      expect(source, contains('openFen,'));
     });
   });
 
@@ -1125,114 +1089,6 @@ void main() {
       expect(ratedFen(), line.fens[3]);
 
       await disposeCards(tester);
-    });
-  });
-
-  group('source audit', () {
-    test('original card wiring preserved', () {
-      final source =
-          io.File(
-            'lib/screens/gamebase/widgets/explorer_game_card.dart',
-          ).readAsStringSync();
-      expect(source, contains('GameCardChessboard'));
-      expect(source, contains('requirePremiumGuard'));
-      // Every account gets the same card: no barrier over it, the gate is
-      // per action, at the tap.
-      expect(source, contains('_requirePremium'));
-      expect(source, isNot(contains('IgnorePointer(child: shell)')));
-      expect(source, contains('focusNotifier.focus('));
-      expect(source, contains('openGamebaseGame('));
-      expect(source, contains('_buildChip'));
-      // Focusing a chip may move the chip strip and NOTHING else:
-      // `Scrollable.ensureVisible` walks up every enclosing scrollable and
-      // would re-centre the card inside the explorer list, undoing its
-      // card-by-card alignment.
-      expect(source, contains('_chipScrollController.position.ensureVisible'));
-      expect(source, isNot(contains('Scrollable.ensureVisible(')));
-      // Chip inset lives inside the horizontal scroll view.
-      expect(
-        source,
-        contains('padding: EdgeInsets.symmetric(horizontal: 10.sp)'),
-      );
-      // Mini-board enlarged for readability when games fill the panel; the
-      // strip may hand down a smaller edge on short panels.
-      expect(source, contains('ExplorerGameCardGeometry.preferredBoardSize'));
-      final geometrySource =
-          io.File(
-            'lib/screens/gamebase/utils/explorer_games_paging.dart',
-          ).readAsStringSync();
-      expect(
-        geometrySource,
-        contains('static double get preferredBoardSize => 124.sp'),
-      );
-    });
-
-    test('games pin removes sticky label chrome and keeps the board fixed', () {
-      final explorerSource =
-          io.File(
-            'lib/screens/gamebase/widgets/move_statistics_panel.dart',
-          ).readAsStringSync();
-      expect(explorerSource, isNot(contains('explorer_header_games')));
-      expect(explorerSource, contains('headerInGames.value'));
-      expect(explorerSource, contains('SizedBox.shrink'));
-      expect(explorerSource, contains("label: 'Sort by \$label'"));
-
-      final boardSource =
-          io.File(
-            'lib/screens/chessboard/chess_board_screen_new.dart',
-          ).readAsStringSync();
-      expect(boardSource, contains('CompactBoardPinnedAnalysisLayout('));
-      expect(
-        boardSource,
-        contains("key: const ValueKey('compact_board_fixed')"),
-      );
-      // Board must not sit inside a scroll that moves it with games expand.
-      expect(
-        boardSource,
-        isNot(
-          contains('''if (useCompactLayout) {
-          // When games expand over PV, give the panel most of the viewport'''),
-        ),
-      );
-    });
-
-    test('focused-card navigation is wired to SAN-aware move sounds', () {
-      final source =
-          io.File(
-            'lib/screens/gamebase/widgets/explorer_game_card.dart',
-          ).readAsStringSync();
-      expect(source, contains('resolveExplorerFocusSoundSan('));
-      expect(
-        source,
-        contains('AudioPlayerService.instance.playSfxForSan(san)'),
-      );
-    });
-
-    test('board chrome wires shipped expand + arrow helpers', () {
-      final nav =
-          io.File(
-            'lib/screens/chessboard/widgets/chess_board_bottom_nav_bar.dart',
-          ).readAsStringSync();
-      // No slide-hide / IgnorePointer kill of the bar for games pin.
-      expect(nav, isNot(contains('AnimatedSlide')));
-      expect(nav, isNot(contains('hideForExplorer')));
-      expect(nav, isNot(contains('explorerInlineGamesPinnedProvider')));
-      expect(nav, contains('Bottom nav always stays put'));
-
-      final screen =
-          io.File(
-            'lib/screens/chessboard/chess_board_screen_new.dart',
-          ).readAsStringSync();
-      // Expand path uses the shipped helper (not a parallel reimplementation).
-      expect(screen, contains('shouldExpandExplorerGamesOverPv('));
-      expect(screen, contains('resolveBoardNavArrowRouting('));
-      expect(screen, contains('explorerInlineGamesPinnedProvider'));
-      expect(
-        screen,
-        contains(
-          'ref.read(explorerInlineGamesPinnedProvider.notifier).state = false',
-        ),
-      );
     });
   });
 

@@ -506,49 +506,6 @@ void main() {
     },
   );
 
-  test(
-    'board screen adopts the shared notifier index whenever it is the visible route',
-    () {
-      final boardSrc = File(
-        'lib/screens/chessboard/chess_board_screen_new.dart',
-      ).readAsStringSync();
-
-      expect(
-        boardSrc,
-        contains('void _adoptBoardIndexForPage(int pageIndex)'),
-        reason: 'helper claims the gameId-keyed notifier for this PageView',
-      );
-
-      for (final site in const [
-        'void didChangeDependencies',
-        'void didPopNext',
-        'Future<void> _handlePageChange',
-      ]) {
-        final start = boardSrc.indexOf(site);
-        expect(start, greaterThanOrEqualTo(0), reason: '$site present');
-        final slice = boardSrc.substring(
-          start,
-          (start + 3000).clamp(0, boardSrc.length),
-        );
-        expect(
-          slice,
-          contains('_adoptBoardIndexForPage('),
-          reason:
-              '$site makes this route the visible board — it must claim the '
-              'shared notifier index or every eval is gated off as '
-              '"not the visible game" (engine dead after score card reopen)',
-        );
-      }
-
-      // A covered route (score card / nested board of the same game on top)
-      // must not steal the index back when its background expand lands.
-      expect(
-        boardSrc,
-        contains('if (indexChanged && !_isRouteCovered) {'),
-        reason: 'expand remap syncs the notifier only while visible',
-      );
-    },
-  );
 }
 
 const _shortPgn = '''

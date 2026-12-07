@@ -7,8 +7,6 @@
 // Every number is a median of several runs, printed as a `PERF` line. These
 // are host timings (debug JIT, software raster): a proxy for the device,
 // good for before/after ratios, not for absolute milliseconds.
-import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:chessever2/theme/app_colors.dart';
@@ -20,9 +18,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'sheets_harness.dart';
-import 'sheets_scenes.dart';
-
-const _runs = 5;
 
 double _median(List<double> values) {
   final sorted = [...values]..sort();
@@ -30,17 +25,6 @@ double _median(List<double> values) {
 }
 
 String _ms(double value) => '${value.toStringAsFixed(2)} ms';
-
-/// Every BackdropFilter on screen, with its size and its filter, and
-/// whether it blurs live (a tall sheet keeps the glass without it).
-List<(String, Size)> _backdrops(WidgetTester tester) => [
-  for (final element in find.byType(BackdropFilter).evaluate())
-    (
-      '${(element.widget as BackdropFilter).filter}'
-          '${(element.renderObject! as RenderBackdropFilter).enabled ? '' : ' (not live)'}',
-      (element.renderObject! as RenderBox).size,
-    ),
-];
 
 /// How the A/B sheet is surfaced.
 enum _Surface {
@@ -102,8 +86,6 @@ Widget _abBody(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late Uint8List shareImage;
-  var shareImageReady = false;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -187,115 +169,4 @@ void main() {
     });
   }
 
-  for (final name in sheetScenes(shareImage: Uint8List(0)).map((s) => s.name)) {
-    testWidgets('$name: open and close', (tester) async {
-      sheetsPhone(tester);
-      if (!shareImageReady) {
-        shareImage = await sheetsSharePng(tester);
-        shareImageReady = true;
-      }
-      final scene = sheetScenes(
-        shareImage: shareImage,
-      ).firstWhere((s) => s.name == name);
-      await tester.pumpWidget(
-        sheetsHost(opener: scene.opener, overrides: scene.overrides),
-      );
-      await tester.pump();
-      await sheetsPrecache(tester);
-
-      final openFrames = <double>[];
-      final settleFrames = <int>[];
-      final closeLatency = <double>[];
-      final backdropReport = <String>{};
-      var fullScreenBlur = false;
-      var animatedBlur = false;
-      var maxBackdrops = 0;
-      final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-      final rasterRuns = <double>[];
-
-      for (var run = 0; run < _runs; run++) {
-        final watch = Stopwatch()..start();
-        sheetsTapOpen(tester);
-        await tester.pump();
-        watch.stop();
-        openFrames.add(watch.elapsedMicroseconds / 1000);
-        final opened = sheetsLastOpen;
-
-        // Every frame of the open: what blurs, how big, and whether the
-        // blur itself is animated.
-        final sigmas = <String>{};
-        var frames = 0;
-        while (tester.binding.hasScheduledFrame && frames < 600) {
-          final backdrops = _backdrops(tester);
-          if (backdrops.length > maxBackdrops) maxBackdrops = backdrops.length;
-          for (final (filter, size) in backdrops) {
-            sigmas.add(filter);
-            if (size.width >= screen.width && size.height >= screen.height) {
-              fullScreenBlur = true;
-            }
-            backdropReport.add(
-              '${size.width.toStringAsFixed(0)}x'
-              '${size.height.toStringAsFixed(0)} $filter',
-            );
-          }
-          if (run == 0 && frames == 3) {
-            // Raster proxy: rasterize this in-flight frame the way the GPU
-            // would on every frame of the open.
-            await tester.runAsync(() async {
-              final boundary = tester.renderObject<RenderRepaintBoundary>(
-                find.byKey(sheetsCapture),
-              );
-              for (var i = 0; i < 3; i++) {
-                final raster = Stopwatch()..start();
-                final image = await boundary.toImage(pixelRatio: 3);
-                await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-                raster.stop();
-                image.dispose();
-                rasterRuns.add(raster.elapsedMicroseconds / 1000);
-              }
-            });
-          }
-          await tester.pump(const Duration(milliseconds: 16));
-          frames++;
-        }
-        if (sigmas.length > 1) animatedBlur = true;
-        settleFrames.add(frames);
-        expect(tester.takeException(), isNull);
-
-        // Close the way a reader does: a tap on the dimmed page above it.
-        var closedAt = -1.0;
-        var elapsed = 0.0;
-        if (opened is Future) {
-          unawaited(opened.then((_) => closedAt = elapsed));
-        }
-        await tester.tapAt(const Offset(196, 8));
-        await tester.pump();
-        while (closedAt < 0 && elapsed < 2000) {
-          await tester.pump(const Duration(milliseconds: 8));
-          elapsed += 8;
-        }
-        closeLatency.add(closedAt < 0 ? double.nan : closedAt);
-        await sheetsSettle(tester);
-        // A sheet the page above cannot dismiss (it fills the screen) is
-        // closed by its route, so runs never stack sheets.
-        final left = find.byType(BottomSheet).evaluate().toList();
-        if (left.isNotEmpty) {
-          Navigator.of(left.last).pop();
-          await sheetsSettle(tester);
-        }
-        expect(tester.takeException(), isNull);
-      }
-
-      // ignore: avoid_print
-      print(
-        'PERF $name: tap frame median ${_ms(_median(openFrames))} '
-        '(runs ${openFrames.map(_ms).join(', ')}) | frames until idle '
-        '${settleFrames.join(', ')} | raster of an in-flight frame median '
-        '${rasterRuns.isEmpty ? 'n/a' : _ms(_median(rasterRuns))} | close tap -> result '
-        '${closeLatency.map((v) => v.isNaN ? 'n/a' : '${v.toStringAsFixed(0)} ms').join(', ')} '
-        '| max backdrops $maxBackdrops, full-screen $fullScreenBlur, '
-        'animated sigma $animatedBlur | ${backdropReport.join('; ')}',
-      );
-    });
-  }
 }

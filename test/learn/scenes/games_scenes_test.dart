@@ -47,38 +47,6 @@ Future<void> _loadAppFonts() async {
   }
 }
 
-Future<void> _prepareSnapshot(
-  WidgetTester tester,
-  String id,
-  LearnLiveScene scene,
-) async {
-  tester.view.physicalSize = const Size(393, 852);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  await tester.runAsync(
-    () => ChessgroundImages.instance.loadAll(
-      const BoardSettingsNew().pieceAssets,
-      devicePixelRatio: 2,
-    ),
-  );
-  for (final t in [0.05, 0.3, scene.stillAt]) {
-    LearnClock.debugPhase = t;
-    await tester.pumpWidget(
-      learnStageHost(id, scene, width: 393, overrides: _appOverrides),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.runAsync(() async {
-      for (final element in find.byType(Image).evaluate()) {
-        try {
-          await precacheImage((element.widget as Image).image, element);
-        } catch (_) {}
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-  }
-  LearnClock.debugPhase = null;
-}
-
 /// Pumps [id]'s stage held at [t], on a 393-wide phone.
 Future<void> _pumpAt(
   WidgetTester tester,
@@ -284,17 +252,4 @@ void main() {
     expect(rows(), ['e2e4']);
   });
 
-  testWidgets('snapshot', (tester) async {
-    final only = Platform.environment['LEARN_SNAPSHOT_ONLY'];
-    for (final id in learnGamesScenes.keys) {
-      if (only != null && only != id) continue;
-      await _prepareSnapshot(tester, id, learnGamesScenes[id]!());
-      await writeLearnSnapshot(
-        tester,
-        id,
-        learnGamesScenes[id]!(),
-        overrides: _appOverrides,
-      );
-    }
-  }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
 }

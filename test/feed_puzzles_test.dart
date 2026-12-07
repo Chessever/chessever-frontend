@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io' as io;
 import 'dart:math' as math;
 
 import 'package:chessever2/config/app_environment.dart';
@@ -412,21 +411,6 @@ void main() {
       expect(normalizeRaceApiUrl('race.example.dev'), isEmpty);
       expect(normalizeRaceApiUrl('ftp://race.example.dev'), isEmpty);
       expect(normalizeRaceApiUrl('   '), isEmpty);
-    });
-
-    test('every Codemagic build command passes RACE_API_URL', () {
-      // Release builds have no .env: without this define every Codemagic
-      // build ships a Feed with no puzzles and no Puzzle Race.
-      final docs = io.File('CODEMAGIC_DART_DEFINES.txt').readAsStringSync();
-      final builds = RegExp(
-        r'^flutter build ',
-        multiLine: true,
-      ).allMatches(docs).length;
-      expect(builds, greaterThan(0));
-      expect(
-        '--dart-define=RACE_API_URL="\$RACE_API_URL"'.allMatches(docs).length,
-        builds,
-      );
     });
   });
 

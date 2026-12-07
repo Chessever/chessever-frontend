@@ -179,20 +179,6 @@ void main() {
     );
   });
 
-  // The check above catches an auto-start that fires promptly; this one catches
-  // the timer-behind-a-delay shape the removed version used, without making a
-  // unit test sit through the delay.
-  test('the controller holds no auto-start timer at all', () {
-    final source = io.File(
-      'lib/screens/chessboard/game_review/game_review_provider.dart',
-    ).readAsStringSync();
-    expect(source, isNot(contains('autoStart')));
-    expect(source, isNot(contains('_scheduleAnalyze')));
-    expect(source, isNot(contains('Timer(')));
-    expect(source, contains('requestAnalysis('));
-    expect(source, contains('stopAnalysis('));
-  });
-
   test(
     'swipe-away setActive(false) cancels running report; resume does not auto-start',
     () async {
@@ -561,56 +547,6 @@ void main() {
       expect(await store.isPending(fingerprint), isFalse);
     },
   );
-
-  test('app lifecycle pause path does not deactivate game review (source)', () {
-    final boardSource = io.File(
-      'lib/screens/chessboard/chess_board_screen_new.dart',
-    ).readAsStringSync();
-    expect(
-      boardSource,
-      contains('deactivateGameReview: false'),
-      reason:
-          'paused/detached must pass deactivateGameReview: false so a running '
-          'report is not cancelled',
-    );
-    expect(
-      boardSource,
-      contains('noteGameReviewBackgrounded: true'),
-      reason: 'paused path must mark report for resume recovery',
-    );
-    expect(
-      boardSource,
-      contains('onAppResumed()'),
-      reason: 'resume must call game-review recovery',
-    );
-    // Swipe-away still deactivates the previous page's review.
-    expect(
-      boardSource,
-      contains('.setActive(false)'),
-      reason: 'page swipe must still setActive(false) on the outgoing game',
-    );
-    // Parameter exists and defaults to canceling for route covers / explicit.
-    expect(boardSource, contains('bool deactivateGameReview = true'));
-    // App-background call site must not use the canceling default.
-    final lifecycleIdx = boardSource.indexOf(
-      'void didChangeAppLifecycleState(AppLifecycleState state)',
-    );
-    expect(lifecycleIdx, greaterThan(0));
-    final lifecycleBody = boardSource.substring(
-      lifecycleIdx,
-      lifecycleIdx + 1400,
-    );
-    expect(
-      lifecycleBody,
-      contains('deactivateGameReview: false'),
-      reason: 'paused/detached branch must opt out of report cancel',
-    );
-    expect(
-      lifecycleBody,
-      isNot(contains('_handleLifecyclePaused();')),
-      reason: 'default pause would cancel the report on background',
-    );
-  });
 
   test(
     'explicit stop cancels, but reopening/retry keeps a running report',

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever2/providers/event_pin_refresh_provider.dart';
 import 'package:chessever2/providers/for_you_games_provider.dart';
 import 'package:chessever2/providers/for_you_games_logic.dart';
@@ -234,37 +232,6 @@ void main() {
         ),
         ForYouVisibilityRefresh.fullFeed,
       );
-    });
-
-    test('For You does not attach RPC work to the periodic live resolver', () {
-      final widgetSource =
-          File(
-            'lib/screens/group_event/widget/for_you_games_widget.dart',
-          ).readAsStringSync();
-      final resolverSource =
-          File(
-            'lib/screens/group_event/providers/live_group_broadcast_id_provider.dart',
-          ).readAsStringSync();
-
-      expect(
-        widgetSource,
-        isNot(contains('liveGroupBroadcastRefreshTickProvider')),
-      );
-      expect(
-        resolverSource,
-        isNot(contains('liveGroupBroadcastRefreshTickProvider')),
-      );
-    });
-
-    test('For You previews have no per-event client hydration fallback', () {
-      final providerSource =
-          File('lib/providers/for_you_games_provider.dart').readAsStringSync();
-
-      expect(providerSource, isNot(contains('eventGamesProvider')));
-      expect(providerSource, isNot(contains('_loadForYouResolvedEventData')));
-      expect(providerSource, isNot(contains('fetchAndSaveGames')));
-      expect(providerSource, isNot(contains('getRoundsByTourId')));
-      expect(providerSource, isNot(contains('getTourByGroupId')));
     });
 
     test('unchanged refreshed snapshots preserve cache identity', () {

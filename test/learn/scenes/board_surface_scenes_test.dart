@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_save_action_icon.dart';
@@ -17,12 +15,10 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:chessground/chessground.dart'
-    show Chessboard, ChessgroundImages;
+import 'package:chessground/chessground.dart' show Chessboard;
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import '../../support/feed_shell_harness.dart' show loadFeedFonts;
 import '../../support/learn_stage_harness.dart';
 
 class _BoardSettings extends BoardSettingsNotifierNew {
@@ -73,61 +69,6 @@ bool _shown(Finder finder) => finder.evaluate().any((e) {
   return true;
 });
 
-/// Fonts and pieces for a snapshot. The app's unstyled text takes the
-/// platform's own face, which a test does not have: Inter stands in for it.
-Future<void> _snapshotAssets(
-  WidgetTester tester,
-  String id,
-  LearnLiveScene scene,
-) async {
-  tester.view.physicalSize = const Size(393, 852);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  await loadFeedFonts();
-  for (final family in ['Roboto', 'FlutterTest']) {
-    final platform = FontLoader(family);
-    for (final weight in ['Regular', 'Medium', 'Bold']) {
-      platform.addFont(
-        Future.value(
-          ByteData.sublistView(
-            File('assets/fonts/Inter-$weight.otf').readAsBytesSync(),
-          ),
-        ),
-      );
-    }
-    await platform.load();
-  }
-  await tester.runAsync(
-    () => ChessgroundImages.instance.loadAll(
-      const BoardSettingsNew().pieceAssets,
-      devicePixelRatio: 2,
-    ),
-  );
-  // Board textures and figurines decode for real once, at both ends of the
-  // loop, so every frame of the snapshot has them.
-  for (final t in [0.05, scene.stillAt]) {
-    LearnClock.debugPhase = t;
-    await tester.pumpWidget(
-      learnStageHost(id, scene, width: 393, overrides: _appSettings),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.runAsync(() async {
-      for (final element in find.byType(Image).evaluate()) {
-        try {
-          await precacheImage(
-            (element.widget as Image).image,
-            element,
-            onError: (e, _) => debugPrint('precache $e'),
-          );
-        } catch (e) {
-          debugPrint('precache $e');
-        }
-      }
-    });
-  }
-  LearnClock.debugPhase = null;
-}
-
 void main() {
   // The app has measured the screen before Learn asks a scene its height.
   setUpAll(() => ResponsiveHelper.initFromSize(const Size(393, 852)));
@@ -154,11 +95,6 @@ void main() {
       expect(find.text('Nov 1858'), findsNWidgets(2));
       expect(find.text('Jun 1851'), findsOneWidget);
     });
-
-    testWidgets('snapshot', (tester) async {
-      await _snapshotAssets(tester, id, scene);
-      await writeLearnSnapshot(tester, id, scene, overrides: _appSettings);
-    }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
   });
 
   group('board-swipe-games', () {
@@ -180,11 +116,6 @@ void main() {
       expect(_shown(find.text('Anderssen vs Kieseritzky')), isTrue);
       expect(_shown(find.text('Morphy vs Isouard')), isFalse);
     });
-
-    testWidgets('snapshot', (tester) async {
-      await _snapshotAssets(tester, id, scene);
-      await writeLearnSnapshot(tester, id, scene, overrides: _appSettings);
-    }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
   });
 
   group('board-like', () {
@@ -236,17 +167,6 @@ void main() {
       await _pumpAt(tester, id, scene, scene.stillAt);
       expect(slot(tester).liked, isTrue);
     });
-
-    testWidgets('snapshot', (tester) async {
-      await _snapshotAssets(tester, id, scene);
-      await writeLearnSnapshot(
-        tester,
-        id,
-        scene,
-        overrides: _appSettings,
-        phases: const [0.06, 0.2, 0.3, 0.4, 0.7, 0.9],
-      );
-    }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
   });
 
   group('board-pinch', () {
@@ -284,11 +204,6 @@ void main() {
       expect(pinched, lessThan(start * 0.75));
       expect(pinched, closeTo(LearnBoardPinchScene.smallWidth(393), 1));
     });
-
-    testWidgets('snapshot', (tester) async {
-      await _snapshotAssets(tester, id, scene);
-      await writeLearnSnapshot(tester, id, scene, overrides: _appSettings);
-    }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
   });
 
   test('every scene fixes the engine settings the player rows read', () {

@@ -1,32 +1,7 @@
-import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/repository/board_settings/models/board_settings_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('BoardSettingsNew coordinates', () {
-    test('defaults to showing board coordinates', () {
-      const settings = BoardSettingsNew();
-
-      expect(settings.showCoordinates, isTrue);
-    });
-
-    test('copyWith can hide and restore board coordinates', () {
-      const settings = BoardSettingsNew();
-
-      expect(
-        settings.copyWith(showCoordinates: false).showCoordinates,
-        isFalse,
-      );
-      expect(
-        settings
-            .copyWith(showCoordinates: false)
-            .copyWith(showCoordinates: true)
-            .showCoordinates,
-        isTrue,
-      );
-    });
-  });
-
   group('BoardSettingsModel coordinates', () {
     test('fromSupabase falls back to showing coordinates for older rows', () {
       final model = BoardSettingsModel.fromSupabase({

@@ -124,33 +124,6 @@ void main() {
 
   for (final light in [false, true]) {
     final theme = light ? 'light' : 'dark';
-    final scenes = <String, Map<String, Object?>>{
-      'paid': const {},
-      'discount': _discount,
-      'discount_premium': {
-        ..._discount,
-        'viewer_price': 'premium',
-        'premium_eligible': true,
-        'product_id': 'col_1999',
-      },
-      'credit': const {
-        'credit': {'purchase_id': 'p1', 'product_id': 'col_2999'},
-      },
-      'paused': const {'sales_open': false},
-    };
-    for (final MapEntry(key: name, value: status) in scenes.entries) {
-      testWidgets('$name, $theme', (tester) async {
-        debugDisableShadows = false;
-        try {
-          muteDialogsPlatform(tester);
-          await _open(tester, light: light, status: status);
-          await _shot(tester, '${name}_$theme');
-          await tester.pumpWidget(const SizedBox());
-        } finally {
-          debugDisableShadows = true;
-        }
-      });
-    }
 
     testWidgets('guest, $theme', (tester) async {
       debugDisableShadows = false;

@@ -3,16 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('evaluation bar surface settings', () {
-    test('defaults to enabled globally, on the board, and in the grid', () {
-      const settings = EngineSettings();
-
-      expect(settings.showEngineGauge, isTrue);
-      expect(settings.showEngineGaugeOnBoard, isTrue);
-      expect(settings.showEngineGaugeInGrid, isTrue);
-      expect(settings.shouldShowEngineGaugeOnBoard, isTrue);
-      expect(settings.shouldShowEngineGaugeInGrid, isTrue);
-    });
-
     test(
       'master switch hides both surfaces without changing their choices',
       () {

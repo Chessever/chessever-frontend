@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' as ui;
 
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
@@ -105,94 +104,6 @@ Future<void> expectLearnSceneRuns(
   await tester.pump(const Duration(milliseconds: 500));
   expect(tester.takeException(), isNull, reason: '$id reduced motion');
   // Nothing loops: the stage holds the gesture's answer.
-  await tester.pumpWidget(const SizedBox());
-}
-
-/// Writes `/tmp/learn_snaps/<id>.png`: the stage at six moments of its loop,
-/// light above dark, and the 4:3 list cover beside them. For looking at a
-/// scene while building it; nothing asserts on the picture.
-Future<void> writeLearnSnapshot(
-  WidgetTester tester,
-  String id,
-  LearnLiveScene scene, {
-  List<Override> overrides = const [],
-  List<double> phases = const [0.06, 0.2, 0.34, 0.48, 0.66, 0.86],
-}) async {
-  tester.view.physicalSize = const Size(393, 852);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-  final shots = <ui.Image>[];
-  for (final light in [true, false]) {
-    for (final (i, t) in [...phases, -1.0].indexed) {
-      final cover = t < 0;
-      LearnClock.debugPhase = cover ? phases[phases.length ~/ 2] : t;
-      final key = GlobalKey();
-      await tester.pumpWidget(
-        learnStageHost(
-          id,
-          scene,
-          light: light,
-          width: cover ? 170 : 360,
-          height: cover ? 170 * 3 / 4 : null,
-          overrides: overrides,
-          boundary: key,
-        ),
-      );
-      // Real widgets with their own springs settle for a few frames.
-      for (var f = 0; f < 6; f++) {
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      final boundary =
-          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      shots.add(
-        (await tester.runAsync(() => boundary.toImage(pixelRatio: 2)))!,
-      );
-      if (i == 0) {
-        expect(tester.takeException(), isNull, reason: id);
-      }
-    }
-  }
-  LearnClock.debugPhase = null;
-  await tester.runAsync(() async {
-    const gap = 16;
-    final perRow = phases.length + 1;
-    var w = 0;
-    var h = 0;
-    for (var r = 0; r < 2; r++) {
-      var rw = 0;
-      var rh = 0;
-      for (var c = 0; c < perRow; c++) {
-        final img = shots[r * perRow + c];
-        rw += img.width + gap;
-        rh = rh > img.height ? rh : img.height;
-      }
-      w = w > rw ? w : rw;
-      h += rh + gap;
-    }
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
-      Paint()..color = const Color(0xFF808080),
-    );
-    var y = 0.0;
-    for (var r = 0; r < 2; r++) {
-      var x = 0.0;
-      var rh = 0.0;
-      for (var c = 0; c < perRow; c++) {
-        final img = shots[r * perRow + c];
-        canvas.drawImage(img, Offset(x, y), Paint());
-        x += img.width + gap;
-        if (img.height > rh) rh = img.height.toDouble();
-      }
-      y += rh + gap;
-    }
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(w, h);
-    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-    final dir = Directory('/tmp/learn_snaps')..createSync(recursive: true);
-    File('${dir.path}/$id.png').writeAsBytesSync(bytes!.buffer.asUint8List());
-  });
   await tester.pumpWidget(const SizedBox());
 }
 

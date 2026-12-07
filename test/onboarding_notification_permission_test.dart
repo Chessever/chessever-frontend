@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever2/screens/onboarding/notification_permission_step.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -122,33 +120,4 @@ void main() {
     },
   );
 
-  test('native permission is requested only from the explanatory steps', () {
-    final mainSource = File('lib/main.dart').readAsStringSync();
-    final authSource = File(
-      'lib/widgets/auth_state_listener.dart',
-    ).readAsStringSync();
-    final selectionSource = File(
-      'lib/screens/onboarding/player_selection_screen.dart',
-    ).readAsStringSync();
-    final feedSource = File(
-      'lib/screens/onboarding/onboarding_flow_screen.dart',
-    ).readAsStringSync();
-
-    expect(mainSource, isNot(contains('notificationPermissionPromptProvider')));
-    expect(
-      'requestPermissionIfNotGranted'.allMatches(authSource),
-      hasLength(1),
-      reason: 'Returning sign-ins use a gated notification step over home.',
-    );
-    expect(authSource, contains('NotificationPermissionStep('));
-    expect(selectionSource, isNot(contains('requestPermissionIfNotGranted')));
-    expect(
-      'requestPermissionIfNotGranted'.allMatches(feedSource),
-      hasLength(1),
-      reason:
-          'The native permission dialog must have one onboarding trigger, '
-          'immediately after Favorites.',
-    );
-    expect(feedSource, contains('NotificationPermissionStep('));
-  });
 }

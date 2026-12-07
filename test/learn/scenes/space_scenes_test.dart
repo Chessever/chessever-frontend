@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:chessever2/screens/learn/scenes/space/likes_swipe_scene.dart';
@@ -16,7 +15,6 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../support/feed_shell_harness.dart' show loadFeedFonts;
 import '../../support/learn_stage_harness.dart';
 
 /// Pumps the lesson stage for [id] held at [t].
@@ -91,16 +89,6 @@ void main() {
       expect(starLabel(), 'Star Hikaru Nakamura');
       expect(find.byType(AppSnackCapsule), findsNothing);
     });
-
-    testWidgets('snapshot', (tester) async {
-      await loadFeedFonts();
-      await writeLearnSnapshot(
-        tester,
-        id,
-        LearnPrepStarScene(),
-        phases: const [0.1, 0.24, 0.35, 0.5, 0.62, 0.82],
-      );
-    }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
   });
 
   group('space-swipe-cards', () {
@@ -126,16 +114,6 @@ void main() {
       expect(find.byType(MyLikesGameCard), findsNWidgets(2));
       expect(find.text('Today \u2022 2 games'), findsOneWidget);
     });
-
-    testWidgets('snapshot', (tester) async {
-      await loadFeedFonts();
-      await writeLearnSnapshot(
-        tester,
-        id,
-        LearnLikesSwipeScene(),
-        phases: const [0.1, 0.24, 0.36, 0.46, 0.62, 0.86],
-      );
-    }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
   });
 
   group('space-edit', () {
@@ -198,15 +176,5 @@ void main() {
       expect(at.reduce(math.min), lessThan(rest - 40));
       expect(tester.takeException(), isNull);
     });
-
-    testWidgets('snapshot', (tester) async {
-      await loadFeedFonts();
-      await writeLearnSnapshot(
-        tester,
-        id,
-        LearnSpaceEditScene(),
-        phases: const [0.1, 0.24, 0.4, 0.5, 0.6, 0.78],
-      );
-    }, skip: Platform.environment['LEARN_SNAPSHOT'] == null);
   });
 }

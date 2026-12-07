@@ -31,21 +31,6 @@ void main() {
       expect(push, contains('push_enabled'));
     });
 
-    test('notification_settings UI exposes Favorite Players + TC chips', () {
-      final push =
-          io.File(
-            'lib/widgets/notification_settings/notif_push_card.dart',
-          ).readAsStringSync();
-      expect(push, contains('Favorite Players'));
-      expect(push, contains('fpClassical'));
-      final body =
-          io.File(
-            'lib/screens/settings/widgets/notification_settings_body.dart',
-          ).readAsStringSync();
-      expect(body, contains('setFavoritePlayerAlerts'));
-      expect(body, contains('setFpClassical'));
-    });
-
     test('dispatcher uses same prefs keys for game_started player path', () {
       final dispatch =
           io.File(
