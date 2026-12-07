@@ -445,6 +445,10 @@ the three copies).
   publisher. Tests: `supabase/tests/collection_purchase_attribution.sql`.
 - **Sandbox** purchases count only for `COLLECTION_SANDBOX_USER_IDS` and
   expire after 7 days; others are kept as `sandbox_rejected` tombstones.
+  While App Review tests collection purchases (the reviewer signs in with
+  their own account), `COLLECTION_STORE_SANDBOX_OPEN=true` lets every
+  account's store sandbox purchase count. Stripe test grants and promotion
+  codes stay on the allowlist. Unset it once Apple approves.
 - **Sales switch**: `COLLECTION_SALES_CHANNELS` (comma list of `app_store`,
   `play_store`, `stripe`, `mac_app_store`) on the edge functions, beside
   gamebase's own list.

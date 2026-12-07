@@ -26,6 +26,7 @@ export function env(fields: Partial<CollectionEnv> = {}): CollectionEnv {
   return {
     salesChannels: new Set(["app_store", "play_store", "stripe"]),
     sandboxUserIds: new Set([TESTER]),
+    storeSandboxOpen: false,
     tosConsent: false,
     projectRef: "oelbsuggrzyqwzmvidju",
     ...fields,

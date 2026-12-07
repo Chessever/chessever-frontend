@@ -669,6 +669,23 @@ Deno.test("claim: sandbox purchases are rejected unless allowlisted", async () =
   );
 });
 
+Deno.test("claim: the store sandbox switch grants any account's sandbox purchase", async () => {
+  const h = harness({ env: { storeSandboxOpen: true } });
+  const intentId = await openIntent(h);
+  h.rc.add(ALICE, "col_2999", { is_sandbox: true });
+  const res = await h.call({
+    action: "claim",
+    intent_id: intentId,
+    transaction_id: "2000000001",
+  });
+  assertEquals(res.body.granted, true);
+  assertEquals(h.ledger.purchases[0].is_sandbox, true);
+  assertEquals(
+    h.ledger.purchases[0].expires_at,
+    new Date(NOW.getTime() + 7 * 86_400_000).toISOString(),
+  );
+});
+
 Deno.test("claim: a second purchase of an owned book becomes a credit", async () => {
   const h = harness();
   const first = await openIntent(h);
@@ -863,6 +880,15 @@ Deno.test("checkout: only an allowlisted tester's session takes promotion codes"
   assertEquals(params.allow_promotion_codes, true);
   assert(!("discounts" in params));
   assertEquals(params.client_reference_id, TESTER);
+});
+
+Deno.test("checkout: the store sandbox switch never opens promotion codes", async () => {
+  const h = harness({ env: { storeSandboxOpen: true } });
+  const res = await h.call(
+    { action: "checkout", collection: "najdorf-files", return_to: "web" },
+  );
+  assertEquals(res.status, 200);
+  assert(!("allow_promotion_codes" in h.stripe.created[0]));
 });
 
 Deno.test("checkout: an open session is reused; a near-expired one is not", async () => {

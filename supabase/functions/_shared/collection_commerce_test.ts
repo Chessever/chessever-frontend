@@ -157,6 +157,13 @@ Deno.test("commerce: env, sales channels and the payable author", () => {
     env.sandboxUserIds.has("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
     true,
   );
+  assertEquals(env.storeSandboxOpen, false);
+  assertEquals(
+    collectionEnv((name) =>
+      name === "COLLECTION_STORE_SANDBOX_OPEN" ? "true" : undefined
+    ).storeSandboxOpen,
+    true,
+  );
   assertEquals(salesOpen(offer(), "app_store", env), true);
   assertEquals(salesOpen(offer(), "play_store", env), false);
   assertEquals(salesOpen(offer({ status: "draft" }), "app_store", env), false);

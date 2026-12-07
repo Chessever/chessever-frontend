@@ -11,6 +11,7 @@ import {
   type OfferLookup,
   type PriceKind,
   sandboxAllowed,
+  storeSandboxAllowed,
 } from "./collection_commerce.ts";
 import type {
   CollectionLedger,
@@ -124,7 +125,7 @@ export async function recordStorePurchase(
     ...purchase.money,
     status: "credit",
   };
-  if (purchase.isSandbox && !sandboxAllowed(deps.env, purchase.userId)) {
+  if (purchase.isSandbox && !storeSandboxAllowed(deps.env, purchase.userId)) {
     return deps.ledger.recordPurchase({
       ...base,
       status: "revoked",

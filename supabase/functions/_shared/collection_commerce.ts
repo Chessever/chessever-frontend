@@ -244,6 +244,14 @@ export function authorUserId(
 export type CollectionEnv = {
   salesChannels: Set<string>;
   sandboxUserIds: Set<string>;
+  /**
+   * `COLLECTION_STORE_SANDBOX_OPEN=true`: a store (App Store, Play, Mac App
+   * Store) sandbox purchase counts for every account, not only the
+   * allowlist. On only while App Review tests collection purchases: the
+   * reviewer signs in with their own account, whose id nobody knows in
+   * advance. Never widens Stripe test grants or promotion codes.
+   */
+  storeSandboxOpen: boolean;
   tosConsent: boolean;
   projectRef: string | null;
 };
@@ -270,6 +278,7 @@ export function collectionEnv(
         id.toLowerCase()
       ),
     ),
+    storeSandboxOpen: get("COLLECTION_STORE_SANDBOX_OPEN") === "true",
     tosConsent: get("COLLECTION_CHECKOUT_TOS_CONSENT") === "true",
     projectRef,
   };
@@ -286,4 +295,16 @@ export function salesOpen(
 
 export function sandboxAllowed(env: CollectionEnv, userId: string): boolean {
   return env.sandboxUserIds.has(userId.toLowerCase());
+}
+
+/**
+ * Whether a store sandbox purchase (or credit) counts for [userId]: the
+ * allowlist, or every account while [CollectionEnv.storeSandboxOpen] is on.
+ * Stripe paths keep [sandboxAllowed].
+ */
+export function storeSandboxAllowed(
+  env: CollectionEnv,
+  userId: string,
+): boolean {
+  return env.storeSandboxOpen || sandboxAllowed(env, userId);
 }

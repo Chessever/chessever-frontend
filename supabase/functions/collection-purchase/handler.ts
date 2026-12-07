@@ -25,6 +25,7 @@ import {
   type RevenueCatChannel,
   salesOpen,
   sandboxAllowed,
+  storeSandboxAllowed,
 } from "../_shared/collection_commerce.ts";
 import {
   bestEffortOffer,
@@ -208,7 +209,8 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
     env: deps.env,
     now: deps.now,
   };
-  const allowSandbox = (uid: string) => sandboxAllowed(deps.env, uid);
+  // Store purchases and credits; Stripe's test flag stays on the allowlist.
+  const allowSandbox = (uid: string) => storeSandboxAllowed(deps.env, uid);
 
   async function requireOffer(idOrSlug: string) {
     const offer = await deps.offer(idOrSlug);
@@ -543,7 +545,7 @@ export function createCollectionPurchaseHandler(deps: PurchaseDeps) {
       returnTo: returnTo as ReturnTo,
       tosConsent: deps.env.tosConsent,
       nowSeconds,
-      tester: allowSandbox(user.id),
+      tester: sandboxAllowed(deps.env, user.id),
     }));
     if (!session.url) {
       throw new Error("Stripe returned a session without a url");
