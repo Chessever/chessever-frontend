@@ -157,6 +157,24 @@ engine refuses prints `info string CRITICAL ERROR` and answers `go` with
 - Replay changes against the recorded engine output in
   `test/fixtures/stockfish_transcripts` (`stockfish_search_info_test.dart`).
 
+## Card evals: the PGN first, the engine only for live games
+
+The analysis Worker (`chessever_cloudflare/apps/analysis`) writes `[%eval]`
+on every move of the games it reports: 93% of finished broadcast games on
+2026-12-07, and the live games of the events in `live_report_events`. A card's
+eval bar reads that score for its position first (`recordedEvalAt`), then the
+local cache and Gamebase (a Lichess-dump lookup that answers about 4% of card
+positions). Local Stockfish runs only for a game in progress.
+
+- Never turn the engine back on for a finished card to fill a missing score:
+  every reader's phone would re-analyse a game the server already reported.
+  Extend the Worker's coverage instead (prewarm lookback, failed reports,
+  `live_report_events`).
+- Tour lists defer finished games' PGN; a card on screen gets it through
+  `tourGameSnapshotProvider`, and its score with it.
+- Desktop and app.chessever.com follow the same rule
+  (`chessever_frontend_desktop` 22.64.9).
+
 ## Snacks: use `showAppSnack`, never a raw `SnackBar`
 
 `lib/widgets/app_snack.dart` is the only sanctioned way to raise a transient message. `showAppSnack(context, message, tone:, actionLabel:, onAction:)`, or `showAppSnackOn(messenger, …)` when the messenger was captured before an `await`.
