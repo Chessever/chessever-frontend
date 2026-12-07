@@ -285,10 +285,14 @@ class PrepRepository {
       if (prefs.validationError case final error?) {
         throw PrepException(error, permanent: true);
       }
+      final rollingStart = prefs.range.fromDate(now);
       onProgress?.call('Downloading ChessEver games…');
       final export = await _gamebase.getPlayerGamesPgn(
         playerId: account.externalId!,
         fideId: account.fideId,
+        // Gamebase can index a year-only date at January 1. Request from
+        // the start of the boundary year, then keep the exact PGN selection.
+        dateFrom: rollingStart == null ? null : DateTime.utc(rollingStart.year),
         cancelToken: cancelToken,
       );
       if (export == null ||
@@ -303,8 +307,8 @@ class PrepRepository {
       final file = await gamesFile(account);
       final count = await compute(
         _writeGames,
-        // The player export has no selection of its own, so the chosen
-        // clocks and period are applied to it here.
+        // The server only prefilters rolling dates using its stored dates.
+        // Keep the PGN date and clock rules (including imprecise dates).
         _WriteRequest(
           path: file.path,
           incoming: export.pgn,
@@ -441,7 +445,8 @@ class PrepRepository {
 
   Future<void> deleteGames(PrepAccount account) async {
     final file = await gamesFile(account);
-    if (await file.exists()) await file.delete();
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.notFound) await file.delete();
   }
 
   Future<File> gamesFile(PrepAccount account) async {

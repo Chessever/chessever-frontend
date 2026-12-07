@@ -1823,20 +1823,15 @@ void main() {
         find.byKey(const ValueKey('prep_account_lichess:clubplayer')),
       );
       await tester.pumpAndSettle();
-      // Ratings and the download scope are on the card, not behind a tap.
-      expect(find.byKey(const ValueKey('prep_download_scope')), findsOneWidget);
-      await tester.ensureVisible(find.text('1900'));
-      expect(find.text('1900'), findsOneWidget);
+      expect(find.text('Account settings'), findsOneWidget);
+      expect(find.text('Edit download scope'), findsOneWidget);
+      expect(find.text('Change username'), findsOneWidget);
+      final close = find.text('Close');
+      await tester.ensureVisible(close);
       expect(tester.takeException(), isNull);
-      // Both actions fit, stacked, and the popup leaves by its close button.
-      await tester.ensureVisible(find.text('Go to profile'));
-      expect(find.text('Download games'), findsOneWidget);
-      expect(find.text('Close'), findsNothing);
-      expect(tester.takeException(), isNull);
-      await tester.ensureVisible(find.byTooltip('Close'));
-      await tester.tap(find.byTooltip('Close'));
+      await tester.tap(close);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('prep_download_scope')), findsNothing);
+      expect(find.text('Account settings'), findsNothing);
       await pump(
         tester,
         Scaffold(
@@ -1850,7 +1845,7 @@ void main() {
   );
 
   testWidgets(
-    'a source popup steps to its download options and back in place',
+    'source settings open download and edit options without starting a sync',
     (tester) async {
       const account = PrepAccount(
         source: PrepSource.chesscom,
@@ -1869,45 +1864,33 @@ void main() {
         premium: true,
         overrides: [prepProfileProvider.overrideWith((ref, id) => profile)],
       );
-      final scope = find.byKey(const ValueKey('prep_download_scope'));
       await tester.tap(
         find.byKey(const ValueKey('prep_account_chesscom:secondaccount')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('1/2'), findsOneWidget);
-      // A first download offers its scope on the popup's second page.
+      expect(find.text('Account settings'), findsOneWidget);
       await tester.tap(find.text('Download games'));
       await tester.pumpAndSettle();
-      expect(find.text('2/2'), findsOneWidget);
       expect(find.text('SecondAccount on Chess.com'), findsOneWidget);
       expect(find.text('Time controls'), findsOneWidget);
       expect(find.text('Download'), findsOneWidget);
-      expect(scope, findsNothing);
       expect(repo.syncCalls, 0);
-      // Cancel steps back to the details; the popup stays open.
       await tester.ensureVisible(find.text('Cancel'));
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.text('1/2'), findsOneWidget);
-      expect(find.text('Time controls'), findsNothing);
-      await tester.tap(scope);
+      expect(find.text('Account settings'), findsOneWidget);
+      final edit = find.text('Edit download scope');
+      await tester.tap(edit);
       await tester.pumpAndSettle();
       expect(find.text('Download options'), findsOneWidget);
-      expect(find.text('SecondAccount on Chess.com'), findsOneWidget);
       expect(find.text('Save'), findsOneWidget);
       expect(repo.syncCalls, 0);
-      await tester.tap(find.byKey(const ValueKey('prep_source_back')));
-      await tester.pumpAndSettle();
-      expect(scope, findsOneWidget);
-      // The system back gesture steps back a page before it leaves.
-      await tester.tap(scope);
-      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(scope, findsOneWidget);
+      expect(edit, findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(scope, findsNothing);
+      expect(edit, findsNothing);
       expect(find.text('Sources'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

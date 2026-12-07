@@ -66,6 +66,9 @@ Future<void> prepEditDownloadOptions(
     context,
     account: account,
     download: download,
+    onDeleteDownload: () => context.mounted
+        ? prepDeleteDownload(ref, profile.id, account)
+        : Future.value(false),
   );
   if (options == null || !context.mounted) return;
   final live = await prepSaveDownloadOptions(ref, profile.id, account, options);
@@ -74,6 +77,14 @@ Future<void> prepEditDownloadOptions(
     await prepRefreshAccount(context, ref, profile.id, live);
   }
 }
+
+/// The editor confirms first. Keep the operation owned by the saved profile,
+/// even if the editor closes before its local file work finishes.
+Future<bool> prepDeleteDownload(
+  WidgetRef ref,
+  String profileId,
+  PrepAccount account,
+) => ref.read(prepProfilesProvider.notifier).deleteDownload(profileId, account);
 
 /// Stores [options] as [account]'s download scope, once any download it has
 /// running has stopped. Returns the account as saved, or null when it has
@@ -86,17 +97,7 @@ Future<PrepAccount?> prepSaveDownloadOptions(
 ) async {
   final profiles = ref.read(prepProfilesProvider.notifier);
   await ref.read(prepSyncProvider.notifier).cancelAndWait(account);
-  profiles.edit(profileId, (p) {
-    final live = p.accounts.where((a) => a.key == account.key).firstOrNull;
-    return live == null
-        ? p
-        : p.replaceAccount(live.copyWith(preferences: options));
-  });
-  return profiles
-      .byId(profileId)
-      ?.accounts
-      .where((a) => a.key == account.key)
-      .firstOrNull;
+  return profiles.saveDownloadOptions(profileId, account, options);
 }
 
 /// Whether saving a scope must fetch games: a first [download] always does,
@@ -126,7 +127,9 @@ Future<void> prepStartDownloads(
       .firstOrNull;
   final fresh = [
     for (final account in attached)
-      if (live(account) case final a? when a.lastSyncAtMs == null) a,
+      if (live(account) case final a?
+          when a.lastSyncAtMs == null && !a.downloadDeleted)
+        a,
   ];
   for (final account in fresh) {
     if (scoped || account.source == PrepSource.chessever) {
@@ -158,7 +161,7 @@ Future<void> prepStartDownloads(
     );
     profiles.edit(profileId, (p) {
       final current = p.accounts.where((a) => a.key == account.key).firstOrNull;
-      return current == null
+      return current == null || current.downloadDeleted
           ? p
           : p.replaceAccount(current.copyWith(preferences: chosen));
     });

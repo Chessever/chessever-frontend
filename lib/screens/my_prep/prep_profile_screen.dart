@@ -21,6 +21,8 @@ import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
+import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/services/game_tree/game_tree_service.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -478,6 +480,10 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     );
     final profile = ref.watch(prepProfileProvider(widget.profileId));
     if (profile == null) {
+      if (ref.watch(prepProfilesProvider.select((s) => s.isLoading))) {
+        return Scaffold(backgroundColor: context.colors.background,
+          body: const Center(child: CircularProgressIndicator()));
+      }
       // Removed from its own menu: leave once this frame settles.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !widget.inMyGames && Navigator.of(context).canPop()) {
@@ -485,6 +491,20 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         }
       });
       return Scaffold(backgroundColor: context.colors.background);
+    }
+    final fideId = int.tryParse(profile.fideId ?? '');
+    if (fideId != null && fideId > 0 && widget.initialTab != 2) {
+      if (widget.newGames != null) _checkFreshness(profile);
+      final gamesShortcut = widget.initialTab == prepProfileGamesTab;
+      final downloaded = profile.accounts.where((a) => a.gameCount > 0);
+      return PlayerProfileScreen(
+        fideId: fideId,
+        playerName: profile.name,
+        initialTab: gamesShortcut ? PlayerProfileTab.games : null,
+        initialGamePool: widget.accountKey ?? (gamesShortcut
+            ? downloaded.length > 1 ? profileCombinedSource : downloaded.firstOrNull?.key
+            : null),
+      );
     }
     _checkFreshness(profile);
     if (!_openedOnAccount) {

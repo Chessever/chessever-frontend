@@ -12,6 +12,9 @@ import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/player_backfill_provider.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
+
+import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
@@ -21,6 +24,7 @@ import 'package:chessever2/screens/player_profile/provider/player_profile_provid
 import 'package:chessever2/screens/player_profile/tabs/player_about_tab.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_share_image_card.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/screens/player_profile/widgets/save_to_library_sheet.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_events_tab.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_games_tab.dart';
@@ -111,6 +115,7 @@ class PlayerProfileScreen extends ConsumerStatefulWidget {
     this.memorialSourceIdentity,
     this.memorialRouteId,
     this.initialTab,
+    this.initialGamePool,
   });
 
   /// FIDE ID - can be null for players without official FIDE registration
@@ -127,6 +132,8 @@ class PlayerProfileScreen extends ConsumerStatefulWidget {
   /// mounted profile left in [selectedPlayerProfileTabProvider]. When null the
   /// screen keeps that shared tab, as before.
   final PlayerProfileTab? initialTab;
+  /// Explicit shortcuts may carry a pool; normal entries open the database.
+  final String? initialGamePool;
 
   /// Create from SearchPlayer model
   factory PlayerProfileScreen.fromSearchPlayer(SearchPlayer player) {
@@ -153,6 +160,18 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   late AnimationController _favoriteAnimationController;
   late Animation<double> _favoriteScaleAnimation;
   final ScrollToTopBus _scrollToTopBus = ScrollToTopBus();
+  late String? _selectedPoolId = widget.initialGamePool;
+  PrepFilter _prepFilter = const PrepFilter();
+  final _prepGamesController = PrepGamesController();
+
+  void _selectPool(PlayerPrepPool? pool) {
+    if (pool?.id == _selectedPoolId) return;
+    if (_search.isSearching) _search.close();
+    setState(() {
+      _selectedPoolId = pool?.id;
+      _prepFilter = const PrepFilter();
+    });
+  }
 
   /// The header (name row, tabs and the tab's actions) and the floating
   /// search scroll away with the list and come back as it scrolls up
@@ -197,6 +216,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   /// profile route pushed from the hits writes the shared tab too.
   void _searchFollowTab(PlayerProfileTab tab) {
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (_selectedPoolId != null) return;
     if (tab != PlayerProfileTab.games) {
       if (!_search.isSearching) return;
       // What the field holds now, even inside the pause.
@@ -325,6 +345,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     _scrollToTopBus.dispose();
     _search.dispose();
     _chrome.dispose();
+    _prepGamesController.dispose();
     super.dispose();
   }
 
@@ -452,10 +473,11 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       gamebasePlayerId: _currentGamebasePlayerId,
       memorialSourceIdentity: widget.memorialSourceIdentity,
     );
-    return ref
-        .read(twicProfileSummaryProvider(twicLookupKey))
-        .valueOrNull
-        ?.gamebasePlayerId;
+    return ref.read(twicPlayerIdProvider(twicLookupKey)).valueOrNull ??
+        ref
+            .read(twicProfileSummaryProvider(twicLookupKey))
+            .valueOrNull
+            ?.gamebasePlayerId;
   }
 
   PlayerGender _mapSexToGender(String? sex) {
@@ -522,9 +544,14 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     );
   }
 
-  Future<void> _openExplorer() async {
-    final hasPremium = await requirePremiumGuard(context, ref);
-    if (!hasPremium || !mounted) return;
+  Future<void> _openExplorer({
+    BuildContext? from,
+    GamebasePlayerColor? color,
+    TimeControl? timeControl,
+  }) async {
+    final routeContext = from ?? context;
+    final hasPremium = await requirePremiumGuard(routeContext, ref);
+    if (!hasPremium || !mounted || !routeContext.mounted) return;
 
     HapticFeedbackService.buttonPress();
     final memorialIdentity = widget.memorialSourceIdentity?.trim();
@@ -539,23 +566,13 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     final initialPlayer = _buildExplorerFallbackPlayer(explorerScope);
     if (!mounted) return;
 
-    // Map player profile filters → explorer filters (time control + rating only).
-    final playerKey = PlayerProfileKey(
-      fideId: widget.fideId,
-      playerName: widget.playerName,
-      source: _source,
-      gamebasePlayerId: _currentGamebasePlayerId,
-      memorialSourceIdentity: widget.memorialSourceIdentity,
+    // Build Tree owns its filters independently of the Games tab.
+    final explorerFilters = GamebaseFilters(
+      playerColor: color,
+      timeControls: timeControl == null ? const [] : [timeControl],
     );
-    final gameFilter = ref
-        .read(playerProfileGamesKeyProvider(playerKey))
-        .filter;
-    final GamebaseFilters? explorerFilters =
-        gameFilter.hasExplorerMappableFilters
-        ? gameFilter.toGamebaseFilters()
-        : null;
 
-    Navigator.of(context).push(
+    Navigator.of(routeContext).push(
       MaterialPageRoute(
         builder: (_) => GamebaseExplorerScreen.scoped(
           initialPlayer: initialPlayer,
@@ -803,10 +820,6 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     final watchedTab = ref.watch(selectedPlayerProfileTabProvider);
     if (_pendingInitialTab == watchedTab) _pendingInitialTab = null;
     final selectedTab = _pendingInitialTab ?? watchedTab;
-    final hasPlayerExplorer =
-        _resolveGamebasePlayerId() != null ||
-        widget.memorialSourceIdentity?.trim().isNotEmpty == true;
-
     final activePlayerKey = PlayerProfileKey(
       fideId: widget.fideId,
       playerName: widget.playerName,
@@ -852,6 +865,15 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     final twicSummaryAsync = ref.watch(
       twicProfileSummaryProvider(twicLookupKey),
     );
+    final resolvedTreeId =
+        _currentGamebasePlayerId ??
+        (!_isMemorial && (widget.fideId ?? 0) > 0
+            ? ref.watch(twicPlayerIdProvider(twicLookupKey)).valueOrNull
+            : null) ??
+        twicSummaryAsync.valueOrNull?.gamebasePlayerId;
+    final hasPlayerExplorer =
+        resolvedTreeId != null ||
+        widget.memorialSourceIdentity?.trim().isNotEmpty == true;
 
     // Watch favorites to show correct state
     final favoritesAsync = ref.watch(favoritePlayersProviderNew);
@@ -911,7 +933,65 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           openingStats.isLoading ||
           filteredStats.isLoading;
     }
-    final isTwicLoading = gamesState.isLoading || isTwicStatsLoading;
+    final fideId = widget.fideId;
+    final sources = !_isMemorial && fideId != null && fideId > 0
+        ? ref.watch(playerUnifiedSourcesProvider(fideId))
+        : null;
+    final pools = sources == null ? const <PlayerPrepPool>[] : playerPrepPools(sources);
+    final pool = pools.where((p) => p.id == _selectedPoolId).firstOrNull;
+    final databasePool = sources == null || fideId == null
+        ? null
+        : playerDatabaseDownloadPool(
+            fideId: fideId,
+            playerName: effectiveName,
+            profile: sources.profile,
+            gamebaseId: _resolveGamebasePlayerId(),
+          );
+    final sourcePicker = databasePool == null
+        ? null
+        : PlayerProfileSourcePicker(
+            pools: pools,
+            selected: pool,
+            onSelect: _selectPool,
+            onManage: () => managePlayerProfileSources(
+              context,
+              ref,
+              fideId: fideId!,
+              playerName: effectiveName,
+            ),
+          );
+    final showTree = hasPlayerExplorer || pools.any((pool) => pool.hasIndex);
+    void openTree() {
+      if (sources == null || fideId == null) {
+        unawaited(_openExplorer());
+        return;
+      }
+      unawaited(
+        openPlayerProfileTrees(
+          context,
+          fideId: fideId,
+          playerName: effectiveName,
+          gamebaseId: resolvedTreeId,
+          databaseGameCount: twicSummaryAsync.valueOrNull?.totalGames,
+          onManage: (from) => managePlayerProfileSources(
+            from,
+            ref,
+            fideId: fideId,
+            playerName: effectiveName,
+          ),
+          onDatabase: hasPlayerExplorer
+              ? (from, color, timeControl) => _openExplorer(
+                  from: from,
+                  color: color,
+                  timeControl: timeControl,
+                )
+              : null,
+        ),
+      );
+    }
+
+    final isTwicLoading =
+        pool == null && (gamesState.isLoading || isTwicStatsLoading);
     final streakFideId = _streakFideId;
 
     // The field belongs to the Games tab, its words to the list.
@@ -944,7 +1024,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       // flies the glass back into it as the search closes.
       floatingActionButton: SlidingFabs(
         controller: _chrome,
-        child: selectedTab == PlayerProfileTab.games
+        child: selectedTab == PlayerProfileTab.games && pool == null
             ? InkFabStack(
                 children: [
                   SearchInkFab(
@@ -1053,12 +1133,30 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                             playerName: effectiveName,
                             growIn: true,
                           ),
-                        if (hasPlayerExplorer &&
-                            selectedTab == PlayerProfileTab.about)
-                          _buildStudyOpeningRow(),
-                        if (selectedTab == PlayerProfileTab.games)
+                        if (showTree && selectedTab == PlayerProfileTab.about)
+                          _buildStudyOpeningRow(onTap: openTree),
+                        if (selectedTab == PlayerProfileTab.games &&
+                            sourcePicker != null)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Row(
+                              children: [
+                                Expanded(child: sourcePicker),
+                                if (pool?.hasIndex == true)
+                                  CardMoreButton(
+                                    vertical: true,
+                                    color: context.colors.iconPrimary,
+                                    actions: (_) =>
+                                        prepGamesMenu(_prepGamesController),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        if (selectedTab == PlayerProfileTab.games &&
+                            pool == null)
                           _buildGamesActionButtons(
-                            showStudyOpening: hasPlayerExplorer,
+                            showStudyOpening: showTree,
+                            onStudyOpening: openTree,
                             playerKey: activePlayerKey,
                             hasActiveFilter: hasActiveFilter,
                             knownTotalCount:
@@ -1069,7 +1167,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                         // either header: where a TWIC query shows it working
                         // while the list it replaces stays on screen.
                         _buildIndicatorBar(
-                          hasActiveFilter: hasActiveFilter,
+                          hasActiveFilter: pool == null && hasActiveFilter,
                           isTwicLoading: isTwicLoading,
                         ),
                       ],
@@ -1083,6 +1181,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                       child: _buildTabContent(
                         effectiveTitle: effectiveTitle,
                         effectiveFederation: effectiveFederation,
+                        pool: pool,
+                        sourcePicker: sourcePicker,
+                        databasePool: databasePool,
                       ),
                     ),
                   ),
@@ -1478,7 +1579,19 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   Widget _buildTabContent({
     String? effectiveTitle,
     String? effectiveFederation,
+    PlayerPrepPool? pool,
+    Widget? sourcePicker,
+    PlayerPrepPool? databasePool,
   }) {
+    Widget? prepBody(PlayerPrepPool? active, {required bool games, bool databaseOnly = false}) {
+      if (active == null || widget.fideId == null) return null;
+      return PlayerPrepPoolBody(key: ValueKey(active.id), pool: active,
+        filter: _prepFilter, onFilterChanged: (filter) => setState(() => _prepFilter = filter),
+        fideId: widget.fideId!, playerName: widget.playerName, games: games,
+        gamesController: games ? _prepGamesController : null,
+        databaseDetailsOnly: databaseOnly,
+      );
+    }
     return ScrollToTopScope(
       bus: _scrollToTopBus,
       child: PageView.builder(
@@ -1500,10 +1613,16 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 dataSource: _source,
                 gamebasePlayerId: _currentGamebasePlayerId,
                 memorialSourceIdentity: widget.memorialSourceIdentity,
-                onOpenGames: _openGames,
+                onOpenGames: pool == null ? _openGames : null,
+                sourceAnalysis: prepBody(pool, games: false),
+                downloadedDatabaseDetails: pool == null
+                    ? prepBody(databasePool, games: false, databaseOnly: true) : null,
+                sourcePicker: sourcePicker,
+                onlineAccount: pool?.account,
+                combinedSources: pool?.combined == true,
               );
             case PlayerProfileTab.games:
-              return PlayerGamesTab(
+              return prepBody(pool, games: true) ?? PlayerGamesTab(
                 fideId: widget.fideId,
                 playerName: widget.playerName,
                 dataSource: _source,
@@ -1512,6 +1631,8 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
               );
             case PlayerProfileTab.events:
               return PlayerEventsTab(
+                pool: pool,
+                sourcePicker: sourcePicker,
                 fideId: widget.fideId,
                 playerName: widget.playerName,
                 dataSource: _source,
@@ -1525,7 +1646,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   }
 
   /// Compact inline row for study opening on the About tab.
-  Widget _buildStudyOpeningRow() {
+  Widget _buildStudyOpeningRow({required VoidCallback onTap}) {
     final horizontalPadding = ResponsiveHelper.adaptive(
       phone: 20.sp,
       tablet: 32.sp,
@@ -1538,7 +1659,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         horizontalPadding,
         0,
       ),
-      child: _StudyOpeningPill(onTap: _openExplorer),
+      child: _StudyOpeningPill(onTap: onTap),
     );
   }
 
@@ -1549,6 +1670,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     required PlayerProfileKey playerKey,
     required bool hasActiveFilter,
     required bool showStudyOpening,
+    required VoidCallback onStudyOpening,
     int? knownTotalCount,
   }) {
     final horizontalPadding = ResponsiveHelper.adaptive(
@@ -1593,7 +1715,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                               ? 'Filtered games'
                               : 'Repertoire view',
                           isHighlighted: hasActiveFilter,
-                          onTap: _openExplorer,
+                          onTap: onStudyOpening,
                         ),
                       ),
                     ),

@@ -152,6 +152,7 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
             account: account,
             download: _firstDownload,
             onBack: _back,
+            onDeleteDownload: () => prepDeleteDownload(ref, widget.profileId, account),
             onSave: (options) => _save(account, options),
           )
         : _DetailsPage(
@@ -479,12 +480,14 @@ class _OptionsPage extends StatelessWidget {
     required this.account,
     required this.download,
     required this.onBack,
+    required this.onDeleteDownload,
     required this.onSave,
   });
 
   final PrepAccount account;
   final bool download;
   final VoidCallback onBack;
+  final Future<bool> Function() onDeleteDownload;
   final ValueChanged<PrepDownloadPreferences> onSave;
 
   @override
@@ -531,6 +534,7 @@ class _OptionsPage extends StatelessWidget {
             account: account,
             download: download,
             onCancel: onBack,
+            onDeleteDownload: onDeleteDownload,
             onConfirm: onSave,
           ),
         ),

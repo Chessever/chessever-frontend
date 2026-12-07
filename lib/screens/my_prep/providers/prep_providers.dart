@@ -114,6 +114,7 @@ class PrepProfilesNotifier
 
   final Ref _ref;
   Future<void> _writing = Future.value();
+  final Map<String, Completer<void>> _sourceMaintenance = {};
 
   /// Server writes for stars, one at a time and in order.
   Future<void> _watchWriting = Future.value();
@@ -391,6 +392,7 @@ class PrepProfilesNotifier
     required String name,
     required List<PrepAccount> accounts,
     String? favoriteId,
+    String? fideIdentity,
   }) {
     if (!state.hasValue) {
       throw const PrepException('Wait for your saved profiles to load.');
@@ -411,6 +413,7 @@ class PrepProfilesNotifier
       createdAtMs: now,
       accounts: accounts,
       favoriteId: favoriteId,
+      fideIdentity: fideIdentity,
     );
     _set([profile, ..._profiles]);
     return profile;
@@ -500,8 +503,86 @@ class PrepProfilesNotifier
     if (current != null) update(change(current));
   }
 
+  PrepAccount? _attached(String profileId, String key) =>
+      byId(profileId)?.accounts.where((a) => a.key == key).firstOrNull;
+
+  PrepAccount? saveDownloadOptions(
+    String profileId,
+    PrepAccount account,
+    PrepDownloadPreferences options,
+  ) {
+    final live = _attached(profileId, account.key);
+    if (live == null ||
+        _sourceMaintenance.containsKey(account.key) ||
+        (account.lastSyncAtMs != null && live.lastSyncAtMs == null)) {
+      return null;
+    }
+    final next = live.copyWith(preferences: options);
+    edit(profileId, (p) => p.replaceAccount(next));
+    return next;
+  }
+
+  /// Removes local games and both derived indexes without releasing ownership.
+  Future<bool> deleteDownload(String profileId, PrepAccount account) async {
+    final live = _attached(profileId, account.key);
+    if (live == null ||
+        live.lastSyncAtMs == null ||
+        live.source == PrepSource.manual ||
+        _sourceMaintenance.containsKey(account.key)) {
+      return false;
+    }
+    final sync = _ref.read(prepSyncProvider.notifier);
+    final repo = _ref.read(prepRepositoryProvider);
+    final done = Completer<void>();
+    _sourceMaintenance[account.key] = done;
+    try {
+      await sync.cancelAndWait(live);
+      if (!mounted || _attached(profileId, live.key) == null) return false;
+      await PrepIndex.deleteDownload(repo, profileId, live);
+      if (mounted) {
+        edit(profileId, (p) {
+          final current = p.accounts
+              .where((a) => a.key == live.key)
+              .firstOrNull;
+          return current == null
+              ? p
+              : p.replaceAccount(current.copyWith(clearDownload: true));
+        });
+        await _writing;
+      }
+      return true;
+    } finally {
+      _sourceMaintenance.remove(account.key);
+      done.complete();
+      // The stores may have closed even on failure; reload from disk.
+      if (mounted) {
+        final container = _ref.container;
+        container.invalidate(
+          prepSourceAnalysisProvider((profileId: profileId, accountKey: null)),
+        );
+        container.invalidate(
+          prepSourceAnalysisProvider((
+            profileId: profileId,
+            accountKey: account.key,
+          )),
+        );
+      }
+    }
+  }
+
   Future<void> delete(String profileId) async {
-    final profile = byId(profileId);
+    var profile = byId(profileId);
+    while (profile != null) {
+      final pending = [
+        for (final account in profile.accounts)
+          if (_sourceMaintenance[account.key] case final operation?)
+            operation.future,
+      ];
+      if (pending.isEmpty) break;
+      await Future.wait(pending);
+      if (!mounted) return;
+      profile = byId(profileId);
+    }
     if (profile == null) return;
     _set([
       for (final p in _profiles)
@@ -520,21 +601,41 @@ class PrepProfilesNotifier
   }
 
   Future<void> removeAccount(String profileId, PrepAccount account) async {
-    await _ref.read(prepSyncProvider.notifier).cancelAndWait(account);
-    await GameTreeService.cancel(PrepIndex.accountScope(account));
-    await GameTreeService.cancel(profileId);
-    edit(
-      profileId,
-      (p) => p.copyWith(
-        accounts: [
-          for (final a in p.accounts)
-            if (a.key != account.key) a,
-        ],
-      ),
-    );
-    // The profile's own index notices the missing source and rebuilds.
-    await PrepIndex.forget(profileId, accounts: [account], profileToo: false);
-    await _ref.read(prepRepositoryProvider).deleteGames(account);
+    for (
+      var pending = _sourceMaintenance[account.key];
+      pending != null;
+      pending = _sourceMaintenance[account.key]
+    ) {
+      await pending.future;
+      if (!mounted) return;
+    }
+    if (_attached(profileId, account.key) == null) return;
+    final sync = _ref.read(prepSyncProvider.notifier);
+    final repo = _ref.read(prepRepositoryProvider);
+    final done = Completer<void>();
+    _sourceMaintenance[account.key] = done;
+    try {
+      await sync.cancelAndWait(account);
+      await GameTreeService.cancel(PrepIndex.accountScope(account));
+      await GameTreeService.cancel(profileId);
+      // Keep ownership until the account file is no longer being touched.
+      await PrepIndex.forget(profileId, accounts: [account], profileToo: false);
+      await repo.deleteGames(account);
+      if (mounted) {
+        edit(
+          profileId,
+          (p) => p.copyWith(
+            accounts: [
+              for (final a in p.accounts)
+                if (a.key != account.key) a,
+            ],
+          ),
+        );
+      }
+    } finally {
+      _sourceMaintenance.remove(account.key);
+      done.complete();
+    }
   }
 }
 
@@ -616,13 +717,26 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     bool reinstall = false,
     bool background = false,
   }) async {
-    if (isSyncing(account)) return null;
     final profiles = _ref.read(prepProfilesProvider.notifier);
     final profile = profiles.byId(profileId);
-    if (profile == null || !profile.accounts.any((a) => a.key == account.key)) {
+    final live = profiles._attached(profileId, account.key);
+    if (profile == null || live == null || live.source == PrepSource.manual) {
       return null;
     }
-    if (account.source == PrepSource.manual) return null;
+    if (profiles._sourceMaintenance.containsKey(account.key)) {
+      return background ? null : 'This source is being updated. Try again.';
+    }
+    // Push refreshes can bypass the usual freshness cadence, but cannot
+    // download a source that never synced or that the reader deleted.
+    if (background && live.lastSyncAtMs == null) return null;
+    if (live.downloadDeleted && (!force || !account.downloadDeleted)) {
+      return null;
+    }
+    if (account.lastSyncAtMs != null && live.lastSyncAtMs == null) {
+      return background ? null : 'The download was deleted. Try again.';
+    }
+    if (isSyncing(account)) return null;
+    account = live;
     final done = Completer<void>();
     _running[account.key] = done;
     final cancel = CancelToken();
@@ -664,6 +778,7 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
                     ? synced.syncedScope
                     : 'stale',
                 gameCount: synced.gameCount,
+                downloadDeleted: false,
                 clearError: true,
                 clearRetry: true,
               ),
@@ -671,7 +786,8 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           });
           return null;
         } catch (error) {
-          if (error is DioException && CancelToken.isCancel(error)) {
+          if (cancel.isCancelled ||
+              (error is DioException && CancelToken.isCancel(error))) {
             return null;
           }
           final failure = _failureOf(error);

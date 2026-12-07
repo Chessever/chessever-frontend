@@ -8,6 +8,10 @@ import 'package:chessever2/screens/player_profile/tabs/memorial_player_about_tab
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_info_row.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
+import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
+import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
@@ -20,8 +24,9 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/eco_openings.dart';
-import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
+import 'package:chessever2/utils/png_asset.dart';
+
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/string_utils.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -65,6 +70,11 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
     this.gamebasePlayerId,
     this.memorialSourceIdentity,
     this.onOpenGames,
+    this.sourcePicker,
+    this.sourceAnalysis,
+    this.onlineAccount,
+    this.downloadedDatabaseDetails,
+    this.combinedSources = false,
   });
 
   final int? fideId;
@@ -76,6 +86,11 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
   final String? gamebasePlayerId;
   final String? memorialSourceIdentity;
   final PlayerGamesOpenCallback? onOpenGames;
+  final Widget? sourcePicker;
+  final Widget? sourceAnalysis;
+  final PrepAccount? onlineAccount;
+  final Widget? downloadedDatabaseDetails;
+  final bool combinedSources;
 
   @override
   ConsumerState<PlayerAboutTab> createState() => _PlayerAboutTabState();
@@ -153,10 +168,12 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
         memorialIdentity?.isNotEmpty == true
             ? ref.watch(memorialPlayerOverviewProvider(memorialIdentity!))
             : null;
-    final canUseTwicStats = widget.dataSource == PlayerProfileDataSource.twic;
+    final databaseAnalysis = widget.sourceAnalysis == null;
+    final canUseTwicStats = databaseAnalysis &&
+        widget.dataSource == PlayerProfileDataSource.twic;
     // Supabase path still uses prefetched games for analytics; TWIC uses backend stats.
     final gamesAsync =
-        canUseTwicStats
+        canUseTwicStats || !databaseAnalysis
             ? const AsyncValue<List<GamesTourModel>>.data([])
             : ref.watch(playerGamesDataKeyProvider(_playerKey));
     final twicBaseStatsAsync =
@@ -268,203 +285,211 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
               gamebasePlayerId: widget.gamebasePlayerId,
               memorialSourceIdentity: widget.memorialSourceIdentity,
               onOpenGames: widget.onOpenGames,
+              onlineAccount: widget.onlineAccount,
+              combinedSources: widget.combinedSources,
             ),
 
+            if (widget.sourcePicker case final picker?) ...[
+              SizedBox(height: 8.h),
+              picker,
+            ],
             SizedBox(height: 24.h),
 
             if (memorialOverviewAsync != null) ...[
               memorialOverviewAsync.when(
-                data:
-                    (overview) =>
-                        overview == null
-                            ? const _MemorialKnowledgeState(
-                              message:
-                                  'Historical profile details are unavailable.',
-                            )
-                            : MemorialPlayerKnowledge(
-                              overview: overview,
-                              fallbackName: widget.playerName,
-                            ),
-                loading:
-                    () => const _MemorialKnowledgeState(
-                      message: 'Loading historical profile...',
-                      loading: true,
-                    ),
-                error:
-                    (_, _) => const _MemorialKnowledgeState(
-                      message: 'Historical profile details are unavailable.',
-                    ),
+                data: (overview) => overview == null
+                    ? const _MemorialKnowledgeState(
+                        message: 'Historical profile details are unavailable.',
+                      )
+                    : MemorialPlayerKnowledge(
+                        overview: overview,
+                        fallbackName: widget.playerName,
+                      ),
+                loading: () => const _MemorialKnowledgeState(
+                  message: 'Loading historical profile...',
+                  loading: true,
+                ),
+                error: (_, _) => const _MemorialKnowledgeState(
+                  message: 'Historical profile details are unavailable.',
+                ),
               ),
               SizedBox(height: 24.h),
             ],
 
-            // Analytics section
-            canUseTwicStats
-                ? _buildTwicAnalyticsSection(
-                  gamesState: gamesState,
-                  currentFilter: currentFilter,
-                  hasActiveFilter: hasActiveFilter,
-                  twicBaseStatsAsync: twicBaseStatsAsync,
-                  twicOpeningStatsAsync: twicOpeningStatsAsync,
-                  twicFilteredStatsAsync: twicFilteredStatsAsync,
-                  cachedBase: _cachedBaseStats,
-                  cachedOpening: _cachedOpeningStats,
-                  cachedFiltered: _cachedFilteredStats,
-                )
-                : gamesAsync.when(
-                  data: (allGames) {
-                    if (allGames.isEmpty) {
-                      return _buildNoGamesMessage();
-                    }
+            // Only the selected game pool contributes to this section.
+            if (widget.sourceAnalysis case final sourceAnalysis?)
+              sourceAnalysis
+            else if (canUseTwicStats)
+              _buildTwicAnalyticsSection(
+                gamesState: gamesState,
+                currentFilter: currentFilter,
+                hasActiveFilter: hasActiveFilter,
+                twicBaseStatsAsync: twicBaseStatsAsync,
+                twicOpeningStatsAsync: twicOpeningStatsAsync,
+                twicFilteredStatsAsync: twicFilteredStatsAsync,
+                cachedBase: _cachedBaseStats,
+                cachedOpening: _cachedOpeningStats,
+                cachedFiltered: _cachedFilteredStats,
+              )
+            else
+              gamesAsync.when(
+                data: (allGames) {
+                  if (allGames.isEmpty) {
+                    return _withDownloadDetails(_buildNoGamesMessage());
+                  }
 
-                    // Base analytics from ALL games (stable list for opening repertoire)
-                    final baseAnalyticsRequest = PlayerAnalyticsRequest(
-                      fideId: widget.fideId,
-                      playerName: widget.playerName,
-                      games: allGames,
-                    );
-                    final baseOpeningAnalytics = ref.watch(
-                      playerAnalyticsProvider(baseAnalyticsRequest),
-                    );
+                  // Base analytics from ALL games (stable list for opening repertoire)
+                  final baseAnalyticsRequest = PlayerAnalyticsRequest(
+                    fideId: widget.fideId,
+                    playerName: widget.playerName,
+                    games: allGames,
+                  );
+                  final baseOpeningAnalytics = ref.watch(
+                    playerAnalyticsProvider(baseAnalyticsRequest),
+                  );
 
-                    // Filter for opening repertoire: exclude ECO filter (you SELECT from this list)
-                    final filterForOpenings = currentFilter.copyWith(
-                      eco: GameEcoFilter.all,
-                    );
-                    final effectiveFilterForOpenings =
-                        playerProfileEffectiveFilter(filterForOpenings);
-                    final gamesForOpenings =
-                        playerProfileHasStructuredFilters(filterForOpenings)
-                            ? GameFilterHelper.applyFilter(
-                              allGames,
-                              effectiveFilterForOpenings,
-                            )
-                            : allGames;
+                  // Filter for opening repertoire: exclude ECO filter (you SELECT from this list)
+                  final filterForOpenings = currentFilter.copyWith(
+                    eco: GameEcoFilter.all,
+                  );
+                  final effectiveFilterForOpenings =
+                      playerProfileEffectiveFilter(filterForOpenings);
+                  final gamesForOpenings =
+                      playerProfileHasStructuredFilters(filterForOpenings)
+                      ? GameFilterHelper.applyFilter(
+                          allGames,
+                          effectiveFilterForOpenings,
+                        )
+                      : allGames;
 
-                    // Filter for other stats: use full filter including ECO
-                    final effectiveCurrentFilter = playerProfileEffectiveFilter(
-                      currentFilter,
-                    );
-                    final filteredGames =
-                        playerProfileHasStructuredFilters(currentFilter)
-                            ? GameFilterHelper.applyFilter(
-                              allGames,
-                              effectiveCurrentFilter,
-                            )
-                            : allGames;
+                  // Filter for other stats: use full filter including ECO
+                  final effectiveCurrentFilter = playerProfileEffectiveFilter(
+                    currentFilter,
+                  );
+                  final filteredGames =
+                      playerProfileHasStructuredFilters(currentFilter)
+                      ? GameFilterHelper.applyFilter(
+                          allGames,
+                          effectiveCurrentFilter,
+                        )
+                      : allGames;
 
-                    // Show empty state if no games match filter (but only for non-ECO filters)
-                    if (gamesForOpenings.isEmpty &&
-                        playerProfileHasStructuredFilters(filterForOpenings)) {
-                      return _buildNoGamesForFilterMessage(filterForOpenings);
-                    }
+                  // Show empty state if no games match filter (but only for non-ECO filters)
+                  if (gamesForOpenings.isEmpty &&
+                      playerProfileHasStructuredFilters(filterForOpenings)) {
+                    return _withDownloadDetails(
+                      _buildNoGamesForFilterMessage(filterForOpenings),
+                    );
+                  }
 
-                    // Analytics for opening repertoire (without ECO filter) - used to determine active openings
-                    final openingAnalyticsRequest = PlayerAnalyticsRequest(
-                      fideId: widget.fideId,
-                      playerName: widget.playerName,
-                      games: gamesForOpenings,
-                    );
-                    final openingAnalytics = ref.watch(
-                      playerAnalyticsProvider(openingAnalyticsRequest),
-                    );
+                  // Analytics for opening repertoire (without ECO filter) - used to determine active openings
+                  final openingAnalyticsRequest = PlayerAnalyticsRequest(
+                    fideId: widget.fideId,
+                    playerName: widget.playerName,
+                    games: gamesForOpenings,
+                  );
+                  final openingAnalytics = ref.watch(
+                    playerAnalyticsProvider(openingAnalyticsRequest),
+                  );
 
-                    // Analytics for other stats (with full filter)
-                    final analyticsRequest = PlayerAnalyticsRequest(
-                      fideId: widget.fideId,
-                      playerName: widget.playerName,
-                      games: filteredGames,
-                    );
-                    final analytics = ref.watch(
-                      playerAnalyticsProvider(analyticsRequest),
-                    );
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Filter active indicator — AnimatedSize prevents scroll jump
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 250),
-                          curve: Curves.easeInOut,
-                          alignment: Alignment.topCenter,
-                          clipBehavior: Clip.hardEdge,
-                          child:
-                              hasActiveFilter
-                                  ? Padding(
-                                    padding: EdgeInsets.only(bottom: 16.h),
-                                    child: _FilterActiveBanner(
-                                      filter: currentFilter,
-                                      totalGames: allGames.length,
-                                      filteredGames: filteredGames.length,
-                                      showFormat:
-                                          widget.dataSource ==
-                                          PlayerProfileDataSource.twic,
-                                    ),
-                                  )
-                                  : const SizedBox.shrink(),
-                        ),
+                  // Analytics for other stats (with full filter)
+                  final analyticsRequest = PlayerAnalyticsRequest(
+                    fideId: widget.fideId,
+                    playerName: widget.playerName,
+                    games: filteredGames,
+                  );
+                  final analytics = ref.watch(
+                    playerAnalyticsProvider(analyticsRequest),
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Filter active indicator — AnimatedSize prevents scroll jump
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeInOut,
+                        alignment: Alignment.topCenter,
+                        clipBehavior: Clip.hardEdge,
+                        child: hasActiveFilter
+                            ? Padding(
+                                padding: EdgeInsets.only(bottom: 16.h),
+                                child: _FilterActiveBanner(
+                                  filter: currentFilter,
+                                  totalGames: allGames.length,
+                                  filteredGames: filteredGames.length,
+                                  showFormat:
+                                      widget.dataSource ==
+                                      PlayerProfileDataSource.twic,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
 
-                        // Overall statistics
-                        _OverallStatsSection(
-                          resultStats: analytics.resultStats,
-                          avgOpponentRating: analytics.avgOpponentRating,
-                          currentResultFilter: gamesState.playerResultFilter,
+                      // Overall statistics
+                      _OverallStatsSection(
+                        resultStats: analytics.resultStats,
+                        avgOpponentRating: analytics.avgOpponentRating,
+                        currentResultFilter: gamesState.playerResultFilter,
+                        onOpenGames: widget.onOpenGames,
+                      ),
+
+                      SizedBox(height: 24.h),
+
+                      // Color performance
+                      _ColorPerformanceSection(
+                        colorStats: analytics.colorStats,
+                        currentColorFilter: gamesState.filter.color,
+                        onOpenGames: widget.onOpenGames,
+                      ),
+
+                      SizedBox(height: 24.h),
+
+                      // Recent form
+                      if (analytics.recentForm.isNotEmpty) ...[
+                        _RecentFormSection(
+                          form: analytics.recentForm,
+                          recentGames: _getRecentCompletedGames(
+                            filteredGames,
+                            widget.fideId,
+                            widget.playerName,
+                          ),
+                          dataSource: widget.dataSource,
                           onOpenGames: widget.onOpenGames,
                         ),
-
-                        SizedBox(height: 24.h),
-
-                        // Color performance
-                        _ColorPerformanceSection(
-                          colorStats: analytics.colorStats,
-                          currentColorFilter: gamesState.filter.color,
-                          onOpenGames: widget.onOpenGames,
-                        ),
-
-                        SizedBox(height: 24.h),
-
-                        // Recent form
-                        if (analytics.recentForm.isNotEmpty) ...[
-                          _RecentFormSection(
-                            form: analytics.recentForm,
-                            recentGames: _getRecentCompletedGames(
-                              filteredGames,
-                              widget.fideId,
-                              widget.playerName,
-                            ),
-                            dataSource: widget.dataSource,
-                            onOpenGames: widget.onOpenGames,
-                          ),
-                          SizedBox(height: 24.h),
-                        ],
-
-                        // Opening repertoire - base stats for stable list, filtered for active/inactive
-                        if (baseOpeningAnalytics.openingStats.isNotEmpty)
-                          _OpeningRepertoireSection(
-                            baseOpeningStats: baseOpeningAnalytics.openingStats,
-                            baseOpeningStatsWhite:
-                                baseOpeningAnalytics.openingStatsWhite,
-                            baseOpeningStatsBlack:
-                                baseOpeningAnalytics.openingStatsBlack,
-                            filteredOpeningStats: openingAnalytics.openingStats,
-                            filteredOpeningStatsWhite:
-                                openingAnalytics.openingStatsWhite,
-                            filteredOpeningStatsBlack:
-                                openingAnalytics.openingStatsBlack,
-                            colorStats: baseOpeningAnalytics.colorStats,
-                            hasNonEcoFilters:
-                                filterForOpenings.hasActiveFilters,
-                            playerKey: _playerKey,
-                            onOpenGames: widget.onOpenGames,
-                          ),
-
                         SizedBox(height: 24.h),
                       ],
-                    );
-                  },
-                  loading: () => _buildLoadingAnalytics(),
-                  error:
-                      (error, _) => _buildErrorMessage(userFacingError(error)),
-                ),
+
+                      // Opening repertoire - base stats for stable list, filtered for active/inactive
+                      if (baseOpeningAnalytics.openingStats.isNotEmpty)
+                        _OpeningRepertoireSection(
+                          baseOpeningStats: baseOpeningAnalytics.openingStats,
+                          baseOpeningStatsWhite:
+                              baseOpeningAnalytics.openingStatsWhite,
+                          baseOpeningStatsBlack:
+                              baseOpeningAnalytics.openingStatsBlack,
+                          filteredOpeningStats: openingAnalytics.openingStats,
+                          filteredOpeningStatsWhite:
+                              openingAnalytics.openingStatsWhite,
+                          filteredOpeningStatsBlack:
+                              openingAnalytics.openingStatsBlack,
+                          colorStats: baseOpeningAnalytics.colorStats,
+                          hasNonEcoFilters: filterForOpenings.hasActiveFilters,
+                          playerKey: _playerKey,
+                          onOpenGames: widget.onOpenGames,
+                        ),
+
+                      SizedBox(height: 24.h),
+                      if (widget.downloadedDatabaseDetails
+                          case final details?) ...[
+                        details,
+                        SizedBox(height: 24.h),
+                      ],
+                    ],
+                  );
+                },
+                loading: () => _buildLoadingAnalytics(),
+                error: (error, _) => _buildErrorMessage(userFacingError(error)),
+              ),
           ],
         ),
       ),
@@ -476,9 +501,7 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     // scroll position instead of remounting at the top.
     content = Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: ResponsiveHelper.contentMaxWidth,
-        ),
+        constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
         child: SizedBox.expand(child: content),
       ),
     );
@@ -690,6 +713,11 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     );
   }
 
+  Widget _withDownloadDetails(Widget state) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [state, ?widget.downloadedDatabaseDetails],
+  );
+
   Widget _buildTwicAnalyticsSection({
     required PlayerProfileGamesState gamesState,
     required GameFilter currentFilter,
@@ -726,19 +754,21 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
 
     // Only show the full skeleton on the very first load (no cached data yet).
     if (anyStatsLoading && allStatsMissing) {
-      return _buildLoadingAnalytics();
+      return _withDownloadDetails(_buildLoadingAnalytics());
     }
 
     // Prevent "No games found" flicker while scope providers are still resolving.
     if (allStatsMissing && !allScopesResolvedToValue && statsError == null) {
-      return _buildLoadingAnalytics();
+      return _withDownloadDetails(_buildLoadingAnalytics());
     }
 
     if (statsError != null &&
         baseAnalytics == null &&
         openingAnalytics == null &&
         analytics == null) {
-      return _buildErrorMessage(userFacingError(statsError));
+      return _withDownloadDetails(
+        _buildErrorMessage(userFacingError(statsError)),
+      );
     }
 
     final base = baseAnalytics ?? analytics ?? openingAnalytics;
@@ -746,7 +776,7 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     final filtered = analytics ?? openingAnalytics ?? baseAnalytics;
 
     if (base == null || opening == null || filtered == null) {
-      return _buildNoGamesMessage();
+      return _withDownloadDetails(_buildNoGamesMessage());
     }
 
     final filterForOpenings = currentFilter.copyWith(eco: GameEcoFilter.all);
@@ -760,18 +790,17 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
           curve: Curves.easeInOut,
           alignment: Alignment.topCenter,
           clipBehavior: Clip.hardEdge,
-          child:
-              hasActiveFilter
-                  ? Padding(
-                    padding: EdgeInsets.only(bottom: 16.h),
-                    child: _FilterActiveBanner(
-                      filter: currentFilter,
-                      totalGames: base.resultStats.totalGames,
-                      filteredGames: filtered.resultStats.totalGames,
-                      showFormat: true,
-                    ),
-                  )
-                  : const SizedBox.shrink(),
+          child: hasActiveFilter
+              ? Padding(
+                  padding: EdgeInsets.only(bottom: 16.h),
+                  child: _FilterActiveBanner(
+                    filter: currentFilter,
+                    totalGames: base.resultStats.totalGames,
+                    filteredGames: filtered.resultStats.totalGames,
+                    showFormat: true,
+                  ),
+                )
+              : const SizedBox.shrink(),
         ),
         _OverallStatsSection(
           resultStats: base.resultStats,
@@ -813,6 +842,10 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
             onOpenGames: widget.onOpenGames,
           ),
         SizedBox(height: 24.h),
+        if (widget.downloadedDatabaseDetails case final details?) ...[
+          details,
+          SizedBox(height: 24.h),
+        ],
       ],
     );
   }
@@ -1001,6 +1034,8 @@ class _PlayerHeaderSection extends ConsumerStatefulWidget {
     this.gamebasePlayerId,
     this.memorialSourceIdentity,
     this.onOpenGames,
+    this.onlineAccount,
+    this.combinedSources = false,
   });
 
   final int? fideId;
@@ -1008,6 +1043,8 @@ class _PlayerHeaderSection extends ConsumerStatefulWidget {
   final String? title;
   final String? federation;
   final PlayerProfileData? profileData;
+  final PrepAccount? onlineAccount;
+  final bool combinedSources;
   final int? fallbackRating;
   final PlayerProfileDataSource dataSource;
   final String? gamebasePlayerId;
@@ -1089,6 +1126,19 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
     );
     final gamesState = ref.watch(playerProfileGamesKeyProvider(playerKey));
     final currentTimeControl = gamesState.filter.timeControl;
+    final account = widget.onlineAccount;
+    final online = account?.source.online == true;
+    final handle = account?.username.toLowerCase();
+    final comStats = account?.source == PrepSource.chesscom && handle != null
+        ? ref.watch(playerChessComStatsProvider(handle)).valueOrNull
+        : null;
+    final lichessStats = account?.source == PrepSource.lichess && handle != null
+        ? ref.watch(playerLichessSummaryProvider(handle)).valueOrNull
+        : null;
+    int? onlineRating(String speed) =>
+        comStats?[speed]?.rating ??
+        lichessStats?[speed]?.rating ??
+        account?.ratings[speed];
 
     return Column(
       children: [
@@ -1102,91 +1152,136 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
 
             // Rating cards
             Expanded(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _RatingCard(
-                      icon: PngAsset.classicalIcon,
-                      label: isMemorial ? 'Peak classical' : 'Classical',
-                      fitLabel: isMemorial ? 'Peak classical' : 'Classical',
-                      rating: classicalRating,
-                      isSelected:
-                          currentTimeControl == GameTimeControlFilter.classical,
-                      onTap: () {
-                        // Toggle: if already selected, clear filter; otherwise apply
-                        final newTimeControl =
-                            currentTimeControl ==
-                                    GameTimeControlFilter.classical
-                                ? GameTimeControlFilter.all
-                                : GameTimeControlFilter.classical;
-                        widget.onOpenGames?.call(
-                          timeControl: newTimeControl,
-                          gamesTabCueCount:
-                              newTimeControl == GameTimeControlFilter.classical
-                                  ? (widget.profileData?.classicalGames ?? 0)
-                                  : 0,
-                        );
-                      },
+              child: online
+                  ? Row(
+                      children: [
+                        for (final (i, speed) in const [
+                          'rapid',
+                          'blitz',
+                          'bullet',
+                        ].indexed) ...[
+                          if (i > 0) SizedBox(width: 6.w),
+                          Expanded(
+                            child: _RatingCard(
+                              icon: _PlatformRatingGlyph(
+                                source: account!.source,
+                                speed: speed,
+                              ),
+                              label: speedLabel(speed),
+                              fitLabel: 'Bullet',
+                              rating: onlineRating(speed),
+                            ),
+                          ),
+                        ],
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: _RatingCard(
+                            icon: const _ChessEverRatingGlyph(
+                              PngAsset.classicalIcon,
+                            ),
+                            label: isMemorial ? 'Peak classical' : 'Classical',
+                            fitLabel: isMemorial
+                                ? 'Peak classical'
+                                : 'Classical',
+                            rating: classicalRating,
+                            isSelected:
+                                currentTimeControl ==
+                                GameTimeControlFilter.classical,
+                            onTap: () {
+                              // Toggle: if already selected, clear filter; otherwise apply
+                              final newTimeControl =
+                                  currentTimeControl ==
+                                      GameTimeControlFilter.classical
+                                  ? GameTimeControlFilter.all
+                                  : GameTimeControlFilter.classical;
+                              widget.onOpenGames?.call(
+                                timeControl: newTimeControl,
+                                gamesTabCueCount:
+                                    newTimeControl ==
+                                        GameTimeControlFilter.classical
+                                    ? (widget.profileData?.classicalGames ?? 0)
+                                    : 0,
+                              );
+                            },
+                          ),
+                        ),
+                        SizedBox(width: 6.w),
+                        Expanded(
+                          child: _RatingCard(
+                            icon: const _ChessEverRatingGlyph(
+                              PngAsset.rapidIcon,
+                            ),
+                            label: isMemorial ? 'Peak rapid' : 'Rapid',
+                            fitLabel: isMemorial
+                                ? 'Peak classical'
+                                : 'Classical',
+                            rating: rapidRating,
+                            isSelected:
+                                currentTimeControl ==
+                                GameTimeControlFilter.rapid,
+                            onTap: () {
+                              // Toggle: if already selected, clear filter; otherwise apply
+                              final newTimeControl =
+                                  currentTimeControl ==
+                                      GameTimeControlFilter.rapid
+                                  ? GameTimeControlFilter.all
+                                  : GameTimeControlFilter.rapid;
+                              widget.onOpenGames?.call(
+                                timeControl: newTimeControl,
+                                gamesTabCueCount:
+                                    newTimeControl ==
+                                        GameTimeControlFilter.rapid
+                                    ? (widget.profileData?.rapidGames ?? 0)
+                                    : 0,
+                              );
+                            },
+                          ),
+                        ),
+                        SizedBox(width: 6.w),
+                        Expanded(
+                          child: _RatingCard(
+                            icon: const _ChessEverRatingGlyph(
+                              PngAsset.blitzIcon,
+                            ),
+                            label: isMemorial ? 'Peak blitz' : 'Blitz',
+                            fitLabel: isMemorial
+                                ? 'Peak classical'
+                                : 'Classical',
+                            rating: blitzRating,
+                            isSelected:
+                                currentTimeControl ==
+                                GameTimeControlFilter.blitz,
+                            onTap: () {
+                              // Toggle: if already selected, clear filter; otherwise apply
+                              final newTimeControl =
+                                  currentTimeControl ==
+                                      GameTimeControlFilter.blitz
+                                  ? GameTimeControlFilter.all
+                                  : GameTimeControlFilter.blitz;
+                              widget.onOpenGames?.call(
+                                timeControl: newTimeControl,
+                                gamesTabCueCount:
+                                    newTimeControl ==
+                                        GameTimeControlFilter.blitz
+                                    ? (widget.profileData?.blitzGames ?? 0)
+                                    : 0,
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  SizedBox(width: 6.w),
-                  Expanded(
-                    child: _RatingCard(
-                      icon: PngAsset.rapidIcon,
-                      label: isMemorial ? 'Peak rapid' : 'Rapid',
-                      fitLabel: isMemorial ? 'Peak classical' : 'Classical',
-                      rating: rapidRating,
-                      isSelected:
-                          currentTimeControl == GameTimeControlFilter.rapid,
-                      onTap: () {
-                        // Toggle: if already selected, clear filter; otherwise apply
-                        final newTimeControl =
-                            currentTimeControl == GameTimeControlFilter.rapid
-                                ? GameTimeControlFilter.all
-                                : GameTimeControlFilter.rapid;
-                        widget.onOpenGames?.call(
-                          timeControl: newTimeControl,
-                          gamesTabCueCount:
-                              newTimeControl == GameTimeControlFilter.rapid
-                                  ? (widget.profileData?.rapidGames ?? 0)
-                                  : 0,
-                        );
-                      },
-                    ),
-                  ),
-                  SizedBox(width: 6.w),
-                  Expanded(
-                    child: _RatingCard(
-                      icon: PngAsset.blitzIcon,
-                      label: isMemorial ? 'Peak blitz' : 'Blitz',
-                      fitLabel: isMemorial ? 'Peak classical' : 'Classical',
-                      rating: blitzRating,
-                      isSelected:
-                          currentTimeControl == GameTimeControlFilter.blitz,
-                      onTap: () {
-                        // Toggle: if already selected, clear filter; otherwise apply
-                        final newTimeControl =
-                            currentTimeControl == GameTimeControlFilter.blitz
-                                ? GameTimeControlFilter.all
-                                : GameTimeControlFilter.blitz;
-                        widget.onOpenGames?.call(
-                          timeControl: newTimeControl,
-                          gamesTabCueCount:
-                              newTimeControl == GameTimeControlFilter.blitz
-                                  ? (widget.profileData?.blitzGames ?? 0)
-                                  : 0,
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
             ),
           ],
         ),
 
         SizedBox(height: 16.h),
 
+        if (widget.combinedSources)
+          Text('FIDE ratings · not combined', style: AppTypography.textXsRegular),
         PlayerProfileInfoRow(
           fideId: displayFideId,
           federation: effectiveFederation,
@@ -1233,6 +1328,51 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
   }
 }
 
+class _ChessEverRatingGlyph extends StatelessWidget {
+  const _ChessEverRatingGlyph(this.asset);
+  final String asset;
+
+  @override
+  Widget build(BuildContext context) =>
+      Image.asset(TimeControlGlyph.resolve(asset, light: context.isLightTheme));
+}
+
+class _PlatformRatingGlyph extends StatelessWidget {
+  const _PlatformRatingGlyph({required this.source, required this.speed});
+  final PrepSource source;
+  final String speed;
+
+  // Original Time Control Icons from Chess.com's public brand resources.
+  // Reference the provider-hosted artwork rather than redistributing it.
+  static const _chessComIcons = {
+    'rapid': 'php5lccpvn3i2019nriIgq.png',
+    'blitz': 'phpqv0htr2hnkmra8zZTGt.png',
+    'bullet': 'phpn1qmvqpr2fucfKecPRp.png',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    if (source == PrepSource.chesscom) {
+      final file = _chessComIcons[speed];
+      if (file == null) return const SizedBox.shrink();
+      return Image.network(
+        'https://images.chesscomfiles.com/uploads/v1/images_users/tiny_mce/Wind/$file',
+        key: ValueKey('rating_glyph_chesscom_$speed'),
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+        // Offline ratings remain legible without mismatched ChessEver art.
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+    return ExcludeSemantics(
+      child: SvgPicture.asset(
+        'assets/svgs/rating_lichess_$speed.svg',
+        key: ValueKey('rating_glyph_lichess_$speed'),
+      ),
+    );
+  }
+}
+
 /// Rating card widget with motor animations and selection state
 /// Chess-themed: smooth like a piece sliding into position
 class _RatingCard extends StatefulWidget {
@@ -1245,7 +1385,7 @@ class _RatingCard extends StatefulWidget {
     this.isSelected = false,
   });
 
-  final String icon;
+  final Widget icon;
   final String label;
 
   /// The longest label in the row. Every card sizes its label to fit this
@@ -1270,24 +1410,21 @@ class _RatingCardState extends State<_RatingCard> {
         motion: const CupertinoMotion.snappy(),
         value: widget.isSelected ? 1.0 : 0.0,
         builder: (context, selectProgress, _) {
-          final bgColor =
-              Color.lerp(
-                context.colors.surface,
-                context.colors.surfaceRecessed,
-                selectProgress,
-              )!;
-          final borderColor =
-              Color.lerp(
-                Colors.transparent,
-                context.colors.textPrimary.withValues(alpha: 0.22),
-                selectProgress,
-              )!;
-          final labelColor =
-              Color.lerp(
-                context.colors.textPrimaryMuted,
-                context.colors.textPrimary,
-                selectProgress,
-              )!;
+          final bgColor = Color.lerp(
+            context.colors.surface,
+            context.colors.surfaceRecessed,
+            selectProgress,
+          )!;
+          final borderColor = Color.lerp(
+            Colors.transparent,
+            context.colors.textPrimary.withValues(alpha: 0.22),
+            selectProgress,
+          )!;
+          final labelColor = Color.lerp(
+            context.colors.textPrimaryMuted,
+            context.colors.textPrimary,
+            selectProgress,
+          )!;
 
           return InkWell(
             onTap: widget.onTap,
@@ -1308,14 +1445,7 @@ class _RatingCardState extends State<_RatingCard> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Image.asset(
-                    TimeControlGlyph.resolve(
-                      widget.icon,
-                      light: context.isLightTheme,
-                    ),
-                    width: 20.w,
-                    height: 20.h,
-                  ),
+                  SizedBox(width: 20.w, height: 20.h, child: widget.icon),
                   SizedBox(height: 5.h),
                   // One line each, shrunk to fit: 'Classical' and a
                   // four-digit rating must never break mid-word. The label
@@ -1379,7 +1509,7 @@ class _RatingCardState extends State<_RatingCard> {
   }
 }
 
-/// Overall statistics section
+/// Overall statistics for the database pool.
 class _OverallStatsSection extends StatelessWidget {
   const _OverallStatsSection({
     required this.resultStats,
@@ -2577,6 +2707,7 @@ class _OpeningRepertoireSection extends ConsumerStatefulWidget {
 class _OpeningRepertoireSectionState
     extends ConsumerState<_OpeningRepertoireSection> {
   _OpeningRepertoireFilter _localFilter = _OpeningRepertoireFilter.all;
+  bool _expanded = false;
 
   /// Get the effective filter - synced with global color filter
   _OpeningRepertoireFilter get _effectiveFilter {
@@ -2799,18 +2930,29 @@ class _OpeningRepertoireSectionState
   @override
   Widget build(BuildContext context) {
     // Use base openings for stable list (never disappears)
-    final topOpenings = _baseOpenings.take(10).toList();
+    final topOpenings = _expanded ? _baseOpenings.take(10).toList() : const <OpeningStatistic>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Opening Repertoire',
-          style: AppTypography.textSmBold.copyWith(
-            color: context.colors.textPrimary,
+        Semantics(
+          expanded: _expanded,
+          button: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10.br),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 10.h),
+              child: Row(
+                children: [
+                  Expanded(child: Text('Opening Repertoire', style: AppTypography.textSmBold.copyWith(color: context.colors.textPrimary))),
+                  Icon(_expanded ? Icons.expand_less : Icons.expand_more),
+                ],
+              ),
+            ),
           ),
         ),
-        SizedBox(height: 12.h),
+        if (_expanded)
         Container(
           decoration: BoxDecoration(
             color: context.colors.surface,
@@ -3314,10 +3456,11 @@ class _WLDIndicator extends StatelessWidget {
             children: [
               TextSpan(
                 text: value.toString(),
-                style: (compact
-                        ? AppTypography.textXsBold
-                        : AppTypography.textXsMedium)
-                    .copyWith(color: textColor),
+                style:
+                    (compact
+                            ? AppTypography.textXsBold
+                            : AppTypography.textXsMedium)
+                        .copyWith(color: textColor),
               ),
               TextSpan(
                 text: type,

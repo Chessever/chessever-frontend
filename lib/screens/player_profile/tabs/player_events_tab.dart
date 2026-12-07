@@ -3,7 +3,9 @@ import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart'
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever2/screens/player_profile/utils/twic_event_navigation.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_archive_events.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_resolved_event_card.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
@@ -25,6 +27,8 @@ class PlayerEventsTab extends ConsumerStatefulWidget {
     this.dataSource = PlayerProfileDataSource.supabase,
     this.gamebasePlayerId,
     this.memorialSourceIdentity,
+    this.sourcePicker,
+    this.pool,
   });
 
   final int? fideId;
@@ -32,6 +36,8 @@ class PlayerEventsTab extends ConsumerStatefulWidget {
   final PlayerProfileDataSource dataSource;
   final String? gamebasePlayerId;
   final String? memorialSourceIdentity;
+  final Widget? sourcePicker;
+  final PlayerPrepPool? pool;
 
   @override
   ConsumerState<PlayerEventsTab> createState() => _PlayerEventsTabState();
@@ -47,12 +53,12 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
   }
 
   static const int _twicPageSize = 24;
+  final List<PlayerEventData> _twicRows = [];
   List<PlayerEventData> _twicEvents = const [];
   bool _twicIsLoading = false;
   bool _twicIsLoadingMore = false;
   bool _twicHasMore = true;
   int _twicNextPage = 0;
-  int? _twicTotalEvents;
   String? _twicError;
   int _loadToken = 0;
 
@@ -73,7 +79,8 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
     memorialSourceIdentity: widget.memorialSourceIdentity,
   );
 
-  bool get _isTwic => widget.dataSource == PlayerProfileDataSource.twic;
+  bool get _isTwic =>
+      widget.pool == null && widget.dataSource == PlayerProfileDataSource.twic;
 
   @override
   void initState() {
@@ -94,8 +101,10 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
       gamebasePlayerId: oldWidget.gamebasePlayerId,
       memorialSourceIdentity: oldWidget.memorialSourceIdentity,
     );
-    if (oldKey != _playerKey && _isTwic) {
+    if (_isTwic && (oldKey != _playerKey || oldWidget.pool != null)) {
       _loadTwicEvents(reset: true);
+    } else if (oldWidget.pool == null && widget.pool != null) {
+      _loadToken += 1;
     }
   }
 
@@ -107,7 +116,7 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
   }
 
   void _onScroll() {
-    if (!_isTwic || !_scrollController.hasClients) return;
+    if (!_isTwic || !_scrollController.hasClients || _twicError != null) return;
     final position = _scrollController.position;
     if (position.pixels < position.maxScrollExtent - 520) return;
     _loadTwicEvents();
@@ -119,8 +128,8 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
       _loadToken += 1;
       _twicNextPage = 0;
       _twicHasMore = true;
-      _twicTotalEvents = null;
       _twicError = null;
+      _twicRows.clear();
       _twicEvents = const [];
       _twicIsLoading = true;
       _twicIsLoadingMore = false;
@@ -150,17 +159,17 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
       return;
     }
 
-    final playerId = await ref.read(twicPlayerIdProvider(_playerKey).future);
-    if (!mounted || token != _loadToken) return;
-    if (playerId == null || playerId.isEmpty) {
-      _twicIsLoading = false;
-      _twicIsLoadingMore = false;
-      _twicHasMore = false;
-      if (mounted) setState(() {});
-      return;
-    }
-
     try {
+      final playerId = await ref.read(twicPlayerIdProvider(_playerKey).future);
+      if (!mounted || token != _loadToken) return;
+      if (playerId == null || playerId.isEmpty) {
+        _twicIsLoading = false;
+        _twicIsLoadingMore = false;
+        _twicHasMore = false;
+        if (mounted) setState(() {});
+        return;
+      }
+
       final response = await repo.getPlayerEvents(
         playerId: playerId,
         pageNumber: _twicNextPage,
@@ -176,9 +185,10 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
       // The /events endpoint groups by raw `g.event`, so broadcast-ingested
       // events arrive as one row per "Round N: A - B" pairing. Merge by the
       // canonical event identity (recovered from the Site slug) so the list
-      // shows real events, not rounds. Merging across pages is safe because we
-      // re-merge the full accumulated set each page.
-      _twicEvents = mergePlayerEventsByCanonical([..._twicEvents, ...incoming])
+      // shows real events, not rounds. Keep the raw rows so that aliases from
+      // an earlier merge are still available to match a later page.
+      _twicRows.addAll(incoming);
+      _twicEvents = mergePlayerEventsByCanonical(_twicRows)
         ..sort((a, b) {
           final aDate = a.endDate ?? a.startDate ?? DateTime(1900);
           final bDate = b.endDate ?? b.startDate ?? DateTime(1900);
@@ -186,9 +196,7 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
         });
 
       _twicHasMore = response.metadata.hasMore;
-      // Server totalCount counts raw per-pairing rows; show the distinct merged
-      // event count instead so the header isn't inflated.
-      _twicTotalEvents = _twicEvents.length;
+      // Server totalCount counts raw rows, not distinct tournament editions.
       if (response.events.isEmpty) {
         _twicHasMore = false;
       }
@@ -234,7 +242,6 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
         final metadata = response['metadata'];
         final hasMore = metadata is Map && metadata['hasMore'] == true;
         _twicEvents = buildMemorialPlayerEventsFromRows(rows);
-        _twicTotalEvents = _twicEvents.length;
         _twicNextPage = page + 1;
         _twicHasMore = hasMore;
         _twicIsLoading = false;
@@ -254,7 +261,6 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
       talker.handle(error, stackTrace);
       if (!mounted || token != _loadToken) return;
       _twicError = userFacingError(error);
-      _twicHasMore = false;
       _twicIsLoading = false;
       _twicIsLoadingMore = false;
       setState(() {});
@@ -264,6 +270,18 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+
+    if (widget.pool case final pool?) {
+      return _withSourcePicker(
+        PlayerArchiveEvents(
+          key: ValueKey((pool.profile?.id, pool.id)),
+          pool: pool,
+          controller: _scrollController,
+          fideId: widget.fideId,
+          playerName: widget.playerName,
+        ),
+      );
+    }
 
     // Watch the current time control filter
     final gamesState = ref.watch(playerProfileGamesKeyProvider(_playerKey));
@@ -287,26 +305,29 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
         },
         color: context.colors.textPrimary,
         backgroundColor: context.colors.surface,
-        child:
-            _twicIsLoading && _twicEvents.isEmpty
-                ? _buildLoadingState()
-                : (_twicError != null && _twicEvents.isEmpty)
-                ? _buildErrorState(_twicError!)
-                : (_twicEvents.isEmpty)
-                ? _buildEmptyState()
-                : _EventsListContent(
-                  events: _twicEvents,
-                  playerKey: _playerKey,
-                  dataSource: widget.dataSource,
-                  timeControlFilter: currentTimeControl,
-                  hasActiveFilter: hasActiveFilter,
-                  scrollController: _scrollController,
-                  hasMorePages: _twicHasMore,
-                  isLoadingMore: _twicIsLoadingMore,
-                  totalEventsOverride: _twicTotalEvents,
-                  scrollStorageKey: _scrollStorageKey,
-                  onLoadMore: () => _loadTwicEvents(),
+        child: _twicIsLoading && _twicEvents.isEmpty
+            ? _buildLoadingState()
+            : (_twicError != null && _twicEvents.isEmpty)
+            ? _buildErrorState(_twicError!)
+            : (_twicEvents.isEmpty && !_twicHasMore)
+            ? _buildEmptyState()
+            : _EventsListContent(
+                events: _twicEvents,
+                playerKey: _playerKey,
+                dataSource: widget.dataSource,
+                timeControlFilter: currentTimeControl,
+                hasActiveFilter: hasActiveFilter,
+                scrollController: _scrollController,
+                hasMorePages: _twicHasMore,
+                isLoadingMore: _twicIsLoadingMore,
+                loadMoreError: _twicError,
+                scrollStorageKey: _scrollStorageKey,
+                onLoadMore: () => _loadTwicEvents(
+                  reset:
+                      _twicError != null &&
+                      widget.memorialSourceIdentity != null,
                 ),
+              ),
       );
     } else {
       final eventsAsync = ref.watch(playerEventsKeyProvider(_playerKey));
@@ -346,15 +367,27 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
       );
     }
 
+    return _withSourcePicker(content);
+  }
+
+  Widget _withSourcePicker(Widget content) {
+    if (widget.sourcePicker case final picker?) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          picker,
+          Expanded(child: content),
+        ],
+      );
+    }
+
     // Cap the width on tablets (contentMaxWidth is unbounded on phones). The
     // wrapper is always present so folding or unfolding an iPhone Duo between
     // phone and tablet widths keeps the same tree, and the list keeps its
     // scroll position instead of remounting at the top.
     content = Center(
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: ResponsiveHelper.contentMaxWidth,
-        ),
+        constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
         child: SizedBox.expand(child: content),
       ),
     );
@@ -500,7 +533,7 @@ class _EventsListContent extends ConsumerWidget {
     this.scrollController,
     this.hasMorePages = false,
     this.isLoadingMore = false,
-    this.totalEventsOverride,
+    this.loadMoreError,
     this.scrollStorageKey,
     this.onLoadMore,
   });
@@ -513,7 +546,7 @@ class _EventsListContent extends ConsumerWidget {
   final ScrollController? scrollController;
   final bool hasMorePages;
   final bool isLoadingMore;
-  final int? totalEventsOverride;
+  final String? loadMoreError;
   final String? scrollStorageKey;
   final Future<void> Function()? onLoadMore;
 
@@ -539,37 +572,33 @@ class _EventsListContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final twicStatsAsync =
-        dataSource == PlayerProfileDataSource.twic
-            ? ref.watch(
-              twicPlayerStatsProvider(
-                TwicPlayerStatsRequest(
-                  playerKey: playerKey,
-                  scope: TwicStatsScope.filtered,
-                ),
+    final twicStatsAsync = dataSource == PlayerProfileDataSource.twic
+        ? ref.watch(
+            twicPlayerStatsProvider(
+              TwicPlayerStatsRequest(
+                playerKey: playerKey,
+                scope: TwicStatsScope.filtered,
               ),
-            )
-            : const AsyncValue<PlayerAnalytics?>.data(null);
+            ),
+          )
+        : const AsyncValue<PlayerAnalytics?>.data(null);
     final twicStats = twicStatsAsync.valueOrNull;
 
     Widget buildEventList() {
-      final filteredEvents =
-          hasActiveFilter
-              ? events.where(_eventMatchesTimeControl).toList(growable: false)
-              : events;
+      final filteredEvents = hasActiveFilter
+          ? events.where(_eventMatchesTimeControl).toList(growable: false)
+          : events;
 
       final computedTotalGames = filteredEvents.fold<int>(
         0,
         (sum, e) => sum + e.gamesPlayed,
       );
-      final computedTotalScore = filteredEvents.fold<double>(
-        0,
-        (sum, e) => sum + (e.score ?? 0),
-      );
       final computedAvgScore =
-          computedTotalGames > 0
-              ? computedTotalScore / computedTotalGames
-              : 0.0;
+          computedTotalGames > 0 &&
+              filteredEvents.every((event) => event.score != null)
+          ? filteredEvents.fold<double>(0, (sum, e) => sum + e.score!) /
+                computedTotalGames
+          : null;
 
       final totalGames =
           twicStats?.resultStats.totalGames ?? computedTotalGames;
@@ -582,17 +611,15 @@ class _EventsListContent extends ConsumerWidget {
       final headerItemCount = hasActiveFilter ? 2 : 1;
       final showFooter = hasMorePages || isLoadingMore;
       final emptyFiltered = filteredEvents.isEmpty && hasActiveFilter;
-      final baseItemCount =
-          emptyFiltered
-              ? headerItemCount + 1
-              : filteredEvents.length + headerItemCount;
+      final baseItemCount = emptyFiltered
+          ? headerItemCount + 1
+          : filteredEvents.length + headerItemCount;
       final totalItems = baseItemCount + (showFooter ? 1 : 0);
 
       return ListView.builder(
-        key:
-            scrollStorageKey == null
-                ? null
-                : PageStorageKey<String>(scrollStorageKey!),
+        key: scrollStorageKey == null
+            ? null
+            : PageStorageKey<String>(scrollStorageKey!),
         controller: scrollController,
         scrollCacheExtent: kListScrollCacheExtent,
         physics: const AlwaysScrollableScrollPhysics(
@@ -605,6 +632,12 @@ class _EventsListContent extends ConsumerWidget {
         itemCount: totalItems,
         itemBuilder: (context, index) {
           if (showFooter && index == totalItems - 1) {
+            if (loadMoreError != null) {
+              return TextButton(
+                onPressed: onLoadMore,
+                child: const Text('Could not load more events · Retry'),
+              );
+            }
             if (hasMorePages && !isLoadingMore && onLoadMore != null) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 onLoadMore!.call();
@@ -622,15 +655,18 @@ class _EventsListContent extends ConsumerWidget {
               timeControl: timeControlFilter,
               totalEvents: events.length,
               filteredEvents: filteredEvents.length,
+              hasMorePages: hasMorePages,
             );
           }
 
           final statsHeaderIndex = hasActiveFilter ? 1 : 0;
           if (index == statsHeaderIndex) {
             return _StatsHeader(
-              totalEvents: totalEventsOverride ?? filteredEvents.length,
+              totalEvents: filteredEvents.length,
               totalGames: totalGames,
               avgScore: avgScore,
+              hasMorePages: hasMorePages,
+              gamesAreArchiveWide: twicStats != null,
             );
           }
 
@@ -663,8 +699,9 @@ class _EventsListContent extends ConsumerWidget {
     BuildContext context,
     GameTimeControlFilter timeControl,
   ) {
-    final filterRedColor =
-        context.isLightTheme ? context.colors.danger : const Color(0xFFEF4444);
+    final filterRedColor = context.isLightTheme
+        ? context.colors.danger
+        : const Color(0xFFEF4444);
     return Center(
       child: Padding(
         padding: EdgeInsets.only(top: 40.h),
@@ -678,14 +715,14 @@ class _EventsListContent extends ConsumerWidget {
             ),
             SizedBox(height: 12.h),
             Text(
-              'No ${timeControl.displayText} events',
+              'No ${timeControl.displayText} events${hasMorePages ? ' loaded yet' : ''}',
               style: AppTypography.textMdMedium.copyWith(
                 color: context.colors.textPrimary.withValues(alpha: 0.85),
               ),
             ),
             SizedBox(height: 6.h),
             Text(
-              'This player has no ${timeControl.displayText.toLowerCase()} tournaments.\nTap the time control card to clear filter.',
+              'Tap the time control card to clear the filter.',
               style: AppTypography.textSmRegular.copyWith(
                 color: context.textInk(0.55),
               ),
@@ -704,11 +741,13 @@ class _FilterActiveBanner extends StatelessWidget {
     required this.timeControl,
     required this.totalEvents,
     required this.filteredEvents,
+    required this.hasMorePages,
   });
 
   final GameTimeControlFilter timeControl;
   final int totalEvents;
   final int filteredEvents;
+  final bool hasMorePages;
 
   static const _filterRedColor = Color(0xFFEF4444);
 
@@ -745,7 +784,7 @@ class _FilterActiveBanner extends StatelessWidget {
             ),
           ),
           Text(
-            '$filteredEvents of $totalEvents',
+            '$filteredEvents of $totalEvents${hasMorePages ? ' loaded' : ''}',
             style: AppTypography.textXsMedium.copyWith(
               color: context.colors.textPrimary.withValues(alpha: 0.7),
             ),
@@ -762,11 +801,15 @@ class _StatsHeader extends StatelessWidget {
     required this.totalEvents,
     required this.totalGames,
     required this.avgScore,
+    required this.hasMorePages,
+    required this.gamesAreArchiveWide,
   });
 
   final int totalEvents;
   final int totalGames;
-  final double avgScore;
+  final double? avgScore;
+  final bool hasMorePages;
+  final bool gamesAreArchiveWide;
 
   @override
   Widget build(BuildContext context) {
@@ -790,21 +833,23 @@ class _StatsHeader extends StatelessWidget {
             children: [
               _StatBox(
                 value: totalEvents.toString(),
-                label: 'Events',
+                label: hasMorePages ? 'Events loaded' : 'Events listed',
                 color: context.colors.accentText,
               ),
               SizedBox(width: 12.w),
               _StatBox(
                 value: totalGames.toString(),
-                label: 'Games',
+                label: gamesAreArchiveWide ? 'Games' : 'Games in list',
                 color: context.colors.textPrimaryMuted,
               ),
-              SizedBox(width: 12.w),
-              _StatBox(
-                value: '${(avgScore * 100).toStringAsFixed(1)}%',
-                label: 'Avg Score',
-                color: _getScoreColor(context, avgScore),
-              ),
+              if (avgScore case final score?) ...[
+                SizedBox(width: 12.w),
+                _StatBox(
+                  value: '${(score * 100).toStringAsFixed(1)}%',
+                  label: gamesAreArchiveWide ? 'Score' : 'Score in list',
+                  color: _getScoreColor(context, score),
+                ),
+              ],
             ],
           ),
         ),
@@ -854,6 +899,7 @@ class _StatBox extends StatelessWidget {
             SizedBox(height: 2.h),
             Text(
               label,
+              textAlign: TextAlign.center,
               style: AppTypography.textXsRegular.copyWith(
                 color: context.textInk(0.6),
               ),
@@ -1031,8 +1077,8 @@ class _PlayerEventCard extends ConsumerWidget {
       gamebaseKey: playerEventData.canonicalKey ?? playerEventData.tourId,
       canonicalBroadcastId:
           displayCard.eventSource == EventSource.lichessBroadcast
-              ? displayCard.id
-              : null,
+          ? displayCard.id
+          : null,
     );
   }
 

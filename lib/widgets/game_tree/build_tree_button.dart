@@ -213,6 +213,7 @@ class BuildTreeButton extends ConsumerWidget {
     super.key,
     required this.target,
     this.compact,
+    this.profilePill = false,
     this.color,
     this.timeControl,
   });
@@ -226,6 +227,7 @@ class BuildTreeButton extends ConsumerWidget {
   /// picks the glyph only on a narrow phone, where the labelled pill would
   /// squeeze the title.
   final bool? compact;
+  final bool profilePill;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -242,6 +244,8 @@ class BuildTreeButton extends ConsumerWidget {
         ? 'Tree ${status?.percent ?? 0}%'
         : failed
         ? 'Retry Tree'
+        : profilePill
+        ? 'Build Tree'
         : built
         ? 'Tree'
         : 'Build Tree';
@@ -252,7 +256,7 @@ class BuildTreeButton extends ConsumerWidget {
         ? 'Open the opening tree'
         : 'Build an opening tree from these games';
 
-    if (compact ?? MediaQuery.sizeOf(context).width < 390) {
+    if (!profilePill && (compact ?? MediaQuery.sizeOf(context).width < 390)) {
       return Semantics(
         button: true,
         label: semantics,
@@ -301,31 +305,60 @@ class BuildTreeButton extends ConsumerWidget {
       );
     }
 
-    final fg = ready ? colors.textInverse : colors.textPrimary;
-    final bg = ready
-        ? colors.textPrimary
-        : colors.textPrimary.withValues(alpha: 0.08);
+    return BuildTreeActionPill(
+      onPressed: () => openOrBuildGameTree(
+        context, ref, target, color: color, timeControl: timeControl,
+      ),
+      label: label,
+      semanticLabel: semantics,
+      filled: profilePill || ready,
+      busy: busy,
+      progress: status?.fraction,
+      failed: failed,
+    );
+  }
+}
 
+/// Shared labelled tree action for the database and downloaded trees.
+class BuildTreeActionPill extends StatelessWidget {
+  const BuildTreeActionPill({
+    super.key,
+    required this.onPressed,
+    this.label = 'Build Tree',
+    this.semanticLabel = 'Build an opening tree',
+    this.filled = true,
+    this.busy = false,
+    this.progress,
+    this.failed = false,
+  });
+
+  final VoidCallback onPressed;
+  final String label;
+  final String semanticLabel;
+  final bool filled;
+  final bool busy;
+  final double? progress;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final fg = filled ? colors.textInverse : colors.textPrimary;
+    final bg = filled ? colors.textPrimary : colors.textPrimary.withValues(alpha: 0.08);
     return Semantics(
       button: true,
-      label: semantics,
+      label: semanticLabel,
       excludeSemantics: true,
       child: TappableScale(
         scaleDown: 0.95,
-        onTap: () => openOrBuildGameTree(
-          context,
-          ref,
-          target,
-          color: color,
-          timeControl: timeControl,
-        ),
+        onTap: onPressed,
         child: ConstrainedBox(
           // A 44dp target around a 32dp pill.
           constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
           child: Center(
             widthFactor: 1,
             child: Container(
-              height: 32.h,
+              constraints: BoxConstraints(minHeight: 32.h),
               padding: EdgeInsets.symmetric(horizontal: 10.w),
               decoration: BoxDecoration(
                 color: bg,
@@ -339,7 +372,7 @@ class BuildTreeButton extends ConsumerWidget {
                     child: busy
                         ? CircularProgressIndicator(
                             strokeWidth: 2,
-                            value: status?.fraction,
+                            value: progress,
                             color: fg,
                             backgroundColor: fg.withValues(alpha: 0.15),
                           )

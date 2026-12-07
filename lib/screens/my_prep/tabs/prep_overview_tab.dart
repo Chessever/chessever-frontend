@@ -89,6 +89,84 @@ class PrepOverviewTab extends StatefulWidget {
   State<PrepOverviewTab> createState() => _PrepOverviewTabState();
 }
 
+/// The downloaded analysis within a canonical player profile's About scroll.
+/// Uses the same sections and locked disclosures as the Prep overview.
+class InlinePrepStatistics extends StatefulWidget {
+  const InlinePrepStatistics({super.key, required this.profile,
+    required this.analysis, required this.filter, this.account,
+    this.onFilterChanged, this.onUnlock, this.overallBuilder, this.detailsOnly = false});
+
+  final PrepProfile profile;
+  final PrepAnalysis analysis;
+  final PrepFilter filter;
+  final PrepAccount? account;
+  final bool detailsOnly;
+  final ValueChanged<PrepFilter>? onFilterChanged;
+  final Future<bool> Function()? onUnlock;
+  final Widget Function(PrepStats)? overallBuilder;
+
+  @override
+  State<InlinePrepStatistics> createState() => _InlinePrepStatisticsState();
+}
+
+class _InlinePrepStatisticsState extends State<InlinePrepStatistics> {
+  late PrepFacets _facets = PrepFacets(widget.analysis.games);
+
+  (List<PrepGame>, PrepFilter)? _ratingInput;
+  PrepStats? _lastRatings;
+
+  // Keep the rating chart on one identifiable ladder and reuse it while
+  // progress or unrelated profile metadata changes around this panel.
+  PrepStats? _downloadedRatings() {
+    final input = (widget.analysis.games, widget.filter);
+    if (_ratingInput == input) return _lastRatings;
+    _ratingInput = input;
+    final eligible = input.$1.where((game) =>
+      game.online != true && input.$2.matches(game)).toList();
+    final counts = <PrepTimeControl, Set<DateTime>>{};
+    for (final game in eligible) {
+      final speed = game.speed;
+      final date = game.date;
+      if (speed != null && date != null && (game.playerElo ?? 0) > 0) {
+        (counts[speed] ??= {}).add(DateTime.utc(date.year, date.month, date.day));
+      }
+    }
+    final clocks = PrepTimeControl.offeredBy(PrepSource.chessever).reversed;
+    final speed = input.$2.speed ?? clocks.where((s) => (counts[s]?.length ?? 0) >= 2).firstOrNull
+        ?? clocks.where(counts.containsKey).firstOrNull;
+    return _lastRatings = speed == null || !counts.containsKey(speed)
+        ? null
+        : PrepFacets(eligible.where((game) => game.speed == speed).toList())
+          .stats(pick: PrepPick(speed: speed));
+  }
+
+
+  @override
+  void didUpdateWidget(covariant InlinePrepStatistics oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.analysis.games, widget.analysis.games)) {
+      _facets = PrepFacets(widget.analysis.games);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ratingSource = widget.account ?? widget.profile.databaseAccount ??
+        widget.profile.accounts.where((a) => a.gameCount > 0).firstOrNull;
+    final stats = widget.filter.stats(_facets, ratingAccount: ratingSource == null
+        ? null : PrepRepository.gamesFileName(ratingSource));
+    final ratingStats = widget.detailsOnly ? _downloadedRatings() : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.filter.narrows) _FilterBanner(filter: widget.filter,
+        matching: stats.matching, total: widget.analysis.games.length),
+      _Statistics(profile: widget.profile, stats: stats, filter: widget.filter,
+        onFilterChanged: widget.onFilterChanged, onUnlock: widget.onUnlock,
+        overallBuilder: widget.overallBuilder, detailsOnly: widget.detailsOnly,
+        ratingStats: ratingStats),
+    ]);
+  }
+}
+
 class _PrepOverviewTabState extends State<PrepOverviewTab> {
   final _hold = _Hold();
 
@@ -670,17 +748,25 @@ class _Settling extends StatelessWidget {
 /// Everything About knows about one set of games.
 class _Statistics extends StatelessWidget {
   const _Statistics({
-    required this.profile,
+    this.profile,
     required this.stats,
     required this.filter,
     this.onFilterChanged,
     this.onUnlock,
+    this.overallBuilder,
+    this.detailsOnly = false,
+    this.ratingStats,
+
   });
 
-  final PrepProfile profile;
+  final PrepProfile? profile;
   final PrepStats stats;
   final PrepFilter filter;
   final ValueChanged<PrepFilter>? onFilterChanged;
+  final Widget Function(PrepStats)? overallBuilder;
+  final bool detailsOnly;
+  final PrepStats? ratingStats;
+
 
   /// Asked before a panel opens; see [_DetailsPanel.onUnlock].
   final Future<bool> Function()? onUnlock;
@@ -689,7 +775,8 @@ class _Statistics extends StatelessWidget {
   /// profile needs: its site, and its username where the profile holds two
   /// of that site.
   String? get _scale {
-    final account = profile.accounts
+    final accounts = profile?.accounts ?? const <PrepAccount>[];
+    final account = accounts
         .where(
           (a) =>
               stats.ratingPath?.endsWith(PrepRepository.gamesFileName(a)) ??
@@ -697,7 +784,7 @@ class _Statistics extends StatelessWidget {
         )
         .firstOrNull;
     if (account == null) return stats.ratingSource?.label;
-    return profile.accounts.where((a) => a.source == account.source).length > 1
+    return accounts.where((a) => a.source == account.source).length > 1
         ? '${account.source.label} · ${prepAccountName(account)}'
         : account.source.label;
   }
@@ -711,68 +798,203 @@ class _Statistics extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = stats;
-    final scale = _scale;
+    final ratings = detailsOnly ? ratingStats : s;
+    final scale = detailsOnly ? ratings?.ratingSource?.label : _scale;
+    final isPlayerProfile = detailsOnly || overallBuilder != null;
+    final opponents = <Widget>[
+      if (s.opponents.isNotEmpty) ...[
+        Text('Most played opponents', style: AppTypography.textSmBold),
+        SizedBox(height: 12.h),
+        for (final o in s.opponents)
+          _LineRow(
+            title: o.name,
+            meta: o.rating == null ? null : 'avg ${o.rating}',
+            tally: o.tally,
+            games: o.games,
+            selected: filter.holdsOpponent(o.name),
+            onTap: _take(() => filter.toggleOpponent(o.name)),
+          ),
+      ],
+    ];
+    final detailPanel = _DetailsPanel(
+      onUnlock: onUnlock,
+      title: isPlayerProfile ? 'Opponent Statistics' : 'More statistics',
+      children: [
+        if (isPlayerProfile && opponents.isNotEmpty) ...[
+          ...opponents,
+          SizedBox(height: 16.h),
+        ],
+        if (!detailsOnly || ratings != null)
+          PrepStatStrip(
+            items: [
+              ('Peak rating', ratings?.peakRating?.toString() ?? '–'),
+              (
+                detailsOnly ? 'Latest in games' : 'Rating now',
+                ratings?.currentRating?.toString() ?? '–',
+              ),
+              ('Performance', ratings?.performance?.toString() ?? '–'),
+            ],
+          ),
+        if (ratings?.ratingSpeed case final speed? when detailsOnly) ...[
+          SizedBox(height: 8.h),
+          Text(
+            '${speed.label} ratings from downloaded games',
+            style: AppTypography.textXsRegular,
+          ),
+        ],
+        // Several sources are several rating scales: these follow one.
+        if (s.accounts > 1 && scale != null) ...[
+          SizedBox(height: 8.h),
+          Text(
+            'Rating figures are from $scale games only: rating scales '
+            'differ between sources.',
+            key: const ValueKey('prep_rating_scale'),
+            style: AppTypography.textXsRegular.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ],
+        if (s.decisiveRate case final rate?) ...[
+          SizedBox(height: 12.h),
+          Text(
+            '${prepCount(s.decisive)} decisive games · ${(rate * 100).round()}% decisive',
+            style: AppTypography.textXsRegular.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ],
+        if (!detailsOnly &&
+            overallBuilder == null &&
+            s.averageOpponent != null) ...[
+          SizedBox(height: s.decisiveRate == null ? 12.h : 4.h),
+          Text(
+            'Average opponent rating ${s.averageOpponent}',
+            style: AppTypography.textXsRegular.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ],
+        if (!isPlayerProfile && opponents.isNotEmpty) ...[
+          SizedBox(height: 24.h),
+          ...opponents,
+        ],
+        // A chosen year keeps its bar, alone if need be, to be given
+        // up by.
+        if (s.byYear.length > 1 ||
+            (s.byYear.isNotEmpty && filter.year != null)) ...[
+          SizedBox(height: 24.h),
+          Row(
+            children: [
+              Expanded(
+                child: Text('Games by year', style: AppTypography.textSmBold),
+              ),
+              Text(
+                '${prepCount(s.byYear.fold(0, (n, y) => n + y.total))} total',
+                style: AppTypography.textXsRegular.copyWith(
+                  color: context.colors.textSecondary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 12.h),
+          _YearBars(
+            years: s.byYear,
+            chosen: filter.year,
+            onYear: onFilterChanged == null
+                ? null
+                : (year) => onFilterChanged!(filter.toggleYear(year)),
+          ),
+        ],
+        SizedBox(height: 24.h),
+        Text('Game length', style: AppTypography.textSmBold),
+        SizedBox(height: 12.h),
+        _LengthBars(
+          lengths: s.lengths,
+          chosen: filter.length,
+          onLength: onFilterChanged == null
+              ? null
+              : (length) => onFilterChanged!(filter.toggleLength(length)),
+        ),
+        if (s.overall.total < s.games) ...[
+          SizedBox(height: 16.h),
+          Text(
+            '${prepCount(s.games - s.overall.total)} games are excluded from results because they are unfinished or the player name did not match.',
+            style: AppTypography.textXsRegular.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
+        ],
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _OverallSummary(
-          stats: s,
-          chosen: filter.outcome,
-          onOutcome: onFilterChanged == null
-              ? null
-              : (outcome) => onFilterChanged!(filter.toggleOutcome(outcome)),
-        ),
-        SizedBox(height: 20.h),
-        _DetailsPanel(
-          onUnlock: onUnlock,
-          title: 'Performance by colour',
-          children: [
-            for (final side in [PrepSide.white, PrepSide.black]) ...[
-              if (side == PrepSide.black) SizedBox(height: 20.h),
-              _ColourRow(
-                label: side == PrepSide.white ? 'As White' : 'As Black',
-                tally: side == PrepSide.white ? s.asWhite : s.asBlack,
-                games: side == PrepSide.white ? s.whiteGames : s.blackGames,
-                selected: filter.side == side,
-                onTap: _take(() => filter.toggleSide(side)),
+        if (!detailsOnly) ...[
+          overallBuilder?.call(s) ??
+              _OverallSummary(
+                stats: s,
+                chosen: filter.outcome,
+                onOutcome: onFilterChanged == null
+                    ? null
+                    : (outcome) =>
+                          onFilterChanged!(filter.toggleOutcome(outcome)),
               ),
-            ],
-          ],
-        ),
-        if (s.whiteOpenings.isNotEmpty || s.blackOpenings.isNotEmpty) ...[
-          SizedBox(height: 12.h),
+        ],
+        if (!detailsOnly) ...[
+          SizedBox(height: 20.h),
           _DetailsPanel(
             onUnlock: onUnlock,
-            title: 'Opening repertoire',
+            title: 'Performance by colour',
             children: [
-              for (final side in [PrepSide.white, PrepSide.black])
-                if ((side == PrepSide.white ? s.whiteOpenings : s.blackOpenings)
-                    .isNotEmpty) ...[
-                  Text(
-                    side == PrepSide.white ? 'As White' : 'As Black',
-                    style: AppTypography.textXsMedium.copyWith(
-                      color: context.colors.textSecondary,
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  for (final line
-                      in side == PrepSide.white
-                          ? s.whiteOpenings
-                          : s.blackOpenings)
-                    _LineRow(
-                      title: line.name,
-                      meta: line.eco,
-                      tally: line.tally,
-                      games: line.games,
-                      selected: filter.holdsOpening(side, line.eco),
-                      onTap: line.eco == null
-                          ? null
-                          : _take(() => filter.toggleOpening(side, line.eco!)),
-                    ),
-                ],
+              for (final side in [PrepSide.white, PrepSide.black]) ...[
+                if (side == PrepSide.black) SizedBox(height: 20.h),
+                _ColourRow(
+                  label: side == PrepSide.white ? 'As White' : 'As Black',
+                  tally: side == PrepSide.white ? s.asWhite : s.asBlack,
+                  games: side == PrepSide.white ? s.whiteGames : s.blackGames,
+                  selected: filter.side == side,
+                  onTap: _take(() => filter.toggleSide(side)),
+                ),
+              ],
             ],
           ),
+          if (s.whiteOpenings.isNotEmpty || s.blackOpenings.isNotEmpty) ...[
+            SizedBox(height: 12.h),
+            _DetailsPanel(
+              onUnlock: onUnlock,
+              title: 'Opening repertoire',
+              children: [
+                for (final side in [PrepSide.white, PrepSide.black])
+                  if ((side == PrepSide.white ? s.whiteOpenings : s.blackOpenings)
+                      .isNotEmpty) ...[
+                    Text(
+                      side == PrepSide.white ? 'As White' : 'As Black',
+                      style: AppTypography.textXsMedium.copyWith(
+                        color: context.colors.textSecondary,
+                      ),
+                    ),
+                    SizedBox(height: 12.h),
+                    for (final line
+                        in side == PrepSide.white
+                            ? s.whiteOpenings
+                            : s.blackOpenings)
+                      _LineRow(
+                        title: line.name,
+                        meta: line.eco,
+                        tally: line.tally,
+                        games: line.games,
+                        selected: filter.holdsOpening(side, line.eco),
+                        onTap: line.eco == null
+                            ? null
+                            : _take(() => filter.toggleOpening(side, line.eco!)),
+                      ),
+                  ],
+              ],
+            ),
+          ],
         ],
+        if (isPlayerProfile) ...[SizedBox(height: 12.h), detailPanel],
         if (s.clocks.isNotEmpty) ...[
           SizedBox(height: 12.h),
           _DetailsPanel(
@@ -790,127 +1012,20 @@ class _Statistics extends StatelessWidget {
             ],
           ),
         ],
-        if (s.ratingHistory.length >= 2) ...[
+        if (ratings != null && ratings.ratingHistory.length >= 2) ...[
           SizedBox(height: 12.h),
           _DetailsPanel(
             onUnlock: onUnlock,
             // Whose rating it is, wherever the profile has more than one.
             title: [
               'Rating history',
-              if (profile.accounts.length > 1) ?scale,
-              ?s.ratingSpeed?.labelFor(s.ratingSource),
+              if (detailsOnly || (profile?.accounts.length ?? 0) > 1) ?scale,
+              ?ratings.ratingSpeed?.labelFor(ratings.ratingSource),
             ].join(' · '),
-            children: [PrepRatingHistory(points: s.ratingHistory)],
+            children: [PrepRatingHistory(points: ratings.ratingHistory)],
           ),
         ],
-        SizedBox(height: 12.h),
-        _DetailsPanel(
-          onUnlock: onUnlock,
-          title: 'More statistics',
-          children: [
-            PrepStatStrip(
-              items: [
-                ('Peak rating', s.peakRating?.toString() ?? '–'),
-                ('Rating now', s.currentRating?.toString() ?? '–'),
-                ('Performance', s.performance?.toString() ?? '–'),
-              ],
-            ),
-            // Several sources are several rating scales: these follow one.
-            if (s.accounts > 1 && scale != null) ...[
-              SizedBox(height: 8.h),
-              Text(
-                'Rating figures are from $scale games only: rating scales '
-                'differ between sources.',
-                key: const ValueKey('prep_rating_scale'),
-                style: AppTypography.textXsRegular.copyWith(
-                  color: context.colors.textSecondary,
-                ),
-              ),
-            ],
-            if (s.decisiveRate case final rate?) ...[
-              SizedBox(height: 12.h),
-              Text(
-                '${prepCount(s.decisive)} decisive games · ${(rate * 100).round()}% decisive',
-                style: AppTypography.textXsRegular.copyWith(
-                  color: context.colors.textSecondary,
-                ),
-              ),
-            ],
-            if (s.averageOpponent != null) ...[
-              SizedBox(height: s.decisiveRate == null ? 12.h : 4.h),
-              Text(
-                'Average opponent rating ${s.averageOpponent}',
-                style: AppTypography.textXsRegular.copyWith(
-                  color: context.colors.textSecondary,
-                ),
-              ),
-            ],
-            if (s.opponents.isNotEmpty) ...[
-              SizedBox(height: 24.h),
-              Text('Most played opponents', style: AppTypography.textSmBold),
-              SizedBox(height: 12.h),
-              for (final o in s.opponents)
-                _LineRow(
-                  title: o.name,
-                  meta: o.rating == null ? null : 'avg ${o.rating}',
-                  tally: o.tally,
-                  games: o.games,
-                  selected: filter.holdsOpponent(o.name),
-                  onTap: _take(() => filter.toggleOpponent(o.name)),
-                ),
-            ],
-            // A chosen year keeps its bar, alone if need be, to be given
-            // up by.
-            if (s.byYear.length > 1 ||
-                (s.byYear.isNotEmpty && filter.year != null)) ...[
-              SizedBox(height: 24.h),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Games by year',
-                      style: AppTypography.textSmBold,
-                    ),
-                  ),
-                  Text(
-                    '${prepCount(s.byYear.fold(0, (n, y) => n + y.total))} total',
-                    style: AppTypography.textXsRegular.copyWith(
-                      color: context.colors.textSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 12.h),
-              _YearBars(
-                years: s.byYear,
-                chosen: filter.year,
-                onYear: onFilterChanged == null
-                    ? null
-                    : (year) => onFilterChanged!(filter.toggleYear(year)),
-              ),
-            ],
-            SizedBox(height: 24.h),
-            Text('Game length', style: AppTypography.textSmBold),
-            SizedBox(height: 12.h),
-            _LengthBars(
-              lengths: s.lengths,
-              chosen: filter.length,
-              onLength: onFilterChanged == null
-                  ? null
-                  : (length) => onFilterChanged!(filter.toggleLength(length)),
-            ),
-            if (s.overall.total < s.games) ...[
-              SizedBox(height: 16.h),
-              Text(
-                '${prepCount(s.games - s.overall.total)} games are excluded from results because they are unfinished or the player name did not match.',
-                style: AppTypography.textXsRegular.copyWith(
-                  color: context.colors.textSecondary,
-                ),
-              ),
-            ],
-          ],
-        ),
+        if (!isPlayerProfile) ...[SizedBox(height: 12.h), detailPanel],
       ],
     );
   }

@@ -2413,9 +2413,11 @@ class GamebaseRepository {
 
   /// The same ChessEver player export used by desktop Prepare. An unavailable
   /// export stays an error rather than falling back to costly paged game JSON.
+  /// [dateFrom] is an inclusive lower bound on Gamebase's stored game date.
   Future<GamebasePlayerPgnExport?> getPlayerGamesPgn({
     required String playerId,
     String? fideId,
+    DateTime? dateFrom,
     CancelToken? cancelToken,
   }) async {
     final fide = fideId?.trim();
@@ -2425,6 +2427,9 @@ class GamebaseRepository {
     try {
       final response = await _dio.get<String>(
         '$_baseUrl$path',
+        queryParameters: {
+          if (dateFrom != null) 'dateFrom': dateFrom.toUtc().toIso8601String(),
+        },
         cancelToken: cancelToken,
         options: Options(
           headers: {

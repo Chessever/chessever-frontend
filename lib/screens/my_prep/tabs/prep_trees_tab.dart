@@ -20,9 +20,20 @@ class PrepTreesTab extends ConsumerStatefulWidget {
     super.key,
     required this.profile,
     required this.onSources,
+    this.accountKey,
+    this.downloadedOnly = false,
+    this.onDatabase,
+    this.databaseGameCount,
+    this.pendingSources = const [],
   });
-  final PrepProfile profile;
+  final PrepProfile? profile;
   final VoidCallback onSources;
+  final String? accountKey;
+  final bool downloadedOnly;
+  final void Function(GamebasePlayerColor? color, TimeControl? timeControl)?
+  onDatabase;
+  final int? databaseGameCount;
+  final List<({PrepAccount account, Widget download})> pendingSources;
   @override
   ConsumerState<PrepTreesTab> createState() => _PrepTreesTabState();
 }
@@ -46,7 +57,10 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
-    final repo = ref.watch(prepRepositoryProvider);
+    final accounts = (profile?.accounts ?? const <PrepAccount>[])
+        .where((a) => !widget.downloadedOnly || a.gameCount > 0)
+        .toList();
+
     final colors = context.colors;
     final gutter = ResponsiveHelper.adaptive(phone: 16.w, tablet: 24.w);
     final color = switch (_side) {
@@ -68,81 +82,209 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
     return ListView(
       padding: EdgeInsets.fromLTRB(gutter, 12.h, gutter, 32.h),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        if (widget.downloadedOnly)
+          Wrap(
+            spacing: 12,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('Opening trees', style: AppTypography.textSmBold),
-                  if (activeFilters.isNotEmpty) ...[
-                    SizedBox(height: 4.h),
-                    Text(
-                      activeFilters.join(' · '),
-                      style: AppTypography.textXsRegular.copyWith(
-                        color: colors.textSecondary,
-                      ),
+                  for (final (index, clock) in const [
+                    (3, PrepTimeControl.classical),
+                    (2, PrepTimeControl.rapid),
+                    (1, PrepTimeControl.blitz),
+                  ])
+                    _TreeFilterToggle(
+                      label: _clockLabels[index],
+                      selected: _clock == index,
+                      onPressed: () =>
+                          setState(() => _clock = _clock == index ? 0 : index),
+                      icon: PrepClockGlyph(clock, size: 17),
                     ),
-                  ],
                 ],
               ),
-            ),
-            PrepFilterButton(
-              active: activeFilters.isNotEmpty,
-              tooltip: 'Filter opening trees',
-              onPressed: _showFilters,
-            ),
-          ],
-        ),
-        SizedBox(height: 12.h),
-        _TreeRow(
-          title: 'Combined',
-          marks: PrepSourceMarks(
-            sources: profile.accounts.map((a) => a.source),
-            size: 14.sp,
-          ),
-          target: PrepProfileTreeTarget(profile: profile, repository: repo),
-          gameCount: profile.gameCount,
-          color: color,
-          clock: clock,
-          onSources: widget.onSources,
-        ),
-        SizedBox(height: 8.h),
-        // Same order and card as the My Games source list.
-        for (final source in PrepSource.values)
-          for (final account in profile.accounts.where(
-            (a) => a.source == source,
-          )) ...[
-            _TreeRow(
-              title: account.source.online
-                  ? account.username
-                  : account.displayName ?? account.username,
-              semanticsLabel: account.source.label,
-              leading: PrepSourceMark(source: account.source, size: 24.sp),
-              target: PrepAccountTreeTarget(
-                profile: profile,
-                account: account,
-                repository: repo,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (index, fill) in const [
+                    (1, Colors.white),
+                    (2, Colors.black),
+                  ])
+                    _TreeFilterToggle(
+                      label: _sideLabels[index],
+                      selected: _side == index,
+                      onPressed: () =>
+                          setState(() => _side = _side == index ? 0 : index),
+                      icon: Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: fill,
+                          border: Border.all(color: colors.textSecondary),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              gameCount: account.gameCount,
-              emptyLabel:
-                  account.source != PrepSource.manual &&
-                      account.lastSyncAtMs == null
-                  ? 'Ready to download'
-                  : 'No games yet',
-              color: color,
-              clock: clock,
-              // A PGN has nothing to download; its games come from a file.
-              onSources: account.source == PrepSource.manual
-                  ? widget.onSources
-                  : () => prepDownloadSource(context, ref, profile, account),
-              actionLabel: account.source == PrepSource.manual
-                  ? 'Sources'
-                  : 'Download',
+            ],
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Opening trees', style: AppTypography.textSmBold),
+                    if (activeFilters.isNotEmpty) ...[
+                      SizedBox(height: 4.h),
+                      Text(
+                        activeFilters.join(' · '),
+                        style: AppTypography.textXsRegular.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              PrepFilterButton(
+                active: activeFilters.isNotEmpty,
+                tooltip: 'Filter opening trees',
+                onPressed: _showFilters,
+              ),
+            ],
+          ),
+        SizedBox(height: 12.h),
+        if (widget.onDatabase case final open?) ...[
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const PrepSourceMark(
+                source: PrepSource.chessever,
+                size: 24,
+              ),
+              title: const Text('ChessEver database'),
+              subtitle: widget.databaseGameCount == null
+                  ? null
+                  : Text(prepGamesLabel(widget.databaseGameCount!)),
+              trailing: Tooltip(
+                message: 'Build tree from ChessEver database',
+                child: BuildTreeActionPill(
+                  semanticLabel: 'Build tree from ChessEver database',
+                  onPressed: () => open(color, clock),
+                ),
+              ),
+              onTap: () => open(color, clock),
             ),
-            SizedBox(height: 8.h),
+          ),
+          SizedBox(height: 12.h),
+        ],
+        if (profile != null &&
+            widget.accountKey == null &&
+            (!widget.downloadedOnly || accounts.length >= 2)) ...[
+          _TreeRow(
+            title: widget.downloadedOnly ? 'Combined tree' : 'Combined',
+            marks: PrepSourceMarks(
+              sources: accounts.map((a) => a.source),
+              size: 14.sp,
+            ),
+            target: PrepProfileTreeTarget(
+              profile: profile,
+              repository: ref.watch(prepRepositoryProvider),
+            ),
+            gameCount: profile.gameCount,
+            profilePill: widget.downloadedOnly,
+            color: color,
+            clock: clock,
+            onSources: widget.onSources,
+          ),
+          SizedBox(height: 8.h),
+        ],
+        if (widget.downloadedOnly) ...[
+          if (accounts.length < 2) ...[
+            Text('Combined tree', style: AppTypography.textSmBold),
+            const SizedBox(height: 4),
+            const Text(
+              'A combined tree uses games downloaded from at least two sources.',
+            ),
           ],
-        if (profile.accounts.isEmpty)
+          if (accounts.length >= 2)
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                for (final account in accounts)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PrepSourceMark(source: account.source, size: 16),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          _treeSourceName(account),
+                          semanticsLabel: _treeSourceSemantics(account),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          if (widget.pendingSources.isNotEmpty)
+            const Text(
+              'Download games from the sources below to include them in the combined tree.',
+            ),
+          for (final pending in widget.pendingSources)
+            _PendingTreeSource(account: pending.account, download: pending.download),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: widget.onSources,
+              child: const Text('Manage sources'),
+            ),
+          ),
+          SizedBox(height: 12.h),
+        ],
+        // Same order and card as the My Games source list.
+        if (profile != null)
+          for (final source in PrepSource.values)
+            for (final account in accounts.where(
+              (a) =>
+                  a.source == source &&
+                  (widget.accountKey == null || a.key == widget.accountKey),
+            )) ...[
+              _TreeRow(
+                title: account.source.online
+                    ? account.username
+                    : account.displayName ?? account.username,
+                semanticsLabel: account.source.label,
+                leading: PrepSourceMark(source: account.source, size: 24.sp),
+                target: PrepAccountTreeTarget(
+                  profile: profile,
+                  account: account,
+                  repository: ref.watch(prepRepositoryProvider),
+                ),
+                gameCount: account.gameCount,
+                emptyLabel:
+                    account.source != PrepSource.manual &&
+                        account.lastSyncAtMs == null
+                    ? 'Ready to download'
+                    : 'No games yet',
+                profilePill: widget.downloadedOnly,
+                color: color,
+                clock: clock,
+                // A PGN has nothing to download; its games come from a file.
+                onSources: account.source == PrepSource.manual
+                    ? widget.onSources
+                    : () => prepDownloadSource(context, ref, profile, account),
+                actionLabel: account.source == PrepSource.manual
+                    ? 'Sources'
+                    : 'Download',
+              ),
+              SizedBox(height: 8.h),
+            ],
+        if (!widget.downloadedOnly && accounts.isEmpty)
           TextButton(
             onPressed: widget.onSources,
             child: const Text('Attach a source'),
@@ -152,9 +294,86 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
   }
 }
 
+class _PendingTreeSource extends ConsumerWidget {
+  const _PendingTreeSource({required this.account, required this.download});
+  final PrepAccount account;
+  final Widget download;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final busy = ref.watch(prepSyncProvider.select((s) => s.containsKey(account.key)));
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          PrepSourceMark(source: account.source, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_treeSourceName(account), semanticsLabel: _treeSourceSemantics(account)),
+                Text(busy ? 'Downloading…' : 'Not downloaded', style: AppTypography.textXsRegular),
+              ],
+            ),
+          ),
+          if (!busy) ...[const SizedBox(width: 8), download],
+        ],
+      ),
+    );
+  }
+}
+
+String _treeSourceName(PrepAccount account) => account.source.online
+    ? account.username
+    : account.displayName ?? account.username;
+
+String? _treeSourceSemantics(PrepAccount account) => account.source.online
+    ? '${account.username} on ${account.source.label}'
+    : null;
+
 const _sideLabels = ['Both colours', 'As White', 'As Black'];
 
 const _clockLabels = ['All clocks', 'Blitz', 'Rapid', 'Classical'];
+
+class _TreeFilterToggle extends StatelessWidget {
+  const _TreeFilterToggle({
+    required this.label,
+    required this.selected,
+    required this.onPressed,
+    required this.icon,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onPressed;
+  final Widget icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = context.colors.accentText;
+    return Semantics(
+      label: label,
+      toggled: selected,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: IconButton(
+          onPressed: onPressed,
+          icon: icon,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            backgroundColor: selected ? accent.withValues(alpha: 0.14) : null,
+            side: BorderSide(color: selected ? accent : Colors.transparent),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _TreeFilterDialog extends StatefulWidget {
   const _TreeFilterDialog({required this.side, required this.clock});
@@ -217,6 +436,7 @@ class _TreeRow extends ConsumerWidget {
     this.semanticsLabel,
     this.emptyLabel = 'No games yet',
     this.actionLabel = 'Download',
+    this.profilePill = false,
     this.color,
     this.clock,
   });
@@ -238,6 +458,7 @@ class _TreeRow extends ConsumerWidget {
 
   /// The button standing in for Build Tree while there are no games.
   final String actionLabel;
+  final bool profilePill;
   final GamebasePlayerColor? color;
   final TimeControl? clock;
   final VoidCallback onSources;
@@ -304,6 +525,7 @@ class _TreeRow extends ConsumerWidget {
               target: target,
               color: color,
               timeControl: clock,
+              profilePill: profilePill,
               compact: MediaQuery.textScalerOf(context).scale(14) > 20
                   ? true
                   : null,

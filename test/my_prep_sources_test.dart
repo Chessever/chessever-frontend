@@ -12,6 +12,7 @@ import 'package:chessever2/services/game_tree/game_tree_codec.dart';
 import 'package:chessever2/services/game_tree/game_tree_store.dart';
 import 'package:dio/dio.dart';
 import 'package:dartchess/dartchess.dart' show kInitialFEN;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 
 const databasePlayer = GamebasePlayer(
@@ -51,6 +52,7 @@ String sourceGame(
 class _PgnAdapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   int status = 200;
+  String pgn = sourceGame('Player, Local', 'Opponent');
   @override
   void close({bool force = false}) {}
   @override
@@ -61,7 +63,7 @@ class _PgnAdapter implements HttpClientAdapter {
   ) async {
     requests.add(options);
     return ResponseBody.fromString(
-      sourceGame('Player, Local', 'Opponent'),
+      pgn,
       status,
       headers: {
         'content-type': ['application/x-chess-pgn'],
@@ -72,6 +74,8 @@ class _PgnAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test(
     'date windows anchor to the selected source, including historical players',
     () {
@@ -429,6 +433,7 @@ void main() {
         'https://example.test/api/player/fide/1234567/games.pgn',
       );
       expect(adapter.requests.single.responseType, ResponseType.plain);
+      expect(adapter.requests.single.queryParameters, isEmpty);
       expect(
         adapter.requests.single.headers['Accept'],
         contains('application/x-chess-pgn'),
@@ -449,6 +454,58 @@ void main() {
         expect(adapter.requests, hasLength(1));
       },
     );
+    test('last 12 months bounds the ChessEver PGN transfer', () async {
+      final directory = Directory(
+        Platform.environment['TMPDIR'] ?? Directory.systemTemp.path,
+      ).createTempSync('prep_player_download_');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(
+        pathProvider,
+        (_) async => directory.path,
+      );
+      final prep = PrepRepository(repo);
+      addTearDown(() {
+        prep.dispose();
+        messenger.setMockMethodCallHandler(pathProvider, null);
+        directory.deleteSync(recursive: true);
+      });
+      final from = PrepDateRange.year.fromDate(DateTime.now())!;
+      adapter.pgn = [
+        sourceGame(
+          'Player, Local',
+          'Boundary',
+          date: prepDateText(from).replaceAll('-', '.'),
+        ),
+        sourceGame('Player, Local', 'Year only', date: '${from.year}.??.??'),
+        sourceGame(
+          'Player, Local',
+          'Too old',
+          date: prepDateText(
+            from.subtract(const Duration(days: 1)),
+          ).replaceAll('-', '.'),
+        ),
+      ].join('\n\n');
+      final account = PrepAccount.fromPlayer(databasePlayer).copyWith(
+        preferences: const PrepDownloadPreferences(range: PrepDateRange.year),
+      );
+
+      final synced = await prep.sync(account);
+
+      final request = adapter.requests.single;
+      expect(request.uri.path, '/api/player/fide/1234567/games.pgn');
+      expect(request.queryParameters, {
+        // Gamebase may store a year-only PGN at January 1, even if the
+        // selected window begins later in that year.
+        'dateFrom': DateTime.utc(from.year).toIso8601String(),
+      });
+      expect(synced.gameCount, 2);
+      final saved = await prep.readGames(synced);
+      expect(saved, contains('Boundary'));
+      expect(saved, contains('Year only'));
+      expect(saved, isNot(contains('Too old')));
+    });
     test('external sources send bounded dates and clock preferences', () async {
       await repo.getExternalPlayerGamesPgn(
         source: GamebaseExternalPlayerSource.chesscom,
