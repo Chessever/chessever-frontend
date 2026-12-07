@@ -71,7 +71,7 @@ const _reportPgn = '''
 1. e4 { [%eval 0.30] } 1... e5 { [%eval 0.25] } 2. Nf3 \$1 { [%eval 0.31] } 2... Nc6 { [%eval 1.36] } 1-0
 ''';
 
-GamesTourModel _report() {
+GamesTourModel _report({String pgn = _reportPgn}) {
   PlayerCard player(String name) => PlayerCard(
     name: name,
     federation: 'IND',
@@ -93,7 +93,7 @@ GamesTourModel _report() {
     tourId: 'tour-1',
     fen: _afterNc6,
     lastMove: 'b8c6',
-    pgn: _reportPgn,
+    pgn: pgn,
     lastMoveTime: DateTime.utc(2026, 10, 29),
   );
 }
@@ -182,11 +182,34 @@ void main() {
       await _teardown(tester, container);
     });
 
-    testWidgets('other lists keep asking the caches ($mode)', (tester) async {
+    testWidgets('every list shows the eval the PGN recorded ($mode)', (
+      tester,
+    ) async {
       final container = await _pump(
         tester,
         SingleChildScrollView(
           child: DiscoveryGameList(games: [_report()], streamEnabled: false),
+        ),
+        mode,
+      );
+
+      expect(find.text('+1.4'), findsOneWidget);
+      expect(find.text('+0.4'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _teardown(tester, container);
+    });
+
+    testWidgets('a PGN with no eval asks the caches ($mode)', (tester) async {
+      const clocksOnly =
+          '1. e4 { [%clk 1:30:00] } 1... e5 { [%clk 1:30:00] } '
+          '2. Nf3 { [%clk 1:29:50] } 2... Nc6 { [%clk 1:29:40] } 1-0';
+      final container = await _pump(
+        tester,
+        SingleChildScrollView(
+          child: DiscoveryGameList(
+            games: [_report(pgn: clocksOnly)],
+            streamEnabled: false,
+          ),
         ),
         mode,
       );

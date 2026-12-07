@@ -1058,11 +1058,15 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
           fen: resolvedFen,
           playerView: playerView,
           isFlipped: orientation == Side.black,
-          allowStockfishFallback: allowStockfishFallback,
-          recordedEval:
-              ref.watch(gameCardRecordedEvalProvider)
-                  ? recordedEvalAt(pgn: gamesTourModel.pgn, fen: resolvedFen)
-                  : null,
+          // The score the PGN records comes first (the analysis Worker writes
+          // `[%eval]` on every move of the games it reports). A card whose
+          // PGN is still on its way waits for it before starting the engine.
+          allowStockfishFallback:
+              allowStockfishFallback && !waitsForCardPgn(gamesTourModel),
+          recordedEval: recordedEvalAt(
+            pgn: gamesTourModel.pgn,
+            fen: resolvedFen,
+          ),
         ),
         board,
       ],

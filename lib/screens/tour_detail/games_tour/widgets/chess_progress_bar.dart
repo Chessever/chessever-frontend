@@ -50,9 +50,17 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
     // Chess progress bar only needs 1 PV for evaluation.
     // Use the game-card cascade so card surfaces hit local/Gamebase first and
     // only fall back to low-priority Stockfish when allowed.
-    final fen = widget.gamesTourModel.fen ?? '';
+    final game = widget.gamesTourModel;
+    final fen = game.fen ?? '';
+    // The score the game's PGN records for this position comes first (the
+    // analysis Worker writes `[%eval]` on every move of the games it
+    // reports). A card whose PGN is still on its way waits for it before
+    // starting the engine.
+    final recorded = recordedEvalAt(pgn: game.pgn, fen: fen);
     final evalAsync =
-        widget.allowStockfishFallback
+        recorded != null
+            ? AsyncValue.data(recorded)
+            : widget.allowStockfishFallback && !waitsForCardPgn(game)
             ? ref.watch(gameCardEvalWithStockfishFallbackProvider(fen))
             : ref.watch(gameCardEvalCacheOnlyProvider(fen));
 
