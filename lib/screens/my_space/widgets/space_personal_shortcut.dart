@@ -69,7 +69,7 @@ class _PersonalBackdrop extends StatelessWidget {
               child: Align(
                 alignment: AlignmentDirectional.topEnd,
                 child: games
-                    ? _GamesPortrait(mine: mine, side: side, ink: ink)
+                    ? _GamesPortrait(mine: mine, side: side)
                     : SizedBox(
                         width: side,
                         height: 45.sp,
@@ -84,23 +84,12 @@ class _PersonalBackdrop extends StatelessWidget {
   }
 }
 
+/// The reader's own face, in colour and with no ring: the tile's art stays
+/// monochrome behind it, and the face is the one live thing on the card.
 class _GamesPortrait extends ConsumerWidget {
-  const _GamesPortrait({
-    required this.mine,
-    required this.side,
-    required this.ink,
-  });
+  const _GamesPortrait({required this.mine, required this.side});
   final PrepProfile? mine;
   final double side;
-  final Color ink;
-
-  /// Luminance to grey: the reader's face joins the tiles' monochrome art.
-  static const _grey = ColorFilter.matrix(<double>[
-    .2126, .7152, .0722, 0, 0, //
-    .2126, .7152, .0722, 0, 0, //
-    .2126, .7152, .0722, 0, 0, //
-    0, 0, 0, 1, 0,
-  ]);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -112,7 +101,7 @@ class _GamesPortrait extends ConsumerWidget {
         .toSet()
         .toList();
     final name = ref.watch(myProfileIdentityProvider).displayName ?? mine?.name;
-    final inside = math.max(0.0, side - 2);
+    final inside = side;
     final Widget empty = name == null || name.trim().isEmpty
         ? Icon(
             Icons.person_rounded,
@@ -138,11 +127,8 @@ class _GamesPortrait extends ConsumerWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: colors.surfaceRecessed,
-        border: Border.all(color: ink, width: 2.sp),
       ),
-      child: ClipOval(
-        child: ColorFiltered(colorFilter: _grey, child: photo(0)),
-      ),
+      child: ClipOval(child: photo(0)),
     );
   }
 }
