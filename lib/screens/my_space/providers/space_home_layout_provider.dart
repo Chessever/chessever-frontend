@@ -125,7 +125,11 @@ List<SpaceHomePlace> normalizeSpaceHomePlaces(List<SpaceHomePlace> places) {
 }
 
 /// Device-local: the arrangement is how this reader likes this screen.
-const String kSpaceHomeLayoutKey = 'my_space_home_layout_v1';
+///
+/// v2 (39.33.0): every reader meets the My Games and Repertoire home once,
+/// whatever they arranged before. Arrangements saved under v1 stay for older
+/// builds and are never read here.
+const String kSpaceHomeLayoutKey = 'my_space_home_layout_v2';
 
 /// Where My Space's own cards stand among the pins. Read synchronously from
 /// the preferences loaded at startup; with none loaded it lives in memory.
