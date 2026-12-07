@@ -347,7 +347,7 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
         widget.lockedFideId != account.fideId) {
       return 'Choose FIDE ${widget.lockedFideId} for this profile';
     }
-    if (widget.existingKeys.contains(account.key)) return 'Already attached';
+    if (widget.existingKeys.contains(account.key)) return 'Already added';
     if (_pending.any((a) => a.key == account.key)) return 'Already added';
     if (account.source == PrepSource.chessever &&
         widget.existingKeys.any((key) => key.startsWith('chessever:'))) {
@@ -470,15 +470,25 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
     final ownHandles = chosenPlayer == null
         ? _suggested(known, fideId: widget.lockedFideId)
         : const <PrepAccount>[];
-    final title = widget.kind == PrepKind.mine
-        ? 'Attach your usernames'
-        : widget.attaching
-        ? widget.multiple
-              ? 'Add accounts'
-              : 'Attach a source'
+    final addingSources =
+        widget.attaching &&
+        (widget.kind != PrepKind.mine || widget.existingKeys.isNotEmpty);
+    final title = addingSources
+        ? 'Add a source'
+        : widget.kind == PrepKind.mine
+        ? 'Add your accounts'
         : widget.kind == PrepKind.favorite
         ? 'Add a favorite'
-        : 'Add an opponent';
+        : 'Add a player';
+    final actionLabel = addingSources
+        ? _pending.length > 1
+              ? 'Add ${_pending.length} sources'
+              : 'Add source'
+        : widget.kind == PrepKind.mine
+        ? _pending.length > 1
+              ? 'Add ${_pending.length} accounts'
+              : 'Add account'
+        : 'Add player';
     return _PickerPage(
       dismissKeyboardOnDrag: true,
       actionsGap: 16.h,
@@ -629,7 +639,7 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
                           onPressed: () => widget.flow.finish(
                             PrepAddResult(_query.text.trim(), const []),
                           ),
-                          child: const Text('Create a profile by name'),
+                          child: const Text('Add player by name'),
                         ),
                       if (_error != null)
                         TextButton(
@@ -772,13 +782,7 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
                   ),
                 ),
                 child: Text(
-                  queued && (widget.attaching || widget.kind == PrepKind.mine)
-                      ? _pending.length == 1
-                            ? 'Attach account'
-                            : 'Attach ${_pending.length} accounts'
-                      : widget.attaching
-                      ? 'Attach source'
-                      : 'Create profile',
+                  actionLabel,
                   textAlign: TextAlign.center,
                   style: AppTypography.textSmBold,
                 ),

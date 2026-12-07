@@ -16,6 +16,8 @@ import 'package:chessever2/screens/my_prep/prep_source_actions.dart'
 import 'package:chessever2/screens/my_prep/providers/prep_known_accounts_provider.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
+import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart'
+    show PrepGamesController;
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_source_picker.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -560,6 +562,72 @@ Future<String?> prepRefreshProfileDetails(
   PrepAccount? account,
 }) => _refreshProfiles(ref, profileId, only: account);
 
+/// The profile screen's overflow, not the context menu on its cards.
+List<LibraryMenuAction> prepProfileOverflowMenu(
+  BuildContext context,
+  WidgetRef ref,
+  PrepProfile profile, {
+  required PrepGamesController? games,
+  required VoidCallback onSources,
+  LibraryMenuAction? star,
+}) {
+  final sync = ref.read(prepSyncProvider.notifier);
+  final shown = games != null && games.shown > 0;
+  return [
+    _refreshProfileMenuAction(context, sync, profile),
+    if (shown && !games.selecting)
+      LibraryMenuAction(
+        icon: Icons.checklist_rounded,
+        label: 'Select games',
+        onSelected: games.chooseGames,
+      ),
+    // Profile export is independent of the list's source, filters and search.
+    LibraryMenuAction(
+      icon: Icons.ios_share_rounded,
+      label: 'Export as PGN',
+      enabled: profile.gameCount > 0 && !profile.accounts.any(sync.isSyncing),
+      onSelected: () => prepExportProfile(context, ref, profile),
+    ),
+    if (games?.foldAction case final action?) action,
+    ?star,
+    LibraryMenuAction(
+      icon: Icons.tune_rounded,
+      label: 'Manage sources',
+      onSelected: onSources,
+    ),
+    if (!_clearsFavoriteDownloads(profile))
+      LibraryMenuAction(
+        icon: Icons.delete_outline_rounded,
+        label: 'Delete profile',
+        destructive: true,
+        onSelected: () =>
+            prepConfirmRemove(context, ref, profile, deleteProfile: true),
+      ),
+  ];
+}
+
+LibraryMenuAction _refreshProfileMenuAction(
+  BuildContext context,
+  PrepSyncController sync,
+  PrepProfile profile,
+) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  return LibraryMenuAction(
+    icon: Icons.refresh_rounded,
+    label: 'Refresh games',
+    prominent: true,
+    onSelected: () async {
+      final error = await sync.syncProfile(profile.id, force: true);
+      if (messenger == null || !messenger.mounted) return;
+      showAppSnackOn(
+        messenger,
+        error ?? '${profile.name} is up to date',
+        tone: error == null ? AppSnackTone.neutral : AppSnackTone.danger,
+      );
+    },
+  );
+}
+
 /// The long-press and ••• menu for a profile card. [fromLibrary] leaves out
 /// "Show in Library" where the reader already is there.
 List<LibraryMenuAction> prepProfileMenu(
@@ -574,20 +642,7 @@ List<LibraryMenuAction> prepProfileMenu(
   final messenger = ScaffoldMessenger.maybeOf(context);
   final pinProfile = prepProfileAutoPinner(context);
   return [
-    LibraryMenuAction(
-      icon: Icons.refresh_rounded,
-      label: 'Refresh games',
-      prominent: true,
-      onSelected: () async {
-        final error = await sync.syncProfile(profile.id, force: true);
-        if (messenger == null) return;
-        showAppSnackOn(
-          messenger,
-          error ?? '${profile.name} is up to date',
-          tone: error == null ? AppSnackTone.neutral : AppSnackTone.danger,
-        );
-      },
-    ),
+    _refreshProfileMenuAction(context, sync, profile),
     if (!fromLibrary)
       LibraryMenuAction(
         icon: Icons.folder_open_rounded,
@@ -623,7 +678,7 @@ List<LibraryMenuAction> prepProfileMenu(
     if (showAttach)
       LibraryMenuAction(
         icon: Icons.add_link_rounded,
-        label: 'Attach source',
+        label: profile.kind == PrepKind.mine ? 'Add account' : 'Add source',
         onSelected: () => prepAddAccountTo(context, ref, profile),
       ),
     if (profile.kind != PrepKind.favorite)
@@ -640,7 +695,7 @@ List<LibraryMenuAction> prepProfileMenu(
       ),
     LibraryMenuAction(
       icon: Icons.delete_outline_rounded,
-      label: profile.kind == PrepKind.favorite && profile.favoriteId != null
+      label: _clearsFavoriteDownloads(profile)
           ? 'Clear downloaded games'
           : 'Remove',
       destructive: true,
@@ -649,25 +704,28 @@ List<LibraryMenuAction> prepProfileMenu(
   ];
 }
 
+bool _clearsFavoriteDownloads(PrepProfile profile) =>
+    profile.kind == PrepKind.favorite && profile.favoriteId != null;
+
 /// Removes a profile and its downloaded games after asking.
 Future<bool> prepConfirmRemove(
   BuildContext context,
   WidgetRef ref,
-  PrepProfile profile,
-) async {
-  final favorite =
-      profile.kind == PrepKind.favorite && profile.favoriteId != null;
+  PrepProfile profile, {
+  bool deleteProfile = false,
+}) async {
+  final favorite = _clearsFavoriteDownloads(profile);
   final ok = await showSmoothConfirmDialog(
     context: context,
     title: favorite
         ? 'Clear ${profile.name}’s games?'
-        : 'Remove ${profile.name}?',
+        : '${deleteProfile ? 'Delete' : 'Remove'} ${profile.name}?',
     message: favorite
         ? 'The downloaded games are deleted from this device. They stay in '
               'Players and download again when opened.'
         : 'Their downloaded games are deleted from this device. You can add '
               'them again any time.',
-    confirmText: favorite ? 'Clear' : 'Remove',
+    confirmText: favorite ? 'Clear' : (deleteProfile ? 'Delete' : 'Remove'),
     isDangerous: true,
   );
   if (ok != true) return false;

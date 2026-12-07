@@ -243,16 +243,23 @@ class GameTreeStore {
   }
 
   void _load() {
-    _moves = _db.prepare(
-      'SELECT m.mv, m.bucket, m.total, m.w, m.b, m.d, m.last, m.sample '
-      'FROM nodes n JOIN moves m ON m.node = n.id WHERE n.hash = ?',
-      persistent: true,
-    );
+    // Validate the games schema before allocating the moves statement. An
+    // old index can fail this prepare, and must release its file for rebuild.
     _game = _db.prepare(
       'SELECT ${GameTreeGame._columns}, g.src, g.off, g.len FROM games g '
       'JOIN sources s ON s.id = g.src WHERE g.id = ?',
       persistent: true,
     );
+    try {
+      _moves = _db.prepare(
+        'SELECT m.mv, m.bucket, m.total, m.w, m.b, m.d, m.last, m.sample '
+        'FROM nodes n JOIN moves m ON m.node = n.id WHERE n.hash = ?',
+        persistent: true,
+      );
+    } catch (_) {
+      _game.close();
+      rethrow;
+    }
     _sources
       ..clear()
       ..addAll({

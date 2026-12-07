@@ -225,13 +225,13 @@ void main() {
       final other = await repo.gamesFile(profile.accounts.last)
         ..writeAsStringSync('other PGN');
       final indexes = [
-        for (final scope in [profile.id, PrepIndex.accountScope(_account)])
+        for (final scope in [profile.id, PrepIndex.accountScope(profile.id, _account)])
           File(await GameTreeService.databasePath(scope))
             ..writeAsStringSync('index'),
       ];
       final otherIndex = File(
         await GameTreeService.databasePath(
-          PrepIndex.accountScope(profile.accounts.last),
+          PrepIndex.accountScope(profile.id, profile.accounts.last),
         ),
       )..writeAsStringSync('other index');
 

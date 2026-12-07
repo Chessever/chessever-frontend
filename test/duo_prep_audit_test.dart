@@ -34,6 +34,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_v
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/services/game_tree/game_tree_registry.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/widgets/window_orientation_scope.dart';
 import 'package:dio/dio.dart';
@@ -202,6 +203,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
   late _Repository repo;
+  final containers = <ProviderContainer>[];
+  final indexScopes = <String>{};
 
   setUp(() {
     directory = Directory.systemTemp.createTempSync('duo_prep_');
@@ -248,6 +251,14 @@ void main() {
   });
 
   tearDown(() async {
+    for (final container in containers.reversed) {
+      container.dispose();
+    }
+    containers.clear();
+    for (final scope in indexScopes) {
+      GameTreeRegistry.unregister(scope);
+    }
+    indexScopes.clear();
     await AppDatabase.instance.close();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -308,7 +319,7 @@ void main() {
         ...overrides,
       ],
     );
-    addTearDown(container.dispose);
+    containers.add(container);
     await tester.runAsync(() async {
       await loaded(container);
       if (seed != null) {
@@ -321,6 +332,7 @@ void main() {
             .read(prepProfilesOfKindProvider(PrepKind.opponent))!
             .first
             .id;
+        indexScopes.add(id);
         container.listen(prepAnalysisProvider(id), (_, _) {});
         await container.read(prepAnalysisProvider(id).future);
       }
@@ -390,8 +402,8 @@ void main() {
         ) async {
           await pump(tester, window, scale, const MyPrepHomeScreen.myGames());
           expect(tester.takeException(), isNull);
-          expect(find.text('Attach your own usernames'), findsOneWidget);
-          await expectHittable(tester, find.text('Attach your username'));
+          expect(find.text('Bring your games together'), findsOneWidget);
+          await expectHittable(tester, find.text('Add account'));
           expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
           expect(find.text('Profiles'), findsNothing);
           expect(find.text('Players'), findsNothing);
@@ -403,7 +415,7 @@ void main() {
           await pump(tester, window, scale, const MyPrepHomeScreen());
           expect(tester.takeException(), isNull);
           expect(find.text('Prepare for your next opponent'), findsOneWidget);
-          await expectHittable(tester, find.text('Add opponent'));
+          await expectHittable(tester, find.text('Add player'));
           expect(tester.takeException(), isNull);
         });
 
@@ -466,7 +478,7 @@ void main() {
         expect(find.byTooltip('Hide sources'), findsOneWidget);
         // Still on Profiles, with the opponent card.
         expect(find.text(_name), findsWidgets);
-        expect(find.text('Attach your own usernames'), findsNothing);
+        expect(find.text('Bring your games together'), findsNothing);
         await expectHittable(
           tester,
           find.byKey(const ValueKey('prep_add_floating')),
@@ -513,14 +525,14 @@ void main() {
             ],
           );
           expect(tester.takeException(), isNull);
-          final attach = find.byTooltip('Attach source');
+          final attach = find.byTooltip('Add source');
           expect(attach.hitTestable(), findsOneWidget);
           expect(find.bySemanticsLabel('Star $_name'), findsNothing);
           expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
           await tester.tap(attach);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(find.text('Add accounts'), findsOneWidget);
+          expect(find.text('Add a source'), findsOneWidget);
           await expectHittable(tester, find.text('Lichess'));
           await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
           await tester.pumpAndSettle();
@@ -723,6 +735,41 @@ void main() {
               );
               expect(cards, findsWidgets);
               await expectHittable(tester, cards.first);
+              if (window == duoWindowCases.first && scale == scales.first) {
+                final first = cards.first;
+                final firstKey = tester.widget(first).key!;
+                await tester.longPress(first);
+                await tester.pumpAndSettle();
+                final labels = [
+                  'Select',
+                  'Save to Library',
+                  'Share game',
+                  'Copy PGN',
+                  'Delete',
+                ];
+                for (final label in labels) {
+                  expect(find.text(label), findsOneWidget);
+                }
+                expect(find.text('Share'), findsNothing);
+                await tester.ensureVisible(find.text('Select'));
+                await tester.tap(find.text('Select'));
+                await tester.pumpAndSettle();
+                expect(find.text('1 selected'), findsOneWidget);
+                final mark = find.descendant(
+                  of: find.byKey(firstKey),
+                  matching: find.byTooltip('Deselect game'),
+                );
+                await tester.ensureVisible(mark);
+                await tester.tap(mark);
+                await tester.pumpAndSettle();
+                expect(find.text('0 selected'), findsOneWidget);
+                await tester.ensureVisible(find.byKey(firstKey));
+                await tester.tap(find.byKey(firstKey));
+                await tester.pumpAndSettle();
+                expect(find.text('1 selected'), findsOneWidget);
+                await tester.tap(find.byTooltip('Exit selection'));
+                await tester.pumpAndSettle();
+              }
               // The list scrolls to its end without anything overflowing.
               await tester.drag(
                 find.byType(PrepGamesTab),
@@ -1028,7 +1075,7 @@ void main() {
           await tester.tap(find.text('Open'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          expect(find.text('Add an opponent'), findsOneWidget);
+          expect(find.text('Add a player'), findsOneWidget);
           await expectHittable(tester, find.text('Chess.com'));
           await expectHittable(
             tester,

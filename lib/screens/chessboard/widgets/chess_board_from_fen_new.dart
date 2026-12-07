@@ -496,8 +496,11 @@ Future<void> showGameShareOverlay(
 }
 
 class ChessBoardFromFENNew extends ConsumerWidget {
+  final bool showMenuPreview;
+
   const ChessBoardFromFENNew({
     super.key,
+    this.showMenuPreview = true,
     required this.gamesTourModel,
     required this.onChanged,
     required this.pinnedIds,
@@ -626,9 +629,9 @@ class ChessBoardFromFENNew extends ConsumerWidget {
                   // The lifted copy is a static StaticChessboard + rows, never
                   // an engine client: the list card already owns the eval.
                   // Its game-end marks start at rest so it matches the card.
-                  preview:
-                      (_) =>
-                          layout(allowStockfish: false, animateEnding: false),
+                  preview: showMenuPreview
+                      ? (_) => layout(allowStockfish: false, animateEnding: false)
+                      : null,
                 ),
             child: layout(allowStockfish: allowStockfishFallback),
           );

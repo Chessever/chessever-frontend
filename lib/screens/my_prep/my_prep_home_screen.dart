@@ -157,7 +157,7 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
                 children: [
                   PopoverAddFab<PrepSource>(
                     key: const ValueKey('prep_add_floating'),
-                    label: 'Add opponent',
+                    label: 'Add player',
                     choices: [
                       for (final source in _addSources)
                         PopoverAddChoice(
@@ -344,11 +344,11 @@ class _MyGamesHome extends ConsumerWidget {
                 child: mine == null
                     ? const _ListSkeleton()
                     : _EmptyState(
-                        title: 'Attach your own usernames',
+                        title: 'Bring your games together',
                         body:
-                            'Add your Lichess and Chess.com accounts here. Their games stay together. You can also attach your ChessEver player record.',
+                            'Bring your games and stats from ChessEver, Lichess and Chess.com together. Adding accounts is free. Games and stats are Premium.',
                         sources: _addSources,
-                        actionLabel: 'Attach your username',
+                        actionLabel: 'Add account',
                         onAction: () => prepAddMine(context, ref),
                         onImport: () => _importPgn(context, ref, PrepKind.mine),
                       ),
@@ -417,9 +417,9 @@ class _OpponentsTab extends ConsumerWidget {
       return _EmptyState(
         title: 'Prepare for your next opponent',
         body:
-            'Find them in ChessEver or start with a Lichess or Chess.com username. Attach all their sources to one profile.',
+            'Find them in ChessEver or start with a Lichess or Chess.com username. Bring all their sources together in one profile.',
         sources: _addSources,
-        actionLabel: 'Add opponent',
+        actionLabel: 'Add player',
         onAction: () => prepAddOpponent(context, ref),
         onImport: () => _importPgn(context, ref, PrepKind.opponent),
       );
@@ -583,7 +583,7 @@ class _ProfileSources extends ConsumerWidget {
                 textStyle: AppTypography.textSmMedium,
               ),
               icon: Icon(Icons.add_rounded, size: 20.sp),
-              label: const Text('Attach source'),
+              label: const Text('Add source'),
             ),
           ),
           SizedBox(height: 4.h),

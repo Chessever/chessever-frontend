@@ -7,7 +7,12 @@ import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever2/screens/library/widgets/library_game_card.dart';
+import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
+import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
@@ -19,6 +24,7 @@ import 'package:chessever2/screens/player_profile/widgets/player_games_selection
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/services/game_tree/game_tree_builder.dart';
+import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/services/game_tree/game_tree_codec.dart';
 import 'package:chessever2/services/game_tree/game_tree_db.dart';
 import 'package:chessever2/services/game_tree/game_tree_store.dart';
@@ -29,8 +35,12 @@ import 'package:chessever2/widgets/event_card/event_card.dart';
 import 'package:chessever2/widgets/event_card/event_image_provider.dart';
 import 'package:chessever2/widgets/scroll_to_top_button.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+// Replace only share_plus's native boundary in widget tests.
+// ignore: depend_on_referenced_packages
+import 'package:share_plus_platform_interface/share_plus_platform_interface.dart';
 
 /// A game as ChessEver exports a broadcast: the `Event` tag is the round's,
 /// and its own tags name the event it belongs to.
@@ -94,6 +104,35 @@ class _NoShortcuts extends SpaceShortcutsNotifier {
   Future<List<SpaceShortcut>> build() async => [];
 }
 
+class _FixtureGamesFiles implements PrepRepository {
+  _FixtureGamesFiles(this.dir);
+
+  final Directory dir;
+
+  @override
+  Future<File> gamesFile(PrepAccount account) async =>
+      File('${dir.path}/${PrepRepository.gamesFileName(account)}');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _ShareCapture extends SharePlatform {
+  String? pgn;
+
+  @override
+  Future<ShareResult> shareXFiles(
+    List<XFile> files, {
+    String? subject,
+    String? text,
+    Rect? sharePositionOrigin,
+    List<String>? fileNameOverrides,
+  }) async {
+    pgn = File(files.single.path).readAsStringSync();
+    return ShareResult.unavailable;
+  }
+}
+
 /// The events backend, answering for one broadcast and recording what it
 /// was asked for.
 class _Broadcasts implements GroupBroadcastRepository {
@@ -152,8 +191,11 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   /// Indexes a database file and a Lichess file as one profile does.
-  GameTreeStore index() {
-    final database = File('${dir.path}/chessever.pgn')
+  GameTreeStore index({
+    String databaseName = 'chessever.pgn',
+    String serverName = 'lichess.pgn',
+  }) {
+    final database = File('${dir.path}/$databaseName')
       ..writeAsStringSync(
         [
           _broadcast('Zhou, Jianchao', '1/2-1/2'),
@@ -161,7 +203,7 @@ void main() {
           _archive,
         ].join('\n'),
       );
-    final server = File('${dir.path}/lichess.pgn')
+    final server = File('${dir.path}/$serverName')
       ..writeAsStringSync(
         [
           _server('g1', 'savchess06', 'Durarbayli', '2026.10.09'),
@@ -291,6 +333,411 @@ void main() {
     expect(cards.first.pgn, contains('1. c4 c5'));
   });
 
+  testWidgets('profile overflow keeps only profile and game scope actions', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(393 * 3, 852 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final rows = (await tester.runAsync(index().loadGames))!;
+    final games = [
+      for (final (i, row) in rows.indexed) PrepGame.fromIndex(row, i),
+    ];
+    const profile = PrepProfile(
+      id: 'profile',
+      kind: PrepKind.opponent,
+      name: 'Vasif Durarbayli',
+      createdAtMs: 1,
+      accounts: [
+        PrepAccount(
+          source: PrepSource.lichess,
+          username: 'vasif',
+          gameCount: 5,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prepProfileProvider.overrideWith((ref, id) => profile),
+          prepAnalysisProvider.overrideWith(
+            (ref, id) async => PrepAnalysis(profileId: id, games: games),
+          ),
+          gamesListViewModeProvider.overrideWithValue(
+            GamesListViewMode.gamesCard,
+          ),
+          premiumAccessProvider.overrideWithValue(true),
+          playerEventCardProvider.overrideWith((ref, request) async => null),
+          spaceShortcutsProvider.overrideWith(_NoShortcuts.new),
+          favoriteEventsProvider.overrideWith(_NoFavorites.new),
+          eventImageProvider.overrideWith(
+            (ref, id) async => const EventImageData(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const PrepProfileScreen(
+                profileId: 'profile',
+                initialTab: prepProfileGamesTab,
+                refreshOnOpen: false,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final more = find.byTooltip('More actions').first;
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+
+    for (final label in [
+      'Refresh games',
+      'Select games',
+      'Export as PGN',
+      'Manage sources',
+      'Delete profile',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.textContaining(RegExp(r'^Export .*PGN$')), findsOneWidget);
+    for (final label in [
+      'Show in Library',
+      'Add to My Space',
+      'Remove from My Space',
+      'Rename',
+      'Save these 5 games to Library',
+    ]) {
+      expect(find.text(label), findsNothing);
+    }
+    await tester.tap(find.text('Select games'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Exit selection'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Selection options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select all'));
+    await tester.pumpAndSettle();
+    expect(find.text('5 selected'), findsOneWidget);
+    expect(find.byTooltip('Share PGN'), findsOneWidget);
+    await tester.tap(find.byTooltip('Selection options'));
+    await tester.pumpAndSettle();
+    final save = find.ancestor(
+      of: find.text('Save to Library'),
+      matching: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+    );
+    expect(tester.widget<PopupMenuItem>(save).enabled, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  Future<void> pumpMyGames(
+    WidgetTester tester, {
+    bool lichessOnly = false,
+  }) async {
+    tester.view.physicalSize = const Size(393 * 3, 852 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    const lichess = PrepAccount(
+      source: PrepSource.lichess,
+      username: 'vasif',
+      gameCount: 2,
+    );
+    const database = PrepAccount(
+      source: PrepSource.chessever,
+      username: 'vasif',
+      gameCount: 3,
+    );
+    const profile = PrepProfile(
+      id: 'profile',
+      kind: PrepKind.mine,
+      name: 'Vasif Durarbayli',
+      createdAtMs: 1,
+      accounts: [lichess, database],
+    );
+    final store = index(
+      databaseName: PrepRepository.gamesFileName(database),
+      serverName: PrepRepository.gamesFileName(lichess),
+    );
+    final rows = (await tester.runAsync(store.loadGames))!;
+    final games = [
+      for (final (i, row) in rows.indexed) PrepGame.fromIndex(row, i),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prepProfileProvider.overrideWith((ref, id) => profile),
+          prepAnalysisProvider.overrideWith(
+            (ref, id) async =>
+                PrepAnalysis(profileId: id, games: games, store: store),
+          ),
+          prepSourceAnalysisProvider.overrideWith(
+            (ref, scope) async => PrepAnalysis(
+              profileId: scope.profileId,
+              games: games
+                  .where((game) => game.source == PrepSource.lichess)
+                  .toList(),
+              store: store,
+            ),
+          ),
+          prepRepositoryProvider.overrideWithValue(_FixtureGamesFiles(dir)),
+          gamesListViewModeProvider.overrideWithValue(
+            GamesListViewMode.gamesCard,
+          ),
+          premiumAccessProvider.overrideWithValue(true),
+          playerEventCardProvider.overrideWith((ref, request) async => null),
+          spaceShortcutsProvider.overrideWith(_NoShortcuts.new),
+          favoriteEventsProvider.overrideWith(_NoFavorites.new),
+          eventImageProvider.overrideWith(
+            (ref, id) async => const EventImageData(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return PrepProfileScreen(
+                profileId: 'profile',
+                accountKey: lichessOnly ? lichess.key : null,
+                initialTab: prepProfileGamesTab,
+                refreshOnOpen: false,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('profile exports every source; Share PGN exports only picks', (
+    tester,
+  ) async {
+    await pumpMyGames(tester, lichessOnly: true);
+    expect(find.byType(LibraryGameCard), findsNWidgets(2));
+    final originalShare = SharePlatform.instance;
+    final capture = _ShareCapture();
+    SharePlatform.instance = capture;
+    addTearDown(() => SharePlatform.instance = originalShare);
+    final more = find.byTooltip('More actions').first;
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => dir.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Future<String> share(Finder action) async {
+      capture.pgn = null;
+      await tester.tap(action);
+      // Give disk I/O and the export isolate real time, then let the widget
+      // test process their completion in its own zone.
+      for (var attempt = 0; attempt < 100; attempt++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+        if (capture.pgn case final pgn?) return pgn;
+      }
+      fail('No PGN reached the share platform.');
+    }
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final all = await share(find.text('Export as PGN'));
+    expect(splitPrepPgn(all), hasLength(5));
+    expect(all, contains('Putnam, Liam'));
+    expect(all, contains('savchess06'));
+
+    final removed = splitPrepPgn(
+      all,
+    ).firstWhere((pgn) => pgn.contains('Putnam, Liam'));
+    final removalKey = gameTreeExclusionKey(scanPgnGame(removed));
+    final changed = await tester.runAsync(
+      () => PrepIndex.changeExclusions('profile', {removalKey}),
+    );
+    expect(changed, {removalKey});
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final remaining = await share(find.text('Export as PGN'));
+    expect(splitPrepPgn(remaining), hasLength(4));
+    expect(remaining, isNot(contains(removed)));
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(find.text('Collapse all'), findsNothing);
+    expect(find.text('Expand all'), findsNothing);
+    await tester.tap(find.text('Select games'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(LibraryGameCard).first);
+    await tester.pumpAndSettle();
+    final subset = await share(find.byTooltip('Share PGN'));
+    expect(splitPrepPgn(subset), hasLength(1));
+    expect(subset, contains('savchess06'));
+  });
+
+  testWidgets(
+    'Games overflow toggles all visible groups without losing picks',
+    (tester) async {
+      await pumpMyGames(tester);
+      Future<void> choose(String tooltip, String action) async {
+        await tester.tap(find.byTooltip(tooltip).first);
+        await tester.pumpAndSettle();
+        expect(find.text(action), findsOneWidget);
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      // With a mix of open and closed sections the action collapses them all.
+      final chevrons = find.byType(PlayerGamesCollapseToggle);
+      await tester.tap(chevrons.first);
+      await tester.pumpAndSettle();
+      await choose('More actions', 'Collapse all');
+      expect(chevrons, findsNWidgets(3));
+      expect(
+        tester.widgetList<PlayerGamesCollapseToggle>(chevrons),
+        everyElement(
+          isA<PlayerGamesCollapseToggle>().having(
+            (toggle) => toggle.isCollapsed,
+            'isCollapsed',
+            true,
+          ),
+        ),
+      );
+      await choose('More actions', 'Expand all');
+      expect(
+        tester
+            .widgetList<PlayerGamesCollapseToggle>(chevrons)
+            .any((toggle) => toggle.isCollapsed),
+        isFalse,
+      );
+
+      await choose('More actions', 'Select games');
+      final cards = find.byType(LibraryGameCard);
+      final firstGame = cards.first;
+      expect(firstGame.hitTestable(), findsOneWidget);
+      await tester.tap(firstGame);
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      await choose('Selection options', 'Collapse all');
+      expect(cards, findsNothing);
+      expect(find.text('1 selected'), findsOneWidget);
+      await choose('Selection options', 'Expand all');
+      expect(firstGame.hitTestable(), findsOneWidget);
+      expect(find.text('1 selected'), findsOneWidget);
+      await tester.tap(firstGame);
+      await tester.pumpAndSettle();
+      expect(find.text('0 selected'), findsOneWidget);
+    },
+  );
+
+  testWidgets('group checkboxes sit by scores only while games are selected', (
+    tester,
+  ) async {
+    await pumpMyGames(tester);
+    final allGroupChecks = find.byTooltip(
+      RegExp(r'^(Select|Deselect) (event|Lichess) games$'),
+    );
+    expect(allGroupChecks, findsNothing);
+    await tester.tap(find.byTooltip('More actions').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select games'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 selected'), findsOneWidget);
+    expect(allGroupChecks, findsNothing);
+
+    await tester.tap(find.byType(LibraryGameCard).first);
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+
+    final broadcast = find.byWidgetPredicate(
+      (widget) =>
+          widget is PlayerGamesEventSection && widget.tourId == 'gb_Hw9G5BMW',
+    );
+    final broadcastCheck = find.descendant(
+      of: broadcast,
+      matching: find.byTooltip(RegExp(r'^(Select|Deselect) event games$')),
+    );
+    final chevron = find.descendant(
+      of: broadcast,
+      matching: find.byType(PlayerGamesCollapseToggle),
+    );
+    await tester.tap(chevron);
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(
+      tester.widget<PlayerGamesCollapseToggle>(chevron).isCollapsed,
+      isTrue,
+    );
+
+    void expectAdjacent(Finder check, Finder score) {
+      expect(check, findsOneWidget);
+      final button = find.ancestor(
+        of: check,
+        matching: find.byType(IconButton),
+      );
+      expect(
+        tester.getRect(button).right,
+        closeTo(tester.getRect(score).left, 1),
+      );
+      expect(
+        tester.getCenter(button).dy,
+        closeTo(tester.getCenter(score).dy, 1),
+      );
+    }
+
+    expectAdjacent(
+      broadcastCheck,
+      find.descendant(
+        of: broadcast,
+        matching: find.byType(PlayerGamesScorePill),
+      ),
+    );
+    final archive = find.byWidgetPredicate(
+      (widget) =>
+          widget is PlayerGamesEventSection &&
+          widget.tourId == 'Sharjah Masters 2026',
+    );
+    expectAdjacent(
+      find.descendant(
+        of: archive,
+        matching: find.byTooltip('Select event games'),
+      ),
+      find.descendant(of: archive, matching: find.byType(PlayerGamesScorePill)),
+    );
+    expectAdjacent(
+      find.byTooltip('Select Lichess games'),
+      find.byWidgetPredicate(
+        (widget) => widget is PlayerGamesScorePill && widget.playerScore == 2,
+      ),
+    );
+
+    expect(
+      find.descendant(
+        of: broadcastCheck,
+        matching: find.byIcon(Icons.indeterminate_check_box_outlined),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(broadcastCheck);
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(
+      tester.widget<PlayerGamesCollapseToggle>(chevron).isCollapsed,
+      isTrue,
+    );
+    await tester.tap(broadcastCheck);
+    await tester.pumpAndSettle();
+    expect(find.text('0 selected'), findsOneWidget);
+    expect(allGroupChecks, findsNothing);
+    expect(
+      tester.widget<PlayerGamesCollapseToggle>(chevron).isCollapsed,
+      isTrue,
+    );
+  });
+
   testWidgets('games sit under event cards, each where its first game falls', (
     tester,
   ) async {
@@ -374,6 +821,7 @@ void main() {
       'Save these 5 games to Library',
       'Choose games to save',
       'Export these 5 games as PGN',
+      'Collapse all',
     ]);
     expect(find.byType(PlayerGamesSelectionToolbar), findsNothing);
     controller.chooseGames();
@@ -381,6 +829,7 @@ void main() {
     expect(find.text('Choose games to save'), findsOneWidget);
     expect(find.text('Tap games manually or use quick select'), findsOneWidget);
     expect(find.text('Select first'), findsOneWidget);
+    expect(find.byTooltip('Select Lichess games'), findsNothing);
     expect(
       prepGamesMenu(controller).map((row) => row.label),
       isNot(contains('Choose games to save')),
@@ -474,14 +923,17 @@ void main() {
     expect(rebuilt.rebuilt, isTrue);
     expect(rebuilt.games, 5);
     final again = GameTreeStore.open('profile', path, playerScope: true)!;
-    addTearDown(again.close);
-    expect(again.isCurrentVersion, isTrue);
-    final games = await again.loadGames();
-    expect(
-      games.where((g) => g.eventId == 'gb_Hw9G5BMW'),
-      hasLength(2),
-      reason: 'the rebuild indexes what names each game\'s event',
-    );
+    try {
+      expect(again.isCurrentVersion, isTrue);
+      final games = await again.loadGames();
+      expect(
+        games.where((g) => g.eventId == 'gb_Hw9G5BMW'),
+        hasLength(2),
+        reason: 'the rebuild indexes what names each game\'s event',
+      );
+    } finally {
+      again.close();
+    }
   });
 
   testWidgets(

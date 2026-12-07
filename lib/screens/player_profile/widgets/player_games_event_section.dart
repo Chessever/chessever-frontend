@@ -60,13 +60,19 @@ class PlayerGamesSectionStats extends StatelessWidget {
     super.key,
     required this.gameCount,
     required this.playerScore,
+    this.selectionAction,
   });
 
   final int gameCount;
   final double playerScore;
+  final Widget? selectionAction;
 
   @override
   Widget build(BuildContext context) {
+    final score = PlayerGamesScorePill(
+      gameCount: gameCount,
+      playerScore: playerScore,
+    );
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -87,7 +93,9 @@ class PlayerGamesSectionStats extends StatelessWidget {
           ],
         ),
         if (gameCount > 0)
-          PlayerGamesScorePill(gameCount: gameCount, playerScore: playerScore),
+          selectionAction == null
+              ? score
+              : Row(children: [selectionAction!, score]),
       ],
     );
   }
@@ -150,6 +158,7 @@ class PlayerGamesEventSection extends ConsumerWidget {
     required this.playerScore,
     required this.isCollapsed,
     required this.onToggleCollapsed,
+    this.selectionAction,
   });
 
   final PlayerEventData? eventData;
@@ -161,6 +170,7 @@ class PlayerGamesEventSection extends ConsumerWidget {
   final double playerScore;
   final bool isCollapsed;
   final VoidCallback onToggleCollapsed;
+  final Widget? selectionAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -205,8 +215,8 @@ class PlayerGamesEventSection extends ConsumerWidget {
       gamebaseKey: eventData?.canonicalKey ?? tourSlug ?? tourId,
       canonicalBroadcastId:
           displayCard.eventSource == EventSource.lichessBroadcast
-              ? displayCard.id
-              : null,
+          ? displayCard.id
+          : null,
     );
   }
 
@@ -237,8 +247,8 @@ class PlayerGamesEventSection extends ConsumerWidget {
       ),
       timeControl:
           clock != null && TimeControlGlyph.assetForLabel(clock) != null
-              ? clock
-              : '',
+          ? clock
+          : '',
       endDate: end,
       startDate: start,
       location: site ?? eventData?.site,
@@ -261,6 +271,7 @@ class PlayerGamesEventSection extends ConsumerWidget {
       child: PlayerGamesSectionStats(
         gameCount: gameCount,
         playerScore: playerScore,
+        selectionAction: selectionAction,
       ),
     );
   }

@@ -590,7 +590,7 @@ class PrepProfilesNotifier
     ]);
     for (final account in profile.accounts) {
       await _ref.read(prepSyncProvider.notifier).cancelAndWait(account);
-      await GameTreeService.cancel(PrepIndex.accountScope(account));
+      await GameTreeService.cancel(PrepIndex.accountScope(profileId, account));
     }
     await GameTreeService.cancel(profileId);
     await PrepIndex.forget(profileId, accounts: profile.accounts);
@@ -616,7 +616,9 @@ class PrepProfilesNotifier
     _sourceMaintenance[account.key] = done;
     try {
       await sync.cancelAndWait(account);
-      await GameTreeService.cancel(PrepIndex.accountScope(account));
+      await GameTreeService.cancel(
+        PrepIndex.accountScope(profileId, account),
+      );
       await GameTreeService.cancel(profileId);
       // Keep ownership until the account file is no longer being touched.
       await PrepIndex.forget(profileId, accounts: [account], profileToo: false);
@@ -1032,6 +1034,10 @@ String _analysisKey(PrepProfile profile) => [
   for (final a in profile.accounts) '${a.key}@${a.lastSyncAtMs}#${a.gameCount}',
 ].join(',');
 
+final prepDeletionRevisionProvider = StateProvider.family<int, String>(
+  (ref, _) => 0,
+);
+
 /// The games list, stats and opening tree for one profile, refreshed
 /// whenever one of its accounts finishes a sync.
 ///
@@ -1058,6 +1064,7 @@ final prepSourceAnalysisProvider = FutureProvider.autoDispose
       selection,
     ) async {
       final profileId = selection.profileId;
+      ref.watch(prepDeletionRevisionProvider(profileId));
       final key = ref.watch(
         prepProfileProvider(
           profileId,
@@ -1073,7 +1080,7 @@ final prepSourceAnalysisProvider = FutureProvider.autoDispose
       }
       final scope = account == null
           ? profileId
-          : PrepIndex.accountScope(account);
+          : PrepIndex.accountScope(profileId, account);
       final status = ref.read(gameTreeStatusProvider.notifier);
       final repo = ref.read(prepRepositoryProvider);
       // Register lifecycle callbacks before the first await. A reader can

@@ -41,8 +41,9 @@ class PlayerGamesSelectionToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final title =
-        selectedCount == 0 ? 'Choose games to save' : '$selectedCount selected';
+    final title = selectedCount == 0
+        ? 'Choose games to save'
+        : '$selectedCount selected';
     return SingleMotionBuilder(
       motion: const CupertinoMotion.bouncy(),
       value: 1.0,
@@ -61,15 +62,15 @@ class PlayerGamesSelectionToolbar extends StatelessWidget {
                 boxShadow: [
                   context.isLightTheme
                       ? BoxShadow(
-                        color: context.colors.shadow,
-                        blurRadius: 4,
-                        offset: const Offset(0, 1),
-                      )
+                          color: context.colors.shadow,
+                          blurRadius: 4,
+                          offset: const Offset(0, 1),
+                        )
                       : BoxShadow(
-                        color: kPrimaryColor.withValues(alpha: 0.1),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
+                          color: kPrimaryColor.withValues(alpha: 0.1),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
                 ],
               ),
               child: Column(
@@ -86,12 +87,11 @@ class PlayerGamesSelectionToolbar extends StatelessWidget {
                             Text(
                               title,
                               style: AppTypography.textSmMedium.copyWith(
-                                color:
-                                    selectedCount == 0
-                                        ? context.colors.textPrimary.withValues(
-                                          alpha: 0.75,
-                                        )
-                                        : context.colors.accentText,
+                                color: selectedCount == 0
+                                    ? context.colors.textPrimary.withValues(
+                                        alpha: 0.75,
+                                      )
+                                    : context.colors.accentText,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
@@ -144,10 +144,9 @@ class PlayerGamesSelectionToolbar extends StatelessWidget {
                       SizedBox(width: 8.w),
                       Expanded(
                         child: _SelectionActionButton(
-                          label:
-                              selectedCount > 0
-                                  ? 'Add selected'
-                                  : 'Select first',
+                          label: selectedCount > 0
+                              ? 'Add selected'
+                              : 'Select first',
                           icon: Icons.library_add_rounded,
                           emphasized: selectedCount > 0,
                           onTap: selectedCount > 0 ? onAddSelected : null,
@@ -173,6 +172,7 @@ class PlayerGamesSelectableCard extends StatelessWidget {
     required this.card,
     required this.isSelected,
     this.onTap,
+    this.onMarkTap,
     this.cornerRadius = 14,
   });
 
@@ -182,10 +182,43 @@ class PlayerGamesSelectableCard extends StatelessWidget {
   /// Takes every gesture from a card that would otherwise open itself.
   /// Left null for a card whose own tap already picks.
   final VoidCallback? onTap;
+
+  /// Gives the selection circle its own hit target inside the card bounds.
+  /// A legacy overhanging mark is decorative when this isn't supplied.
+  final VoidCallback? onMarkTap;
   final double cornerRadius;
 
   @override
   Widget build(BuildContext context) {
+    final mark = Container(
+      width: 24.w,
+      height: 24.h,
+      decoration: BoxDecoration(
+        color: isSelected
+            ? kPrimaryColor
+            : context.colors.surface.withValues(alpha: 0.95),
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: context.colors.background.withValues(alpha: 0.55),
+            blurRadius: 8,
+            spreadRadius: 0.5,
+            offset: const Offset(0, 2),
+          ),
+        ],
+        border: Border.all(
+          color: isSelected
+              ? context.colors.textPrimary
+              : context.colors.textPrimary.withValues(alpha: 0.24),
+          width: 1.2,
+        ),
+      ),
+      child: Icon(
+        isSelected ? Icons.check_rounded : Icons.radio_button_unchecked_rounded,
+        size: 14.5.sp,
+        color: context.colors.textPrimary,
+      ),
+    );
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -202,25 +235,23 @@ class PlayerGamesSelectableCard extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(cornerRadius.br),
                 border: Border.all(
-                  color:
-                      isSelected
-                          ? (context.isLightTheme
-                              ? context.colors.accentText
-                              : kPrimaryColor.withValues(alpha: 0.85))
-                          : Colors.transparent,
+                  color: isSelected
+                      ? (context.isLightTheme
+                            ? context.colors.accentText
+                            : kPrimaryColor.withValues(alpha: 0.85))
+                      : Colors.transparent,
                   width: 1.6,
                 ),
-                boxShadow:
-                    isSelected && !context.isLightTheme
-                        ? [
-                          BoxShadow(
-                            color: kPrimaryColor.withValues(alpha: 0.22),
-                            blurRadius: 18,
-                            spreadRadius: 0.5,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                        : null,
+                boxShadow: isSelected && !context.isLightTheme
+                    ? [
+                        BoxShadow(
+                          color: kPrimaryColor.withValues(alpha: 0.22),
+                          blurRadius: 18,
+                          spreadRadius: 0.5,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
               ),
             ),
           ),
@@ -237,43 +268,38 @@ class PlayerGamesSelectableCard extends StatelessWidget {
               child: const SizedBox.expand(),
             ),
           ),
-        Positioned(
-          top: -6.h,
-          right: -6.w,
-          child: Container(
-            width: 24.w,
-            height: 24.h,
-            decoration: BoxDecoration(
-              color:
-                  isSelected
-                      ? kPrimaryColor
-                      : context.colors.surface.withValues(alpha: 0.95),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: context.colors.background.withValues(alpha: 0.55),
-                  blurRadius: 8,
-                  spreadRadius: 0.5,
-                  offset: const Offset(0, 2),
+        if (onMarkTap case final toggle?)
+          PositionedDirectional(
+            top: 0,
+            end: 0,
+            child: Semantics(
+              button: true,
+              checked: isSelected,
+              child: Tooltip(
+                message: isSelected ? 'Deselect game' : 'Select game',
+                triggerMode: TooltipTriggerMode.manual,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: toggle,
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Align(
+                      alignment: AlignmentDirectional.topEnd,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          top: 4,
+                          end: 4,
+                        ),
+                        child: mark,
+                      ),
+                    ),
+                  ),
                 ),
-              ],
-              border: Border.all(
-                color:
-                    isSelected
-                        ? context.colors.textPrimary
-                        : context.colors.textPrimary.withValues(alpha: 0.24),
-                width: 1.2,
               ),
             ),
-            child: Icon(
-              isSelected
-                  ? Icons.check_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              size: 14.5.sp,
-              color: context.colors.textPrimary,
-            ),
-          ),
-        ),
+          )
+        else
+          Positioned(top: -6.h, right: -6.w, child: mark),
       ],
     );
   }
@@ -301,24 +327,22 @@ class _SelectionActionButton extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 9.h),
         decoration: BoxDecoration(
-          color:
-              enabled
-                  ? (emphasized
-                      ? kPrimaryColor
-                      : context.colors.textPrimary.withValues(alpha: 0.1))
-                  : context.colors.textPrimary.withValues(alpha: 0.06),
+          color: enabled
+              ? (emphasized
+                    ? kPrimaryColor
+                    : context.colors.textPrimary.withValues(alpha: 0.1))
+              : context.colors.textPrimary.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(10.br),
           border: Border.all(
-            color:
-                enabled
-                    ? (emphasized
-                        // Paper: the cyan fill sits near the page's value,
-                        // so the rim carries the 3:1 edge in accent ink.
-                        ? (context.isLightTheme
+            color: enabled
+                ? (emphasized
+                      // Paper: the cyan fill sits near the page's value,
+                      // so the rim carries the 3:1 edge in accent ink.
+                      ? (context.isLightTheme
                             ? context.colors.accentText
                             : kPrimaryColor.withValues(alpha: 0.8))
-                        : context.colors.textPrimary.withValues(alpha: 0.18))
-                    : context.colors.textPrimary.withValues(alpha: 0.08),
+                      : context.colors.textPrimary.withValues(alpha: 0.18))
+                : context.colors.textPrimary.withValues(alpha: 0.08),
           ),
         ),
         child: Row(
@@ -327,20 +351,18 @@ class _SelectionActionButton extends StatelessWidget {
             Icon(
               icon,
               size: 16.sp,
-              color:
-                  enabled
-                      ? context.colors.textPrimary
-                      : context.textInk(0.45),
+              color: enabled
+                  ? context.colors.textPrimary
+                  : context.textInk(0.45),
             ),
             SizedBox(width: 6.w),
             Flexible(
               child: Text(
                 label,
                 style: AppTypography.textSmBold.copyWith(
-                  color:
-                      enabled
-                          ? context.colors.textPrimary
-                          : context.textInk(0.45),
+                  color: enabled
+                      ? context.colors.textPrimary
+                      : context.textInk(0.45),
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

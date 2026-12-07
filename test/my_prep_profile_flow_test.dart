@@ -3,6 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/screens/library/widgets/library_game_card.dart';
+import 'package:chessever2/screens/library/widgets/swipe_action_card.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_games_event_section.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/revenue_cat_service/offline_premium_cache.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
@@ -20,6 +24,9 @@ import 'package:chessever2/screens/my_prep/prep_sources_screen.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_known_accounts_provider.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
+import 'package:chessever2/screens/my_prep/services/prep_index.dart';
+import 'package:chessever2/services/game_tree/game_tree_builder.dart';
+import 'package:chessever2/services/game_tree/game_tree_codec.dart';
 import 'package:chessever2/screens/my_prep/services/prep_pgn_player.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
 import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
@@ -257,6 +264,17 @@ void _expectSearchRow(
   expect(word.center.dy, closeTo(field.center.dy, 0.01));
 }
 
+class _LocalGameActionFixture extends PrepAnalysis {
+  const _LocalGameActionFixture({
+    required super.profileId,
+    required super.games,
+  });
+
+  @override
+  String pgnOf(PrepGame game) =>
+      '[Event "Fixture"]\n[White "Club"]\n[Black "${game.black}"]\n[Result "1-0"]\n\n1. e4 e5 1-0';
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory directory;
@@ -487,6 +505,28 @@ void main() {
       // A source's cloud database uploads from the same independent index.
       final file = await repo.gamesFile(imported);
       expect(source.store!.rowsAfter(file.path, -1), hasLength(1));
+      final changed = await PrepIndex.changeExclusions(profile.id, {
+        gameTreeExclusionKey(scanPgnGame(pgn)),
+      });
+      container.read(prepDeletionRevisionProvider(profile.id).notifier).state++;
+      expect(
+        (await container.read(prepAnalysisProvider(profile.id).future)).games,
+        isEmpty,
+      );
+      final afterDelete = await container.read(
+        prepSourceAnalysisProvider((
+          profileId: profile.id,
+          accountKey: imported.key,
+        )).future,
+      );
+      expect(afterDelete.games, isEmpty);
+      expect(await file.readAsString(), pgn);
+      await PrepIndex.changeExclusions(profile.id, changed, undo: true);
+      container.read(prepDeletionRevisionProvider(profile.id).notifier).state++;
+      expect(
+        (await container.read(prepAnalysisProvider(profile.id).future)).games,
+        hasLength(1),
+      );
       await profiles.delete(profile.id);
       await profiles.debugDrainWrites();
     },
@@ -503,8 +543,9 @@ void main() {
     GlobalKey<NavigatorState>? navigatorKey,
     RouteFactory? onGenerateRoute,
     SubscriptionNotifier Function()? subscription,
+    Size size = const Size(320, 640),
   }) async {
-    await tester.binding.setSurfaceSize(const Size(320, 640));
+    await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final container = ProviderContainer(
       overrides: [
@@ -553,6 +594,288 @@ void main() {
     await tester.pump();
     return container;
   }
+
+  for (final kind in [PrepKind.mine, PrepKind.opponent]) {
+    testWidgets(
+      '${kind.name} game menu selects and offers delete plus PGN share',
+      (tester) async {
+        final profile = PrepProfile(
+          id: 'actions-${kind.name}',
+          kind: kind,
+          name: 'Club',
+          createdAtMs: 1,
+          accounts: const [],
+        );
+        final games = [
+          for (var i = 1; i <= 2; i++)
+            PrepGame(
+              index: i - 1,
+              rowId: i,
+              source: PrepSource.manual,
+              white: 'Club',
+              black: 'Opponent $i',
+              result: '1-0',
+              plies: 2,
+              playerIsWhite: true,
+            ),
+        ];
+        await pump(
+          tester,
+          Scaffold(
+            body: PrepGamesTab(
+              profile: profile,
+              analysis: _LocalGameActionFixture(
+                profileId: profile.id,
+                games: games,
+              ),
+              games: games,
+              filter: const PrepFilter(),
+              onFilterChanged: (_) {},
+            ),
+          ),
+          premium: true,
+          overrides: [
+            gamesListViewModeProvider.overrideWithValue(
+              GamesListViewMode.gamesCard,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        final cards = find.byType(LibraryGameCard);
+        expect(cards, findsNWidgets(2));
+        await tester.longPress(cards.first);
+        await tester.pumpAndSettle();
+        expect(find.text('Open game'), findsNothing);
+        expect(find.text('Copy FEN'), findsNothing);
+        expect(find.text('Delete'), findsOneWidget);
+        expect(find.text('Save to Library'), findsOneWidget);
+        await tester.tap(find.text('Select'));
+        await tester.pumpAndSettle();
+        expect(find.text('1 selected'), findsOneWidget);
+        expect(find.byTooltip('Share PGN'), findsOneWidget);
+        expect(find.byTooltip('Delete'), findsOneWidget);
+        await tester.tap(cards.last);
+        await tester.pumpAndSettle();
+        expect(find.text('2 selected'), findsOneWidget);
+      },
+    );
+  }
+
+  for (final kind in [PrepKind.mine, PrepKind.opponent]) {
+    testWidgets(
+      '${kind.name} selection replaces the profile header and keeps the tabs',
+      (tester) async {
+        final profile = PrepProfile(
+          id: 'top-selection-${kind.name}',
+          kind: kind,
+          name: 'Top selection profile',
+          createdAtMs: 1,
+          accounts: [
+            const PrepAccount(
+              source: PrepSource.lichess,
+              username: 'Club',
+              gameCount: 1,
+              lastSyncAtMs: 1,
+            ),
+          ],
+        );
+        const games = [
+          PrepGame(
+            index: 0,
+            rowId: 1,
+            source: PrepSource.lichess,
+            white: 'Club',
+            black: 'Opponent',
+            result: '1-0',
+            plies: 2,
+            playerIsWhite: true,
+          ),
+        ];
+        await pump(
+          tester,
+          PrepProfileScreen(
+            profileId: profile.id,
+            initialTab: prepProfileGamesTab,
+            refreshOnOpen: false,
+          ),
+          premium: true,
+          overrides: [
+            prepProfileProvider.overrideWith((ref, id) => profile),
+            prepAnalysisProvider.overrideWith(
+              (ref, id) async =>
+                  _LocalGameActionFixture(profileId: id, games: games),
+            ),
+            gamesListViewModeProvider.overrideWithValue(
+              GamesListViewMode.gamesCard,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('More actions'), findsOneWidget);
+        await tester.longPress(find.byType(LibraryGameCard).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Select'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('More actions'), findsNothing);
+        expect(find.text('1 selected'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('1 selected')).dy,
+          lessThan(tester.getTopLeft(find.text('Build Tree').first).dy),
+        );
+        await tester.tap(find.byTooltip('Selection options'));
+        await tester.pumpAndSettle();
+        expect(find.text('Select all'), findsOneWidget);
+        expect(find.text('Collapse all'), findsNothing);
+        await tester.tap(find.text('Deselect all'));
+        await tester.pumpAndSettle();
+        expect(find.text('0 selected'), findsOneWidget);
+        await tester.tap(find.byTooltip('Exit selection'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('More actions'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'collapsed event selects only its games and bulk delete confirms',
+    (tester) async {
+      const profile = PrepProfile(
+        id: 'event-actions',
+        kind: PrepKind.opponent,
+        name: 'Club',
+        createdAtMs: 1,
+        accounts: [],
+      );
+      final games = [
+        for (var i = 1; i <= 3; i++)
+          PrepGame(
+            index: i - 1,
+            rowId: i,
+            source: PrepSource.manual,
+            white: 'Club',
+            black: 'Opponent $i',
+            result: '1-0',
+            plies: 2,
+            event: i <= 2 ? 'Event Alpha' : 'Event Beta',
+            playerIsWhite: true,
+          ),
+      ];
+      await pump(
+        tester,
+        Scaffold(
+          body: PrepGamesTab(
+            profile: profile,
+            analysis: _LocalGameActionFixture(
+              profileId: profile.id,
+              games: games,
+            ),
+            games: games,
+            filter: const PrepFilter(),
+            onFilterChanged: (_) {},
+          ),
+        ),
+        premium: true,
+        size: const Size(390, 780),
+        overrides: [
+          gamesListViewModeProvider.overrideWithValue(
+            GamesListViewMode.gamesCard,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Select event games'), findsNothing);
+      await tester.longPress(find.byType(LibraryGameCard).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 selected'), findsOneWidget);
+      final firstEventToggle = find.byType(PlayerGamesCollapseToggle).first;
+      await tester.tap(firstEventToggle);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PlayerGamesCollapseToggle>(firstEventToggle).isCollapsed,
+        isTrue,
+      );
+      await tester.tap(find.byTooltip('Select event games').first);
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+      expect(find.byTooltip('Share PGN'), findsOneWidget);
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete 2 games from this profile?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 selected'), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.byTooltip('Delete'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        // Wait for the real local write, not a simulated delete callback.
+        for (var tries = 0; tries < 50; tries++) {
+          if ((await PrepIndex.exclusions(profile.id)).isNotEmpty) break;
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        final fixture = _LocalGameActionFixture(
+          profileId: profile.id,
+          games: games,
+        );
+        expect(await PrepIndex.exclusions(profile.id), {
+          for (final game in games.take(2))
+            gameTreeExclusionKey(scanPgnGame(fixture.pgnOf(game))),
+        });
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsOneWidget);
+    },
+  );
+
+  testWidgets('dual swipe dispatches left to Delete and right to Add', (
+    tester,
+  ) async {
+    final actions = <String>[];
+    await pump(
+      tester,
+      Scaffold(
+        body: Center(
+          child: SwipeActionCard(
+            dismissKey: const ValueKey('swipe-test'),
+            dismissDirection: DismissDirection.startToEnd,
+            onAction: () async {
+              actions.add('Add');
+            },
+            onSwipeLeft: () async {
+              actions.add('Delete');
+            },
+            icon: Icons.add,
+            label: 'Add',
+            backgroundColor: Colors.green,
+            child: const SizedBox(
+              width: 300,
+              height: 80,
+              child: ColoredBox(color: Colors.black),
+            ),
+          ),
+        ),
+      ),
+    );
+    final card = find.byType(SwipeActionCard);
+    Future<void> swipe(double direction) async {
+      final gesture = await tester.startGesture(tester.getCenter(card));
+      await gesture.moveBy(Offset(direction * 30, 0));
+      await tester.pump();
+      final width = MediaQuery.sizeOf(tester.element(card)).width;
+      await gesture.moveBy(Offset(direction * width * 0.55, 0));
+      await tester.pump();
+      await gesture.up();
+    }
+
+    await swipe(-1);
+    await tester.pumpAndSettle();
+    expect(actions, ['Delete']);
+    await swipe(1);
+    await tester.pumpAndSettle();
+    expect(actions, ['Delete', 'Add']);
+  });
 
   /// Lets a running attach reach its download prompt, then confirms it.
   Future<void> confirmDownload(
@@ -635,9 +958,9 @@ void main() {
         await tester.pump();
         await tester.tap(find.text('Club Player'));
         await tester.pump();
-        expect(find.text('Create profile'), findsOneWidget);
+        expect(find.text('Add player'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.tap(find.text('Create profile'));
+        await tester.tap(find.text('Add player'));
         await tester.pumpAndSettle();
         expect(find.text('ClubPlayer on Lichess'), findsOneWidget);
         await confirmScopes(tester, 1);
@@ -681,7 +1004,7 @@ void main() {
       }
 
       await open();
-      await tester.tap(find.text('Attach your username'));
+      await tester.tap(find.text('Add account'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Lichess').last);
       await tester.pumpAndSettle();
@@ -693,7 +1016,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Club Player'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Attach account'));
+      await tester.tap(find.text('Add account').last);
       await tester.pumpAndSettle();
       await confirmScopes(tester, 1);
       final id = container.read(prepProfilesProvider).requireValue.single.id;
@@ -716,7 +1039,7 @@ void main() {
           .widget<SegmentedSwitcher>(find.byType(SegmentedSwitcher).first)
           .currentSelection;
       expect(selectedTab(), 0);
-      expect(find.byTooltip('Attach source'), findsOneWidget);
+      expect(find.byTooltip('Add account'), findsOneWidget);
       expect(find.byType(PrepWatchStar), findsNothing);
       nav.currentState!.pop();
       await tester.pumpAndSettle();
@@ -730,7 +1053,7 @@ void main() {
       expect(selectedTab(), prepProfileGamesTab);
       await tester.runAsync(() => profiles.delete(id));
       await tester.pumpAndSettle();
-      expect(find.text('Attach your own usernames'), findsOneWidget);
+      expect(find.text('Bring your games together'), findsOneWidget);
       expect(find.byType(PrepProfileScreen), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -749,8 +1072,8 @@ void main() {
     expect(find.text('Profiles'), findsOneWidget);
     expect(find.text('Players'), findsOneWidget);
     for (final (mine, label, title) in [
-      (true, 'Attach your username', 'Attach your usernames'),
-      (false, 'Add opponent', 'Add an opponent'),
+      (true, 'Add account', 'Add your accounts'),
+      (false, 'Add player', 'Add a player'),
     ]) {
       if (mine) {
         unawaited(
@@ -801,7 +1124,7 @@ void main() {
     // The floating button offers the three sources and Import PGN, then
     // asks in a dialog.
     final fab = find.byKey(const ValueKey('prep_add_floating'));
-    expect(tester.widget<PopoverAddFab<PrepSource>>(fab).label, 'Add opponent');
+    expect(tester.widget<PopoverAddFab<PrepSource>>(fab).label, 'Add player');
     await tester.tap(fab);
     await tester.pumpAndSettle();
     for (final source in PrepSource.playerSources) {
@@ -810,7 +1133,7 @@ void main() {
     expect(find.text('Import PGN'), findsOneWidget);
     await tester.tap(find.text('Chess.com'));
     await tester.pumpAndSettle();
-    expect(find.text('Add an opponent'), findsOneWidget);
+    expect(find.text('Add a player'), findsOneWidget);
     expect(find.byKey(const ValueKey('prep_source_query')), findsOneWidget);
     expect(find.text('Lichess'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
@@ -940,7 +1263,7 @@ void main() {
     await tester.pumpAndSettle();
     // Nothing is created until the reader confirms what to download.
     expect(container.read(prepProfilesProvider).requireValue, isEmpty);
-    expect(find.text('Add an opponent'), findsOneWidget);
+    expect(find.text('Add a player'), findsOneWidget);
     for (final key in [
       'chessever:player-uuid',
       'chesscom:magnuscarlsen',
@@ -951,7 +1274,7 @@ void main() {
     // One of the known accounts is dropped before anything downloads.
     await tester.tap(find.byTooltip('Remove DrNykterstein'));
     await tester.pump();
-    await tapOnPage(tester, find.text('Create profile'));
+    await tapOnPage(tester, find.text('Add player'));
     expect(find.text('1/2'), findsOneWidget);
     await tapOnPage(tester, find.text('Next'));
     expect(find.text('2/2'), findsOneWidget);
@@ -1010,7 +1333,7 @@ void main() {
     await tester.tap(add('Carlsen, Magnus'));
     await tester.pumpAndSettle();
     // The same sheet Profiles adds with: nothing exists yet, nothing runs.
-    expect(find.text('Add an opponent'), findsOneWidget);
+    expect(find.text('Add a player'), findsOneWidget);
     expect(container.read(prepProfilesProvider).requireValue, isEmpty);
     expect(repo.syncCalls, 0);
     for (final key in [
@@ -1031,7 +1354,7 @@ void main() {
     // Confirmed, the reader is asked what to download for each source.
     await tester.tap(add('Carlsen, Magnus'));
     await tester.pumpAndSettle();
-    await tapOnPage(tester, find.text('Create profile'));
+    await tapOnPage(tester, find.text('Add player'));
     expect(repo.syncCalls, 0);
     // One page per source, ChessEver included.
     await confirmScopes(tester, 3);
@@ -1274,7 +1597,7 @@ void main() {
     await tester.tap(find.text('Club Player'));
     await tester.pumpAndSettle();
 
-    await tapOnPage(tester, find.text('Create profile'));
+    await tapOnPage(tester, find.text('Add player'));
     await confirmScopes(tester, 3);
     // Only what was tapped or typed: the two offers left alone are not.
     expect(result?.accounts.map((a) => a.key), [
@@ -1308,7 +1631,7 @@ void main() {
     );
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
-    expect(find.text('Attach your usernames'), findsOneWidget);
+    expect(find.text('Add your accounts'), findsOneWidget);
     expect(find.byKey(const ValueKey('prep_source_query')), findsOneWidget);
     for (final source in [PrepSource.lichess, PrepSource.chesscom]) {
       await tester.tap(find.text(source.label));
@@ -1322,15 +1645,15 @@ void main() {
       await tester.tap(find.text('Club Player'));
       await tester.pump();
     }
-    expect(find.text('Create profile'), findsNothing);
-    expect(find.text('Attach 2 accounts'), findsOneWidget);
+    expect(find.text('Add player'), findsNothing);
+    expect(find.text('Add 2 accounts'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('prep_attach_accounts')));
     await tester.pumpAndSettle();
     // The first page's arrow returns to the picker with both still queued.
     expect(find.text('1/2'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('prep_scope_back')));
     await tester.pumpAndSettle();
-    expect(find.text('Attach 2 accounts'), findsOneWidget);
+    expect(find.text('Add 2 accounts'), findsOneWidget);
     expect(result, isNull);
     await tester.tap(find.byKey(const ValueKey('prep_attach_accounts')));
     await tester.pumpAndSettle();
@@ -1397,8 +1720,8 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(asks, [0, 1]);
-    expect(find.text('Attach account'), findsOneWidget);
-    expect(find.text('Attach 2 accounts'), findsNothing);
+    expect(find.text('Add account'), findsOneWidget);
+    expect(find.text('Add 2 accounts'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -1482,7 +1805,11 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 450));
     await tester.pump();
-    await tester.tap(find.text('Create a profile by name'));
+    expect(
+      find.text('No database match. Try their Lichess or Chess.com username.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Add player by name'));
     await tester.pumpAndSettle();
     expect(result?.name, 'unlisted');
     expect(result?.accounts, isEmpty);
@@ -1532,7 +1859,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: window.name);
           await tester.scrollUntilVisible(
-            find.text('Create profile'),
+            find.text('Add player'),
             100,
             scrollable: find
                 .descendant(
@@ -1542,11 +1869,11 @@ void main() {
                 .first,
           );
           await tester.pumpAndSettle();
-          expect(find.text('Create profile').hitTestable(), findsOneWidget);
+          expect(find.text('Add player').hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull, reason: window.name);
         }
       }
-      await tester.tap(find.text('Create profile'));
+      await tester.tap(find.text('Add player'));
       await tester.pumpAndSettle();
       await confirmScopes(tester, 1);
       expect(result?.accounts.single.source, PrepSource.chesscom);
@@ -1600,7 +1927,7 @@ void main() {
       }
       // Staging never mutates the existing profile before confirmation.
       expect(profiles.byId(profile.id)!.accounts, hasLength(1));
-      expect(find.text('Attach 4 accounts'), findsOneWidget);
+      expect(find.text('Add 4 sources'), findsOneWidget);
       // Case-insensitive duplicates cannot be queued twice.
       await tester.enterText(
         find.byKey(const ValueKey('prep_source_query')),
@@ -1611,7 +1938,7 @@ void main() {
       expect(find.text('Already added'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('chesscom:firsthandle')));
       await tester.pumpAndSettle();
-      expect(find.text('Attach 4 accounts'), findsOneWidget);
+      expect(find.text('Add 4 sources'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('prep_attach_accounts')));
       await tester.pumpAndSettle();
       // Each of the four accounts gets its own download page.
@@ -1691,7 +2018,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
-      expect(find.text('Already attached'), findsOneWidget);
+      expect(find.text('Already added'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('lichess:existinghandle')));
       await tester.pump();
       expect(find.byKey(const ValueKey('prep_attach_accounts')), findsNothing);
@@ -1708,7 +2035,7 @@ void main() {
       await tester.ensureVisible(find.byTooltip('Remove RemoveMe'));
       await tester.tap(find.byTooltip('Remove RemoveMe'));
       await tester.pumpAndSettle();
-      expect(find.text('Attach account'), findsOneWidget);
+      expect(find.text('Add source'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
       await tester.pumpAndSettle();
       await tester.runAsync(() => action!);
@@ -1769,8 +2096,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('chesscom:newhandle')));
     await tester.pumpAndSettle();
-    expect(find.text('Attach source'), findsOneWidget);
-    await tester.tap(find.text('Attach source'));
+    expect(find.text('Add source'), findsOneWidget);
+    await tester.tap(find.text('Add source'));
     await tester.pumpAndSettle();
     // The account it replaces was never downloaded, so this one asks.
     await confirmDownload(tester, subtitle: 'NewHandle on Chess.com');
@@ -2011,10 +2338,10 @@ void main() {
     final fab = find.byKey(const ValueKey('prep_add_floating'));
 
     // A fourth source of your own asks for the subscription, not an ad.
-    await tester.tap(find.byTooltip('Attach source'));
+    await tester.tap(find.byTooltip('Add account'));
     await tester.pumpAndSettle();
     expect(asked, [('prep_own_sources', false)]);
-    expect(find.text('Attach your usernames'), findsNothing);
+    expect(find.text('Add your accounts'), findsNothing);
 
     // So does a fourth opponent.
     nav.currentState!.pop();
@@ -2025,7 +2352,7 @@ void main() {
     await tester.tap(find.text('Chess.com').last);
     await tester.pumpAndSettle();
     expect(asked.last, ('prep_opponents', false));
-    expect(find.text('Add an opponent'), findsNothing);
+    expect(find.text('Add a player'), findsNothing);
 
     // Subscribed, the sheet opens.
     grant = true;
@@ -2033,7 +2360,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Chess.com').last);
     await tester.pumpAndSettle();
-    expect(find.text('Add an opponent'), findsOneWidget);
+    expect(find.text('Add a player'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
     await tester.pumpAndSettle();
     // Nothing kept past a limit is ever removed.
@@ -2071,10 +2398,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Three opponents kept: your own accounts still join without asking.
-    await tester.tap(find.text('Attach your username'));
+    await tester.tap(find.text('Add account'));
     await tester.pumpAndSettle();
     expect(asked, isEmpty);
-    expect(find.text('Attach your usernames'), findsOneWidget);
+    expect(find.text('Add your accounts'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
     await tester.pumpAndSettle();
 
@@ -2125,8 +2452,8 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
-    // The bar holds Attach source; the opponent's star is in its menu.
-    expect(find.byTooltip('Attach source'), findsOneWidget);
+    // The bar holds Add source; the opponent's star is in its menu.
+    expect(find.byTooltip('Add source'), findsOneWidget);
     await tester.tap(find.byType(CardMoreButton).first);
     await tester.pumpAndSettle();
     expect(find.text('Star'), findsOneWidget);
@@ -2736,7 +3063,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Opening trees'), findsOneWidget);
     expect(find.text('Combined'), findsOneWidget);
-    expect(find.text('Attach a source'), findsOneWidget);
+    expect(find.text('Add source'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -3395,7 +3722,7 @@ void main() {
       );
       const lichess = ValueKey('prep_account_lichess:clubplayer');
       const chesscom = ValueKey('prep_account_chesscom:secondaccount');
-      final attach = find.text('Attach source');
+      final attach = find.text('Add source');
       final openProfile = find.text('Open profile');
 
       // Folded, the list is the combined cards alone.
@@ -3491,7 +3818,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 450));
       await tester.pump();
-      expect(find.text('Already attached'), findsOneWidget);
+      expect(find.text('Already added'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
       await tester.pumpAndSettle();
       expect(attach, findsOneWidget);

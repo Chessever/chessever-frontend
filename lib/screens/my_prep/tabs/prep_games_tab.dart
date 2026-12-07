@@ -1,4 +1,13 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:chessever2/screens/library/widgets/archive_game_actions.dart';
+import 'package:chessever2/screens/library/widgets/library_game_card.dart';
+import 'package:chessever2/screens/library/widgets/swipe_action_card.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_prep/services/prep_index.dart';
+import 'package:chessever2/services/game_tree/game_tree_builder.dart';
+import 'package:chessever2/services/game_tree/game_tree_codec.dart';
+import 'package:flutter/services.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -7,7 +16,7 @@ import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/gamebase_search_game_card.dart';
 import 'package:chessever2/screens/library/widgets/import_pgn_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
-    show LibraryMenuAction;
+    show LibraryMenuAction, showLibraryContextMenu;
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_actions.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
@@ -27,12 +36,14 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:chessever2/services/pgn_file_intake_service.dart'
     show chessGameToImportedGamesTourModel;
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart' show kGreenColor;
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filter_dialog.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
@@ -96,6 +107,38 @@ class PrepGamesController {
   /// built the list, since a header builds before the list under it.
   ValueListenable<int?> get shownCount => _shownCount;
   final ValueNotifier<int?> _shownCount = ValueNotifier<int?>(null);
+  final ValueNotifier<({int count, bool narrowed, bool hasGames, bool busy})?>
+  selection = ValueNotifier(null);
+  bool _selectionPending = false;
+  ({int count, bool narrowed, bool hasGames, bool busy})? _reportedSelection;
+
+  void _reportSelection(
+    ({int count, bool narrowed, bool hasGames, bool busy})? next,
+  ) {
+    _reportedSelection = next;
+    if (_disposed || _selectionPending || selection.value == next) return;
+    _selectionPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _selectionPending = false;
+      if (!_disposed) selection.value = _reportedSelection;
+    });
+  }
+
+  Widget selectionBar(
+    ({int count, bool narrowed, bool hasGames, bool busy}) state,
+  ) => _PrepSelectionBar(
+    count: state.count,
+    narrowed: state.narrowed,
+    onClose: () => _tab?._stopSelecting(),
+    onSelectAll: state.hasGames && !state.busy ? () => _tab?._pickAll() : null,
+    onClear: state.count > 0 ? () => _tab?._clearPicks() : null,
+    onSave: state.count > 0 && !state.busy ? () => _tab?._addPicked() : null,
+    onShare: state.count > 0 && !state.busy ? () => _tab?._sharePicked() : null,
+    foldAction: () => foldAction,
+    onDelete: state.count > 0 && !state.busy
+        ? () => _tab?._confirmDeletePicked()
+        : null,
+  );
   int? _reported;
   bool _reportPending = false;
   bool _disposed = false;
@@ -114,6 +157,7 @@ class PrepGamesController {
   void dispose() {
     _disposed = true;
     _shownCount.dispose();
+    selection.dispose();
   }
 
   /// Whether the reader is picking games one by one.
@@ -124,6 +168,9 @@ class PrepGamesController {
 
   /// Turns the list into a pick list, as a profile's "Choose games manually".
   void chooseGames() => _tab?._startSelecting();
+
+  /// The Games menu's fold command, if the list is showing group headers.
+  LibraryMenuAction? get foldAction => _tab?._foldAction;
 
   /// The list's filter sheet: the screen's search header opens the same one
   /// as the list's line.
@@ -193,6 +240,7 @@ List<LibraryMenuAction> prepGamesMenu(PrepGamesController? games) {
       label: 'Export $these as PGN',
       onSelected: games.exportPgn,
     ),
+    if (games.foldAction case final action?) action,
   ];
 }
 
@@ -212,6 +260,7 @@ class PrepGamesTab extends ConsumerStatefulWidget {
     this.onClearSearch,
     this.filterButtonKey,
     this.busy = false,
+    this.selectionInHeader = false,
   });
 
   final PrepAnalysis analysis;
@@ -243,6 +292,7 @@ class PrepGamesTab extends ConsumerStatefulWidget {
   /// newly chosen source's): they stay, under the Games lists' quiet line,
   /// rather than giving way to a message.
   final bool busy;
+  final bool selectionInHeader;
 
   @override
   ConsumerState<PrepGamesTab> createState() => _PrepGamesTabState();
@@ -292,6 +342,12 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
   List<PrepGame> _found = const [];
   List<PrepGame>? _sectionInput;
   List<_Section> _sections = const [];
+  final _visibleGames = Set<PrepGame>.identity();
+  List<_Section>? _projectedSections;
+  GamesListViewMode? _projectedMode;
+  int? _projectedColumns;
+  Set<String> _projectedFolds = const {};
+  (List<_Row>, List<PrepGame>) _projection = (const [], const []);
 
   @override
   bool get wantKeepAlive => true;
@@ -316,14 +372,20 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     // A fresh read of the index is new games: earlier picks name none of them.
     if (!identical(old.analysis, widget.analysis)) _selected.clear();
     if (identical(old.controller, widget.controller)) return;
-    if (identical(old.controller?._tab, this)) old.controller?._tab = null;
+    if (identical(old.controller?._tab, this)) {
+      old.controller?._tab = null;
+      old.controller?._reportSelection(null);
+    }
     widget.controller?._tab = this;
   }
 
   @override
   void dispose() {
     final controller = widget.controller;
-    if (identical(controller?._tab, this)) controller?._tab = null;
+    if (identical(controller?._tab, this)) {
+      controller?._tab = null;
+      controller?._reportSelection(null);
+    }
     widget.search?.removeListener(_searchChanged);
     WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
@@ -428,11 +490,13 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
   List<_Section> _sectionsOf(List<PrepGame> games) {
     if (identical(_sectionInput, games)) return _sections;
     _sectionInput = games;
+    _visibleGames.clear();
     final events = <String, _Section>{};
     final ids = <String>{};
     final sections = <_Section>[];
     _Section? run;
     for (final game in games) {
+      _visibleGames.add(game);
       final key = game.eventKey;
       if (key == null) {
         if (run == null) sections.add(run = _Section('run:${game.rowId}'));
@@ -452,6 +516,30 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
       if (section.id == null && id != null && ids.add(id)) section.id = id;
     }
     return _sections = sections;
+  }
+
+  LibraryMenuAction? get _foldAction {
+    // Match the headers in the last layout, including any non-event runs.
+    final sections = _sections;
+    if (!sections.any((section) => section.title != null)) return null;
+    final folds = _folds;
+    final allCollapsed = sections.every(
+      (section) => folds.contains(section.key),
+    );
+    return LibraryMenuAction(
+      icon: allCollapsed ? Icons.unfold_more : Icons.unfold_less,
+      label: allCollapsed ? 'Expand all' : 'Collapse all',
+      onSelected: () {
+        if (!mounted) return;
+        setState(() {
+          if (allCollapsed) {
+            folds.removeAll(sections.map((section) => section.key));
+          } else {
+            folds.addAll(sections.map((section) => section.key));
+          }
+        });
+      },
+    );
   }
 
   void _toggle(String key) {
@@ -505,10 +593,128 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     _showFilters();
   }
 
-  void _startSelecting() {
+  void _startSelecting([PrepGame? game]) {
     if (_selecting) return;
     HapticFeedbackService.buttonPress();
-    setState(() => _selecting = true);
+    setState(() {
+      _selecting = true;
+      if (game != null) _selected.add(game);
+    });
+  }
+
+  void _toggleSectionSelection(_Section section) {
+    final games = section.games;
+    if (games.isEmpty || widget.busy || _working != null) return;
+    HapticFeedbackService.selection();
+    setState(() {
+      _selecting = true;
+      if (games.every(_selected.contains)) {
+        _selected.removeAll(games);
+      } else {
+        _selected.addAll(games);
+      }
+    });
+  }
+
+  void _clearPicks() => setState(_selected.clear);
+
+  Future<void> _sharePicked() => _save(_picked, export: true);
+
+  Future<void> _confirmDeletePicked() async {
+    final picks = _picked;
+    if (picks.isEmpty || !_selecting || widget.busy || _working != null) return;
+    final profileId = widget.profile?.id;
+    final analysis = widget.analysis;
+    if (picks.length > 1) {
+      final ok = await showSmoothConfirmDialog(
+        context: context,
+        title: 'Delete ${picks.length} games from this profile?',
+        message:
+            'This only affects this device. The original games are not changed.',
+        confirmText: 'Delete',
+        isDangerous: true,
+      );
+      if (ok != true ||
+          !mounted ||
+          !_selecting ||
+          widget.profile?.id != profileId ||
+          !identical(widget.analysis, analysis) ||
+          !listEquals(_picked, picks)) {
+        return;
+      }
+    }
+    await _deleteGames(picks);
+  }
+
+  Future<void> _deleteGames(List<PrepGame> games) async {
+    final profile = widget.profile;
+    if (profile == null || games.isEmpty || _working != null || widget.busy) {
+      return;
+    }
+    final snapshot = widget.analysis;
+    final available = snapshot.games.toSet();
+    if (!available.containsAll(games)) return;
+    final revision = ref.read(
+      prepDeletionRevisionProvider(profile.id).notifier,
+    );
+    setState(() => _working = games.length);
+    try {
+      final keys = <String>{};
+      for (final (i, game) in games.indexed) {
+        final pgn = snapshot.pgnOf(game);
+        if (pgn == null) throw const FormatException('Missing PGN');
+        keys.add(gameTreeExclusionKey(scanPgnGame(pgn)));
+        if (i % 100 == 99) {
+          await Future<void>.delayed(Duration.zero);
+          if (!mounted ||
+              widget.profile?.id != profile.id ||
+              !identical(widget.analysis, snapshot) ||
+              widget.busy) {
+            return;
+          }
+        }
+      }
+      final changed = await PrepIndex.changeExclusions(profile.id, keys);
+      if (changed.isEmpty) return;
+      if (revision.mounted) revision.state++;
+      if (!mounted) return;
+      if (_selecting) _stopSelecting();
+      showAppSnack(
+        context,
+        games.length == 1 ? 'Game deleted' : '${games.length} games deleted',
+        actionLabel: 'Undo',
+        onAction: () => unawaited(_undoDelete(profile.id, changed, revision)),
+      );
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'Could not delete these games.',
+          tone: AppSnackTone.danger,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _working = null);
+    }
+  }
+
+  Future<void> _undoDelete(
+    String profileId,
+    Set<String> keys,
+    StateController<int> revision,
+  ) async {
+    try {
+      await PrepIndex.changeExclusions(profileId, keys, undo: true);
+      if (revision.mounted) revision.state++;
+    } catch (_) {
+      if (mounted) {
+        showAppSnack(
+          context,
+          'Could not undo the deletion.',
+          tone: AppSnackTone.danger,
+        );
+      }
+    }
   }
 
   void _stopSelecting() {
@@ -533,6 +739,15 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
       if (_selected.contains(game)) game,
   ];
 
+  // Counting picks should not scan the archive or build an export list.
+  int get _visiblePickCount {
+    var count = 0;
+    for (final game in _selected) {
+      if (_visibleGames.contains(game)) count++;
+    }
+    return count;
+  }
+
   void _pickAll() {
     final list = _visible;
     HapticFeedbackService.buttonPress();
@@ -541,7 +756,9 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
         ..clear()
         ..addAll(list),
     );
-    showAppSnack(context, 'Selected ${list.length} filtered games');
+    if (widget.profile == null) {
+      showAppSnack(context, 'Selected ${list.length} filtered games');
+    }
   }
 
   Future<void> _addPicked() async {
@@ -701,6 +918,55 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     );
   }
 
+  /// A selection-only frame reuses the descriptors and board navigation
+  /// order. The sliver still builds only the cards in/near the viewport.
+  (List<_Row>, List<PrepGame>) _projectRows(
+    List<_Section> sections,
+    GamesListViewMode mode,
+    int columns,
+    Set<String> folds,
+  ) {
+    if (identical(_projectedSections, sections) &&
+        _projectedMode == mode &&
+        _projectedColumns == columns &&
+        setEquals(_projectedFolds, folds)) {
+      return _projection;
+    }
+    _projectedSections = sections;
+    _projectedMode = mode;
+    _projectedColumns = columns;
+    _projectedFolds = Set.of(folds);
+    final rows = <_Row>[];
+    final order = <PrepGame>[];
+    // Only a list that has events needs its other games set apart from them.
+    final headed = sections.any((s) => s.title != null);
+    var hint = mode == GamesListViewMode.gamesCard;
+    for (final section in sections) {
+      if (headed) {
+        rows.add(_HeaderRow(section, first: rows.isEmpty));
+        if (folds.contains(section.key)) continue;
+      }
+      final games = section.games;
+      order.addAll(games);
+      if (mode == GamesListViewMode.chessBoardGrid) {
+        for (var i = 0; i < games.length; i += columns) {
+          rows.add(
+            _GridRow(
+              games.sublist(i, (i + columns).clamp(0, games.length)),
+              last: i + columns >= games.length,
+            ),
+          );
+        }
+        continue;
+      }
+      for (final (i, game) in games.indexed) {
+        rows.add(_GameRow(game, hint: hint, last: i == games.length - 1));
+        hint = false;
+      }
+    }
+    return _projection = (rows, order);
+  }
+
   Widget _buildContent(BuildContext context, double availableWidth) {
     final colors = context.colors;
     final gutter = ResponsiveHelper.adaptive(phone: 16.w, tablet: 24.w);
@@ -720,7 +986,19 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     final filterCount =
         widget.filter.activeCount + (ownRow && searching ? 1 : 0);
     final working = _working;
-    final picked = _selecting ? _picked.length : 0;
+    final picked = _selecting ? _visiblePickCount : 0;
+    final profileSelection = _selecting && profile != null;
+    final selectionBusy = widget.busy || working != null;
+    widget.controller?._reportSelection(
+      profileSelection
+          ? (
+              count: picked,
+              narrowed: narrowed,
+              hasGames: list.isNotEmpty,
+              busy: selectionBusy,
+            )
+          : null,
+    );
 
     // Every section opens while hits are listed; the reader's folds and
     // place in the full list come back with it.
@@ -731,11 +1009,6 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     _place.follow(_scroll, _queryText);
     final folds = _folds;
 
-    // Cheap row descriptors; the cards themselves are built as they show.
-    final rows = <_Row>[];
-    final order = <PrepGame>[];
-    // Only a list that has events needs its other games set apart from them.
-    final headed = sections.any((s) => s.title != null);
     final columns = ResponsiveHelper.columnsForWidth(
       availableWidth - gutter * 2,
       minItemWidth: 180,
@@ -743,29 +1016,7 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
       minColumns: 2,
       maxColumns: 4,
     );
-    var hint = mode == GamesListViewMode.gamesCard;
-    for (final section in sections) {
-      final collapsed = folds.contains(section.key);
-      if (headed) rows.add(_HeaderRow(section, first: rows.isEmpty));
-      if (headed && collapsed) continue;
-      final games = section.games;
-      order.addAll(games);
-      if (mode == GamesListViewMode.chessBoardGrid) {
-        for (var i = 0; i < games.length; i += columns) {
-          rows.add(
-            _GridRow(
-              games.sublist(i, (i + columns).clamp(0, games.length)),
-              last: i + columns >= games.length,
-            ),
-          );
-        }
-        continue;
-      }
-      for (final (i, game) in games.indexed) {
-        rows.add(_GameRow(game, hint: hint, last: i == games.length - 1));
-        hint = false;
-      }
-    }
+    final (rows, order) = _projectRows(sections, mode, columns, folds);
 
     Widget cell(PrepGame game, _CardKind kind, {bool hint = false}) =>
         _PrepGameCard(
@@ -778,6 +1029,11 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
           // While picking, a tap picks the game instead of opening it.
           onPick: _selecting ? () => _pick(game) : null,
           isPicked: _selected.contains(game),
+          profileActions: widget.profile != null,
+          onSelect: () => _startSelecting(game),
+          onDelete: () => _deleteGames([game]),
+          onSave: () => _save([game], export: false, label: 'Prep'),
+          actionsEnabled: !widget.busy && _working == null,
         );
 
     Widget row(_Row row) => switch (row) {
@@ -788,6 +1044,23 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                 section: section,
                 isCollapsed: folds.contains(section.key),
                 onToggle: () => _toggle(section.key),
+                selectionAction: picked == 0
+                    ? null
+                    : IconButton(
+                        tooltip: section.games.every(_selected.contains)
+                            ? 'Deselect ${section.sources} games'
+                            : 'Select ${section.sources} games',
+                        icon: Icon(
+                          section.games.every(_selected.contains)
+                              ? Icons.check_box_outlined
+                              : section.games.any(_selected.contains)
+                              ? Icons.indeterminate_check_box_outlined
+                              : Icons.check_box_outline_blank_rounded,
+                        ),
+                        onPressed: selectionBusy
+                            ? null
+                            : () => _toggleSectionSelection(section),
+                      ),
               )
             : PlayerGamesEventSection(
                 eventData: section.event,
@@ -799,6 +1072,25 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                 playerScore: section.score,
                 isCollapsed: folds.contains(section.key),
                 onToggleCollapsed: () => _toggle(section.key),
+                selectionAction: picked == 0
+                    ? null
+                    : IconButton(
+                        tooltip: section.games.every(_selected.contains)
+                            ? 'Deselect event games'
+                            : (narrowed
+                                  ? 'Select event results'
+                                  : 'Select event games'),
+                        icon: Icon(
+                          section.games.every(_selected.contains)
+                              ? Icons.check_box_outlined
+                              : section.games.any(_selected.contains)
+                              ? Icons.indeterminate_check_box_outlined
+                              : Icons.check_box_outline_blank_rounded,
+                        ),
+                        onPressed: selectionBusy
+                            ? null
+                            : () => _toggleSectionSelection(section),
+                      ),
               ),
       ),
       _GridRow(:final games, :final last) => Padding(
@@ -856,7 +1148,7 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                                 ? PlayerGamesActiveFiltersChip.heightOf(context)
                                 : 0)
                       : PlayerGamesListToolbar.heightOf(context)) +
-                  (_selecting
+                  (_selecting && !profileSelection
                       ? PlayerGamesSelectionToolbar.heightOf(context) +
                             (ownRow ? 0 : 4.h)
                       : 0),
@@ -864,7 +1156,28 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
             child: Column(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                if (ownRow)
+                if (profileSelection && !widget.selectionInHeader)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
+                    child: _PrepSelectionBar(
+                      foldAction: () => _foldAction,
+                      count: picked,
+                      narrowed: narrowed,
+                      onClose: _stopSelecting,
+                      onSelectAll: selectionBusy || list.isEmpty
+                          ? null
+                          : _pickAll,
+                      onClear: picked == 0 ? null : _clearPicks,
+                      onSave: selectionBusy || picked == 0 ? null : _addPicked,
+                      onShare: selectionBusy || picked == 0
+                          ? null
+                          : _sharePicked,
+                      onDelete: selectionBusy || picked == 0
+                          ? null
+                          : _confirmDeletePicked,
+                    ),
+                  ),
+                if (ownRow && !profileSelection)
                   Padding(
                     padding: EdgeInsets.fromLTRB(gutter, 2.h, gutter, 4.h),
                     child: PlayerGamesSearchBar(
@@ -885,7 +1198,7 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                       activeFilterCount: filterCount,
                     ),
                   ),
-                if (_selecting)
+                if (_selecting && !profileSelection)
                   Padding(
                     padding: EdgeInsets.fromLTRB(
                       gutter,
@@ -938,7 +1251,7 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                       onClear: _clear,
                     ),
                   ),
-                if (!ownRow)
+                if (!ownRow && !profileSelection)
                   PlayerGamesListToolbar(
                     inset: gutter,
                     gameCount: list.length,
@@ -1140,6 +1453,95 @@ class _GridRow extends _Row {
 
 enum _CardKind { card, board, grid }
 
+enum _PrepSelectionAction { selectAll, clear, save }
+
+class _PrepSelectionBar extends StatelessWidget {
+  const _PrepSelectionBar({
+    required this.count,
+    required this.narrowed,
+    required this.onClose,
+    this.onSelectAll,
+    this.onClear,
+    this.onSave,
+    this.onShare,
+    this.onDelete,
+    this.foldAction,
+  });
+  final int count;
+  final bool narrowed;
+  final VoidCallback onClose;
+  final VoidCallback? onSelectAll, onClear, onSave, onShare, onDelete;
+  final LibraryMenuAction? Function()? foldAction;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      IconButton(
+        tooltip: 'Exit selection',
+        icon: const Icon(Icons.close_rounded),
+        onPressed: onClose,
+      ),
+      Expanded(
+        child: Text(
+          '$count selected',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTypography.textSmMedium.copyWith(
+            color: context.colors.textPrimary,
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Share PGN',
+        icon: const Icon(Icons.ios_share_rounded),
+        onPressed: onShare,
+      ),
+      IconButton(
+        tooltip: 'Delete',
+        icon: const Icon(Icons.delete_outline_rounded),
+        onPressed: onDelete,
+      ),
+      PopupMenuButton<_PrepSelectionAction>(
+        tooltip: 'Selection options',
+        icon: const Icon(Icons.more_vert_rounded),
+        onSelected: (action) => switch (action) {
+          _PrepSelectionAction.selectAll => onSelectAll?.call(),
+          _PrepSelectionAction.clear => onClear?.call(),
+          _PrepSelectionAction.save => onSave?.call(),
+        },
+        itemBuilder: (_) => [
+          PopupMenuItem(
+            value: _PrepSelectionAction.selectAll,
+            enabled: onSelectAll != null,
+            child: Text(narrowed ? 'Select all results' : 'Select all'),
+          ),
+          PopupMenuItem(
+            value: _PrepSelectionAction.clear,
+            enabled: onClear != null,
+            child: const Text('Deselect all'),
+          ),
+          PopupMenuItem(
+            value: _PrepSelectionAction.save,
+            enabled: onSave != null,
+            child: const Text('Save to Library'),
+          ),
+          if (foldAction?.call() case final action?)
+            PopupMenuItem(
+              onTap: () => action.onSelected(),
+              child: Row(
+                children: [
+                  Icon(action.icon, size: 20),
+                  const SizedBox(width: 12),
+                  Text(action.label),
+                ],
+              ),
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
 /// One game in the list's layout, on the cards a player profile uses.
 class _PrepGameCard extends ConsumerWidget {
   const _PrepGameCard({
@@ -1151,6 +1553,11 @@ class _PrepGameCard extends ConsumerWidget {
     required this.onOpen,
     this.onPick,
     this.isPicked = false,
+    required this.profileActions,
+    required this.actionsEnabled,
+    required this.onSelect,
+    required this.onDelete,
+    required this.onSave,
   });
 
   final PrepAnalysis analysis;
@@ -1162,6 +1569,11 @@ class _PrepGameCard extends ConsumerWidget {
   /// Set while games are being picked to save: a tap picks this one.
   final VoidCallback? onPick;
   final bool isPicked;
+  final bool profileActions;
+  final bool actionsEnabled;
+  final VoidCallback onSelect;
+  final Future<void> Function() onDelete;
+  final Future<void> Function() onSave;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1170,7 +1582,64 @@ class _PrepGameCard extends ConsumerWidget {
     );
     if (model == null) return const SizedBox.shrink();
     final pick = onPick;
+    Widget listCard({VoidCallback? longPress}) => LibraryGameCard(
+      game: model,
+      eventName: model.tourSlug ?? model.tourId,
+      eco: model.eco,
+      date: model.lastMoveTime,
+      showRound: true,
+      onTap: pick ?? onOpen,
+      onLongPress: longPress,
+    );
+    List<LibraryMenuAction> actions() => [
+      LibraryMenuAction(
+        icon: Icons.checklist_rounded,
+        label: 'Select',
+        onSelected: onSelect,
+      ),
+      LibraryMenuAction(
+        icon: Icons.library_add_outlined,
+        label: 'Save to Library',
+        onSelected: onSave,
+      ),
+      LibraryMenuAction(
+        icon: Icons.ios_share_rounded,
+        label: 'Share game',
+        onSelected: () async {
+          if (context.mounted) {
+            await shareArchiveGame(context: context, ref: ref, game: model);
+          }
+        },
+      ),
+      LibraryMenuAction(
+        icon: Icons.copy_rounded,
+        label: 'Copy PGN',
+        onSelected: () async {
+          final pgn = analysis.pgnOf(game);
+          if (pgn == null) return;
+          await Clipboard.setData(ClipboardData(text: pgn));
+          if (context.mounted) showAppSnack(context, 'PGN copied');
+        },
+      ),
+      LibraryMenuAction(
+        icon: Icons.delete_outline_rounded,
+        label: 'Delete',
+        onSelected: onDelete,
+      ),
+    ];
+    final menuEnabled = profileActions && actionsEnabled && pick == null;
+    List<LibraryMenuAction> boardMenu(BuildContext _) =>
+        menuEnabled ? actions() : const [];
+    Future<void> openListMenu() => showLibraryContextMenu(
+      context: context,
+      previewBuilder: (_) => listCard(),
+      onPreviewTap: onOpen,
+      actions: actions(),
+    );
     final card = switch (kind) {
+      _CardKind.card when profileActions => listCard(
+        longPress: menuEnabled ? openListMenu : null,
+      ),
       _CardKind.card => GamebaseSearchGameCard(
         game: model,
         allGames: [model],
@@ -1192,6 +1661,10 @@ class _PrepGameCard extends ConsumerWidget {
         pinnedIds: const [],
         onPinToggle: (_) {},
         showPin: false,
+        menuActions: profileActions ? boardMenu : null,
+        // Keep all Prep actions reachable on short screens without lifting
+        // a second full-size board alongside the menu.
+        showMenuPreview: !profileActions,
       ),
       _CardKind.grid => GridGameCardWrapperWidget(
         game: model,
@@ -1203,15 +1676,29 @@ class _PrepGameCard extends ConsumerWidget {
         pinnedIds: const [],
         onPinToggle: (_) {},
         showPin: false,
+        menuActions: profileActions ? boardMenu : null,
       ),
     };
-    if (pick == null) return card;
+    if (pick == null) {
+      if (!profileActions || !actionsEnabled) return card;
+      return SwipeActionCard(
+        dismissKey: ValueKey('prep_swipe_${analysis.profileId}_${game.rowId}'),
+        dismissDirection: DismissDirection.startToEnd,
+        icon: Icons.library_add_outlined,
+        label: 'Add',
+        backgroundColor: kGreenColor,
+        onAction: onSave,
+        onSwipeLeft: onDelete,
+        child: card,
+      );
+    }
     return PlayerGamesSelectableCard(
       card: card,
       isSelected: isPicked,
       // A list card's own tap picks; a board would open itself, so the
       // wrapper takes its gestures.
       onTap: kind == _CardKind.card ? null : pick,
+      onMarkTap: pick,
       cornerRadius: kind == _CardKind.grid ? 12 : 14,
     );
   }
@@ -1224,11 +1711,13 @@ class _RunHeader extends StatelessWidget {
     required this.section,
     required this.isCollapsed,
     required this.onToggle,
+    this.selectionAction,
   });
 
   final _Section section;
   final bool isCollapsed;
   final VoidCallback onToggle;
+  final Widget? selectionAction;
 
   @override
   Widget build(BuildContext context) {
@@ -1264,6 +1753,7 @@ class _RunHeader extends StatelessWidget {
             ),
           ),
           SizedBox(width: 8.w),
+          if (selectionAction case final action?) action,
           PlayerGamesScorePill(gameCount: count, playerScore: section.score),
           PlayerGamesCollapseToggle(
             isCollapsed: isCollapsed,

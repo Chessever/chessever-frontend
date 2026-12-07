@@ -6,6 +6,7 @@ import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_actions.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_import_dialog.dart';
 import 'package:chessever2/screens/my_prep/services/prep_pgn_intake.dart';
@@ -306,7 +307,8 @@ Future<void> prepExportProfile(
     ];
     temporary = await Directory.systemTemp.createTemp('chessever-prep-export-');
     final path = '${temporary.path}/combined.pgn';
-    final count = await compute(_exportCombined, (path, files));
+    final excluded = await PrepIndex.exclusions(profile.id);
+    final count = await compute(_exportCombined, (path, files, excluded));
     if (count == 0) {
       if (messenger != null) {
         showAppSnackOn(messenger, 'Download games before exporting.');
@@ -333,8 +335,12 @@ Future<void> prepExportProfile(
   }
 }
 
-int _exportCombined((String, List<String>) input) =>
-    writeCombinedPrepGames(path: input.$1, sources: input.$2);
+int _exportCombined((String, List<String>, Set<String>) input) =>
+    writeCombinedPrepGames(
+      path: input.$1,
+      sources: input.$2,
+      excludedGames: input.$3,
+    );
 
 /// Whose games a PGN holds is read from the games themselves (see
 /// [readPrepPgnPlayer]), so their side is never guessed and nobody types a

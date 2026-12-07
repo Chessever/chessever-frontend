@@ -118,6 +118,7 @@ abstract final class GameTreeService {
     required bool playerScope,
     void Function(double fraction)? onProgress,
     Map<String, String> sourceLabels = const {},
+    Set<String> excludedGames = const {},
   }) {
     return _serialized(scopeId, () async {
       final path = await databasePath(scopeId);
@@ -133,6 +134,7 @@ abstract final class GameTreeService {
           fideId: fideId,
           revision: revision,
           cancelPath: cancel,
+          excludedGames: excludedGames,
         ),
         onProgress: onProgress,
       );
