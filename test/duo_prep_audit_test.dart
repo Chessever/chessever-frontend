@@ -827,9 +827,10 @@ void main() {
           await tester.tap(row);
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          await expectHittable(tester, find.text('Go to profile'));
-          await expectHittable(tester, find.byTooltip('Close'));
-          await tester.tap(find.byTooltip('Close'));
+          expect(find.text('Account settings'), findsOneWidget);
+          await expectHittable(tester, find.text('Edit download scope'));
+          await expectHittable(tester, find.text('Close'));
+          await tester.tap(find.text('Close'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
           expect(opponentId(container), isNotEmpty);
@@ -859,7 +860,7 @@ void main() {
         );
         await tester.tap(find.byKey(ValueKey('prep_account_${_chesscom.key}')));
         await tester.pumpAndSettle();
-        final scope = find.byKey(const ValueKey('prep_download_scope'));
+        final scope = find.text('Edit download scope');
         await tester.ensureVisible(scope);
         await tester.pumpAndSettle();
         await tester.tap(scope);

@@ -4,15 +4,25 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
+import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
+import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_rating_history.dart';
+import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_games_tab.dart'
     show playerGamesStaleRowsKey;
+import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/standings/utils/scorecard_name_actions.dart';
 import 'package:chessever2/services/discovery_dots/discovery_dots_provider.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
@@ -22,6 +32,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The player profile's search, against what it did before the navigation
@@ -59,6 +70,19 @@ const _key = PlayerProfileKey(
 const _fabKey = ValueKey<String>(E2eIds.playerGamesSearchFab);
 const _fieldKey = ValueKey<String>(E2eIds.playerGamesSearchField);
 const _closeKey = ValueKey<String>('player_games_search_close');
+const _wesleyAccount = PrepAccount(
+  source: PrepSource.chesscom,
+  username: 'GMWSO',
+);
+const _wesleyPrep = PrepProfile(
+  id: 'wesley-prep',
+  kind: PrepKind.opponent,
+  name: 'Wesley So',
+  createdAtMs: 1,
+  fideIdentity: '5202213',
+  accounts: [_wesleyAccount],
+);
+final _savedPlayer = StateProvider<PrepProfile>((_) => _wesleyPrep);
 
 void main() {
   // The name's share coachmark opens the app database on first paint, and
@@ -67,6 +91,272 @@ void main() {
   setUpAll(() {
     FakeAsync().run((_) => playerNameShareCoachmarkTracker.claim());
   });
+
+  testWidgets('profile Sources lists known handles before download', (tester) async {
+    final harness = await _pumpProfile(
+      tester,
+      _Pages(rows: _wesleyDatabase),
+      playerEntry: const PlayerProfileScreen(fideId: 5202213, playerName: 'So, Wesley'),
+    );
+    final before = harness.container.read(_savedPlayer);
+    final manage = find.byTooltip('Manage sources').hitTestable().first;
+    await tester.ensureVisible(manage);
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    expect(find.text('Sources'), findsOneWidget);
+    expect(find.text('Wesley So'), findsNWidgets(2));
+    final known = find.byKey(const ValueKey('known-source-lichess:gmwso'));
+    expect(known, findsOneWidget);
+    final download = find.descendant(of: known, matching: find.text('Download'));
+    await tester.ensureVisible(download);
+    await tester.tap(download);
+    await tester.pumpAndSettle();
+    expect(find.text('Time controls'), findsOneWidget);
+    final cancel = find.text('Cancel');
+    await tester.ensureVisible(cancel);
+    await tester.tap(cancel);
+    await tester.pumpAndSettle();
+    expect(harness.container.read(_savedPlayer), same(before));
+  });
+
+  testWidgets('Build Tree keeps ChessEver available from an online source', (
+    tester,
+  ) async {
+    final harness = await _pumpProfile(
+      tester,
+      _Pages(rows: _wesleyDatabase),
+      treePlayerId: 'wesley-gamebase',
+      playerEntry: const PlayerProfileScreen(
+        fideId: 5202213,
+        playerName: 'Wesley So',
+      ),
+    );
+    await tester.tap(find.byTooltip('Chess.com').first);
+    await tester.pumpAndSettle();
+    final tree = find.text('Build Tree');
+    await tester.ensureVisible(tree);
+    await tester.tap(tree);
+    await tester.pumpAndSettle();
+    expect(find.text('ChessEver database'), findsOneWidget);
+    expect(find.text('100 games'), findsOneWidget);
+    expect(find.byTooltip('Build tree from ChessEver database'), findsOneWidget);
+    expect(find.text('Download games from the sources below to include them in the combined tree.'), findsOneWidget);
+    final lichessDownload = find.byKey(
+      const ValueKey('combined-download-lichess:gmwso'),
+    );
+    expect(find.text('Not downloaded'), findsNWidgets(3));
+    final dbAction = find.byTooltip('Build tree from ChessEver database');
+    expect(find.descendant(of: dbAction, matching: find.text('Build Tree')), findsOneWidget);
+    final pendingDownload = find.descendant(of: lichessDownload, matching: find.text('Download'));
+    expect(pendingDownload, findsOneWidget);
+    expect(tester.getCenter(pendingDownload).dx,
+        greaterThan(tester.getCenter(find.text('Not downloaded').last).dx));
+    expect(lichessDownload, findsOneWidget);
+    await tester.ensureVisible(lichessDownload);
+    await tester.tap(lichessDownload);
+    await tester.pumpAndSettle();
+    expect(find.text('Time controls').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Cancel').hitTestable().last);
+    await tester.pumpAndSettle();
+    final store = harness.container.read(_savedPlayer.notifier);
+    store.state = store.state.copyWith(
+      accounts: [
+        _wesleyAccount.copyWith(gameCount: 2, lastSyncAtMs: 1),
+        _wesleyDownloadedDatabase,
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Not downloaded'), findsOneWidget);
+    expect(lichessDownload, findsOneWidget);
+    expect(find.text('Combined tree'), findsOneWidget);
+    expect(find.text('Build Tree'), findsNWidgets(5));
+    expect(find.text('5 games'), findsOneWidget);
+    expect(find.text('2 games'), findsOneWidget);
+    expect(find.text('3 games'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('ChessEver database')).dy,
+      lessThan(tester.getTopLeft(find.text('Combined tree')).dy),
+    );
+  });
+
+  for (final fromPrep in [false, true]) {
+    testWidgets(
+      'Wesley opens the same profile with explicit download-only details (fromPrep=$fromPrep)',
+      (tester) async {
+        final harness = await _pumpProfile(
+          tester,
+          _Pages(rows: _wesleyDatabase),
+          initialTab: PlayerProfileTab.about,
+          playerEntry: fromPrep
+              ? const PrepProfileScreen(profileId: 'wesley-prep')
+              : const PlayerProfileScreen(
+                  fideId: 5202213,
+                  playerName: 'Wesley So',
+                ),
+        );
+        expect(find.byType(PlayerProfileScreen), findsOneWidget);
+        expect(find.text('About'), findsOneWidget);
+        expect(find.text('Events'), findsOneWidget);
+        expect(find.byTooltip('ChessEver'), findsOneWidget);
+        expect(find.text('ChessEver'), findsNothing);
+        expect(find.byTooltip('Manage sources'), findsOneWidget);
+        expect(find.text('All'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('More statistics'), findsNothing);
+        expect(find.text('2757'), findsOneWidget);
+        expect(find.text('Win Rate'), findsOneWidget);
+        expect(find.text('60.0%'), findsOneWidget);
+        expect(
+          tester
+              .getTopLeft(
+                find.text('Download games for more complete statistics.'),
+              )
+              .dy,
+          greaterThan(tester.getTopLeft(find.text('Opening Repertoire')).dy),
+        );
+        final opening = find.text('Opening Repertoire');
+        expect(find.text('Sicilian Defense'), findsNothing);
+        await tester.ensureVisible(opening);
+        await tester.tap(opening);
+        await tester.pumpAndSettle();
+        expect(find.text('Sicilian Defense'), findsOneWidget);
+        await tester.tap(opening);
+        await tester.pumpAndSettle();
+        expect(find.text('Sicilian Defense'), findsNothing);
+        expect(find.text('Avg. Opponent'), findsOneWidget);
+        expect(find.text('From 3 loaded database games'), findsNothing);
+        final source = find.byTooltip('Chess.com').first;
+        await tester.ensureVisible(source);
+        await tester.tap(source);
+        await tester.pumpAndSettle();
+        expect(find.text('Account stats'), findsNothing);
+        expect(find.text('@GMWSO'), findsOneWidget);
+        expect(find.textContaining('Public account record'), findsNothing);
+        expect(find.text('2800'), findsOneWidget);
+        expect(find.text('2700'), findsOneWidget);
+        const officialArt = {
+          'rapid': 'php5lccpvn3i2019nriIgq.png',
+          'blitz': 'phpqv0htr2hnkmra8zZTGt.png',
+          'bullet': 'phpn1qmvqpr2fucfKecPRp.png',
+        };
+        for (final entry in officialArt.entries) {
+          final glyph = tester.widget<Image>(find.byKey(ValueKey('rating_glyph_chesscom_${entry.key}')));
+          final url = Uri.parse((glyph.image as NetworkImage).url);
+          expect(url.host, 'images.chesscomfiles.com');
+          expect(url.pathSegments.last, entry.value);
+        }
+        expect(find.text('2757'), findsNothing);
+        expect(find.text('2800 current · 2870 peak'), findsNothing);
+        expect(find.text('Win Rate'), findsOneWidget);
+        expect(find.text('Draw Rate'), findsOneWidget);
+        expect(find.text('Loss Rate'), findsOneWidget);
+        expect(find.text('80.8%'), findsOneWidget);
+        final segments = find.descendant(
+          of: find.byType(PlayerPoolResults),
+          matching: find.byType(ColoredBox),
+        );
+        expect(segments, findsNWidgets(3));
+        for (var i = 0; i < 3; i++) {
+          expect(tester.getSize(segments.at(i)).height, 7);
+        }
+        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('From downloaded games'), findsNothing);
+        await tester.tap(find.text('Games').hitTestable().first);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Chess.com').hitTestable(), findsWidgets);
+        expect(find.text('Download').hitTestable(), findsOneWidget);
+        expect(find.byKey(_fabKey), findsNothing);
+        // The Prep index publishes a completed download. The active pool stays
+        // put; About and Games now read that exact index, not the public record.
+        harness.container.read(_savedPlayer.notifier).state = _wesleyPrep
+            .copyWith(
+              accounts: [
+                _wesleyAccount.copyWith(
+                  gameCount: 2,
+                  lastSyncAtMs: 1,
+                  syncedScope: 'blitz|all',
+                ),
+              ],
+            );
+        await tester.pumpAndSettle();
+        expect(find.byType(PrepGamesTab), findsOneWidget);
+        expect(
+          find.text('Games from all dates · Blitz'),
+          findsOneWidget,
+        );
+        expect(find.text('Download').hitTestable(), findsNothing);
+        await tester.tap(find.text('Edit').hitTestable());
+        await tester.pumpAndSettle();
+        expect(find.text('Download options'), findsOneWidget);
+        expect(find.text('Changing the scope replaces the saved download once the new games are ready.'), findsOneWidget);
+        final cancelEdit = find.text('Cancel');
+        await tester.ensureVisible(cancelEdit);
+        await tester.tap(cancelEdit);
+        await tester.pumpAndSettle();
+        expect(find.text('Games from all dates · Blitz'), findsOneWidget);
+        await tester.tap(find.text('About').hitTestable().first);
+        await tester.pumpAndSettle();
+        expect(find.text('Account stats'), findsNothing);
+        expect(find.text('@GMWSO'), findsOneWidget);
+        expect(find.text('Edit').hitTestable(), findsOneWidget);
+        expect(find.textContaining('Rating history · Blitz'), findsOneWidget);
+        final more = find.text('Opponent Statistics');
+        expect(
+          tester.getTopLeft(more).dy,
+          lessThan(tester.getTopLeft(find.text('Time controls')).dy),
+        );
+        await tester.ensureVisible(more);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        expect(find.text('Peak rating'), findsOneWidget);
+        expect(find.text('Most played opponents'), findsOneWidget);
+        await tester.ensureVisible(find.byTooltip('Lichess'));
+        await tester.tap(find.byTooltip('Lichess'));
+        await tester.pumpAndSettle();
+        expect(find.text('2921'), findsOneWidget);
+        for (final speed in ['rapid', 'blitz', 'bullet']) {
+          final glyph = tester.widget<SvgPicture>(find.byKey(ValueKey('rating_glyph_lichess_$speed')));
+          expect((glyph.bytesLoader as SvgAssetLoader).assetName, 'assets/svgs/rating_lichess_$speed.svg');
+        }
+        expect(find.text('2800'), findsNothing);
+        expect(find.text('2757'), findsNothing);
+        await tester.ensureVisible(find.byTooltip('ChessEver'));
+        await tester.tap(find.byTooltip('ChessEver'));
+        await tester.pumpAndSettle();
+        expect(find.text('2757'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('More statistics'), findsNothing);
+        expect(find.byType(PrepRatingHistory), findsNothing);
+        final downloadArchive = find.text('Download');
+        await tester.ensureVisible(downloadArchive);
+        await tester.tap(downloadArchive);
+        await tester.pumpAndSettle();
+        expect(find.text('Time controls').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Cancel').hitTestable().last);
+        await tester.pumpAndSettle();
+        final savedBefore = harness.container.read(_savedPlayer);
+        expect(savedBefore.databaseAccount, isNull);
+        harness.container.read(_savedPlayer.notifier).state = savedBefore
+            .copyWith(
+              accounts: [...savedBefore.accounts, _wesleyDownloadedDatabase],
+            );
+        await tester.pumpAndSettle();
+        expect(find.text('Download'), findsNothing);
+        expect(find.text('Edit').hitTestable(), findsOneWidget);
+        expect(find.text('Games from all dates · All time controls'), findsOneWidget);
+        expect(find.text('Overall Performance'), findsOneWidget);
+        final history = find.text('Rating history · ChessEver · Classical');
+        await tester.ensureVisible(history);
+        await tester.tap(history);
+        await tester.pumpAndSettle();
+        final chart = tester.widget<PrepRatingHistory>(
+          find.byType(PrepRatingHistory),
+        );
+        expect(chart.points.map((point) => point.$2), [2670, 2680]);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   group('Player profile search: what still works', () {
     testWidgets('About and Events carry no search, as before; Games does', (
@@ -431,6 +721,8 @@ EditableText _field(WidgetTester tester) => tester.widget<EditableText>(
 /// TWIC pages: the whole list, or what a query matches. [hold] keeps the
 /// next answer back until [release].
 class _Pages {
+  _Pages({this.rows});
+  final List<GamesTourModel>? rows;
   final List<PlayerProfileGamesState> requests = [];
   bool failNext = false;
   bool hold = false;
@@ -464,7 +756,8 @@ class _Pages {
       throw StateError('offline');
     }
     final query = state.searchQuery.toLowerCase();
-    final games = all
+    final pool = rows ?? all;
+    final games = pool
         .where(
           (game) =>
               query.isEmpty ||
@@ -484,7 +777,7 @@ class _Pages {
       games: games,
       hasMore: more && pageNumber == 0,
       nextPageNumber: pageNumber + 1,
-      totalCount: more ? all.length : games.length,
+      totalCount: more ? pool.length : games.length,
     );
   }
 
@@ -515,6 +808,8 @@ Future<_Harness> _pumpProfile(
   _Pages pages, {
   PlayerProfileTab initialTab = PlayerProfileTab.games,
   GamesListViewMode viewMode = GamesListViewMode.gamesCard,
+  Widget? playerEntry,
+  String? treePlayerId,
 }) async {
   tester.view.physicalSize = const Size(393, 852);
   tester.view.devicePixelRatio = 1;
@@ -532,17 +827,164 @@ Future<_Harness> _pumpProfile(
           debugTwicPageLoader: pages.load,
         ),
       ),
-      playerProfileDataKeyProvider.overrideWith((ref, key) async => null),
-      twicProfileSummaryProvider.overrideWith((ref, key) async => null),
+      playerProfileDataKeyProvider.overrideWith(
+        (ref, key) async => playerEntry == null
+            ? null
+            : const PlayerProfileData(
+                fideId: 5202213,
+                name: 'Wesley So',
+                classicalRating: 2757,
+              ),
+      ),
+      twicProfileSummaryProvider.overrideWith(
+        (ref, key) async => treePlayerId == null
+            ? null
+            : TwicProfileSummary(
+                gamebasePlayerId: treePlayerId,
+                totalGames: 100,
+                totalEvents: 0,
+              ),
+      ),
       // The About tab's stats ask the gamebase for the player's id.
-      twicPlayerIdProvider.overrideWith((ref, key) async => null),
-      twicPlayerStatsProvider.overrideWith((ref, request) async => null),
+      twicPlayerIdProvider.overrideWith((ref, key) async => treePlayerId),
+      twicPlayerStatsProvider.overrideWith(
+        (ref, request) async => playerEntry == null
+            ? null
+            : const PlayerAnalytics(
+                openingStats: [
+                  OpeningStatistic(
+                    eco: 'B20',
+                    openingName: 'Sicilian Defense',
+                    count: 8,
+                    wins: 4,
+                    draws: 2,
+                    losses: 2,
+                  ),
+                ],
+                recentForm: [],
+                avgOpponentRating: 2666,
+                resultStats: ResultStatistics(
+                  totalGames: 100,
+                  wins: 60,
+                  draws: 30,
+                  losses: 10,
+                ),
+                colorStats: ColorStatistics(
+                  whiteGames: 50,
+                  whiteWins: 30,
+                  whiteDraws: 15,
+                  whiteLosses: 5,
+                  blackGames: 50,
+                  blackWins: 30,
+                  blackDraws: 15,
+                  blackLosses: 5,
+                ),
+              ),
+      ),
       playerEventsKeyProvider.overrideWith(
         (ref, key) async => const <PlayerEventData>[],
       ),
       favoritePlayersProviderNew.overrideWith(_NoFavorites.new),
       discoveryDotsSourceProvider.overrideWithValue(_NoDiscoveryDots()),
       gamesListViewModeProvider.overrideWithValue(viewMode),
+      if (playerEntry != null) ...[
+        if (treePlayerId != null)
+          prepRepositoryProvider.overrideWithValue(_UnusedPrepRepository()),
+        prepProfileProvider.overrideWith((ref, _) => ref.watch(_savedPlayer)),
+        playerUnifiedSourcesProvider.overrideWith(
+          (ref, _) => resolvePlayerOnlineSources(
+            5202213,
+            [ref.watch(_savedPlayer)],
+            const [(PrepSource.lichess, 'GMWSO')],
+          ),
+        ),
+        premiumAccessProvider.overrideWithValue(true),
+        prepSourceAnalysisProvider.overrideWith((ref, selection) async {
+          if (selection.accountKey == _wesleyDownloadedDatabase.key) {
+            expect(selection.profileId, _wesleyPrep.id);
+            return PrepAnalysis(
+              profileId: _wesleyPrep.id,
+              games: [
+                for (final (i, day) in const [3, 2, 1].indexed)
+                  PrepGame(
+                    index: i,
+                    source: PrepSource.chessever,
+                    white: 'Wesley So',
+                    black: 'Opponent',
+                    result: '1-0',
+                    plies: 20,
+                    playerIsWhite: true,
+                    speed: day == 1
+                        ? PrepTimeControl.rapid
+                        : PrepTimeControl.classical,
+                    whiteElo: day == 1 ? 2800 : 2650 + day * 10,
+                    blackElo: 2600,
+                    date: DateTime.utc(2018, 2, day),
+                  ),
+              ],
+            );
+          }
+          expect(selection, (
+            profileId: 'wesley-prep',
+            accountKey: 'chesscom:gmwso',
+          ));
+          return PrepAnalysis(
+            profileId: 'wesley-prep',
+            games: [
+              PrepGame(
+                index: 0,
+                source: PrepSource.chesscom,
+                white: 'GMWSO',
+                black: 'Opponent',
+                result: '1-0',
+                plies: 20,
+                playerIsWhite: true,
+                speed: PrepTimeControl.blitz,
+                whiteElo: 2799,
+                blackElo: 2820,
+                date: DateTime.utc(2026, 1, 2),
+              ),
+              PrepGame(
+                index: 1,
+                source: PrepSource.chesscom,
+                white: 'GMWSO',
+                black: 'Opponent',
+                result: '1/2-1/2',
+                plies: 24,
+                playerIsWhite: true,
+                speed: PrepTimeControl.blitz,
+                whiteElo: 2735,
+                blackElo: 2810,
+                date: DateTime.utc(2025, 12, 31),
+              ),
+            ],
+          );
+        }),
+        playerChessComStatsProvider.overrideWith(
+          (ref, _) async => {
+            'blitz': (
+              rating: 2800,
+              peak: 2870,
+              record: (wins: 4, draws: 3, losses: 1),
+            ),
+            'rapid': (
+              rating: 2700,
+              peak: 2750,
+              record: (wins: 5, draws: 0, losses: 0),
+            ),
+          },
+        ),
+        playerLichessSummaryProvider.overrideWith(
+          (ref, _) async => {'blitz': (rating: 2921, games: 14)},
+        ),
+        playerLichessStatsProvider.overrideWith(
+          (ref, _) async => (
+            rating: 2921,
+            peak: 2950,
+            record: (wins: 8, draws: 4, losses: 2),
+          ),
+        ),
+      ],
     ],
   );
   addTearDown(container.dispose);
@@ -556,10 +998,11 @@ Future<_Harness> _pumpProfile(
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
-            return PlayerProfileScreen(
-              playerName: 'Carlsen, Magnus',
-              initialTab: initialTab,
-            );
+            return playerEntry ??
+                PlayerProfileScreen(
+                  playerName: 'Carlsen, Magnus',
+                  initialTab: initialTab,
+                );
           },
         ),
       ),
@@ -568,6 +1011,8 @@ Future<_Harness> _pumpProfile(
   await tester.pumpAndSettle();
   return _Harness(container);
 }
+
+class _UnusedPrepRepository extends Fake implements PrepRepository {}
 
 class _NoFavorites extends FavoritePlayersNotifierNew {
   @override
@@ -585,16 +1030,59 @@ class _NoDiscoveryDots implements DiscoveryDotsSource {
   Stream<String> get updates => const Stream<String>.empty();
 }
 
+const _wesleyDownloadedDatabase = PrepAccount(
+  source: PrepSource.chessever,
+  username: 'Wesley So',
+  externalId: '5202213',
+  fideId: '5202213',
+  gameCount: 3,
+  lastSyncAtMs: 15,
+  syncedScope: 'chessever:all',
+);
+
+final _wesleyDatabase = [
+  _game(
+    'w1',
+    event: 'Classical event',
+    white: 'Wesley So',
+    day: 3,
+    fideId: 5202213,
+    rating: 2750,
+    timeControl: 'classical',
+  ),
+  _game(
+    'w2',
+    event: 'Classical event',
+    white: 'Wesley So',
+    day: 2,
+    fideId: 5202213,
+    rating: 2730,
+    timeControl: 'classical',
+  ),
+  _game(
+    'w3',
+    event: 'Rapid event',
+    white: 'Wesley So',
+    day: 1,
+    fideId: 5202213,
+    rating: 2850,
+    timeControl: 'rapid',
+  ),
+];
+
 GamesTourModel _game(
   String id, {
   required String event,
   required String white,
   required int day,
+  int? fideId,
+  int rating = 2700,
+  String? timeControl,
 }) {
   return GamesTourModel(
     gameId: id,
     source: GameSource.twic,
-    whitePlayer: _player(white),
+    whitePlayer: _player(white, fideId: fideId, rating: rating),
     blackPlayer: _player('Black'),
     whiteTimeDisplay: '--:--',
     blackTimeDisplay: '--:--',
@@ -607,14 +1095,17 @@ GamesTourModel _game(
     // The canonical event name the profile groups by.
     pgn: '[Event "$event"]\n[Site "?"]\n\n1. e4 e5 1-0',
     lastMoveTime: DateTime.utc(2026, 11, day),
+    gameDay: DateTime.utc(2026, 11, day),
+    timeControl: timeControl,
   );
 }
 
-PlayerCard _player(String name) => PlayerCard(
+PlayerCard _player(String name, {int? fideId, int rating = 2700}) => PlayerCard(
   name: name,
   federation: '',
   title: '',
-  rating: 2700,
+  rating: rating,
+  fideId: fideId,
   countryCode: '',
   team: null,
 );

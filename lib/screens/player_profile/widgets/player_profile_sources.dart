@@ -1,0 +1,996 @@
+import 'dart:async';
+
+import 'package:chessever2/screens/gamebase/models/models.dart';
+import 'package:chessever2/screens/gamebase/providers/gamebase_explorer_state.dart';
+import 'package:chessever2/screens/standings/providers/player_utils_provider.dart' show formatPlayerDisplayName;
+
+import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/prep_access.dart';
+import 'package:chessever2/screens/my_prep/prep_source_actions.dart';
+import 'package:chessever2/screens/my_prep/prep_sources_screen.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_known_accounts_provider.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
+import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
+import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
+import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
+import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_options_dialog.dart';
+import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/widgets/app_snack.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+const profileCombinedSource = '@prep-combined';
+
+final playerUnifiedSourcesProvider = Provider.autoDispose
+    .family<PlayerOnlineSources, int>((ref, fideId) {
+      final saved = ref.watch(prepProfilesProvider).valueOrNull ?? const [];
+      final known =
+          ref.watch(prepKnownAccountsNowProvider)['$fideId'] ?? const [];
+      return resolvePlayerOnlineSources(fideId, saved, known);
+    });
+
+/// A single FIDE profile's chosen game pool. The remote database is null;
+/// every other key resolves to the exact account/workspace that owns it.
+class PlayerPrepPool {
+  const PlayerPrepPool({required this.id, this.profile, this.account});
+
+  final String id;
+  final PrepProfile? profile;
+  final PrepAccount? account;
+  bool get combined => id == profileCombinedSource;
+  bool get hasIndex =>
+      profile != null &&
+      (combined ? profile!.gameCount > 0 : (account?.gameCount ?? 0) > 0);
+  String get label => combined
+      ? 'Combined downloads'
+      : account!.source.online
+      ? '${account!.source.label} · ${account!.username}'
+      : account!.source == PrepSource.chessever
+      ? 'ChessEver · Downloaded'
+      : account!.displayName ?? account!.username;
+
+  String get scopeLabel {
+    if (combined) {
+      final sources = profile!.accounts
+          .where((a) => a.gameCount > 0)
+          .map(
+            (a) => a.source.online
+                ? '${a.source.label} (${a.username})'
+                : a.source.label,
+          );
+      return 'On this device · ${sources.join(', ')}';
+    }
+    final a = account!;
+    if (a.syncedScope == 'chessever:all') {
+      return 'Games from all dates · All time controls';
+    }
+    final parts = a.syncedScope?.replaceFirst('chessever:', '').split('|');
+    if (parts == null || parts.length < 2) return 'Downloaded games';
+    final start = int.tryParse(parts[1]);
+    final until = parts.length < 3 ? null : int.tryParse(parts[2]);
+    final dates = DateFormat.yMMMd();
+    String format(int stamp) =>
+        dates.format(DateTime.fromMillisecondsSinceEpoch(stamp));
+    final period = [
+      if (start != null) 'from ${format(start)}',
+      if (until != null) 'through ${format(until - 1)}',
+    ].join(' ');
+    final clocks = parts.first == 'all'
+        ? ''
+        : parts.first.split(',').map(speedLabel).join(', ');
+    return [
+      period.isEmpty ? 'Games from all dates' : 'Games $period',
+      clocks.isEmpty ? 'All time controls' : clocks,
+    ].join(' · ');
+  }
+
+  AutoDisposeFutureProvider<PrepAnalysis>? get analysis => !hasIndex
+      ? null
+      : combined
+      ? prepAnalysisProvider(profile!.id)
+      : prepSourceAnalysisProvider((
+          profileId: profile!.id,
+          accountKey: account!.key,
+        ));
+}
+
+List<PlayerPrepPool> playerPrepPools(PlayerOnlineSources sources) {
+  final profile = sources.profile;
+  final saved = <String, PrepAccount>{
+    for (final a in profile?.accounts ?? const <PrepAccount>[]) a.key: a,
+  };
+  return [
+    for (final a in sources.accounts)
+      PlayerPrepPool(
+        id: a.key,
+        account: a,
+        profile: saved.containsKey(a.key) ? profile : null,
+      ),
+    if (profile != null) ...[
+      if (profile.accounts.where((a) => a.gameCount > 0).length > 1)
+        PlayerPrepPool(id: profileCombinedSource, profile: profile),
+      for (final a in profile.accounts.where(
+        (a) => a.source == PrepSource.manual,
+      ))
+        PlayerPrepPool(id: a.key, account: a, profile: profile),
+    ],
+  ];
+}
+
+PlayerPrepPool playerDatabaseDownloadPool({
+  required int fideId,
+  required String playerName,
+  required PrepProfile? profile,
+  String? gamebaseId,
+}) {
+  final saved = profile?.databaseAccount;
+  final account =
+      saved ??
+      PrepAccount(
+        source: PrepSource.chessever,
+        username: playerName,
+        displayName: playerName,
+        fideId: '$fideId',
+        externalId: gamebaseId ?? '$fideId',
+        preferences: const PrepDownloadPreferences(range: PrepDateRange.all),
+      );
+  return PlayerPrepPool(
+    id: account.key,
+    account: account,
+    profile: saved == null ? null : profile,
+  );
+}
+
+Future<void> managePlayerProfileSources(
+  BuildContext context,
+  WidgetRef ref, {
+  required int fideId,
+  required String playerName,
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute<void>(
+    builder: (_) => Consumer(
+      builder: (context, ref, _) {
+        final provider = playerUnifiedSourcesProvider(fideId);
+        final profile = ref.watch(provider).profile;
+        final displayName = formatPlayerDisplayName(playerName);
+        return PrepSourcesScreen(
+          profileId: profile?.id,
+          playerDisplayName: displayName,
+          knownSourceRows: (ref) {
+            final sources = ref.watch(provider);
+            return [
+              for (final pool in [
+                playerDatabaseDownloadPool(
+                  fideId: fideId,
+                  playerName: playerName,
+                  profile: sources.profile,
+                ),
+                ...playerPrepPools(sources),
+              ])
+                if (pool.account case final account? when pool.profile == null)
+                  ListTile(
+                    key: ValueKey('known-source-${account.key}'),
+                    leading: PrepSourceMark(source: account.source, size: 24),
+                    title: Text(
+                      account.source == PrepSource.chessever
+                          ? displayName
+                          : account.username,
+                      semanticsLabel: account.source.online
+                          ? '${account.username} on ${account.source.label}'
+                          : null,
+                    ),
+                    trailing: PlayerPoolDownload(
+                      inline: true,
+                      fideId: fideId,
+                      name: playerName,
+                      pool: pool,
+                    ),
+                  ),
+            ];
+          },
+          onSetUpSources: () => _setUpPlayerSources(
+            context, ref, fideId, displayName, playerName,
+          ),
+        );
+      },
+    ),
+  ),
+);
+
+Future<void> _setUpPlayerSources(
+  BuildContext context,
+  WidgetRef ref,
+  int fideId,
+  String displayName,
+  String playerName,
+) async {
+  final provider = playerUnifiedSourcesProvider(fideId);
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('Manage sources'),
+      content: Text(
+        'Save $displayName to My Prep to add more sources. No games will be downloaded.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialog, true),
+          child: const Text('Set up sources'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted || ref.read(provider).profile != null) return;
+  if (!await prepMayAttach(context, null) || !context.mounted) return;
+  try {
+    if (ref.read(provider).profile != null) return;
+    ref.read(prepProfilesProvider.notifier).create(
+      kind: PrepKind.opponent,
+      name: playerName,
+      fideIdentity: '$fideId',
+      accounts: const [],
+    );
+  } on PrepException catch (error) {
+    if (context.mounted) {
+      showAppSnack(context, error.message, tone: AppSnackTone.danger);
+    }
+  }
+}
+
+String speedLabel(String speed) => switch (speed) {
+  'ultraBullet' => 'UltraBullet',
+  _ when speed.isNotEmpty => '${speed[0].toUpperCase()}${speed.substring(1)}',
+  _ => speed,
+};
+
+class PlayerProfileSourcePicker extends StatelessWidget {
+  const PlayerProfileSourcePicker({
+    super.key,
+    required this.pools,
+    required this.selected,
+    required this.onSelect,
+    this.onManage,
+  });
+
+  final List<PlayerPrepPool> pools;
+  final PlayerPrepPool? selected;
+  final ValueChanged<PlayerPrepPool?> onSelect;
+  final VoidCallback? onManage;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final all = pools.where((p) => p.combined).firstOrNull;
+    final sources = [
+      for (final source in [
+        PrepSource.chesscom,
+        PrepSource.lichess,
+        PrepSource.manual,
+      ])
+        ...pools.where((p) => p.account?.source == source),
+    ];
+    Widget option({
+      required String label,
+      required Widget child,
+      required bool active,
+      VoidCallback? onTap,
+    }) => Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        button: true,
+        selected: active,
+        enabled: onTap != null,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: SizedBox(
+            width: 44,
+            height: 44,
+            child: Center(
+              child: Container(
+                alignment: Alignment.center,
+                width: 38,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: active
+                      ? colors.textPrimary.withValues(alpha: .12)
+                      : null,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Opacity(
+                  opacity: onTap == null
+                      ? .4
+                      : active
+                      ? 1
+                      : .65,
+                  child: ExcludeSemantics(child: child),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        Flexible(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  option(
+                    label: all == null
+                        ? 'Download games from two sources to combine them'
+                        : 'All sources',
+                    child: Text('All', style: AppTypography.textXsMedium),
+                    active: selected?.combined == true,
+                    onTap: all == null ? null : () => onSelect(all),
+                  ),
+                  option(
+                    label: 'ChessEver',
+                    child: const PrepSourceMark(
+                      source: PrepSource.chessever,
+                      size: 18,
+                    ),
+                    active: selected == null,
+                    onTap: () => onSelect(null),
+                  ),
+                  for (final pool in sources)
+                    option(
+                      label:
+                          sources
+                                  .where(
+                                    (p) =>
+                                        p.account?.source ==
+                                        pool.account?.source,
+                                  )
+                                  .length >
+                              1
+                          ? pool.label
+                          : pool.account!.source.label,
+                      child: PrepSourceMark(
+                        source: pool.account!.source,
+                        size: 18,
+                      ),
+                      active: selected?.id == pool.id,
+                      onTap: () => onSelect(pool),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (onManage != null)
+          IconButton(
+            tooltip: 'Manage sources',
+            onPressed: onManage,
+            icon: const Icon(Icons.tune, size: 18),
+          ),
+      ],
+    );
+  }
+}
+
+typedef _PublicOverview = ({OnlineRecord? record, String? scope});
+
+/// Public summaries require no PGN download. Spell out narrower coverage
+/// instead of presenting one Lichess ladder as an account-wide total.
+final _publicOverviewProvider = Provider.autoDispose
+    .family<_PublicOverview, (PrepSource, String)>((ref, key) {
+      final (source, handle) = key;
+      final chess = source == PrepSource.chesscom;
+      final summary = chess
+          ? null
+          : ref.watch(playerLichessSummaryProvider(handle));
+      final played = summary?.valueOrNull?.entries
+          .where((e) => (e.value.games ?? 0) > 0)
+          .toList();
+      played?.sort(
+        (a, b) => (b.value.games ?? 0).compareTo(a.value.games ?? 0),
+      );
+      final speed =
+          played == null || played.any((entry) => entry.key == 'blitz')
+          ? 'blitz'
+          : played.firstOrNull?.key;
+      final chessStats = chess
+          ? ref.watch(playerChessComStatsProvider(handle))
+          : null;
+      final lichessStats = !chess && speed != null && summary?.isLoading != true
+          ? ref.watch(playerLichessStatsProvider((handle, speed)))
+          : null;
+      final records = chessStats?.valueOrNull?.values
+          .map((s) => s.record)
+          .whereType<OnlineRecord>()
+          .toList();
+      final record = chess
+          ? (records == null || records.isEmpty
+                ? null
+                : (
+                    wins: records.fold(0, (sum, r) => sum + r.wins),
+                    draws: records.fold(0, (sum, r) => sum + r.draws),
+                    losses: records.fold(0, (sum, r) => sum + r.losses),
+                  ))
+          : lichessStats?.valueOrNull?.record;
+      return (
+        record: record,
+        scope: chess || speed == null ? null : speedLabel(speed),
+      );
+    });
+
+class _PlayerOnlineOverview extends StatelessWidget {
+  const _PlayerOnlineOverview({
+    super.key,
+    required this.account,
+    required this.overview,
+  });
+
+  final PrepAccount account;
+  final _PublicOverview overview;
+
+  @override
+  Widget build(BuildContext context) {
+    final record = overview.record;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton(
+          onPressed: () => launchUrl(
+            Uri.parse(account.profileUrl),
+            mode: LaunchMode.externalApplication,
+          ),
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PrepSourceMark(source: account.source, size: 16),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '@${account.username}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 5),
+              const Icon(Icons.open_in_new, size: 13),
+            ],
+          ),
+        ),
+        if (record != null) ...[
+          const SizedBox(height: 12),
+          Text('Overall Performance', style: AppTypography.textSmBold),
+          if (overview.scope case final scope?)
+            Text(scope, style: AppTypography.textXsRegular),
+          const SizedBox(height: 8),
+          PlayerPoolResults(record: record, countLabel: 'Account games'),
+        ],
+      ],
+    );
+  }
+}
+
+class PlayerPoolResults extends StatelessWidget {
+  const PlayerPoolResults({
+    super.key,
+    required this.record,
+    required this.countLabel,
+    this.totalGames,
+    this.avgOpponentRating,
+    this.selectedResult,
+    this.onResult,
+  });
+  final OnlineRecord record;
+  final String countLabel;
+  final int? totalGames;
+  final int? avgOpponentRating;
+  final int? selectedResult;
+  final ValueChanged<int>? onResult;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final count = NumberFormat.decimalPattern();
+    final results = [record.wins, record.draws, record.losses];
+    final accents = [colors.successStrong, colors.textSecondary, colors.danger];
+    Widget item(String label, String value, [Color? color]) => Column(
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: AppTypography.textMdBold.copyWith(color: color),
+          ),
+        ),
+        Text(
+          label,
+          style: AppTypography.textXsRegular.copyWith(
+            color: colors.textSecondary,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              for (final (i, value) in results.indexed)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(left: i == 0 ? 0 : 6),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: accents[i].withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: item(
+                          const ['Win Rate', 'Draw Rate', 'Loss Rate'][i],
+                          record.total == 0
+                              ? '–'
+                              : '${(value * 100 / record.total).toStringAsFixed(1)}%',
+                          accents[i],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: item(
+                  countLabel,
+                  count.format(totalGames ?? record.total),
+                ),
+              ),
+              Expanded(
+                child: item(
+                  'Score',
+                  record.score == null
+                      ? '–'
+                      : '${(record.score! * 100).toStringAsFixed(1)}%',
+                ),
+              ),
+              if (avgOpponentRating case final rating? when rating > 0)
+                Expanded(child: item('Avg. Opponent', '$rating')),
+            ],
+          ),
+          if (record.total > 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(5),
+                child: SizedBox(
+                  height: 7,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, value) in results.indexed)
+                        if (value > 0)
+                          Expanded(
+                            flex: value,
+                            child: ColoredBox(color: accents[i]),
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          Row(
+            children: [
+              for (final (i, value) in results.indexed)
+                Expanded(
+                  child: onResult == null
+                      ? item(
+                          const ['Wins', 'Draws', 'Losses'][i],
+                          count.format(value),
+                          accents[i],
+                        )
+                      : Semantics(
+                          selected: selectedResult == i,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => onResult!(i),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                border: selectedResult == i
+                                    ? Border.all(color: accents[i])
+                                    : null,
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
+                                child: item(
+                                  const ['Wins', 'Draws', 'Losses'][i],
+                                  count.format(value),
+                                  accents[i],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class PlayerPrepPoolBody extends ConsumerWidget {
+  const PlayerPrepPoolBody({
+    super.key,
+    required this.pool,
+    required this.filter,
+    required this.onFilterChanged,
+    required this.fideId,
+    required this.playerName,
+    required this.games,
+    this.gamesController,
+    this.databaseDetailsOnly = false,
+  });
+  final PlayerPrepPool pool;
+  final PrepFilter filter;
+  final ValueChanged<PrepFilter> onFilterChanged;
+  final int fideId;
+  final String playerName;
+  final bool games;
+  final PrepGamesController? gamesController;
+  final bool databaseDetailsOnly;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = pool.analysis;
+    final access = provider != null && ref.watch(premiumAccessProvider);
+    final account = pool.account;
+    final progress = account == null
+        ? null
+        : ref.watch(prepSyncProvider.select((s) => s[account.key]));
+    final action = PlayerPoolDownload(
+      fideId: fideId,
+      name: playerName,
+      pool: pool,
+    );
+    final profile = pool.profile;
+    final scope = Row(
+      children: [
+        Expanded(
+          child: Text(pool.scopeLabel, style: AppTypography.textXsRegular),
+        ),
+        if (profile != null && account != null && account.source != PrepSource.manual)
+          TextButton(
+            onPressed: progress != null
+                ? null
+                : () => prepEditDownloadOptions(context, ref, profile, account),
+            child: const Text('Edit'),
+          ),
+      ],
+    );
+    final overview = !games && account?.source.online == true
+        ? ref.watch(
+            _publicOverviewProvider((
+              account!.source,
+              account.username.toLowerCase(),
+            )),
+          )
+        : null;
+    final accountStats = overview == null
+        ? null
+        : _PlayerOnlineOverview(
+            key: ValueKey(account!.key),
+            account: account,
+            overview: overview,
+          );
+    if (games && provider != null && !access) {
+      return Center(
+        child: FilledButton(
+          onPressed: () => ensurePrepAccess(context, feature: 'prep_games'),
+          child: const Text('Open downloaded games'),
+        ),
+      );
+    }
+    final analysis = provider == null ? null : ref.watch(provider);
+    if (analysis?.valueOrNull case final data?
+        when games && data.games.isNotEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: scope,
+          ),
+          Expanded(
+            child: PrepGamesTab(
+              key: ValueKey(pool.id),
+              profile: pool.profile,
+              analysis: data,
+              games: data.games.where(filter.matches).toList(),
+              filter: filter,
+              controller: gamesController,
+              onFilterChanged: onFilterChanged,
+            ),
+          ),
+        ],
+      );
+    }
+    final local = analysis?.valueOrNull;
+    final showDetails = !games && local != null && local.games.isNotEmpty;
+    final contents = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (accountStats != null) ...[accountStats, const SizedBox(height: 16)],
+        if (analysis?.isLoading == true || progress != null) ...[
+          Text(progress?.message ?? 'Reading downloaded games…'),
+          const LinearProgressIndicator(),
+        ] else if (analysis?.hasError == true)
+          TextButton(
+            onPressed: () => ref.invalidate(provider!),
+            child: const Text('Could not read downloaded games · Retry'),
+          )
+        else if (!showDetails) ...[
+          if (account?.downloadError case final error?) Text(error),
+          if (account?.lastSyncAtMs != null) ...[
+            scope,
+            const Text('No games match the downloaded scope.'),
+          ],
+          if (!games &&
+              account != null &&
+              account.source != PrepSource.manual) ...[
+            const SizedBox(height: 20),
+            const Text('Download games for more complete statistics.'),
+          ],
+          action,
+        ],
+        if (showDetails) ...[
+          scope,
+          const SizedBox(height: 8),
+          InlinePrepStatistics(
+            profile: pool.profile!,
+            analysis: local,
+            filter: filter,
+            account: account,
+            onFilterChanged: onFilterChanged,
+            detailsOnly: databaseDetailsOnly,
+            overallBuilder: (stats) => overview?.record != null
+                ? const SizedBox.shrink()
+                : PlayerPoolResults(
+                    record: (
+                      wins: stats.overall.wins,
+                      draws: stats.overall.draws,
+                      losses: stats.overall.losses,
+                    ),
+                    countLabel: 'Games analyzed',
+                    totalGames: stats.games,
+                    avgOpponentRating: stats.averageOpponent,
+                    selectedResult: const <PrepOutcome?>[
+                      PrepOutcome.win,
+                      PrepOutcome.draw,
+                      PrepOutcome.loss,
+                    ].indexOf(filter.outcome),
+                    onResult: (i) => onFilterChanged(
+                      filter.toggleOutcome(
+                        const [
+                          PrepOutcome.win,
+                          PrepOutcome.draw,
+                          PrepOutcome.loss,
+                        ][i],
+                      ),
+                    ),
+                  ),
+            onUnlock: access
+                ? null
+                : () => ensurePrepAccess(context, feature: 'prep_statistics'),
+          ),
+        ],
+      ],
+    );
+    return games
+        ? ListView(padding: const EdgeInsets.all(16), children: [contents])
+        : contents;
+  }
+}
+
+class PlayerPoolDownload extends ConsumerStatefulWidget {
+  const PlayerPoolDownload({
+    super.key,
+    required this.fideId,
+    required this.name,
+    required this.pool,
+    this.label = 'Download',
+    this.inline = false,
+  });
+  final String label;
+  final bool inline;
+  final int fideId;
+  final String name;
+  final PlayerPrepPool pool;
+
+  @override
+  ConsumerState<PlayerPoolDownload> createState() =>
+      _PlayerPoolDownloadState();
+}
+
+class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
+  bool _busy = false;
+
+  Future<void> _download() async {
+    final expected = widget.pool.account!;
+    setState(() => _busy = true);
+    try {
+      final source = widget.pool.profile;
+      if (source != null) {
+        if (expected.lastSyncAtMs == null) {
+          await prepEditDownloadOptions(
+            context, ref, source, expected, download: true,
+          );
+        } else {
+          await prepDownloadSource(context, ref, source, expected);
+        }
+        return;
+      }
+      // A first download is opt-in. Cancellation here creates no profile,
+      // starts no index, and never loses an existing source or its games.
+      final prefs = await showPrepDownloadOptionsDialog(
+        context,
+        account: expected,
+        download: true,
+        initial: PrepDownloadPreferences.initialFor(expected.source),
+      );
+      if (prefs == null || !mounted) return;
+      final current = ref
+          .read(playerUnifiedSourcesProvider(widget.fideId))
+          .profile;
+      if (!await prepMayAttach(context, current) || !mounted) return;
+      final store = ref.read(prepProfilesProvider.notifier);
+      final destination = ref
+          .read(playerUnifiedSourcesProvider(widget.fideId))
+          .profile;
+      if (destination?.id != current?.id) {
+        throw const PrepException('Your saved sources changed. Try again.');
+      }
+      if (expected.source == PrepSource.chessever &&
+          destination?.databaseAccount != null) {
+        throw const PrepException(
+          'This player already has a ChessEver source. Try again.',
+        );
+      }
+      final owner = store.owning(
+        expected.source,
+        expected.externalId ?? expected.username,
+      );
+      if (owner != null) {
+        throw const PrepException(
+          'This account is already attached to a Prep profile.',
+        );
+      }
+      final account = expected.copyWith(preferences: prefs);
+      final String id;
+      if (destination != null) {
+        store.attach(destination.id, [account]);
+        id = destination.id;
+      } else {
+        id = store
+            .create(
+              kind: PrepKind.opponent,
+              name: widget.name,
+              accounts: [account],
+              fideIdentity: '${widget.fideId}',
+            )
+            .id;
+      }
+      unawaited(ref.read(prepSyncProvider.notifier).syncAccount(id, account));
+    } on PrepException catch (error) {
+      if (mounted) {
+        showAppSnack(context, error.message, tone: AppSnackTone.danger);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = widget.pool.account;
+    if (account == null || account.source == PrepSource.manual) {
+      return const SizedBox.shrink();
+    }
+    final busy = ref.watch(prepSyncProvider.select((s) => s.containsKey(account.key)));
+    final button = OutlinedButton(
+      onPressed: _busy || busy ? null : _download,
+      child: Text(widget.label),
+    );
+    return widget.inline ? button : Align(alignment: AlignmentDirectional.centerStart, child: button);
+  }
+}
+
+Future<void> openPlayerProfileTrees(
+  BuildContext context, {
+  required int fideId,
+  required String playerName,
+  required String? gamebaseId,
+  int? databaseGameCount,
+  required ValueChanged<BuildContext> onManage,
+  required void Function(BuildContext, GamebasePlayerColor?, TimeControl?)? onDatabase,
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute<void>(
+    builder: (context) => Scaffold(
+      appBar: AppBar(title: const Text('Build Tree')),
+      body: Consumer(
+        builder: (context, ref, _) {
+          final sources = ref.watch(playerUnifiedSourcesProvider(fideId));
+          final pools = [
+            if (onDatabase != null || sources.profile?.databaseAccount != null)
+              playerDatabaseDownloadPool(
+                fideId: fideId,
+                playerName: playerName,
+                profile: sources.profile,
+                gamebaseId: gamebaseId,
+              ),
+            ...playerPrepPools(
+              sources,
+            ).where((pool) => pool.account?.source.online == true),
+          ];
+          return PrepTreesTab(
+            profile: sources.profile,
+            onSources: () => onManage(context),
+            downloadedOnly: true,
+            onDatabase: onDatabase == null
+                ? null
+                : (color, clock) => onDatabase(context, color, clock),
+            databaseGameCount: databaseGameCount,
+            pendingSources: [
+              for (final pool in pools)
+                if (pool.account case final account? when !pool.hasIndex)
+                  (
+                    account: account.source == PrepSource.chessever
+                        ? account.copyWith(displayName: formatPlayerDisplayName(playerName))
+                        : account,
+                    download: PlayerPoolDownload(
+                      key: ValueKey('combined-download-${account.key}'),
+                      fideId: fideId,
+                      name: playerName,
+                      pool: pool,
+                      inline: true,
+                    ),
+                  ),
+            ],
+          );
+        },
+      ),
+    ),
+  ),
+);

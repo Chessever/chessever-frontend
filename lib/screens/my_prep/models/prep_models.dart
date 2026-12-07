@@ -244,6 +244,7 @@ class PrepAccount {
     this.lastSyncAtMs,
     this.syncedScope,
     this.gameCount = 0,
+    this.downloadDeleted = false,
     this.error,
     this.failedAttempts = 0,
     this.retryAtMs,
@@ -288,6 +289,10 @@ class PrepAccount {
   /// with. A different current scope replaces them instead of merging.
   final String? syncedScope;
   final int gameCount;
+
+  /// A device-local choice, distinct from a newly attached source. Automatic
+  /// restore and refresh must not fetch it until the reader asks again.
+  final bool downloadDeleted;
   final String? error;
 
   /// [error], while it left the account without games. A failed refresh
@@ -342,6 +347,8 @@ class PrepAccount {
     int? failedAttempts,
     int? retryAtMs,
     bool clearRetry = false,
+    bool clearDownload = false,
+    bool? downloadDeleted,
     List<String>? playerAliases,
   }) => PrepAccount(
     source: source,
@@ -355,12 +362,17 @@ class PrepAccount {
     playerAliases: playerAliases ?? this.playerAliases,
     ratings: ratings ?? this.ratings,
     preferences: preferences ?? this.preferences,
-    lastSyncAtMs: lastSyncAtMs ?? this.lastSyncAtMs,
-    syncedScope: syncedScope ?? this.syncedScope,
-    gameCount: gameCount ?? this.gameCount,
-    error: clearError ? null : (error ?? this.error),
-    failedAttempts: clearRetry ? 0 : (failedAttempts ?? this.failedAttempts),
-    retryAtMs: clearRetry ? null : (retryAtMs ?? this.retryAtMs),
+    lastSyncAtMs: clearDownload ? null : (lastSyncAtMs ?? this.lastSyncAtMs),
+    syncedScope: clearDownload ? null : (syncedScope ?? this.syncedScope),
+    gameCount: clearDownload ? 0 : (gameCount ?? this.gameCount),
+    downloadDeleted: clearDownload || (downloadDeleted ?? this.downloadDeleted),
+    error: clearError || clearDownload ? null : (error ?? this.error),
+    failedAttempts: clearRetry || clearDownload
+        ? 0
+        : (failedAttempts ?? this.failedAttempts),
+    retryAtMs: clearRetry || clearDownload
+        ? null
+        : (retryAtMs ?? this.retryAtMs),
   );
 
   Map<String, Object?> toJson() => {
@@ -378,6 +390,7 @@ class PrepAccount {
     'lastSyncAtMs': lastSyncAtMs,
     'syncedScope': syncedScope,
     'gameCount': gameCount,
+    if (downloadDeleted) 'downloadDeleted': true,
     'error': error,
     'failedAttempts': failedAttempts,
     'retryAtMs': retryAtMs,
@@ -418,6 +431,7 @@ class PrepAccount {
           : null,
       syncedScope: _text(raw['syncedScope']),
       gameCount: raw['gameCount'] is int ? raw['gameCount'] as int : 0,
+      downloadDeleted: raw['downloadDeleted'] == true,
       error: _text(raw['error']),
       failedAttempts: raw['failedAttempts'] is int
           ? raw['failedAttempts'] as int

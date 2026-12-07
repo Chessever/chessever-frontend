@@ -19,6 +19,7 @@ Future<PrepDownloadPreferences?> showPrepDownloadOptionsDialog(
   List<PrepAccount> others = const [],
   bool download = false,
   PrepDownloadPreferences? initial,
+  Future<bool> Function()? onDeleteDownload,
 }) {
   return showAlertModal<PrepDownloadPreferences>(
     context: context,
@@ -27,6 +28,7 @@ Future<PrepDownloadPreferences?> showPrepDownloadOptionsDialog(
       others: others,
       download: download,
       initial: initial ?? account.preferences,
+      onDeleteDownload: onDeleteDownload,
     ),
   );
 }
@@ -37,11 +39,13 @@ class _OptionsDialog extends StatelessWidget {
     required this.others,
     required this.download,
     required this.initial,
+    this.onDeleteDownload,
   });
   final PrepAccount account;
   final List<PrepAccount> others;
   final bool download;
   final PrepDownloadPreferences initial;
+  final Future<bool> Function()? onDeleteDownload;
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +63,7 @@ class _OptionsDialog extends StatelessWidget {
           download: download,
           initial: initial,
           onConfirm: (options) => Navigator.of(context).pop(options),
+          onDeleteDownload: onDeleteDownload,
         ),
       ],
     );
@@ -87,6 +92,7 @@ class PrepOptionsForm extends StatefulWidget {
     this.download = false,
     this.initial,
     this.onCancel,
+    this.onDeleteDownload,
   });
 
   final PrepAccount account;
@@ -101,6 +107,10 @@ class PrepOptionsForm extends StatefulWidget {
   /// Where Cancel leads. Pops by default.
   final VoidCallback? onCancel;
 
+  /// Deletes the saved archive without applying any unsaved scope choices.
+  /// False means the original editor no longer owns the source.
+  final Future<bool> Function()? onDeleteDownload;
+
   @override
   State<PrepOptionsForm> createState() => _PrepOptionsFormState();
 }
@@ -110,6 +120,52 @@ class _PrepOptionsFormState extends State<PrepOptionsForm> {
       widget.initial ?? widget.account.preferences;
 
   late final _sources = prepSourcesOf(widget.account, widget.others);
+  bool _deleting = false;
+  String? _deleteError;
+
+  Future<void> _deleteDownload() async {
+    if (_deleting) return;
+    final remove = widget.onDeleteDownload;
+    if (remove == null) return;
+    final route = ModalRoute.of(context);
+    final confirmed = await showSmoothConfirmDialog(
+      context: context,
+      title: 'Delete download?',
+      message:
+          'Downloaded games for ${prepAccountOnSource(widget.account)} '
+          'will be removed from this device. Your source and download scope '
+          'will stay saved.',
+      confirmText: 'Delete download',
+      isDangerous: true,
+    );
+    if (!mounted || route?.isCurrent == false || confirmed != true) return;
+    setState(() {
+      _deleting = true;
+      _deleteError = null;
+    });
+    try {
+      final removed = await remove();
+      if (!mounted) return;
+      if (removed && route?.isCurrent != false) {
+        final onCancel = widget.onCancel;
+        if (onCancel == null) {
+          Navigator.of(context).pop();
+        } else {
+          onCancel();
+        }
+      } else if (!removed) {
+        setState(() => _deleteError = 'This download is no longer available.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _deleteError = 'Could not delete the download. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -126,22 +182,44 @@ class _PrepOptionsFormState extends State<PrepOptionsForm> {
         PrepScopeFields(
           sources: _sources,
           value: _value,
-          onChanged: (value) => setState(() => _value = value),
-          // A first download has nothing to replace.
-          replaces: !widget.download,
+          onChanged: (value) {
+            if (!_deleting) setState(() => _value = value);
+          },
+          replaces: !widget.download && widget.account.lastSyncAtMs != null,
         ),
         SizedBox(height: 24.h),
         PrepDialogActions(
           confirmLabel: widget.download ? 'Download' : 'Save',
           onCancel: widget.onCancel,
           onConfirm:
-              (widget.download || changed) && next.validationError == null
+              !_deleting &&
+                  (widget.download || changed) &&
+                  next.validationError == null
               ? () {
                   HapticFeedbackService.medium();
                   widget.onConfirm(next);
                 }
               : null,
         ),
+        if (widget.onDeleteDownload != null &&
+            widget.others.isEmpty &&
+            widget.account.source != PrepSource.manual &&
+            widget.account.lastSyncAtMs != null)
+          TextButton(
+            onPressed: _deleting ? null : _deleteDownload,
+            style: TextButton.styleFrom(foregroundColor: context.colors.danger),
+            child: Text(_deleting ? 'Deleting download…' : 'Delete download'),
+          ),
+        if (_deleteError case final error?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: AppTypography.textSmRegular.copyWith(
+                color: context.colors.danger,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -310,15 +388,19 @@ class PrepScopeFields extends StatelessWidget {
               ),
             ),
         ],
-        if (range == PrepDateRange.all || replaces)
+        if (range == PrepDateRange.all)
           Text(
-            range == PrepDateRange.all
-                ? 'Large accounts can hold tens of thousands of games. A '
-                      'shorter period downloads and opens much faster.'
-                : 'Changing these replaces this account’s downloaded games.',
+            'Large accounts can hold tens of thousands of games. A '
+            'shorter period downloads and opens much faster.',
             style: AppTypography.textXsRegular.copyWith(
               color: context.colors.textSecondary,
-              height: 16 / 12,
+            ),
+          ),
+        if (replaces)
+          Text(
+            'Changing the scope replaces the saved download once the new games are ready.',
+            style: AppTypography.textXsRegular.copyWith(
+              color: context.colors.textSecondary,
             ),
           ),
       ],
