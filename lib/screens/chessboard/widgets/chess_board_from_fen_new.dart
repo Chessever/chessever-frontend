@@ -1058,12 +1058,11 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
           fen: resolvedFen,
           playerView: playerView,
           isFlipped: orientation == Side.black,
-          // Only a game in progress may start the engine. A finished game's
-          // score is the one its PGN records: the analysis Worker writes
-          // `[%eval]` on every move of the games it reports.
+          // The score the PGN records comes first (the analysis Worker writes
+          // `[%eval]` on every move of the games it reports). A card whose
+          // PGN is still on its way waits for it before starting the engine.
           allowStockfishFallback:
-              allowStockfishFallback &&
-              gamesTourModel.gameStatus == GameStatus.ongoing,
+              allowStockfishFallback && !waitsForCardPgn(gamesTourModel),
           recordedEval: recordedEvalAt(
             pgn: gamesTourModel.pgn,
             fen: resolvedFen,

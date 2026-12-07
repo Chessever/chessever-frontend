@@ -7,6 +7,7 @@ import 'package:chessever2/repository/local_storage/local_eval/local_eval_cache.
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 
 import 'package:chessever2/repository/supabase/evals/persist_cloud_eval.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart' show FutureProvider, Ref;
 import 'stockfish_lifecycle_provider.dart';
@@ -461,10 +462,8 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
 /// local Stockfish only when no cached/remote eval exists. Any available depth
 /// is accepted for the remote/cache sources on these non-board surfaces.
 ///
-/// Cards ask the game's own PGN first ([recordedEvalAt]) and watch this only
-/// for a game in progress; a finished game's card uses
-/// [gameCardEvalCacheOnlyProvider], so no reader's phone re-analyses a game
-/// the analysis Worker has already reported.
+/// Cards ask the game's own PGN first ([recordedEvalAt]), so the engine is
+/// left for the few positions nothing has scored ([waitsForCardPgn]).
 final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDispose<
   CloudEval,
   String // FEN string
@@ -606,6 +605,13 @@ final gameCardEvalCacheOnlyProvider = FutureProvider.family
       );
       return cached ?? _emptyCloudEval(fen, multiPV: 1);
     });
+
+/// Whether [game]'s card should wait for its PGN before starting the engine:
+/// a tour list loads a finished game's PGN only once its card is on screen
+/// (`tourGameSnapshotProvider`), and that PGN almost always records the
+/// score ([recordedEvalAt]). Live rows always carry their PGN.
+bool waitsForCardPgn(GamesTourModel game) =>
+    game.isPgnDeferred && (game.pgn?.isEmpty ?? true);
 
 /// What [pgn] records for [fen]: the `[%eval]` after its last mainline move,
 /// as a one-line result the card eval widgets read like any other. Null

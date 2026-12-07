@@ -54,13 +54,13 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
     final fen = game.fen ?? '';
     // The score the game's PGN records for this position comes first (the
     // analysis Worker writes `[%eval]` on every move of the games it
-    // reports), and only a game in progress may start the engine.
+    // reports). A card whose PGN is still on its way waits for it before
+    // starting the engine.
     final recorded = recordedEvalAt(pgn: game.pgn, fen: fen);
     final evalAsync =
         recorded != null
             ? AsyncValue.data(recorded)
-            : widget.allowStockfishFallback &&
-                game.gameStatus == GameStatus.ongoing
+            : widget.allowStockfishFallback && !waitsForCardPgn(game)
             ? ref.watch(gameCardEvalWithStockfishFallbackProvider(fen))
             : ref.watch(gameCardEvalCacheOnlyProvider(fen));
 
