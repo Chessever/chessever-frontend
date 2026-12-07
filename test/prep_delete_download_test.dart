@@ -292,6 +292,23 @@ void main() {
     },
   );
 
+  test('a whole-profile refresh leaves a deleted download deleted', () async {
+    final repo = _BlockedSyncRepository()..finish.complete();
+    final (container, profile) = await _store(repo);
+    final store = container.read(prepProfilesProvider.notifier);
+    final sync = container.read(prepSyncProvider.notifier);
+    final archive = await repo.gamesFile(_account)
+      ..writeAsStringSync('saved PGN');
+    expect(await store.deleteDownload(profile.id, _account), isTrue);
+
+    // Pull to refresh and the menu's Refresh games ask for every source.
+    await sync.syncProfile(profile.id, force: true);
+    expect(archive.existsSync(), isFalse);
+    expect(store.byId(profile.id)!.accounts.first.downloadDeleted, isTrue);
+    // Only the other source was fetched.
+    expect(repo.downloads, 1);
+  });
+
   test(
     'a failed index cleanup keeps the saved archive and download state',
     () async {

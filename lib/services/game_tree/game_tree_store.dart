@@ -203,6 +203,7 @@ class GameTreeStore {
   final Map<int, RandomAccessFile> _files = {};
   late SqliteOpeningTreeIndex _tree;
   var _closed = false;
+  var _suspended = false;
   int _games = 0;
   int _shared = 0;
   String? _revision;
@@ -228,9 +229,20 @@ class GameTreeStore {
     }
   }
 
+  /// Whether a build for [signature] starts this index over, handing its
+  /// row ids out again.
+  bool startsOver(String signature) =>
+      !_closed && readGameTreeMeta(_db, 'signature') != signature;
+
+  /// Answers no game by row id until [refresh]. While the index is rebuilt
+  /// from scratch an old row id names another game, or none, so a list read
+  /// before the build must not open or show it.
+  void suspendReads() => _suspended = true;
+
   /// Re-reads what a build changed: counts, sources, the tree's size.
   void refresh() {
     if (_closed) return;
+    _suspended = false;
     for (final file in _files.values) {
       try {
         file.closeSync();
@@ -296,7 +308,7 @@ class GameTreeStore {
 
   /// One game and its PGN, or null when it is not in this index.
   (GameTreeGame, String)? game(int rowId) {
-    if (_closed) return null;
+    if (_closed || _suspended) return null;
     final rows = _game.select([rowId]);
     if (rows.isEmpty) return null;
     final r = rows.rows.first;

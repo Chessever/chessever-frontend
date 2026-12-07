@@ -306,6 +306,11 @@ class _PlayDayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(12.br);
+    final style = AppTypography.textMdMedium.copyWith(
+      color: context.colors.textPrimary,
+      fontWeight: FontWeight.w600,
+      height: 1.2,
+    );
     return Padding(
       padding: EdgeInsets.only(top: 8.h),
       child: Semantics(
@@ -324,16 +329,25 @@ class _PlayDayHeader extends StatelessWidget {
             ),
             child: Row(
               children: [
+                // A long date gives way; the count always shows whole.
                 Expanded(
-                  child: Text(
-                    '$dateLabel • $gameCount ${gameCount == 1 ? 'game' : 'games'}',
-                    style: AppTypography.textMdMedium.copyWith(
-                      color: context.colors.textPrimary,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          dateLabel,
+                          style: style,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        ' • $gameCount ${gameCount == 1 ? 'game' : 'games'}',
+                        style: style,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ],
                   ),
                 ),
                 SizedBox(width: 12.w),

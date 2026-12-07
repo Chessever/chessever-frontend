@@ -21,14 +21,29 @@ typedef PlayerOnlineSources = ({
   List<PrepAccount> accounts,
 });
 
+/// The Prep profile last opened for each FIDE id. Two profiles can share
+/// one (a Players favourite keeps its FIDE id when an opponent takes its
+/// ChessEver record); the one the reader opened is the one shown.
+final Map<int, String> playerOpenedPrepProfiles = {};
+
 PlayerOnlineSources resolvePlayerOnlineSources(
   int fideId,
   List<PrepProfile> profiles,
-  List<(PrepSource, String)> curated,
-) {
+  List<(PrepSource, String)> curated, {
+  String? preferredProfileId,
+}) {
   // The id, never the display name, binds a saved workspace to this player.
+  // The opened profile, then the reader's own or an opponent before a
+  // Players favourite, so the choice never flips with a download.
+  int rank(PrepProfile p) => p.id == preferredProfileId
+      ? 0
+      : p.kind == PrepKind.favorite
+      ? 2
+      : 1;
   final ranked = profiles.where((p) => p.fideId == '$fideId').toList()
     ..sort((a, b) {
+      final first = rank(a).compareTo(rank(b));
+      if (first != 0) return first;
       final games = b.gameCount.compareTo(a.gameCount);
       if (games != 0) return games;
       return a.id.compareTo(b.id);

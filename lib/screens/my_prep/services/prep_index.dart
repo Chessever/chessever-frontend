@@ -29,6 +29,12 @@ abstract final class PrepIndex {
   static String accountScope(String profileId, PrepAccount account) =>
       GameTreeService.scopeFor('prep-account:$profileId:${account.key}');
 
+  /// Where an account's tree lived before trees were per profile (39.31.10).
+  /// Nothing reads it any more; it goes when its successor is built or
+  /// forgotten.
+  static String _legacyAccountScope(PrepAccount account) =>
+      GameTreeService.scopeFor('prep-account:${account.key}');
+
   static Future<void> _pending = Future<void>.value();
 
   static Future<File> _exclusionsFile(String profileId) async {
@@ -37,12 +43,28 @@ abstract final class PrepIndex {
     return File('${dir.path}/$key.deleted.json');
   }
 
+  /// The games deleted on this device. A file that cannot be read counts as
+  /// none: it must never keep the profile's games and trees from opening.
   static Future<Set<String>> exclusions(String profileId) async {
     final file = await _exclusionsFile(profileId);
     if (!await file.exists()) return {};
-    return (jsonDecode(await file.readAsString()) as List)
-        .cast<String>()
-        .toSet();
+    try {
+      return (jsonDecode(await file.readAsString()) as List)
+          .whereType<String>()
+          .toSet();
+    } on Object {
+      return {};
+    }
+  }
+
+  /// Forgets a deleted profile's local deletions, after any pending change.
+  static Future<void> clearExclusions(String profileId) {
+    final clear = _pending.then((_) async {
+      final file = await _exclusionsFile(profileId);
+      if (await file.exists()) await file.delete();
+    });
+    _pending = clear.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return _pending;
   }
 
   /// Returns just this operation's additions, so Undo doesn't restore older deletions.
@@ -97,13 +119,26 @@ abstract final class PrepIndex {
     PrepProfile profile,
     PrepAccount account, {
     void Function(double fraction)? onProgress,
-  }) => _ensure(
-    repo,
-    profile,
-    accountScope(profile.id, account),
-    [account],
-    onProgress,
-  );
+  }) {
+    unawaited(_forgetLegacy(account));
+    return _ensure(
+      repo,
+      profile,
+      accountScope(profile.id, account),
+      [account],
+      onProgress,
+    );
+  }
+
+  static Future<void> _forgetLegacy(PrepAccount account) async {
+    try {
+      final scope = _legacyAccountScope(account);
+      final path = await GameTreeService.databasePath(scope);
+      if (await File(path).exists()) await GameTreeService.delete(scope);
+    } on Object {
+      // A cache file left behind is harmless; the system may reclaim it.
+    }
+  }
 
   static Future<GameTreeStore> _ensure(
     PrepRepository repo,
@@ -188,6 +223,7 @@ abstract final class PrepIndex {
     if (profileToo) await GameTreeService.delete(profileId);
     for (final account in accounts) {
       await GameTreeService.delete(accountScope(profileId, account));
+      await _forgetLegacy(account);
     }
   }
 }

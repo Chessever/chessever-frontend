@@ -126,16 +126,23 @@ abstract final class GameTreeService {
       final cancelFile = File(cancel);
       if (await cancelFile.exists()) await cancelFile.delete();
       _cancelRequested.remove(scopeId);
+      final request = GameTreeBuildRequest(
+        dbPath: path,
+        sources: sources,
+        aliases: aliases,
+        fideId: fideId,
+        revision: revision,
+        cancelPath: cancel,
+        excludedGames: excludedGames,
+      );
+      // A list still on screen reads by row id, which a rebuild from
+      // scratch hands out again; it waits for the new index instead.
+      final open = GameTreeRegistry.storeFor(scopeId);
+      if (open != null && open.startsOver(request.signature)) {
+        open.suspendReads();
+      }
       final result = await buildGameTreeInBackground(
-        GameTreeBuildRequest(
-          dbPath: path,
-          sources: sources,
-          aliases: aliases,
-          fideId: fideId,
-          revision: revision,
-          cancelPath: cancel,
-          excludedGames: excludedGames,
-        ),
+        request,
         onProgress: onProgress,
       );
       if (await cancelFile.exists()) await cancelFile.delete();

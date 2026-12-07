@@ -9,6 +9,8 @@ import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_actions.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
+    show LibraryMenuAction;
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
@@ -19,6 +21,8 @@ import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
+import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart'
+    show playerOpenedPrepProfiles;
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/services/game_tree/game_tree_service.dart';
@@ -74,8 +78,6 @@ class PrepProfileScreen extends ConsumerStatefulWidget {
   /// "new games" push. A tab that needs Premium or an ad asks first, as its
   /// tab does, and stays on About if the reader declines.
   final int initialTab;
-
-  final bool refreshOnOpen;
 
   /// The source to open on alone. Without one, and for a profile with a
   /// single source, the profile opens on every source together.
@@ -299,6 +301,12 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     _gamesController.selection.addListener(_onGamesSelection);
     final wanted = widget.initialTab.clamp(0, _tabs.length - 1);
     if (wanted == 0) return;
+    // A FIDE profile opens as the player's own profile, whose Games tab
+    // asks for access itself; this hidden one must not ask too.
+    if (_handOffFideId(ref.read(prepProfileProvider(widget.profileId))) !=
+        null) {
+      return;
+    }
     if (_tabFeatures[wanted] == null || hasPrepAccess(ref)) {
       _tab = wanted;
       return;
@@ -307,6 +315,13 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_select(wanted));
     });
+  }
+
+  /// The FIDE id under which [profile] opens as the player's own profile,
+  /// or null when it opens here. Build Tree stays here.
+  int? _handOffFideId(PrepProfile? profile) {
+    final id = int.tryParse(profile?.fideId ?? '');
+    return id != null && id > 0 && widget.initialTab != 2 ? id : null;
   }
 
   Future<void> _select(int index) async {
@@ -524,9 +539,12 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
       });
       return Scaffold(backgroundColor: context.colors.background);
     }
-    final fideId = int.tryParse(profile.fideId ?? '');
-    if (fideId != null && fideId > 0 && widget.initialTab != 2) {
-      if (widget.newGames != null) _checkFreshness(profile);
+    final fideId = _handOffFideId(profile);
+    if (fideId != null) {
+      // Ratings, photos and stale games as opening a Prep profile always
+      // brought them; the unified profile reads this profile's sources.
+      _checkFreshness(profile);
+      playerOpenedPrepProfiles[fideId] = profile.id;
       final gamesShortcut = widget.initialTab == prepProfileGamesTab;
       final downloaded = profile.accounts.where((a) => a.gameCount > 0);
       return PlayerProfileScreen(

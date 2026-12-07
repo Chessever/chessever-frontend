@@ -594,6 +594,7 @@ class PrepProfilesNotifier
     }
     await GameTreeService.cancel(profileId);
     await PrepIndex.forget(profileId, accounts: profile.accounts);
+    await PrepIndex.clearExclusions(profileId);
     final repo = _ref.read(prepRepositoryProvider);
     for (final account in profile.accounts) {
       await repo.deleteGames(account);
@@ -910,6 +911,9 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     if (profile == null) return null;
     String? firstError;
     for (final account in profile.accounts) {
+      // A download the reader deleted comes back only from its own source
+      // (its dialog, its refresh); a whole-profile refresh leaves it.
+      if (account.downloadDeleted) continue;
       final error = await syncAccount(profileId, account, force: force);
       firstError ??= error;
     }

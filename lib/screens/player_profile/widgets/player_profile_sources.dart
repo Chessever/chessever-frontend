@@ -35,7 +35,12 @@ final playerUnifiedSourcesProvider = Provider.autoDispose
       final saved = ref.watch(prepProfilesProvider).valueOrNull ?? const [];
       final known =
           ref.watch(prepKnownAccountsNowProvider)['$fideId'] ?? const [];
-      return resolvePlayerOnlineSources(fideId, saved, known);
+      return resolvePlayerOnlineSources(
+        fideId,
+        saved,
+        known,
+        preferredProfileId: playerOpenedPrepProfiles[fideId],
+      );
     });
 
 /// A single FIDE profile's chosen game pool. The remote database is null;

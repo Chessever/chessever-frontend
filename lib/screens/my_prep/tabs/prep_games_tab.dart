@@ -886,20 +886,22 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     final start = (index - 25).clamp(0, order.length);
     final end = (index + 26).clamp(0, order.length);
     final models = <GamesTourModel>[];
-    var selected = 0;
+    int? selected;
     for (var i = start; i < end; i++) {
       final model = _card(order[i]);
       if (model == null) continue;
       if (i == index) selected = models.length;
       models.add(model);
     }
-    if (models.isEmpty) return;
+    // Never open a neighbour in place of a game that cannot be read.
+    if (selected == null) return;
+    final opened = selected;
     ref.read(chessboardViewFromProviderNew.notifier).state =
         ChessboardView.tour;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ChessBoardScreenNew(
-          currentIndex: selected,
+          currentIndex: opened,
           games: models,
           viewSource: ChessboardView.tour,
           showGamebaseButton: false,
@@ -1036,6 +1038,39 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
           actionsEnabled: !widget.busy && _working == null,
         );
 
+    // A group's box joins its header once a game is picked, sized to the
+    // score pill beside it so the header never grows when it comes.
+    Widget? groupSelect(
+      _Section section, {
+      required String select,
+      required String deselect,
+    }) {
+      if (picked == 0) return null;
+      final all = section.games.every(_selected.contains);
+      return SizedBox(
+        width: 32.w,
+        height: 22.h,
+        child: IconButton(
+          tooltip: all ? deselect : select,
+          padding: EdgeInsets.zero,
+          iconSize: 20.sp,
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(
+            all
+                ? Icons.check_box_outlined
+                : section.games.any(_selected.contains)
+                ? Icons.indeterminate_check_box_outlined
+                : Icons.check_box_outline_blank_rounded,
+          ),
+          onPressed: selectionBusy
+              ? null
+              : () => _toggleSectionSelection(section),
+        ),
+      );
+    }
+
     Widget row(_Row row) => switch (row) {
       _HeaderRow(:final section, :final first) => Padding(
         padding: EdgeInsets.only(top: first ? 8.h : 20.h, bottom: 12.h),
@@ -1044,23 +1079,11 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                 section: section,
                 isCollapsed: folds.contains(section.key),
                 onToggle: () => _toggle(section.key),
-                selectionAction: picked == 0
-                    ? null
-                    : IconButton(
-                        tooltip: section.games.every(_selected.contains)
-                            ? 'Deselect ${section.sources} games'
-                            : 'Select ${section.sources} games',
-                        icon: Icon(
-                          section.games.every(_selected.contains)
-                              ? Icons.check_box_outlined
-                              : section.games.any(_selected.contains)
-                              ? Icons.indeterminate_check_box_outlined
-                              : Icons.check_box_outline_blank_rounded,
-                        ),
-                        onPressed: selectionBusy
-                            ? null
-                            : () => _toggleSectionSelection(section),
-                      ),
+                selectionAction: groupSelect(
+                  section,
+                  select: 'Select ${section.sources} games',
+                  deselect: 'Deselect ${section.sources} games',
+                ),
               )
             : PlayerGamesEventSection(
                 eventData: section.event,
@@ -1072,25 +1095,13 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                 playerScore: section.score,
                 isCollapsed: folds.contains(section.key),
                 onToggleCollapsed: () => _toggle(section.key),
-                selectionAction: picked == 0
-                    ? null
-                    : IconButton(
-                        tooltip: section.games.every(_selected.contains)
-                            ? 'Deselect event games'
-                            : (narrowed
-                                  ? 'Select event results'
-                                  : 'Select event games'),
-                        icon: Icon(
-                          section.games.every(_selected.contains)
-                              ? Icons.check_box_outlined
-                              : section.games.any(_selected.contains)
-                              ? Icons.indeterminate_check_box_outlined
-                              : Icons.check_box_outline_blank_rounded,
-                        ),
-                        onPressed: selectionBusy
-                            ? null
-                            : () => _toggleSectionSelection(section),
-                      ),
+                selectionAction: groupSelect(
+                  section,
+                  select: narrowed
+                      ? 'Select event results'
+                      : 'Select event games',
+                  deselect: 'Deselect event games',
+                ),
               ),
       ),
       _GridRow(:final games, :final last) => Padding(
@@ -1680,9 +1691,14 @@ class _PrepGameCard extends ConsumerWidget {
       ),
     };
     if (pick == null) {
-      if (!profileActions || !actionsEnabled) return card;
+      // Only a list row swipes. A board or grid card fills the page, so a
+      // swipe there must still turn the profile's tabs; its menu and the
+      // selection bar delete and save it. The wrapper stays in the tree
+      // while actions pause, so the card is not built again.
+      if (!profileActions || kind != _CardKind.card) return card;
       return SwipeActionCard(
         dismissKey: ValueKey('prep_swipe_${analysis.profileId}_${game.rowId}'),
+        enabled: actionsEnabled,
         dismissDirection: DismissDirection.startToEnd,
         icon: Icons.library_add_outlined,
         label: 'Add',

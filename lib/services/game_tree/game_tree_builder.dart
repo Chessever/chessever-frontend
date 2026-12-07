@@ -238,6 +238,10 @@ class _GameTreeBuilder {
   late final bool _several = request.sources.length > 1;
   var _shared = 0;
 
+  /// Deleted games by their moves key: (date, own address, source). A copy
+  /// in a later source stays deleted with the one the reader deleted.
+  final Map<String, List<(int?, bool, int)>> _deletedTwins = {};
+
   late final PreparedStatement _insertGame;
   late final PreparedStatement _findTwin;
   late final PreparedStatement _insertPosition;
@@ -558,6 +562,14 @@ class _GameTreeBuilder {
     if (!treeReadsGame(scan)) return;
     if (request.excludedGames.isNotEmpty &&
         request.excludedGames.contains(gameTreeExclusionKey(scan))) {
+      if (_several) {
+        final key = treeMovesKey(scan, treeResultCode(scan.tag('Result')));
+        final played = treeDateOf(
+          scan.tag('UTCDate') ?? scan.tag('Date') ?? scan.tag('EndDate'),
+        );
+        final addressed = treeGameKey(scan.headers) != null;
+        (_deletedTwins[key] ??= []).add((played, addressed, source.id));
+      }
       return;
     }
 
@@ -586,6 +598,12 @@ class _GameTreeBuilder {
     final url = treeGameKey(scan.headers);
     final moves = _several ? treeMovesKey(scan, result) : null;
     if (moves != null) {
+      for (final (other, addressed, from)
+          in _deletedTwins[moves] ?? const <(int?, bool, int)>[]) {
+        // The same rules as a twin in the index, below.
+        if (from == source.id || (url != null && addressed)) continue;
+        if (treeSameGame(date: date, other: other, plies: scan.plies)) return;
+      }
       for (final twin in _findTwin.select([moves, source.id])) {
         // Two games a site each gave its own address are two games, however
         // alike. A twin is a database's or a file's copy of another's game.

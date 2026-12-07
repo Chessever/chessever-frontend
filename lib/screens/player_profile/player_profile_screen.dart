@@ -1143,11 +1143,26 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                               children: [
                                 Expanded(child: sourcePicker),
                                 if (pool?.hasIndex == true)
-                                  CardMoreButton(
-                                    vertical: true,
-                                    color: context.colors.iconPrimary,
-                                    actions: (_) =>
-                                        prepGamesMenu(_prepGamesController),
+                                  // Only while the list shows games, the
+                                  // menu's rows; its place is kept so the
+                                  // picker never shifts.
+                                  ValueListenableBuilder<int?>(
+                                    valueListenable:
+                                        _prepGamesController.shownCount,
+                                    builder: (context, shown, child) =>
+                                        Visibility(
+                                          visible: (shown ?? 0) > 0,
+                                          maintainSize: true,
+                                          maintainAnimation: true,
+                                          maintainState: true,
+                                          child: child!,
+                                        ),
+                                    child: CardMoreButton(
+                                      vertical: true,
+                                      color: context.colors.iconPrimary,
+                                      actions: (_) =>
+                                          prepGamesMenu(_prepGamesController),
+                                    ),
                                   ),
                               ],
                             ),
@@ -1711,10 +1726,10 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                         child: _ActionCard(
                           icon: Icons.account_tree_outlined,
                           title: 'Build Tree',
-                          subtitle: hasActiveFilter
-                              ? 'Filtered games'
-                              : 'Repertoire view',
-                          isHighlighted: hasActiveFilter,
+                          // The tree keeps filters of its own; the list's
+                          // are not carried into it.
+                          subtitle: 'Repertoire view',
+                          isHighlighted: false,
                           onTap: onStudyOpening,
                         ),
                       ),
