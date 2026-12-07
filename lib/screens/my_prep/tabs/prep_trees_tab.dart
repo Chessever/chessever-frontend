@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_explorer_state.dart';
 import 'package:chessever2/screens/my_prep/library/prep_library.dart';
@@ -10,6 +12,7 @@ import 'package:chessever2/services/game_tree/game_tree_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/game_tree/build_tree_button.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:flutter/material.dart';
@@ -83,51 +86,13 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
       padding: EdgeInsets.fromLTRB(gutter, 12.h, gutter, 32.h),
       children: [
         if (widget.downloadedOnly)
-          Wrap(
-            spacing: 12,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final (index, clock) in const [
-                    (3, PrepTimeControl.classical),
-                    (2, PrepTimeControl.rapid),
-                    (1, PrepTimeControl.blitz),
-                  ])
-                    _TreeFilterToggle(
-                      label: _clockLabels[index],
-                      selected: _clock == index,
-                      onPressed: () =>
-                          setState(() => _clock = _clock == index ? 0 : index),
-                      icon: PrepClockGlyph(clock, size: 17),
-                    ),
-                ],
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final (index, fill) in const [
-                    (1, Colors.white),
-                    (2, Colors.black),
-                  ])
-                    _TreeFilterToggle(
-                      label: _sideLabels[index],
-                      selected: _side == index,
-                      onPressed: () =>
-                          setState(() => _side = _side == index ? 0 : index),
-                      icon: Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: fill,
-                          border: Border.all(color: colors.textSecondary),
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
+          _TreeFilterBar(
+            clock: _clock,
+            side: _side,
+            onClock: (index) =>
+                setState(() => _clock = _clock == index ? 0 : index),
+            onSide: (index) =>
+                setState(() => _side = _side == index ? 0 : index),
           )
         else
           Row(
@@ -158,34 +123,34 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
           ),
         SizedBox(height: 12.h),
         if (widget.onDatabase case final open?) ...[
-          Card(
-            margin: EdgeInsets.zero,
-            child: ListTile(
-              leading: const PrepSourceMark(
-                source: PrepSource.chessever,
-                size: 24,
+          _TreeCard(
+            leading: PrepSourceMark(source: PrepSource.chessever, size: 24.sp),
+            title: 'ChessEver database',
+            meta: widget.databaseGameCount == null
+                ? 'Every game on ChessEver'
+                : prepGamesLabel(widget.databaseGameCount!),
+            onTap: () => open(color, clock),
+            trailing: Tooltip(
+              message: 'Build tree from ChessEver database',
+              child: BuildTreeActionPill(
+                label: 'Tree',
+                semanticLabel: 'Build tree from ChessEver database',
+                onPressed: () => open(color, clock),
               ),
-              title: const Text('ChessEver database'),
-              subtitle: widget.databaseGameCount == null
-                  ? null
-                  : Text(prepGamesLabel(widget.databaseGameCount!)),
-              trailing: Tooltip(
-                message: 'Build tree from ChessEver database',
-                child: BuildTreeActionPill(
-                  semanticLabel: 'Build tree from ChessEver database',
-                  onPressed: () => open(color, clock),
-                ),
-              ),
-              onTap: () => open(color, clock),
             ),
           ),
-          SizedBox(height: 12.h),
+          SizedBox(height: 8.h),
         ],
         if (profile != null &&
             widget.accountKey == null &&
             (!widget.downloadedOnly || accounts.length >= 2)) ...[
           _TreeRow(
             title: widget.downloadedOnly ? 'Combined tree' : 'Combined',
+            leading: Icon(
+              Icons.merge_rounded,
+              size: 24.sp,
+              color: colors.textPrimary,
+            ),
             marks: PrepSourceMarks(
               sources: accounts.map((a) => a.source),
               size: 14.sp,
@@ -203,48 +168,25 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
           SizedBox(height: 8.h),
         ],
         if (widget.downloadedOnly) ...[
-          if (accounts.length < 2) ...[
-            Text('Combined tree', style: AppTypography.textSmBold),
-            const SizedBox(height: 4),
-            const Text(
-              'A combined tree uses games downloaded from at least two sources.',
+          if (accounts.length < 2 || widget.pendingSources.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.fromLTRB(4.w, 4.h, 4.w, 4.h),
+              child: Text(
+                accounts.length < 2
+                    ? 'A combined tree needs games from two sources.'
+                    : 'Download the sources below to add them to it.',
+                style: AppTypography.textXsRegular.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
             ),
+          for (final pending in widget.pendingSources) ...[
+            _PendingTreeSource(
+              account: pending.account,
+              download: pending.download,
+            ),
+            SizedBox(height: 8.h),
           ],
-          if (accounts.length >= 2)
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                for (final account in accounts)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PrepSourceMark(source: account.source, size: 16),
-                      const SizedBox(width: 4),
-                      Flexible(
-                        child: Text(
-                          _treeSourceName(account),
-                          semanticsLabel: _treeSourceSemantics(account),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          if (widget.pendingSources.isNotEmpty)
-            const Text(
-              'Download games from the sources below to include them in the combined tree.',
-            ),
-          for (final pending in widget.pendingSources)
-            _PendingTreeSource(account: pending.account, download: pending.download),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: widget.onSources,
-              child: const Text('Manage sources'),
-            ),
-          ),
-          SizedBox(height: 12.h),
         ],
         // Same order and card as the My Games source list.
         if (profile != null)
@@ -284,11 +226,17 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
               ),
               SizedBox(height: 8.h),
             ],
-        if (!widget.downloadedOnly && accounts.isEmpty)
-          TextButton(
-            onPressed: widget.onSources,
-            child: const Text('Add source'),
+        if (!widget.downloadedOnly && accounts.isEmpty) ...[
+          SizedBox(height: 24.h),
+          Center(
+            child: BuildTreeActionPill(
+              label: 'Add source',
+              semanticLabel: 'Add source',
+              icon: Icons.add_rounded,
+              onPressed: widget.onSources,
+            ),
           ),
+        ],
       ],
     );
   }
@@ -301,25 +249,15 @@ class _PendingTreeSource extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final busy = ref.watch(prepSyncProvider.select((s) => s.containsKey(account.key)));
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        children: [
-          PrepSourceMark(source: account.source, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(_treeSourceName(account), semanticsLabel: _treeSourceSemantics(account)),
-                Text(busy ? 'Downloading…' : 'Not downloaded', style: AppTypography.textXsRegular),
-              ],
-            ),
-          ),
-          if (!busy) ...[const SizedBox(width: 8), download],
-        ],
-      ),
+    final busy = ref.watch(
+      prepSyncProvider.select((s) => s.containsKey(account.key)),
+    );
+    return _TreeCard(
+      leading: PrepSourceMark(source: account.source, size: 24.sp),
+      title: _treeSourceName(account),
+      semanticsLabel: account.source.online ? account.source.label : null,
+      meta: busy ? 'Downloading…' : 'Not downloaded',
+      trailing: busy ? null : download,
     );
   }
 }
@@ -328,13 +266,89 @@ String _treeSourceName(PrepAccount account) => account.source.online
     ? account.username
     : account.displayName ?? account.username;
 
-String? _treeSourceSemantics(PrepAccount account) => account.source.online
-    ? '${account.username} on ${account.source.label}'
-    : null;
-
 const _sideLabels = ['Both colours', 'As White', 'As Black'];
 
 const _clockLabels = ['All clocks', 'Blitz', 'Rapid', 'Classical'];
+
+/// The Build Tree page's filters, one tap each: clocks, then colours, on
+/// the switcher surface the page's tabs use.
+class _TreeFilterBar extends StatelessWidget {
+  const _TreeFilterBar({
+    required this.clock,
+    required this.side,
+    required this.onClock,
+    required this.onSide,
+  });
+
+  final int clock;
+  final int side;
+  final ValueChanged<int> onClock;
+  final ValueChanged<int> onSide;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget group(List<Widget> toggles) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.popup,
+        borderRadius: BorderRadius.circular(8.br),
+      ),
+      child: Row(
+        children: [for (final toggle in toggles) Expanded(child: toggle)],
+      ),
+    );
+    Widget square(Color fill) => Container(
+      width: 14.sp,
+      height: 14.sp,
+      decoration: BoxDecoration(
+        color: fill,
+        border: Border.all(color: colors.textSecondary),
+        borderRadius: BorderRadius.circular(3.br),
+      ),
+    );
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: group([
+            for (final (index, glyph) in const [
+              (3, PrepTimeControl.classical),
+              (2, PrepTimeControl.rapid),
+              (1, PrepTimeControl.blitz),
+            ])
+              _TreeFilterToggle(
+                label: _clockLabels[index],
+                selected: clock == index,
+                stepsBack: clock != 0 && clock != index,
+                onPressed: () => onClock(index),
+                icon: PrepClockGlyph(glyph, size: 17.sp),
+              ),
+          ]),
+        ),
+        SizedBox(width: 8.w),
+        Expanded(
+          flex: 2,
+          child: group([
+            _TreeFilterToggle(
+              label: _sideLabels[1],
+              selected: side == 1,
+              stepsBack: side == 2,
+              onPressed: () => onSide(1),
+              icon: square(Colors.white),
+            ),
+            _TreeFilterToggle(
+              label: _sideLabels[2],
+              selected: side == 2,
+              stepsBack: side == 1,
+              onPressed: () => onSide(2),
+              icon: square(Colors.black),
+            ),
+          ]),
+        ),
+      ],
+    );
+  }
+}
 
 class _TreeFilterToggle extends StatelessWidget {
   const _TreeFilterToggle({
@@ -342,6 +356,7 @@ class _TreeFilterToggle extends StatelessWidget {
     required this.selected,
     required this.onPressed,
     required this.icon,
+    this.stepsBack = false,
   });
 
   final String label;
@@ -349,30 +364,34 @@ class _TreeFilterToggle extends StatelessWidget {
   final VoidCallback onPressed;
   final Widget icon;
 
+  /// Another glyph of the group is chosen: this one steps back, as a tab's
+  /// word does. With none chosen every glyph stands, all of them counted.
+  final bool stepsBack;
+
   @override
-  Widget build(BuildContext context) {
-    final accent = context.colors.accentText;
-    return Semantics(
-      label: label,
-      toggled: selected,
-      child: Tooltip(
-        message: label,
-        excludeFromSemantics: true,
-        child: IconButton(
-          onPressed: onPressed,
-          icon: icon,
-          style: IconButton.styleFrom(
-            minimumSize: const Size(44, 44),
-            backgroundColor: selected ? accent.withValues(alpha: 0.14) : null,
-            side: BorderSide(color: selected ? accent : Colors.transparent),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+  Widget build(BuildContext context) => Semantics(
+    label: label,
+    toggled: selected,
+    button: true,
+    child: Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(8.br),
+        child: SizedBox(
+          height: math.max(44, context.textExtent(40.h)),
+          child: Center(
+            child: AnimatedOpacity(
+              opacity: stepsBack ? .35 : 1,
+              duration: const Duration(milliseconds: 250),
+              child: ExcludeSemantics(child: icon),
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _TreeFilterDialog extends StatefulWidget {
@@ -465,7 +484,6 @@ class _TreeRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
     final status = ref.watch(
       gameTreeStatusProvider.select((s) => s[target.scopeId]),
     );
@@ -475,53 +493,24 @@ class _TreeRow extends ConsumerWidget {
         : gameCount == 0
         ? emptyLabel
         : prepGamesLabel(gameCount);
-    return Container(
-      padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 14.h),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(12.br),
-      ),
-      child: Row(
-        children: [
-          if (leading != null) ...[leading!, SizedBox(width: 14.w)],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        semanticsLabel: semanticsLabel == null
-                            ? null
-                            : '$title on $semanticsLabel',
-                        style: AppTypography.textSmBold.copyWith(
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (marks != null) ...[SizedBox(width: 8.w), marks!],
-                  ],
-                ),
-                SizedBox(height: 4.h),
-                Text(
-                  meta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.textXsRegular.copyWith(
-                    color: colors.textSecondary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(width: 12.w),
-          if (gameCount > 0 || busy)
-            BuildTreeButton(
+    final ready = gameCount > 0 || busy;
+    return _TreeCard(
+      leading: leading,
+      title: title,
+      marks: marks,
+      semanticsLabel: semanticsLabel,
+      meta: meta,
+      onTap: ready
+          ? () => openOrBuildGameTree(
+              context,
+              ref,
+              target,
+              color: color,
+              timeControl: clock,
+            )
+          : onSources,
+      trailing: ready
+          ? BuildTreeButton(
               target: target,
               color: color,
               timeControl: clock,
@@ -530,21 +519,105 @@ class _TreeRow extends ConsumerWidget {
                   ? true
                   : null,
             )
-          else
-            // No trailing padding, so the label ends on the card's inset.
-            TextButton(
+          : BuildTreeActionPill(
+              label: actionLabel,
+              semanticLabel: actionLabel,
+              icon: actionLabel == 'Download'
+                  ? Icons.download_rounded
+                  : Icons.tune_rounded,
               onPressed: onSources,
-              style: TextButton.styleFrom(
-                foregroundColor: colors.textPrimary,
-                padding: EdgeInsets.only(left: 12.w),
-                minimumSize: const Size(44, 44),
-                alignment: Alignment.centerRight,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                textStyle: AppTypography.textSmMedium,
-              ),
-              child: Text(actionLabel),
             ),
-        ],
+    );
+  }
+}
+
+/// Every tree on the page in one card: a source's mark, its name over one
+/// quiet line, and the pill that builds or opens it. The whole card is the
+/// pill's target too.
+class _TreeCard extends StatelessWidget {
+  const _TreeCard({
+    required this.title,
+    required this.meta,
+    this.leading,
+    this.marks,
+    this.semanticsLabel,
+    this.trailing,
+    this.onTap,
+  });
+
+  final String title;
+  final String meta;
+  final Widget? leading;
+  final Widget? marks;
+  final String? semanticsLabel;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(12.br),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 12.h, 12.w, 12.h),
+          child: Row(
+            children: [
+              if (leading != null) ...[leading!, SizedBox(width: 14.w)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // In a narrow pane the marks shrink and the title
+                    // fades to an ellipsis; neither runs past the card.
+                    Row(
+                      children: [
+                        Flexible(
+                          flex: 2,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            semanticsLabel: semanticsLabel == null
+                                ? null
+                                : '$title on $semanticsLabel',
+                            style: AppTypography.textSmBold.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (marks != null) ...[
+                          SizedBox(width: 8.w),
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: marks,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    SizedBox(height: 4.h),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.textXsRegular.copyWith(
+                        color: colors.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[SizedBox(width: 12.w), trailing!],
+            ],
+          ),
+        ),
       ),
     );
   }

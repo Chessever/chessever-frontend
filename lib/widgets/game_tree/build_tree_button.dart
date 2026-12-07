@@ -227,6 +227,9 @@ class BuildTreeButton extends ConsumerWidget {
   /// picks the glyph only on a narrow phone, where the labelled pill would
   /// squeeze the title.
   final bool? compact;
+
+  /// Keeps the labelled pill on a narrow phone too, where a list of trees
+  /// must read alike. It fills only once the tree is ready to open.
   final bool profilePill;
 
   @override
@@ -244,8 +247,6 @@ class BuildTreeButton extends ConsumerWidget {
         ? 'Tree ${status?.percent ?? 0}%'
         : failed
         ? 'Retry Tree'
-        : profilePill
-        ? 'Build Tree'
         : built
         ? 'Tree'
         : 'Build Tree';
@@ -307,11 +308,15 @@ class BuildTreeButton extends ConsumerWidget {
 
     return BuildTreeActionPill(
       onPressed: () => openOrBuildGameTree(
-        context, ref, target, color: color, timeControl: timeControl,
+        context,
+        ref,
+        target,
+        color: color,
+        timeControl: timeControl,
       ),
       label: label,
       semanticLabel: semantics,
-      filled: profilePill || ready,
+      filled: ready,
       busy: busy,
       progress: status?.fraction,
       failed: failed,
@@ -330,10 +335,15 @@ class BuildTreeActionPill extends StatelessWidget {
     this.busy = false,
     this.progress,
     this.failed = false,
+    this.icon = Icons.account_tree_rounded,
   });
 
   final VoidCallback onPressed;
   final String label;
+
+  /// The glyph ahead of the label: the tree, or what the pill does instead
+  /// (a download) while there is nothing to build from.
+  final IconData icon;
   final String semanticLabel;
   final bool filled;
   final bool busy;
@@ -344,7 +354,9 @@ class BuildTreeActionPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final fg = filled ? colors.textInverse : colors.textPrimary;
-    final bg = filled ? colors.textPrimary : colors.textPrimary.withValues(alpha: 0.08);
+    final bg = filled
+        ? colors.textPrimary
+        : colors.textPrimary.withValues(alpha: 0.08);
     return Semantics(
       button: true,
       label: semanticLabel,
@@ -377,9 +389,7 @@ class BuildTreeActionPill extends StatelessWidget {
                             backgroundColor: fg.withValues(alpha: 0.15),
                           )
                         : Icon(
-                            failed
-                                ? Icons.restart_alt_rounded
-                                : Icons.account_tree_rounded,
+                            failed ? Icons.restart_alt_rounded : icon,
                             size: 16.sp,
                             color: fg,
                           ),

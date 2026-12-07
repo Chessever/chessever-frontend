@@ -28,6 +28,7 @@ class OpeningEventCard extends StatelessWidget {
     this.menuActions,
     this.boardSize,
     this.useEventImageFrame = false,
+    this.trailing,
   });
 
   final String name;
@@ -42,6 +43,10 @@ class OpeningEventCard extends StatelessWidget {
   final double? boardSize;
   final bool useEventImageFrame;
 
+  /// At the row's end, top-aligned ([CollectionPlateRow.trailing]): a
+  /// picker's check. Null draws the card exactly as before.
+  final Widget? trailing;
+
   @override
   Widget build(BuildContext context) {
     final moves = eco == null
@@ -54,7 +59,8 @@ class OpeningEventCard extends StatelessWidget {
     final size = useEventImageFrame ? frame.height : frame.width;
     final counts = [
       if (gameCount != null) '$gameCount ${gameCount == 1 ? 'game' : 'games'}',
-      if (bookCount != null) '$bookCount ${bookCount == 1 ? 'collection' : 'collections'}',
+      if (bookCount != null)
+        '$bookCount ${bookCount == 1 ? 'collection' : 'collections'}',
     ].join(' · ');
     final line = [
       if (eco != null && !name.startsWith(eco!)) eco!,
@@ -83,6 +89,7 @@ class OpeningEventCard extends StatelessWidget {
       ].where((s) => s.isNotEmpty).join(', '),
       onTap: onTap,
       menuActions: menuActions,
+      trailing: trailing,
     );
   }
 }

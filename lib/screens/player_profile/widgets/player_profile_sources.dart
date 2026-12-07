@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_explorer_state.dart';
-import 'package:chessever2/screens/standings/providers/player_utils_provider.dart' show formatPlayerDisplayName;
+import 'package:chessever2/screens/standings/providers/player_utils_provider.dart'
+    show formatPlayerDisplayName;
 
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
@@ -22,7 +23,12 @@ import 'package:chessever2/screens/player_profile/player_online_profile_stats.da
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/page_header_row.dart';
+import 'package:chessever2/widgets/search_mode/search_mode.dart'
+    show SearchHeaderMetrics;
+import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -203,7 +209,11 @@ Future<void> managePlayerProfileSources(
             ];
           },
           onSetUpSources: () => _setUpPlayerSources(
-            context, ref, fideId, displayName, playerName,
+            context,
+            ref,
+            fideId,
+            displayName,
+            playerName,
           ),
         );
       },
@@ -238,16 +248,22 @@ Future<void> _setUpPlayerSources(
       ],
     ),
   );
-  if (confirmed != true || !context.mounted || ref.read(provider).profile != null) return;
+  if (confirmed != true ||
+      !context.mounted ||
+      ref.read(provider).profile != null) {
+    return;
+  }
   if (!await prepMayAttach(context, null) || !context.mounted) return;
   try {
     if (ref.read(provider).profile != null) return;
-    ref.read(prepProfilesProvider.notifier).create(
-      kind: PrepKind.opponent,
-      name: playerName,
-      fideIdentity: '$fideId',
-      accounts: const [],
-    );
+    ref
+        .read(prepProfilesProvider.notifier)
+        .create(
+          kind: PrepKind.opponent,
+          name: playerName,
+          fideIdentity: '$fideId',
+          accounts: const [],
+        );
   } on PrepException catch (error) {
     if (context.mounted) {
       showAppSnack(context, error.message, tone: AppSnackTone.danger);
@@ -277,7 +293,6 @@ class PlayerProfileSourcePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
     final all = pools.where((p) => p.combined).firstOrNull;
     final sources = [
       for (final source in [
@@ -287,109 +302,67 @@ class PlayerProfileSourcePicker extends StatelessWidget {
       ])
         ...pools.where((p) => p.account?.source == source),
     ];
-    Widget option({
-      required String label,
-      required Widget child,
-      required bool active,
-      VoidCallback? onTap,
-    }) => Tooltip(
-      message: label,
-      child: Semantics(
-        label: label,
-        button: true,
-        selected: active,
-        enabled: onTap != null,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(
-              child: Container(
-                alignment: Alignment.center,
-                width: 38,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: active
-                      ? colors.textPrimary.withValues(alpha: .12)
-                      : null,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Opacity(
-                  opacity: onTap == null
-                      ? .4
-                      : active
-                      ? 1
-                      : .65,
-                  child: ExcludeSemantics(child: child),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    // The same switch as the page's tabs above it: All (once two sources
+    // can be combined), ChessEver, then each attached account.
+    final entries = <PlayerPrepPool?>[?all, null, ...sources];
+    String label(PlayerPrepPool? pool) {
+      if (pool == null) return 'ChessEver';
+      if (pool.combined) return 'All sources';
+      final source = pool.account!.source;
+      return sources.where((p) => p.account?.source == source).length > 1
+          ? pool.label
+          : source.label;
+    }
+
+    final found = selected == null
+        ? entries.indexOf(null)
+        : selected!.combined
+        ? entries.indexWhere((p) => p?.combined == true)
+        : entries.indexWhere((p) => p?.id == selected!.id);
+    final current = found < 0 ? 0 : found;
     return Row(
       children: [
-        Flexible(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  option(
-                    label: all == null
-                        ? 'Download games from two sources to combine them'
-                        : 'All sources',
-                    child: Text('All', style: AppTypography.textXsMedium),
-                    active: selected?.combined == true,
-                    onTap: all == null ? null : () => onSelect(all),
-                  ),
-                  option(
-                    label: 'ChessEver',
-                    child: const PrepSourceMark(
-                      source: PrepSource.chessever,
-                      size: 18,
-                    ),
-                    active: selected == null,
-                    onTap: () => onSelect(null),
-                  ),
-                  for (final pool in sources)
-                    option(
-                      label:
-                          sources
-                                  .where(
-                                    (p) =>
-                                        p.account?.source ==
-                                        pool.account?.source,
-                                  )
-                                  .length >
-                              1
-                          ? pool.label
-                          : pool.account!.source.label,
-                      child: PrepSourceMark(
-                        source: pool.account!.source,
-                        size: 18,
-                      ),
-                      active: selected?.id == pool.id,
-                      onTap: () => onSelect(pool),
-                    ),
-                ],
-              ),
-            ),
+        Expanded(
+          child: SegmentedSwitcher(
+            options: [for (final pool in entries) label(pool)],
+            optionLabels: [
+              for (var i = 0; i < entries.length; i++)
+                Tooltip(
+                  message: label(entries[i]),
+                  child: entries[i]?.combined == true
+                      ? const Text('All')
+                      // A mark keeps its colours, so the segments it is not
+                      // selected in step back as the words' ink does.
+                      : AnimatedOpacity(
+                          opacity: i == current ? 1 : .4,
+                          duration: const Duration(milliseconds: 250),
+                          child: PrepSourceMark(
+                            source:
+                                entries[i]?.account?.source ??
+                                PrepSource.chessever,
+                            size: 18.sp,
+                          ),
+                        ),
+                ),
+            ],
+            currentSelection: current,
+            onSelectionChanged: (index) => onSelect(entries[index]),
           ),
         ),
         if (onManage != null)
-          IconButton(
-            tooltip: 'Manage sources',
-            onPressed: onManage,
-            icon: const Icon(Icons.tune, size: 18),
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: 4.w),
+            child: Transform.translate(
+              // The glyph's ink ends on the gutter, as a header's does.
+              offset: Offset(SearchHeaderMetrics.trailingReach, 0),
+              child: IconButton(
+                tooltip: 'Manage sources',
+                onPressed: onManage,
+                iconSize: 20.sp,
+                color: context.colors.textPrimary,
+                icon: const Icon(Icons.tune),
+              ),
+            ),
           ),
       ],
     );
@@ -696,7 +669,9 @@ class PlayerPrepPoolBody extends ConsumerWidget {
         Expanded(
           child: Text(pool.scopeLabel, style: AppTypography.textXsRegular),
         ),
-        if (profile != null && account != null && account.source != PrepSource.manual)
+        if (profile != null &&
+            account != null &&
+            account.source != PrepSource.manual)
           TextButton(
             onPressed: progress != null
                 ? null
@@ -845,8 +820,7 @@ class PlayerPoolDownload extends ConsumerStatefulWidget {
   final PlayerPrepPool pool;
 
   @override
-  ConsumerState<PlayerPoolDownload> createState() =>
-      _PlayerPoolDownloadState();
+  ConsumerState<PlayerPoolDownload> createState() => _PlayerPoolDownloadState();
 }
 
 class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
@@ -860,7 +834,11 @@ class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
       if (source != null) {
         if (expected.lastSyncAtMs == null) {
           await prepEditDownloadOptions(
-            context, ref, source, expected, download: true,
+            context,
+            ref,
+            source,
+            expected,
+            download: true,
           );
         } else {
           await prepDownloadSource(context, ref, source, expected);
@@ -933,12 +911,16 @@ class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
     if (account == null || account.source == PrepSource.manual) {
       return const SizedBox.shrink();
     }
-    final busy = ref.watch(prepSyncProvider.select((s) => s.containsKey(account.key)));
+    final busy = ref.watch(
+      prepSyncProvider.select((s) => s.containsKey(account.key)),
+    );
     final button = OutlinedButton(
       onPressed: _busy || busy ? null : _download,
       child: Text(widget.label),
     );
-    return widget.inline ? button : Align(alignment: AlignmentDirectional.centerStart, child: button);
+    return widget.inline
+        ? button
+        : Align(alignment: AlignmentDirectional.centerStart, child: button);
   }
 }
 
@@ -949,52 +931,82 @@ Future<void> openPlayerProfileTrees(
   required String? gamebaseId,
   int? databaseGameCount,
   required ValueChanged<BuildContext> onManage,
-  required void Function(BuildContext, GamebasePlayerColor?, TimeControl?)? onDatabase,
+  required void Function(BuildContext, GamebasePlayerColor?, TimeControl?)?
+  onDatabase,
 }) => Navigator.of(context).push<void>(
   MaterialPageRoute<void>(
     builder: (context) => Scaffold(
-      appBar: AppBar(title: const Text('Build Tree')),
-      body: Consumer(
-        builder: (context, ref, _) {
-          final sources = ref.watch(playerUnifiedSourcesProvider(fideId));
-          final pools = [
-            if (onDatabase != null || sources.profile?.databaseAccount != null)
-              playerDatabaseDownloadPool(
-                fideId: fideId,
-                playerName: playerName,
-                profile: sources.profile,
-                gamebaseId: gamebaseId,
+      backgroundColor: context.colors.background,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            PageHeaderRow(
+              title: 'Build Tree',
+              trailing: [
+                IconButton(
+                  tooltip: 'Manage sources',
+                  onPressed: () => onManage(context),
+                  iconSize: 20.sp,
+                  color: context.colors.textPrimary,
+                  icon: const Icon(Icons.tune),
+                ),
+              ],
+            ),
+            Expanded(
+              child: Consumer(
+                builder: (context, ref, _) {
+                  final sources = ref.watch(
+                    playerUnifiedSourcesProvider(fideId),
+                  );
+                  final pools = [
+                    if (onDatabase != null ||
+                        sources.profile?.databaseAccount != null)
+                      playerDatabaseDownloadPool(
+                        fideId: fideId,
+                        playerName: playerName,
+                        profile: sources.profile,
+                        gamebaseId: gamebaseId,
+                      ),
+                    ...playerPrepPools(
+                      sources,
+                    ).where((pool) => pool.account?.source.online == true),
+                  ];
+                  return PrepTreesTab(
+                    profile: sources.profile,
+                    onSources: () => onManage(context),
+                    downloadedOnly: true,
+                    onDatabase: onDatabase == null
+                        ? null
+                        : (color, clock) => onDatabase(context, color, clock),
+                    databaseGameCount: databaseGameCount,
+                    pendingSources: [
+                      for (final pool in pools)
+                        if (pool.account case final account?
+                            when !pool.hasIndex)
+                          (
+                            account: account.source == PrepSource.chessever
+                                ? account.copyWith(
+                                    displayName: formatPlayerDisplayName(
+                                      playerName,
+                                    ),
+                                  )
+                                : account,
+                            download: PlayerPoolDownload(
+                              key: ValueKey('combined-download-${account.key}'),
+                              fideId: fideId,
+                              name: playerName,
+                              pool: pool,
+                              inline: true,
+                            ),
+                          ),
+                    ],
+                  );
+                },
               ),
-            ...playerPrepPools(
-              sources,
-            ).where((pool) => pool.account?.source.online == true),
-          ];
-          return PrepTreesTab(
-            profile: sources.profile,
-            onSources: () => onManage(context),
-            downloadedOnly: true,
-            onDatabase: onDatabase == null
-                ? null
-                : (color, clock) => onDatabase(context, color, clock),
-            databaseGameCount: databaseGameCount,
-            pendingSources: [
-              for (final pool in pools)
-                if (pool.account case final account? when !pool.hasIndex)
-                  (
-                    account: account.source == PrepSource.chessever
-                        ? account.copyWith(displayName: formatPlayerDisplayName(playerName))
-                        : account,
-                    download: PlayerPoolDownload(
-                      key: ValueKey('combined-download-${account.key}'),
-                      fideId: fideId,
-                      name: playerName,
-                      pool: pool,
-                      inline: true,
-                    ),
-                  ),
-            ],
-          );
-        },
+            ),
+          ],
+        ),
       ),
     ),
   ),

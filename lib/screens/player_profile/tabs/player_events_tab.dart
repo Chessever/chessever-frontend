@@ -375,7 +375,11 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          picker,
+          // On the page gutter, as the Games tab sets it.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: picker,
+          ),
           Expanded(child: content),
         ],
       );

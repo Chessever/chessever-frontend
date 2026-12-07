@@ -11,6 +11,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
@@ -224,6 +225,34 @@ OpeningLineMatches _matches(List<String> moves) {
   return OpeningLineMatches.atPosition(position);
 }
 
+/// Repertoire's one add: the ink button, then [choice] in its popover.
+Future<void> _add(WidgetTester tester, String choice) async {
+  await tester.tap(find.byKey(const ValueKey('repertoire_add')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(choice).last);
+  await tester.pumpAndSettle();
+}
+
+/// Removes the first saved card through its menu: remove is never on the
+/// card's face.
+Future<void> _removeFirst(WidgetTester tester, String label) async {
+  await tester.longPress(find.byType(OpeningEventCard).first);
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
+/// The free allowance sits under the saved cards; scrolls to it first.
+Future<void> _seeFreeCount(WidgetTester tester, String text) async {
+  await tester.dragUntilVisible(
+    find.text(text),
+    find.byType(ListView).first,
+    const Offset(0, -240),
+  );
+  await tester.pumpAndSettle();
+  expect(find.text(text), findsOneWidget);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -239,17 +268,24 @@ void main() {
           ],
           child: MaterialApp(
             theme: AppTheme.darkTheme,
-            home: const MyRepertoireScreen(),
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const MyRepertoireScreen();
+              },
+            ),
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('repertoire_add')));
       await tester.pumpAndSettle();
       expect(find.text('Add Opening'), findsOneWidget);
       await tester.tap(find.text('Add Position'));
       await tester.pumpAndSettle();
       expect(find.byType(Chessboard), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
-      expect(find.textContaining('Live games aren’t included'), findsOneWidget);
+      expect(find.text('Games show up once they finish.'), findsOneWidget);
       expect(
         tester
             .widget<FilledButton>(
@@ -368,10 +404,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Saved openings'), findsOneWidget);
-      expect(find.text('Saved positions'), findsOneWidget);
-      await tester.tap(find.text('Add Position'));
-      await tester.pumpAndSettle();
+      expect(find.text('Openings'), findsOneWidget);
+      // A section shows only once it holds something.
+      expect(find.text('Positions'), findsNothing);
+      await _add(tester, 'Add Position');
       final board = find.byType(Chessboard);
       final area = tester.getRect(board);
       Future<void> square(int file, int rank) async {
@@ -403,7 +439,8 @@ void main() {
       expect(tester.widget<Chessboard>(board).controller.lastMove?.uci, 'c7c5');
       expect(
         find.text(
-          'Some games may appear under both this opening and the saved position.',
+          'Games show up once they finish. Some may also sit under an '
+          'opening you follow.',
         ),
         findsOneWidget,
       );
@@ -437,11 +474,9 @@ void main() {
         isEmpty,
       );
       final row = find.byKey(ValueKey(saved.id));
-      await tester.tap(
-        find.descendant(of: row, matching: find.byType(InkWell)).first,
-      );
+      await tester.tap(row);
       await tester.pumpAndSettle();
-      expect(find.text('Position · Today · Finished games'), findsOneWidget);
+      expect(find.text('Finished today'), findsOneWidget);
       expect(find.text('Position Match'), findsNothing);
       // A Gamebase without the day filter answers with every game: none is
       // shown, and nothing reads as a failure.
@@ -453,7 +488,7 @@ void main() {
         find.text('Couldn’t load position games. Try again.'),
         findsNothing,
       );
-      expect(find.text('Retry'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
       // The clock can emit its fixture day after the first build; only
       // assert the request for the settled day, not the fallback clock.
       final todayRequest = requests.last;
@@ -471,14 +506,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Position Match'), findsOneWidget);
       expect(find.text('Never show live'), findsNothing);
-      await tester.tap(find.text('Load more'));
+      // The next page loads on its own once the list ends on screen.
       await tester.pumpAndSettle();
       expect(requests.last.queryParameters['pageNumber'], 1);
       expect(find.text('Another Match'), findsOneWidget);
-      expect(find.text('Load more'), findsNothing);
       await tester.tap(find.byTooltip('Clear position filter'));
       await tester.pumpAndSettle();
-      expect(find.text('Position · Today · Finished games'), findsNothing);
+      expect(find.text('Finished today'), findsNothing);
       empty = true;
       await tester.tap(
         find.descendant(
@@ -487,9 +521,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(of: row, matching: find.byType(InkWell)).first,
-      );
+      await tester.tap(row);
       await tester.pumpAndSettle();
       expect(
         find.text('No finished games reached this position today.'),
@@ -543,7 +575,8 @@ void main() {
       find.byKey(const ValueKey('repertoire-ply:e2e4/e7e6')),
       findsOneWidget,
     );
-    expect(find.text('Play moves'), findsOneWidget);
+    // Once a move is played, the row shows the line instead of the prompt.
+    expect(find.text('Play moves'), findsNothing);
     expect(find.text('White to move'), findsNothing);
     final strip = find.byKey(const ValueKey('repertoire-opening-notation'));
     final search = find.byKey(const ValueKey('smart-builder-opening-search'));
@@ -671,17 +704,15 @@ void main() {
       expect(find.text('Games'), findsNothing);
       expect(find.byIcon(Icons.account_tree_outlined), findsNothing);
       expect(find.text('Add photo'), findsNothing);
-      final addOpening = find.widgetWithText(FilledButton, 'Add Opening');
-      final addPosition = find.widgetWithText(FilledButton, 'Add Position');
-      expect(addOpening, findsOneWidget);
-      expect(addPosition, findsOneWidget);
-      expect(tester.getSize(addOpening), tester.getSize(addPosition));
+      // One add, the ink button, as on My Space and Prep.
+      expect(find.byKey(const ValueKey('repertoire_add')), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.text('Follow your openings'), findsOneWidget);
       expect(find.text('Only you can see your repertoire'), findsOneWidget);
       expect(repo.filters, isEmpty);
       await _capture(tester, '01-empty');
 
-      await tester.tap(find.text('Add Opening'));
-      await tester.pumpAndSettle();
+      await _add(tester, 'Add Opening');
       final board = find.byKey(const ValueKey('repertoire-opening-board'));
       expect(board, findsOneWidget);
       expect(find.text('Flank Openings'), findsNothing);
@@ -797,27 +828,36 @@ void main() {
       await _capture(tester, '09-matching-opening-selected');
       expect(find.text('Filters (optional)'), findsNothing);
       await tester.tap(save);
-      await tester.pumpAndSettle();
+      // Frames, not a settle: the snack's drain line would run its five
+      // seconds out and take the snack with it.
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       expect(board, findsNothing, reason: 'saving returns to My Repertoire');
       expect(find.text('Opening added'), findsOneWidget);
+      expect(find.text('See games'), findsOneWidget);
+      await _capture(tester, '03-opening-added');
+      await tester.pumpAndSettle();
       expect(find.text('Games'), findsOneWidget);
       expect(find.text('Repertoire'), findsNWidgets(2));
-      expect(find.text('See Games'), findsOneWidget);
-      await _capture(tester, '03-opening-added');
 
-      await tester.tap(find.text('Add Another Opening'));
-      await tester.pumpAndSettle();
+      await _add(tester, 'Add Opening');
       final petrov = searchOpeningSuggestions('C42').first;
       expect(petrov.filter.exactEcoCodes, contains('C42'));
       await _pick(tester, 'C42', petrov.id);
       expect(find.text('Filters (optional)'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('repertoire-save-opening')));
       await tester.pumpAndSettle();
-      expect(find.text('2 of 4 free'), findsOneWidget);
+      await _seeFreeCount(tester, '2 of 4 free');
       expect(find.byTooltip('Manage opening'), findsNothing);
-      expect(find.byTooltip('Delete opening'), findsNWidgets(2));
+      expect(find.byType(OpeningEventCard), findsNWidgets(2));
       await _capture(tester, '04-saved-openings');
-      await tester.tap(find.text('See Games'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SegmentedSwitcher),
+          matching: find.text('Games'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byTooltip('Filters'), findsOneWidget);
       expect(repo.filters.last.eco.exactEcoCodes, containsAll(['B97', 'C42']));
@@ -862,20 +902,20 @@ void main() {
             widget.key == ValueKey('smart_fixture-$id') ||
             widget.key == ValueKey('smart_grid_fixture-$id'),
       );
+      // Reading order, in a list or a grid: higher first, then leftmost.
+      bool readsBefore(Finder a, Finder b) {
+        final (x, y) = (tester.getTopLeft(a), tester.getTopLeft(b));
+        return x.dy < y.dy || (x.dy == y.dy && x.dx < y.dx);
+      }
+
       expect(row('finished'), findsOneWidget);
       expect(row('live'), findsOneWidget);
-      expect(
-        tester.getTopLeft(row('finished')).dy,
-        lessThanOrEqualTo(tester.getTopLeft(row('live')).dy),
-      );
+      expect(readsBefore(row('finished'), row('live')), isTrue);
       await tester.tap(liveFirst);
       await tester.pumpAndSettle();
       expect(row('live'), findsOneWidget);
       expect(row('finished'), findsOneWidget);
-      expect(
-        tester.getTopLeft(row('live')).dy,
-        lessThan(tester.getTopLeft(row('finished')).dy),
-      );
+      expect(readsBefore(row('live'), row('finished')), isTrue);
       await _capture(tester, '11-live-first');
       await tester.tap(liveFirst);
       await tester.pumpAndSettle();
@@ -887,11 +927,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Delete opening').first);
-      await tester.pumpAndSettle();
-      expect(find.text('1 of 4 free'), findsOneWidget);
-      await tester.tap(find.byTooltip('Delete opening'));
-      await tester.pumpAndSettle();
+      await _removeFirst(tester, 'Remove opening');
+      await _seeFreeCount(tester, '1 of 4 free');
+      await _removeFirst(tester, 'Remove opening');
       expect(find.text('Games'), findsNothing);
       expect(find.text('Repertoire'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -1039,14 +1077,12 @@ void main() {
 
     // Without access the list comes first; the four entries fill the free
     // allowance.
-    expect(find.text('Saved openings'), findsOneWidget);
-    expect(find.text('4 of 4 free'), findsOneWidget);
+    expect(find.text('Openings'), findsOneWidget);
+    await _seeFreeCount(tester, '4 of 4 free');
 
     // A fifth entry, opening or position, asks for the subscription only.
-    await tester.tap(find.byTooltip('Add Opening'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Add Position'));
-    await tester.pumpAndSettle();
+    await _add(tester, 'Add Opening');
+    await _add(tester, 'Add Position');
     expect(asked, [
       ('my_repertoire_entries', false),
       ('my_repertoire_entries', false),
@@ -1062,7 +1098,7 @@ void main() {
     await tester.tap(games);
     await tester.pumpAndSettle();
     expect(asked.last, ('my_repertoire_games', true));
-    expect(find.text('Saved openings'), findsOneWidget);
+    expect(find.text('4 of 4 free'), findsOneWidget);
     expect(find.byTooltip('Filters'), findsNothing);
 
     // The ad watched, Games opens.
@@ -1070,7 +1106,7 @@ void main() {
     await tester.tap(games);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Filters'), findsOneWidget);
-    expect(find.text('Saved openings'), findsNothing);
+    expect(find.text('Openings'), findsNothing);
 
     // The unlock opens Games, never a fifth entry.
     asked.clear();
@@ -1081,9 +1117,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('4 of 4 free'), findsOneWidget);
-    await tester.tap(find.byTooltip('Add Opening'));
-    await tester.pumpAndSettle();
+    await _seeFreeCount(tester, '4 of 4 free');
+    await _add(tester, 'Add Opening');
     expect(asked, [('my_repertoire_entries', false)]);
     expect(
       scope.read(myRepertoireProvider(_gateAccount)).openings,

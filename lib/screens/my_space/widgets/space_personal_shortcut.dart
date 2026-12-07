@@ -4,7 +4,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/providers/auth_state_provider.dart'
     show profileAvatarUrlProvider;
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart'
     show myProfileIdentityProvider;
 import 'package:chessever2/screens/my_space/widgets/space_avatar.dart';
@@ -33,34 +32,15 @@ class SpacePersonalShortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final games = kind == SpacePersonalKind.games;
+    // Title, one short caption and its arrow, like every hub tile beside it.
     return HubTile(
       title: games ? 'My Games' : 'Repertoire',
-      caption: games ? 'ChessEver, Chess.com, Lichess' : 'Your opening lines',
-      captionContent: games ? const _GamesSourceMarks() : null,
+      caption: games ? 'Games you played' : 'Your openings',
       ramp: false,
       artwork: _PersonalBackdrop(games: games, mine: mine),
       onTap: onTap,
     );
   }
-}
-
-class _GamesSourceMarks extends StatelessWidget {
-  const _GamesSourceMarks();
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    spacing: 7.sp,
-    children: [
-      // These are supported sources, not the user's connected accounts.
-      for (final source in [
-        PrepSource.chessever,
-        PrepSource.chesscom,
-        PrepSource.lichess,
-      ])
-        PrepSourceMark(source: source, size: 14.sp),
-    ],
-  );
 }
 
 class _PersonalBackdrop extends StatelessWidget {
@@ -73,46 +53,31 @@ class _PersonalBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final light = context.isLightTheme;
-    final ink = games ? colors.accentText : colors.brandMuted;
-    final ground = light ? colors.surface : kHubTileInk;
-    final glow = Color.lerp(ground, ink, light ? .17 : .26)!;
+    // The illustrated tiles' one ink: the grey of Prep's pieces and the
+    // Library's drum, on the tile's own ground with no tint of its own.
+    final ink = hubTileOnTile(context);
     return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topRight,
-            end: Alignment.bottomLeft,
-            colors: [glow, ground, ground],
-            stops: const [0, .82, 1],
-          ),
+      child: CustomPaint(
+        painter: _BoardGrain(
+          colors.iconPrimary.withValues(alpha: light ? .15 : .23),
         ),
-        child: CustomPaint(
-          painter: _BoardGrain(
-            colors.iconPrimary.withValues(alpha: light ? .15 : .23),
-          ),
-          child: LayoutBuilder(
-            builder: (context, bounds) {
-              final side = math.min(64.sp, bounds.maxWidth * .43);
-              return Padding(
-                padding: EdgeInsetsDirectional.only(top: 7.sp, end: 13.sp),
-                child: Align(
-                  alignment: AlignmentDirectional.topEnd,
-                  child: games
-                      ? _GamesPortrait(mine: mine, side: side)
-                      : SizedBox(
-                          width: side,
-                          height: 45.sp,
-                          child: CustomPaint(
-                            painter: _RepertoireArt(
-                              ink,
-                              hubTileOnTile(context),
-                            ),
-                          ),
-                        ),
-                ),
-              );
-            },
-          ),
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final side = math.min(64.sp, bounds.maxWidth * .43);
+            return Padding(
+              padding: EdgeInsetsDirectional.only(top: 7.sp, end: 13.sp),
+              child: Align(
+                alignment: AlignmentDirectional.topEnd,
+                child: games
+                    ? _GamesPortrait(mine: mine, side: side, ink: ink)
+                    : SizedBox(
+                        width: side,
+                        height: 45.sp,
+                        child: CustomPaint(painter: _RepertoireArt(ink, ink)),
+                      ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -120,9 +85,22 @@ class _PersonalBackdrop extends StatelessWidget {
 }
 
 class _GamesPortrait extends ConsumerWidget {
-  const _GamesPortrait({required this.mine, required this.side});
+  const _GamesPortrait({
+    required this.mine,
+    required this.side,
+    required this.ink,
+  });
   final PrepProfile? mine;
   final double side;
+  final Color ink;
+
+  /// Luminance to grey: the reader's face joins the tiles' monochrome art.
+  static const _grey = ColorFilter.matrix(<double>[
+    .2126, .7152, .0722, 0, 0, //
+    .2126, .7152, .0722, 0, 0, //
+    .2126, .7152, .0722, 0, 0, //
+    0, 0, 0, 1, 0,
+  ]);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -160,9 +138,11 @@ class _GamesPortrait extends ConsumerWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: colors.surfaceRecessed,
-        border: Border.all(color: colors.accentText.withValues(alpha: .54)),
+        border: Border.all(color: ink, width: 2.sp),
       ),
-      child: ClipOval(child: photo(0)),
+      child: ClipOval(
+        child: ColorFiltered(colorFilter: _grey, child: photo(0)),
+      ),
     );
   }
 }

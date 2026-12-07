@@ -3802,10 +3802,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PrepAccountRow), findsNWidgets(2));
 
+      // Add source ends the list of sources, as one more row of it; Open
+      // profile follows the list.
       expect(attach, findsOneWidget);
       expect(
         tester.getTopLeft(attach).dy,
-        greaterThan(tester.getBottomLeft(openProfile).dy),
+        greaterThan(tester.getBottomLeft(find.byKey(chesscom)).dy),
+      );
+      expect(
+        tester.getTopLeft(openProfile).dy,
+        greaterThan(tester.getBottomLeft(attach).dy),
       );
       await tester.ensureVisible(attach);
       await tester.tap(attach);

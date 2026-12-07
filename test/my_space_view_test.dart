@@ -32,8 +32,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
     show PrepSourceMark;
-import 'package:chessever2/screens/search/search_recents_view.dart'
-    show SearchRecentTile;
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart'
@@ -858,7 +856,7 @@ class _ChromeHostState extends State<_ChromeHost>
 
 void main() {
   testWidgets(
-    'illustrated My Games has a larger portrait and three marks below its title',
+    'illustrated My Games has a larger portrait beside its title and caption',
     (tester) async {
       const mine = PrepProfile(
         id: 'own',
@@ -874,17 +872,11 @@ void main() {
         favorites: _Favorites([_follow('Carlsen, Magnus', 1503014, 2837)]),
       );
       final gameTile = find.byKey(const ValueKey('my_space_my_games_card'));
-      final marks = find.descendant(
-        of: gameTile,
-        matching: find.byType(PrepSourceMark),
-      );
+      // One caption, no row of source marks: the card reads like the hub
+      // tiles beside it.
       expect(
-        tester.widgetList<PrepSourceMark>(marks).map((x) => x.source),
-        orderedEquals([
-          PrepSource.chessever,
-          PrepSource.chesscom,
-          PrepSource.lichess,
-        ]),
+        find.descendant(of: gameTile, matching: find.byType(PrepSourceMark)),
+        findsNothing,
       );
       final portrait = find.descendant(
         of: gameTile,
@@ -892,18 +884,16 @@ void main() {
       );
       final portraitRect = tester.getRect(portrait);
       expect(portraitRect.width, greaterThan(52));
-      final markRects = List.generate(3, (i) => tester.getRect(marks.at(i)));
       final title = tester.getRect(find.text('My Games'));
+      final caption = tester.getRect(find.text('Games you played'));
       expect(portraitRect.right, greaterThan(title.right));
-      expect(find.text('Your played games'), findsNothing);
-      for (var i = 0; i < markRects.length; i++) {
-        expect(markRects[i].top, greaterThanOrEqualTo(title.bottom));
-        expect(markRects[i].center.dy, markRects.first.center.dy);
-        if (i > 0) {
-          expect(markRects[i].left, greaterThan(markRects[i - 1].right));
-        }
-      }
-      final face = find.byType(SearchRecentTile);
+      expect(caption.top, greaterThanOrEqualTo(title.bottom));
+      expect(caption.left, title.left);
+      final rail = find.byKey(const ValueKey('my_space_portraits'));
+      final face = find.descendant(
+        of: rail,
+        matching: find.byType(SpacePlayerAvatar),
+      );
       expect(face, findsOneWidget);
       expect(
         tester.getTopLeft(face).dy,
@@ -943,8 +933,13 @@ void main() {
         ],
       );
       List<String> shown() => tester
-          .widgetList<SearchRecentTile>(find.byType(SearchRecentTile))
-          .map((x) => x.pick.name)
+          .widgetList<SpacePlayerAvatar>(
+            find.descendant(
+              of: find.byKey(const ValueKey('my_space_portraits')),
+              matching: find.byType(SpacePlayerAvatar),
+            ),
+          )
+          .map((x) => x.name)
           .toList();
       expect(shown(), ['Carlsen, Magnus', 'Mamedyarov, Shakhriyar']);
       final scope = ProviderScope.containerOf(
@@ -1021,8 +1016,11 @@ void main() {
     await _drain(tester);
   });
 
-  for (final width in [320.0, 390.0, 430.0]) {
-    testWidgets('the fifth My Space portrait peeks at $width px', (
+  // The row is Today's story row, so its circles scale with the phone's
+  // width. Tests hold one scale for every window, so a wider window here
+  // only moves the edge; 430 would land it in the gap after a whole circle.
+  for (final width in [320.0, 390.0]) {
+    testWidgets('the last My Space portrait in view peeks at $width px', (
       tester,
     ) async {
       await _pumpSpace(
@@ -1030,25 +1028,43 @@ void main() {
         const [],
         screen: Size(width, 844),
         favorites: _Favorites([
-          for (var i = 1; i <= 5; i++) _follow('Player $i', 100 + i, 2700),
+          for (var i = 1; i <= 8; i++) _follow('Player $i', 100 + i, 2700),
         ]),
       );
       final rail = find.byKey(const ValueKey('my_space_portraits'));
       final viewport = tester.getRect(rail);
+      final add = tester.getRect(
+        find.byKey(const ValueKey('my_space_add_player')),
+      );
       final faces = find.descendant(
         of: rail,
         matching: find.byType(SpacePlayerAvatar),
       );
-      expect(faces, findsNWidgets(5));
-      final fourth = tester.getRect(faces.at(3));
-      final fifth = tester.getRect(faces.at(4));
-      expect(fourth.right, lessThan(fifth.left));
-      expect(fifth.right, greaterThan(viewport.right));
-      expect(viewport.right - fifth.left, greaterThan(fifth.width * .25));
+      final rects = [
+        for (var i = 0; i < faces.evaluate().length; i++)
+          tester.getRect(faces.at(i)),
+      ];
+      // The add circle leads; the faces follow it, evenly spaced.
+      expect(add.left, lessThan(rects.first.left));
+      expect(add.right, lessThan(rects.first.left));
+      for (var i = 1; i < rects.length; i++) {
+        expect(rects[i - 1].right, lessThan(rects[i].left));
+      }
+      // The last circle in view is cut by the edge and shows enough to read
+      // as more to scroll.
+      final peek = rects.firstWhere((r) => r.right > viewport.right);
+      expect(peek.left, lessThan(viewport.right));
+      expect(viewport.right - peek.left, greaterThan(peek.width * .25));
 
-      await tester.drag(rail, const Offset(-120, 0));
+      await tester.drag(rail, const Offset(-1000, 0));
       await tester.pumpAndSettle();
-      expect(tester.getRect(faces.at(4)).right, lessThan(viewport.right));
+      final last = find.descendant(
+        of: rail,
+        matching: find.byWidgetPredicate(
+          (w) => w is SpacePlayerAvatar && w.name == 'Player 8',
+        ),
+      );
+      expect(tester.getRect(last).right, lessThan(viewport.right));
       await _drain(tester);
     });
   }
@@ -1084,13 +1100,13 @@ void main() {
       expect(g.bottom, lessThan(p.top));
       expect(p.top, l.top);
       expect(
-        tester.getRect(find.byType(SearchRecentTile)).bottom,
+        tester.getRect(find.byKey(const ValueKey('my_space_portraits'))).bottom,
         lessThan(saved.top),
       );
       expect(saved.left, g.left);
       expect(saved.right, closeTo(r.right, .01));
       expect(saved.height, lessThan(g.height));
-      expect(find.text('Your saved games'), findsOneWidget);
+      expect(find.text('Your saved games'), findsNothing);
       expect(find.text('Follow your openings'), findsNothing);
       expect(find.text('No likes yet'), findsOneWidget);
       expect(tester.takeException(), isNull);

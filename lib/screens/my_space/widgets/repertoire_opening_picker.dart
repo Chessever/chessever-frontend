@@ -4,8 +4,23 @@ import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/screens/chessboard/notation/notation_token_builder.dart';
 import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/collections/opening_event_card.dart';
+import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
+    show DiscoverySectionHeader, DiscoveryType, discoveryType;
+import 'package:chessever2/widgets/page_header_row.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/home_top_bar.dart'
+    show HomeSearchFieldSurface, HomeTopBarMetrics;
+import 'package:chessever2/widgets/search/opening_position_preview.dart'
+    show openingAfterLine, openingLineEnd;
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
+import 'package:chessever2/widgets/search/search_motion.dart';
+import 'package:chessever2/widgets/search_mode/search_mode.dart'
+    show SearchHeaderMetrics;
+import 'package:chessever2/widgets/simple_search_bar.dart';
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -391,6 +406,7 @@ class _RepertoireOpeningPickerState
 
   void _choose(OpeningSearchSelection opening) {
     final wasSearching = _search.text.trim().isNotEmpty;
+    final before = _current.position.fen;
     _focus.unfocus();
     setState(() {
       _search.clear();
@@ -402,7 +418,12 @@ class _RepertoireOpeningPickerState
         _board.updatePosition(_game, animate: false);
       }
     });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    // Back to the board only when the board changed; a row picked for the
+    // position already there stays in view with its check.
+    if ((wasSearching || _current.position.fen != before) &&
+        _scroll.hasClients) {
+      _scroll.jumpTo(0);
+    }
     _revealLastOpeningMove();
   }
 
@@ -411,8 +432,8 @@ class _RepertoireOpeningPickerState
     final settings =
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
-    final theme = Theme.of(context).textTheme;
-    final muted = context.colors.textSecondary;
+    final colors = context.colors;
+    final gutter = SearchHeaderMetrics.gutter;
     final matches = _current.matches;
     final matching = matches.lines;
     final selectedOpening = matches.selected;
@@ -448,27 +469,45 @@ class _RepertoireOpeningPickerState
         : searching
         ? _results.length
         : matching.length;
+    bool isSelected(OpeningSearchSelection selection) =>
+        opening != null &&
+        opening.filter == selection.filter &&
+        opening.hierarchyLabel == selection.hierarchyLabel &&
+        listEquals(opening.movePath, selection.movePath);
+    final meta = discoveryType(context, DiscoveryType.meta);
+    final String? note = savingPosition
+        ? null
+        : searching
+        ? (_results.isEmpty && query.length >= minimumOpeningSearchCharacters
+              ? 'No openings found'
+              : null)
+        : (matching.length == 0 && _current.ply > 0 && selectedOpening == null
+              ? 'No named opening yet. Keep playing or search.'
+              : null);
+    final String saveLabel = savingPosition
+        ? 'Add Position'
+        : opening == null && matching.length > 1 && !searching
+        ? 'Choose an opening'
+        : editing
+        ? 'Save Change'
+        : 'Add Opening';
     return Scaffold(
-      backgroundColor: context.colors.background,
-      appBar: AppBar(
-        backgroundColor: context.colors.background,
-        title: Text(
-          savingPosition
-              ? 'Add Position'
-              : editing
-              ? 'Change Opening'
-              : 'Add Opening',
-        ),
-      ),
+      backgroundColor: colors.background,
       body: SafeArea(
-        top: false,
         child: Column(
           children: [
+            PageHeaderRow(
+              title: savingPosition
+                  ? 'Add Position'
+                  : editing
+                  ? 'Change Opening'
+                  : 'Add Opening',
+            ),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, bounds) {
                   final boardSize = math.min(
-                    math.min(bounds.maxWidth - 32, 440.0),
+                    math.min(bounds.maxWidth - 2 * gutter, 440.0),
                     math.max(
                       128.0,
                       bounds.maxHeight - (savingPosition ? 112 : 200),
@@ -477,204 +516,57 @@ class _RepertoireOpeningPickerState
                   return CustomScrollView(
                     key: const ValueKey('repertoire-opening-tree'),
                     controller: _scroll,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     slivers: [
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                        padding: EdgeInsets.fromLTRB(gutter, 4.h, gutter, 0),
                         sliver: SliverToBoxAdapter(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Center(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onVerticalDragStart: (_) => _tilt.stop(),
-                                  onVerticalDragUpdate: (details) {
-                                    final delta = details.primaryDelta ?? 0;
-                                    _tilt.value =
-                                        (_tilt.value +
-                                                delta / boardSize * _edgeOn)
-                                            .clamp(-_edgeOn, _edgeOn);
-                                  },
-                                  onVerticalDragEnd: (details) =>
-                                      _finishFlip(details.primaryVelocity ?? 0),
-                                  onVerticalDragCancel: _cancelFlip,
-                                  child: AnimatedBuilder(
-                                    animation: _tilt,
-                                    builder: (context, child) {
-                                      final rotation = _tilt.value * math.pi;
-                                      final scale =
-                                          1 - .06 * math.sin(rotation.abs());
-                                      return Transform(
-                                        key: const ValueKey(
-                                          'repertoire-board-tilt',
-                                        ),
-                                        alignment: Alignment.center,
-                                        transformHitTests: false,
-                                        transform: Matrix4.identity()
-                                          ..setEntry(3, 2, .0014)
-                                          ..rotateX(rotation)
-                                          ..scaleByDouble(
-                                            scale,
-                                            scale,
-                                            scale,
-                                            1,
-                                          ),
-                                        child: child,
-                                      );
-                                    },
-                                    child: Chessboard(
-                                      key: const ValueKey(
-                                        'repertoire-opening-board',
-                                      ),
-                                      controller: _board,
-                                      size: boardSize,
-                                      orientation: _orientation,
-                                      settings: ChessboardSettings(
-                                        colorScheme: settings.colorScheme,
-                                        pieceAssets: settings.pieceAssets,
-                                        enableCoordinates:
-                                            settings.showCoordinates,
-                                        pieceShiftMethod:
-                                            PieceShiftMethod.tapTwoSquares,
-                                        enablePremoves: false,
-                                        animationDuration: const Duration(
-                                          milliseconds: 180,
-                                        ),
-                                      ),
-                                      onMove: _play,
-                                    ),
-                                  ),
-                                ),
+                              Center(child: _tiltingBoard(boardSize, settings)),
+                              SizedBox(height: 4.h),
+                              _lineRow(
+                                settings: settings,
+                                positionLabel: positionLabel,
+                                canReset:
+                                    _root.children.isNotEmpty ||
+                                    opening != null,
                               ),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Play moves',
-                                      style: theme.bodySmall?.copyWith(
-                                        color: muted,
-                                      ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Undo move',
-                                    onPressed: _current.parent == null
-                                        ? null
-                                        : () => _rewind(reset: false),
-                                    icon: const Icon(Icons.undo_rounded),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Reset board',
-                                    onPressed:
-                                        _root.children.isEmpty &&
-                                            opening == null
-                                        ? null
-                                        : () => _rewind(reset: true),
-                                    icon: const Icon(Icons.restart_alt_rounded),
-                                  ),
-                                ],
-                              ),
-                              if (_root.children.isNotEmpty)
+                              if (savingPosition && _root.children.isNotEmpty)
                                 _notation(settings),
-                              if (savingPosition && positionLabel != null) ...[
-                                const SizedBox(height: 8),
-                                Text(
-                                  positionLabel.hierarchyLabel,
-                                  style: theme.titleSmall,
-                                ),
-                              ],
                               if (!savingPosition) ...[
-                                const SizedBox(height: 8),
-                                TextField(
-                                  key: const ValueKey(
-                                    'smart-builder-opening-search',
-                                  ),
-                                  controller: _search,
-                                  focusNode: _focus,
-                                  textInputAction: TextInputAction.search,
-                                  onChanged: (value) => setState(() {
-                                    _results = searchOpeningSuggestions(
-                                      value,
-                                      limit: 24,
-                                    );
-                                  }),
-                                  decoration: InputDecoration(
-                                    hintText: 'Search openings or ECO',
-                                    prefixIcon: const Icon(
-                                      Icons.search_rounded,
-                                    ),
-                                    suffixIcon: searching
-                                        ? IconButton(
-                                            tooltip: 'Clear search',
-                                            onPressed: () => setState(() {
-                                              _search.clear();
-                                              _results = const [];
-                                            }),
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                            ),
-                                          )
-                                        : null,
-                                    filled: true,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                      borderSide: BorderSide.none,
-                                    ),
+                                SizedBox(height: 8.h),
+                                _searchField(searching),
+                              ],
+                              if (note != null)
+                                Padding(
+                                  padding: EdgeInsets.only(top: 16.h),
+                                  child: Text(
+                                    note,
+                                    textAlign: TextAlign.center,
+                                    style: meta,
                                   ),
                                 ),
-                                if (!searching && selectedOpening != null) ...[
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    selectedOpening.hierarchyLabel,
-                                    style: theme.titleMedium,
-                                  ),
-                                  Text(
-                                    '${selectedOpening.codeLabel} · Selected opening',
-                                    style: theme.bodySmall?.copyWith(
-                                      color: muted,
-                                    ),
-                                  ),
-                                ],
-                                if (searching &&
-                                    _results.isEmpty &&
-                                    query.length >=
-                                        minimumOpeningSearchCharacters)
-                                  const ListTile(
-                                    title: Text('No openings found'),
-                                  ),
-                                if (!searching &&
-                                    matching.length == 0 &&
-                                    _current.ply > 0 &&
-                                    selectedOpening == null)
-                                  const ListTile(
-                                    title: Text(
-                                      'No named opening yet. Keep playing or search by name.',
-                                    ),
-                                  ),
-                                if (!searching && matching.length > 0) ...[
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    matches.retained
-                                        ? 'Last matching openings'
-                                        : 'Matching openings',
-                                    style: theme.titleSmall,
-                                  ),
-                                  if (matching.length > 1 &&
-                                      selectedOpening == null)
-                                    Text(
-                                      'Choose a line or play more moves.',
-                                      style: theme.bodySmall?.copyWith(
-                                        color: muted,
-                                      ),
-                                    ),
-                                ],
+                              if (visibleCount > 0) ...[
+                                SizedBox(height: 16.h),
+                                DiscoverySectionHeader(
+                                  title: searching
+                                      ? 'Openings'
+                                      : matches.retained
+                                      ? 'Last matching openings'
+                                      : 'Matching openings',
+                                  count: visibleCount,
+                                  gutter: 0,
+                                ),
                               ],
                             ],
                           ),
                         ),
                       ),
                       SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12.h),
                         sliver: SliverList.builder(
                           itemCount: visibleCount,
                           itemBuilder: (context, index) {
@@ -682,33 +574,32 @@ class _RepertoireOpeningPickerState
                                 ? _results[index]
                                 : matching[index];
                             final selection = result.selection;
-                            final selected =
-                                opening != null &&
-                                opening.filter == selection.filter &&
-                                opening.hierarchyLabel ==
-                                    selection.hierarchyLabel &&
-                                listEquals(
-                                  opening.movePath,
-                                  selection.movePath,
-                                );
-                            return ListTile(
-                              key: ValueKey('result:${result.id}'),
-                              contentPadding: EdgeInsetsDirectional.only(
-                                start:
-                                    !searching &&
-                                        result.movePath.length > _current.ply
-                                    ? 12
-                                    : 0,
+                            final selected = isSelected(selection);
+                            final end = openingLineEnd(moves: result.movePath);
+                            return Padding(
+                              padding: EdgeInsets.only(bottom: 12.h),
+                              child: OpeningEventCard(
+                                key: ValueKey('result:${result.id}'),
+                                name: result.hierarchyLabel,
+                                fen: end.fen,
+                                lastMove: end.lastMove,
+                                caption: [
+                                  result.codeLabel,
+                                  ?openingAfterLine(result.movePath),
+                                ].join(' · '),
+                                trailing: selected
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 20.sp,
+                                        color: colors.textPrimary,
+                                        semanticLabel: 'Selected',
+                                      )
+                                    : null,
+                                onTap: () {
+                                  HapticFeedbackService.cardTap();
+                                  _choose(selection);
+                                },
                               ),
-                              title: Text(result.hierarchyLabel),
-                              subtitle: Text(result.codeLabel),
-                              selected: selected,
-                              trailing: Icon(
-                                selected
-                                    ? Icons.check_rounded
-                                    : Icons.chevron_right_rounded,
-                              ),
-                              onTap: () => _choose(selection),
                             );
                           },
                         ),
@@ -720,49 +611,44 @@ class _RepertoireOpeningPickerState
             ),
             if (savingPosition)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Live games aren’t included. Matching games appear after they finish and are indexed.',
-                      style: theme.bodySmall?.copyWith(color: muted),
-                    ),
-                    if (overlaps) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Some games may appear under both this opening and the saved position.',
-                        style: theme.bodySmall?.copyWith(color: muted),
-                      ),
-                    ],
-                  ],
+                padding: EdgeInsets.fromLTRB(gutter, 8.h, gutter, 0),
+                child: Text(
+                  overlaps
+                      ? 'Games show up once they finish. Some may also sit '
+                            'under an opening you follow.'
+                      : 'Games show up once they finish.',
+                  textAlign: TextAlign.center,
+                  style: meta,
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: ValueKey(
-                    savingPosition
-                        ? 'repertoire-save-position'
-                        : 'repertoire-save-opening',
-                  ),
-                  onPressed: savingPosition
-                      ? (canSavePosition
-                            ? () => _savePosition(positionLabel)
-                            : null)
-                      : opening == null || searching
-                      ? null
-                      : () => _save(opening),
-                  child: Text(
-                    savingPosition
-                        ? 'Add Position'
-                        : editing
-                        ? 'Save Change'
-                        : 'Add Opening',
+              padding: EdgeInsets.fromLTRB(gutter, 12.h, gutter, 8.h),
+              child: FilledButton(
+                key: ValueKey(
+                  savingPosition
+                      ? 'repertoire-save-position'
+                      : 'repertoire-save-opening',
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.textPrimary,
+                  foregroundColor: colors.textInverse,
+                  disabledBackgroundColor: colors.surface,
+                  disabledForegroundColor: colors.textSecondary,
+                  minimumSize: Size.fromHeight(48.h),
+                  elevation: 0,
+                  textStyle: AppTypography.textSmBold,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.br),
                   ),
                 ),
+                onPressed: savingPosition
+                    ? (canSavePosition
+                          ? () => _savePosition(positionLabel)
+                          : null)
+                    : opening == null || searching
+                    ? null
+                    : () => _save(opening),
+                child: Text(saveLabel),
               ),
             ),
           ],
@@ -770,4 +656,147 @@ class _RepertoireOpeningPickerState
       ),
     );
   }
+
+  /// The board the line is played on. A vertical drag tips it over to the
+  /// other side.
+  Widget _tiltingBoard(double boardSize, BoardSettingsNew settings) =>
+      GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragStart: (_) => _tilt.stop(),
+        onVerticalDragUpdate: (details) {
+          final delta = details.primaryDelta ?? 0;
+          _tilt.value = (_tilt.value + delta / boardSize * _edgeOn).clamp(
+            -_edgeOn,
+            _edgeOn,
+          );
+        },
+        onVerticalDragEnd: (details) =>
+            _finishFlip(details.primaryVelocity ?? 0),
+        onVerticalDragCancel: _cancelFlip,
+        child: AnimatedBuilder(
+          animation: _tilt,
+          builder: (context, child) {
+            final rotation = _tilt.value * math.pi;
+            final scale = 1 - .06 * math.sin(rotation.abs());
+            return Transform(
+              key: const ValueKey('repertoire-board-tilt'),
+              alignment: Alignment.center,
+              transformHitTests: false,
+              transform: Matrix4.identity()
+                ..setEntry(3, 2, .0014)
+                ..rotateX(rotation)
+                ..scaleByDouble(scale, scale, scale, 1),
+              child: child,
+            );
+          },
+          child: Chessboard(
+            key: const ValueKey('repertoire-opening-board'),
+            controller: _board,
+            size: boardSize,
+            orientation: _orientation,
+            settings: ChessboardSettings(
+              colorScheme: settings.colorScheme,
+              pieceAssets: settings.pieceAssets,
+              enableCoordinates: settings.showCoordinates,
+              pieceShiftMethod: PieceShiftMethod.tapTwoSquares,
+              enablePremoves: false,
+              animationDuration: const Duration(milliseconds: 180),
+            ),
+            onMove: _play,
+          ),
+        ),
+      );
+
+  /// Under the board: the line played so far (or, for a position, its name)
+  /// and the two glyphs that take moves back.
+  Widget _lineRow({
+    required BoardSettingsNew settings,
+    required OpeningSearchSuggestion? positionLabel,
+    required bool canReset,
+  }) {
+    final colors = context.colors;
+    final Widget lead;
+    if (_root.children.isEmpty) {
+      lead = Text(
+        'Play moves',
+        style: discoveryType(context, DiscoveryType.meta),
+      );
+    } else if (widget.savingPosition) {
+      lead = Text(
+        positionLabel?.hierarchyLabel ?? '',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: discoveryType(context, DiscoveryType.body),
+      );
+    } else {
+      lead = _notation(settings);
+    }
+    Widget glyph({
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback? onPressed,
+    }) => IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      iconSize: 22.sp,
+      color: colors.textPrimary,
+      disabledColor: colors.textSecondary.withValues(alpha: .4),
+      icon: Icon(icon),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Row(
+        children: [
+          Expanded(child: lead),
+          glyph(
+            tooltip: 'Undo move',
+            icon: Icons.undo_rounded,
+            onPressed: _current.parent == null
+                ? null
+                : () => _rewind(reset: false),
+          ),
+          Transform.translate(
+            // The last glyph's ink ends on the gutter, as the header's does.
+            offset: Offset(SearchHeaderMetrics.trailingReach, 0),
+            child: glyph(
+              tooltip: 'Reset board',
+              icon: Icons.restart_alt_rounded,
+              onPressed: canReset ? () => _rewind(reset: true) : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The catalog search, in the same field as Library's and Calendar's.
+  Widget _searchField(bool searching) => ListenableBuilder(
+    listenable: _focus,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: HomeTopBarMetrics.fieldHeight),
+      child: SimpleSearchBar(
+        textFieldKey: const ValueKey('smart-builder-opening-search'),
+        hintText: 'Search openings or ECO',
+        controller: _search,
+        focusNode: _focus,
+        textInputAction: TextInputAction.search,
+        onChanged: (value) => setState(() {
+          _results = searchOpeningSuggestions(value, limit: 24);
+        }),
+        onCloseTap: () => setState(() {
+          _search.clear();
+          _results = const [];
+        }),
+      ),
+    ),
+    builder: (context, child) => ParkedMotionBuilder(
+      value: _focus.hasFocus ? 1.0 : 0.0,
+      motion: SearchMotion.morph,
+      child: child,
+      builder: (context, lift, child) => HomeSearchFieldSurface(
+        lift: lift,
+        child: RepaintBoundary(child: child),
+      ),
+    ),
+  );
 }

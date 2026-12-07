@@ -1,20 +1,37 @@
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart'
+    show GameCardChessboard;
+import 'package:chessever2/screens/collections/opening_event_card.dart';
+import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
+    show DiscoverySectionHeader, DiscoveryType, discoveryType;
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
+    show LibraryMenuAction;
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_tiers.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
+import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_position_games.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_dialog.dart';
+import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/search/opening_position_preview.dart';
+import 'package:chessever2/widgets/popover_add_fab.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
+import 'package:chessever2/widgets/search_mode/search_mode_filter_button.dart';
+import 'package:chessever2/widgets/search_mode/search_mode.dart'
+    show SearchHeaderMetrics;
 import 'package:chessever2/widgets/segmented_switcher.dart';
+import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -71,7 +88,6 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       ? _repertoire
       : _games;
   bool _asking = false;
-  bool _justAdded = false;
   bool _editing = false;
   RepertoirePosition? _activePosition;
   get _positionsProvider => repertoirePositionsProvider(widget.account);
@@ -135,13 +151,17 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       final result = await ref
           .read(_provider.notifier)
           .save(opening, premium: ref.read(subscriptionProvider).isSubscribed);
-      if (!_sameAccount) return;
+      if (!mounted || !_sameAccount) return;
       switch (result) {
         case RepertoireSave.saved:
-          setState(() {
-            _selectedTab = _repertoire;
-            _justAdded = true;
-          });
+          setState(() => _selectedTab = _repertoire);
+          showAppSnack(
+            context,
+            'Opening added',
+            tone: AppSnackTone.success,
+            actionLabel: 'See games',
+            onAction: () => _select(_games),
+          );
         case RepertoireSave.duplicate:
           _showMessage('That opening is already in your repertoire.');
         case RepertoireSave.limit:
@@ -178,10 +198,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       if (!_sameAccount) return;
       switch (result) {
         case PositionSave.saved:
-          setState(() {
-            _selectedTab = _repertoire;
-            _justAdded = false;
-          });
+          setState(() => _selectedTab = _repertoire);
         case PositionSave.duplicate:
           _showMessage('That position is already in your repertoire.');
         case PositionSave.limit:
@@ -209,7 +226,6 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   void _showPositionGames(RepertoirePosition position) => setState(() {
     _activePosition = position;
     _selectedTab = _games;
-    _justAdded = false;
   });
 
   Future<void> _setFilters() async {
@@ -232,11 +248,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   Future<void> _remove(RepertoireOpening opening) async {
     final saved = await ref.read(_provider.notifier).remove(opening.id);
     if (!_sameAccount) return;
-    if (!saved) {
-      _showMessage('Couldn’t remove this opening.');
-    } else {
-      setState(() => _justAdded = false);
-    }
+    if (!saved) _showMessage('Couldn’t remove this opening.');
   }
 
   /// Opening games are Premium, with the watch-an-ad unlock beside the
@@ -252,10 +264,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     }
     setState(() {
       _selectedTab = tab;
-      if (tab == _games) {
-        _justAdded = false;
-        _activePosition = null;
-      }
+      if (tab == _games) _activePosition = null;
     });
   }
 
@@ -270,41 +279,60 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     final hasEntries = query != null || positions.isNotEmpty;
     final activePosition = _activePosition;
     final gamesSelected = _selectedTab == _games;
+    final gutter = SearchHeaderMetrics.gutter;
     return Scaffold(
       backgroundColor: context.colors.background,
-      appBar: AppBar(
-        backgroundColor: context.colors.background,
-        title: const Text('Repertoire'),
-        actions: [
-          if (query != null) const RepertoireStar(title: 'Repertoire'),
-          if (gamesSelected && query != null && activePosition == null) ...[
-            const SmartEventGamesLayoutButton(),
-            Badge.count(
-              isLabelVisible:
-                  repertoire.filters.hasActiveFilters ||
-                  repertoire.filters.hasActiveSorts,
-              count:
-                  repertoire.filters.activeFilterCount +
-                  repertoire.filters.activeSortCount,
-              alignment: AlignmentDirectional.topEnd,
-              offset: const Offset(-7, 5),
-              child: IconButton(
-                tooltip: 'Filters',
-                onPressed: _setFilters,
-                icon: const Icon(Icons.tune_rounded),
-              ),
+      // The app's one add: the ink button with its choices, as on My Space
+      // and Prep. Games keeps its corner for its own Live first capsule.
+      floatingActionButton: hasEntries && gamesSelected
+          ? null
+          : InkFabStack(
+              children: [
+                PopoverAddFab<_RepertoireAdd>(
+                  key: const ValueKey('repertoire_add'),
+                  label: 'Add to Repertoire',
+                  choices: const [
+                    PopoverAddChoice(
+                      leading: Icon(Icons.auto_stories_outlined),
+                      label: 'Add Opening',
+                      value: _RepertoireAdd.opening,
+                    ),
+                    PopoverAddChoice(
+                      leading: Icon(Icons.grid_view_outlined),
+                      label: 'Add Position',
+                      value: _RepertoireAdd.position,
+                    ),
+                  ],
+                  onPicked: (add) => add == _RepertoireAdd.opening
+                      ? _pickOpening()
+                      : _pickPosition(),
+                ),
+              ],
             ),
-          ],
-          const SizedBox(width: 6),
-        ],
-      ),
       body: SafeArea(
-        top: false,
+        bottom: false,
         child: Column(
           children: [
+            PageHeaderRow(
+              title: 'Repertoire',
+              trailing: [
+                if (query != null) const RepertoireStar(title: 'Repertoire'),
+                if (gamesSelected &&
+                    query != null &&
+                    activePosition == null) ...[
+                  const SmartEventGamesLayoutButton(),
+                  SearchModeFilterButton(
+                    count:
+                        repertoire.filters.activeFilterCount +
+                        repertoire.filters.activeSortCount,
+                    onTap: _setFilters,
+                  ),
+                ],
+              ],
+            ),
             if (hasEntries)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                padding: EdgeInsets.fromLTRB(gutter, 4.h, gutter, 12.h),
                 child: SegmentedSwitcher(
                   height: 40,
                   options: const ['Games', 'Repertoire'],
@@ -315,10 +343,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
               ),
             Expanded(
               child: !hasEntries
-                  ? _EmptyRepertoire(
-                      onAdd: _pickOpening,
-                      onAddPosition: _pickPosition,
-                    )
+                  ? const _EmptyRepertoire()
                   : gamesSelected
                   ? (activePosition != null
                         ? RepertoirePositionGames(
@@ -332,21 +357,15 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                             key: ValueKey(query.eco),
                             filter: query,
                           )
-                        : Center(
-                            child: TextButton(
-                              onPressed: () => _select(_repertoire),
-                              child: const Text('Choose a saved position'),
-                            ),
+                        : const _QuietNote(
+                            'Tap a saved position to see its games.',
                           ))
                   : _RepertoireList(
                       repertoire: repertoire,
                       subscribed: subscribed,
-                      justAdded: _justAdded,
-                      onAdd: _pickOpening,
                       onSeeGames: () => _select(_games),
                       onRemove: _remove,
                       positions: positions,
-                      onAddPosition: _pickPosition,
                       onRemovePosition: _removePosition,
                       onViewPosition: _showPositionGames,
                     ),
@@ -358,90 +377,131 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   }
 }
 
+enum _RepertoireAdd { opening, position }
+
+/// The back row every pushed page shares ([SearchHeaderMetrics]): the
+/// chevron at the leading inset, the page's name in [PageTitle], bare
+/// glyphs last, the final one on the gutter.
+/// Nothing saved yet: a real opening on a real board, what the page does in
+/// one line, and the add button under the thumb.
 class _EmptyRepertoire extends StatelessWidget {
-  const _EmptyRepertoire({required this.onAdd, required this.onAddPosition});
-  final VoidCallback onAdd;
-  final VoidCallback onAddPosition;
+  const _EmptyRepertoire();
+
+  /// The Ruy Lopez after 3.Bb5, its last move marked as a game card marks it.
+  static const _example = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final gutter = SearchHeaderMetrics.gutter;
+    final end = openingLineEnd(moves: _example);
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        gutter,
+        40.h,
+        gutter,
+        MediaQuery.viewPaddingOf(context).bottom + 120.h,
+      ),
+      children: [
+        Center(
+          child: ExcludeSemantics(
+            child: GameCardChessboard(
+              fen: end.fen,
+              lastMove: end.lastMove,
+              boardSize: 132.sp,
+              orientation: Side.white,
+              showCoordinates: false,
+              animateEnding: false,
+              grounded: false,
+            ),
+          ),
+        ),
+        SizedBox(height: 24.h),
+        Text(
+          'Follow your openings',
+          textAlign: TextAlign.center,
+          style: AppTypography.textLgBold.copyWith(color: colors.textPrimary),
+        ),
+        SizedBox(height: 8.h),
+        Text(
+          'Save an opening or a position with +.\n'
+          'Every game that reaches it gathers here.',
+          textAlign: TextAlign.center,
+          style: AppTypography.textSmRegular.copyWith(
+            color: colors.textSecondary,
+            height: 20 / 14,
+          ),
+        ),
+        SizedBox(height: 16.h),
+        const Center(child: _PrivacyNote()),
+      ],
+    );
+  }
+}
+
+/// One quiet line where a list would be.
+class _QuietNote extends StatelessWidget {
+  const _QuietNote(this.text);
+
+  final String text;
 
   @override
   Widget build(BuildContext context) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(32, 24, 32, 64),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Follow the openings and positions you play',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Add an opening or an exact board position to follow matching games.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: context.colors.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 20),
-          SizedBox(
-            width: 208,
-            child: FilledButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Opening'),
-            ),
-          ),
-          const SizedBox(height: 6),
-          SizedBox(
-            width: 208,
-            child: FilledButton.icon(
-              onPressed: onAddPosition,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Position'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          _PrivacyNote(),
-        ],
+    child: Padding(
+      padding: EdgeInsets.all(32.sp),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: AppTypography.textSmMedium.copyWith(
+          color: context.colors.textSecondary,
+        ),
       ),
     ),
   );
 }
 
 class _PrivacyNote extends StatelessWidget {
+  const _PrivacyNote({this.allowance});
+
+  /// "2 of 5 free", for a reader without a subscription.
+  final String? allowance;
+
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(
-        Icons.lock_outline_rounded,
-        size: 14,
-        color: context.colors.textSecondary,
-      ),
-      const SizedBox(width: 5),
-      Flexible(
-        child: Text(
-          'Only you can see your repertoire',
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: context.colors.textSecondary),
-        ),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final style = discoveryType(context, DiscoveryType.meta);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.lock_outline_rounded, size: 13.sp, color: style.color),
+        SizedBox(width: 6.w),
+        Flexible(child: Text('Only you can see your repertoire', style: style)),
+        if (allowance case final free?) ...[
+          Text(' · ', style: style),
+          Text(
+            free,
+            key: const ValueKey('repertoire_free_count'),
+            style: style.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
+/// "After 3.Bb5" / "After 5...a6": where a line stops, as a saved opening
+/// on My Space says it.
 class _RepertoireList extends StatelessWidget {
   const _RepertoireList({
     required this.repertoire,
     required this.subscribed,
-    required this.justAdded,
-    required this.onAdd,
     required this.onSeeGames,
     required this.onRemove,
     required this.positions,
-    required this.onAddPosition,
     required this.onRemovePosition,
     required this.onViewPosition,
   });
@@ -450,169 +510,124 @@ class _RepertoireList extends StatelessWidget {
 
   /// Only a paid subscription lifts [freeRepertoireEntries].
   final bool subscribed;
-  final bool justAdded;
-  final VoidCallback onAdd;
   final VoidCallback onSeeGames;
   final ValueChanged<RepertoireOpening> onRemove;
   final List<RepertoirePosition> positions;
-  final VoidCallback onAddPosition;
   final ValueChanged<RepertoirePosition> onRemovePosition;
   final ValueChanged<RepertoirePosition> onViewPosition;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-    children: [
-      if (justAdded)
-        Card(
-          margin: const EdgeInsets.only(bottom: 14),
-          color: context.colors.surface,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 12, 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.check_circle_outline_rounded,
-                      size: 19,
-                      color: context.colors.titleAccent,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Opening added',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                const Text(
-                  'Add another opening or see the games in your repertoire.',
-                ),
-                Wrap(
-                  spacing: 4,
-                  children: [
-                    TextButton(
-                      onPressed: onAdd,
-                      child: const Text('Add Another Opening'),
-                    ),
-                    TextButton(
-                      onPressed: onSeeGames,
-                      child: const Text('See Games'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      // One free allowance for openings and positions together.
-      if (!subscribed)
-        Align(
-          alignment: Alignment.centerRight,
-          child: Text(
-            '${repertoire.openings.length + positions.length} of '
-            '$freeRepertoireEntries free',
-            key: const ValueKey('repertoire_free_count'),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: context.colors.textSecondary,
-            ),
-          ),
-        ),
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Saved openings',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          if (!justAdded)
-            IconButton(
-              tooltip: 'Add Opening',
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded),
-            ),
-          if (justAdded) const SizedBox(height: 48),
-        ],
+  Widget build(BuildContext context) {
+    final gutter = SearchHeaderMetrics.gutter;
+    final openings = repertoire.openings;
+    Widget card(Widget child, Key key) => Padding(
+      key: key,
+      padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12.h),
+      child: child,
+    );
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
       ),
-      for (final opening in repertoire.openings)
-        Padding(
-          key: ValueKey(opening.id),
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: OpeningPositionPreview(
-                  title: opening.selection.hierarchyLabel,
-                  code: opening.selection.codeLabel,
-                  moves: opening.selection.movePath,
-                  size: 58,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Delete opening',
-                onPressed: () => onRemove(opening),
-                icon: const Icon(Icons.delete_outline_rounded),
-              ),
-            ],
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewPaddingOf(context).bottom + 120.h,
+      ),
+      children: [
+        if (openings.isNotEmpty) ...[
+          DiscoverySectionHeader(
+            title: 'Openings',
+            count: openings.length,
+            gutter: gutter,
           ),
-        ),
-      const SizedBox(height: 12),
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Saved positions',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ),
-          if (positions.isNotEmpty)
-            IconButton(
-              tooltip: 'Add Position',
-              onPressed: onAddPosition,
-              icon: const Icon(Icons.add_rounded),
+          SizedBox(height: 8.h),
+          for (final opening in openings)
+            card(
+              _savedCard(
+                name: opening.selection.hierarchyLabel,
+                code: opening.selection.codeLabel,
+                moves: opening.selection.movePath,
+                onTap: onSeeGames,
+                onRemove: () => onRemove(opening),
+                removeLabel: 'Remove opening',
+              ),
+              ValueKey(opening.id),
             ),
         ],
-      ),
-      if (positions.isEmpty)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: onAddPosition,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add Position'),
+        if (positions.isNotEmpty) ...[
+          if (openings.isNotEmpty) SizedBox(height: 12.h),
+          DiscoverySectionHeader(
+            title: 'Positions',
+            count: positions.length,
+            gutter: gutter,
           ),
-        ),
-      for (final position in positions)
-        Row(
-          key: ValueKey(position.id),
-          children: [
-            Expanded(
-              child: InkWell(
+          SizedBox(height: 8.h),
+          for (final position in positions)
+            card(
+              _savedCard(
+                name: position.title,
+                moves: position.moves,
+                fen: position.fen,
                 onTap: () => onViewPosition(position),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: OpeningPositionPreview(
-                    title: position.title,
-                    code: 'Position',
-                    moves: position.moves,
-                    fen: position.fen,
-                    size: 58,
-                  ),
-                ),
+                onRemove: () => onRemovePosition(position),
+                removeLabel: 'Remove position',
               ),
+              ValueKey(position.id),
             ),
-            IconButton(
-              tooltip: 'Delete position',
-              onPressed: () => onRemovePosition(position),
-              icon: const Icon(Icons.delete_outline_rounded),
-            ),
-          ],
+        ],
+        SizedBox(height: 8.h),
+        Center(
+          child: _PrivacyNote(
+            allowance: subscribed
+                ? null
+                : '${openings.length + positions.length} of '
+                      '$freeRepertoireEntries free',
+          ),
         ),
-      const SizedBox(height: 16),
-      Align(alignment: Alignment.centerLeft, child: _PrivacyNote()),
-    ],
-  );
+      ],
+    );
+  }
+
+  /// A saved line as every opening card draws it ([OpeningEventCard]): the
+  /// line's position with its last move marked, its name, its code and
+  /// where it stops. Remove sits in the card's menu, not on its face.
+  Widget _savedCard({
+    required String name,
+    required List<String> moves,
+    required VoidCallback onTap,
+    required VoidCallback onRemove,
+    required String removeLabel,
+    String? code,
+    String? fen,
+  }) {
+    final end = openingLineEnd(moves: moves, fen: fen);
+    // A family saved by its code alone plays its catalog line on the card.
+    final familyOnly = end.fen == null && code != null;
+    return OpeningEventCard(
+      name: name,
+      eco: familyOnly ? code : null,
+      fen: end.fen,
+      lastMove: end.lastMove,
+      caption: [
+        if (code != null && !familyOnly) code,
+        ?openingAfterLine(moves),
+      ].join(' · '),
+      onTap: () {
+        HapticFeedbackService.cardTap();
+        onTap();
+      },
+      menuActions: (_) => [
+        LibraryMenuAction(
+          icon: Icons.grid_view_outlined,
+          label: 'See games',
+          onSelected: onTap,
+        ),
+        LibraryMenuAction(
+          icon: Icons.delete_outline_rounded,
+          label: removeLabel,
+          destructive: true,
+          onSelected: onRemove,
+        ),
+      ],
+    );
+  }
 }

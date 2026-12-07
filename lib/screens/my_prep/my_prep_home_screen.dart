@@ -346,7 +346,8 @@ class _MyGamesHome extends ConsumerWidget {
                     : _EmptyState(
                         title: 'Bring your games together',
                         body:
-                            'Bring your games and stats from ChessEver, Lichess and Chess.com together. Adding accounts is free. Games and stats are Premium.',
+                            'Lichess, Chess.com and ChessEver, in one place.\n'
+                            'Accounts are free. Games and stats are Premium.',
                         sources: _addSources,
                         actionLabel: 'Add account',
                         onAction: () => prepAddMine(context, ref),
@@ -562,6 +563,44 @@ class _ProfileSources extends ConsumerWidget {
                   child: PrepAccountRow(profile: profile, account: account),
                 ),
               ),
+          // One more row of the same list, as the Sources page closes it.
+          Padding(
+            padding: EdgeInsets.fromLTRB(12.w, 0, 8.w, 8.h),
+            child: Material(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(12.br),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => prepAddAccountTo(context, ref, profile),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 16.w,
+                      vertical: 10.h,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Add source',
+                            style: AppTypography.textSmBold.copyWith(
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.add_rounded,
+                          size: 22.sp,
+                          color: colors.iconPrimary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           // The profile's own door, once there is anything to open.
           if (profile.gameCount > 0)
             Padding(
@@ -571,21 +610,6 @@ class _ProfileSources extends ConsumerWidget {
                 profileId: profile.id,
               ),
             ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(12.w, 0, 8.w, 8.h),
-            child: TextButton.icon(
-              onPressed: () => prepAddAccountTo(context, ref, profile),
-              style: TextButton.styleFrom(
-                alignment: Alignment.centerLeft,
-                minimumSize: const Size(0, 44),
-                padding: EdgeInsets.symmetric(horizontal: 16.w),
-                foregroundColor: colors.textPrimary,
-                textStyle: AppTypography.textSmMedium,
-              ),
-              icon: Icon(Icons.add_rounded, size: 20.sp),
-              label: const Text('Add source'),
-            ),
-          ),
           SizedBox(height: 4.h),
         ],
       ),

@@ -1,6 +1,5 @@
-import 'dart:async';
 import 'dart:math' as math;
-
+import 'dart:async';
 import 'package:chessever2/repository/supabase/game/games.dart'
     show SearchPlayer;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
@@ -25,15 +24,27 @@ import 'package:chessever2/screens/my_space/navigation/space_shortcut_navigator.
 import 'package:chessever2/screens/my_space/providers/space_players_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart'
     show spaceFavoriteDraft;
-import 'package:chessever2/screens/search/search_recents_store.dart';
-import 'package:chessever2/screens/search/search_recents_view.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/screens/my_prep/prep_actions.dart'
+    show prepAddOpponent;
+import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
+    show playerPhotoProvider;
+import 'package:chessever2/screens/my_space/widgets/space_avatar.dart';
+import 'package:chessever2/screens/my_space/widgets/space_player_strip.dart'
+    show spaceSurname;
+import 'package:chessever2/screens/stories/story_row.dart' show StoryRowMetrics;
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
+import 'package:chessever2/widgets/press_spring.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Default-home portraits. Use the Recent tiles themselves, not a second
-/// avatar style or Search's history. Only navigation, never source sync.
+/// Default-home portraits: the players' circles at Today's story-row size,
+/// the add circle first. Only navigation, never source sync. The row sets
+/// no space around itself; its place on the page does.
 class SpaceHomePortraits extends ConsumerWidget {
   const SpaceHomePortraits({
     super.key,
@@ -109,7 +120,6 @@ class SpaceHomePortraits extends ConsumerWidget {
         ),
       ));
     }
-    if (entries.isEmpty) return const SizedBox.shrink();
     // Ties keep Favorites' order; a background source refresh never promotes.
     final ranks = {for (final (i, e) in entries.indexed) e.identity: i};
     entries.sort((a, b) {
@@ -118,90 +128,211 @@ class SpaceHomePortraits extends ConsumerWidget {
           ? ranks[a.identity]!.compareTo(ranks[b.identity]!)
           : compare;
     });
+    // Today's story row, item for item: the same circle, ring, pitch and
+    // name, so a face on My Space is the size of a story on Today. The add
+    // circle leads, so a player is one tap away from an empty row too.
     return IgnorePointer(
       ignoring: editing,
-      child: Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final natural = SearchRecentTile.singleLineWidth;
-            final gap = SearchRecentTile.gap;
-            final visible = constraints.hasBoundedWidth
-                ? ((width - 2 * padding + gap) / (natural + gap)).floor().clamp(
-                    0,
-                    entries.length,
-                  )
-                : entries.length;
-            final visual = SearchRecentTile.visual;
-            // Size the slots, not the faces. If the rail overflows, let a third
-            // of the next face show at the edge rather than a blank gutter.
-            // That face begins at n * (slot + gap) + (slot - visual) / 2.
-            final slot = visible == 0 || visible == entries.length
-                ? natural
-                : math.max(
-                    visual,
-                    (width - padding - visible * gap + visual / 6) /
-                        (visible + .5),
-                  );
-            return SingleChildScrollView(
-              key: const ValueKey('my_space_portraits'),
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.symmetric(horizontal: padding),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (i, e) in entries.indexed) ...[
-                    if (i > 0) SizedBox(width: gap),
-                    SizedBox(
-                      key: ValueKey(e.identity),
-                      width: slot,
-                      child: Builder(
-                        builder: (context) {
-                          void open() {
-                            final visit = ref.read(
-                              spacePlayerVisitsProvider.notifier,
-                            );
-                            if (e.profile case final local?) {
-                              unawaited(
-                                PrepProfileScreen.open(
-                                  context,
-                                  local.id,
-                                  refreshOnOpen: false,
-                                ),
-                              );
-                            } else if (e.shortcut case final favorite?) {
-                              unawaited(
-                                openSpaceShortcut(context, ref, favorite),
-                              );
-                            }
-                            unawaited(
-                              spaceAfterOpenTransition().then((_) {
-                                if (context.mounted) visit.visit(e.identity);
-                              }),
-                            );
-                          }
+      child: SizedBox(
+        height: StoryRowMetrics.height,
+        child: ListView.builder(
+          key: const ValueKey('my_space_portraits'),
+          scrollDirection: Axis.horizontal,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          padding: EdgeInsetsDirectional.only(
+            start: padding,
+            end: padding - StoryRowMetrics.spacing,
+          ),
+          itemExtent: StoryRowMetrics.pitch,
+          itemCount: entries.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return const Align(
+                alignment: AlignmentDirectional.topStart,
+                child: _AddPlayerCircle(),
+              );
+            }
+            final e = entries[index - 1];
+            void open() {
+              HapticFeedbackService.cardTap();
+              final visit = ref.read(spacePlayerVisitsProvider.notifier);
+              if (e.profile case final local?) {
+                unawaited(
+                  PrepProfileScreen.open(
+                    context,
+                    local.id,
+                    refreshOnOpen: false,
+                  ),
+                );
+              } else if (e.shortcut case final favorite?) {
+                unawaited(openSpaceShortcut(context, ref, favorite));
+              }
+              unawaited(
+                spaceAfterOpenTransition().then((_) {
+                  if (context.mounted) visit.visit(e.identity);
+                }),
+              );
+            }
 
-                          return _PortraitMenu(
-                            profile: e.profile,
-                            follow: e.follow,
-                            onOpen: open,
-                            child: SearchRecentTile(
-                              pick: SearchRecentPick.player(e.player),
-                              playerPhotoUrl: e.profile?.avatarUrl,
-                              singleLineCaption: true,
-                              onTap: open,
-                            ),
-                          );
-                        },
-                      ),
+            final face = _PlayerCircleFace(
+              player: e.player,
+              photoUrl: e.profile?.avatarUrl,
+            );
+            return Align(
+              key: ValueKey(e.identity),
+              alignment: AlignmentDirectional.topStart,
+              child: Semantics(
+                container: true,
+                button: true,
+                label: e.player.name,
+                child: _PortraitMenu(
+                  profile: e.profile,
+                  follow: e.follow,
+                  onOpen: open,
+                  preview: face,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: open,
+                    child: PressSpring(
+                      delay: const Duration(milliseconds: 70),
+                      child: ExcludeSemantics(child: face),
                     ),
-                  ],
-                ],
+                  ),
+                ),
               ),
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// One player in the row: [StoryCircleFace]'s ring, circle and name line,
+/// with the player's face where a story has its cover. The face carries no
+/// title band or flag; the profile behind it has both.
+class _PlayerCircleFace extends ConsumerWidget {
+  const _PlayerCircleFace({required this.player, this.photoUrl});
+
+  final SearchPlayer player;
+  final String? photoUrl;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fideId = player.fideId;
+    final photo = fideId == null || fideId <= 0
+        ? null
+        : ref.watch(playerPhotoProvider(fideId)).valueOrNull;
+    return _CircleItem(
+      label: spaceSurname(player.name),
+      circle: SpacePlayerAvatar(
+        size: StoryRowMetrics.cover,
+        name: player.name,
+        photoUrl: photoUrl ?? photo,
+      ),
+    );
+  }
+}
+
+/// The row's first item: the add button, in a story circle's place.
+class _AddPlayerCircle extends ConsumerWidget {
+  const _AddPlayerCircle();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    return Semantics(
+      container: true,
+      button: true,
+      label: 'Add a player',
+      child: GestureDetector(
+        key: const ValueKey('my_space_add_player'),
+        behavior: HitTestBehavior.opaque,
+        // prepAddOpponent gives the button press haptic itself.
+        onTap: () => unawaited(prepAddOpponent(context, ref)),
+        child: PressSpring(
+          delay: const Duration(milliseconds: 70),
+          child: ExcludeSemantics(
+            child: _CircleItem(
+              label: 'Add',
+              quiet: true,
+              circle: Container(
+                width: StoryRowMetrics.cover,
+                height: StoryRowMetrics.cover,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.surface,
+                ),
+                child: Icon(
+                  Icons.add_rounded,
+                  size: 28.sp,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A story circle's frame: [StoryRowMetrics.item] square with the seen
+/// hairline ring, [circle] in its middle, one faded line of [label] under.
+class _CircleItem extends StatelessWidget {
+  const _CircleItem({
+    required this.circle,
+    required this.label,
+    this.quiet = false,
+  });
+
+  final Widget circle;
+  final String label;
+
+  /// The add button's name: secondary ink, as a seen story's.
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return SizedBox(
+      width: StoryRowMetrics.item,
+      height: StoryRowMetrics.height,
+      child: Column(
+        children: [
+          SizedBox.square(
+            dimension: StoryRowMetrics.item,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: colors.dividerStrong,
+                  width: StoryRowMetrics.ringSeen,
+                ),
+              ),
+              child: Center(child: circle),
+            ),
+          ),
+          SizedBox(height: StoryRowMetrics.labelGap),
+          SizedBox(
+            width: StoryRowMetrics.item,
+            height: StoryRowMetrics.labelHeight,
+            child: CappedTextScale(
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.fade,
+                textAlign: TextAlign.center,
+                style: StoryRowMetrics.labelType().copyWith(
+                  color: quiet ? colors.textSecondary : colors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -218,12 +349,16 @@ class _PortraitMenu extends ConsumerWidget {
     required this.profile,
     required this.follow,
     required this.onOpen,
+    required this.preview,
     required this.child,
   });
 
   final PrepProfile? profile;
   final SpacePlayerEntry? follow;
   final VoidCallback onOpen;
+
+  /// The circle as it rests, lifted by the menu.
+  final Widget preview;
   final Widget child;
 
   @override
@@ -234,6 +369,7 @@ class _PortraitMenu extends ConsumerWidget {
       if (follow == null) return child;
       return CardContextMenu(
         onPreviewTap: onOpen,
+        previewBuilder: (_) => preview,
         actions: (menuContext) => [
           LibraryMenuAction(
             icon: Icons.open_in_new_rounded,
@@ -251,6 +387,7 @@ class _PortraitMenu extends ConsumerWidget {
     }
     return CardContextMenu(
       onPreviewTap: onOpen,
+      previewBuilder: (_) => preview,
       actions: (menuContext) {
         // The pin itself when there is one: a pin made on another device
         // keys as it was saved there.

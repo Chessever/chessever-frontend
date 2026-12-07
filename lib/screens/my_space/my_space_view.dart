@@ -500,7 +500,9 @@ class _MyLikesCard extends ConsumerWidget {
       plateSize: compact ? Size(108.w, 62.sp) : null,
       plate: Center(child: LikesHeartMark(size: compact ? 52.sp : 64.0.h)),
       title: 'Likes',
-      meta: 'Your saved games',
+      // On the default home the title and its count say it; the tiles
+      // above carry no third line either.
+      meta: compact ? null : 'Your saved games',
       tally: caption,
       semanticsLabel: 'Likes, your saved games, $caption',
       onTap: () {

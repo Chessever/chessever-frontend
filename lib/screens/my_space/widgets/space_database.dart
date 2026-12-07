@@ -2025,9 +2025,19 @@ class SpaceHomeGrid extends ConsumerWidget {
       editing: editing,
       emptySlots: true,
       columns: 2,
+      // The players' circles sit between the hub tiles and the cards below,
+      // where Vasif's layout placed them, at Today's story-row size.
       afterLeadingTools: portraits == null
           ? null
-          : (key: kSpaceHomeLibrary, child: portraits!),
+          : (
+              key: kSpaceHomeLibrary,
+              // Even air above and below: the next row adds the grid's
+              // own run spacing to the bottom inset.
+              child: Padding(
+                padding: EdgeInsets.only(top: 18.sp, bottom: 6.sp),
+                child: portraits!,
+              ),
+            ),
       gutter: hubGutter,
       gap: 12.sp,
       runSpacing: 12.sp,

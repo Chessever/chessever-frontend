@@ -9,7 +9,8 @@ import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_source_dialog.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
-import 'package:chessever2/screens/standings/providers/player_utils_provider.dart' show formatPlayerDisplayName;
+import 'package:chessever2/screens/standings/providers/player_utils_provider.dart'
+    show formatPlayerDisplayName;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -17,7 +18,7 @@ import 'package:chessever2/utils/tablet_safe_menu.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
-import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
+import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -44,85 +45,106 @@ class PrepSourcesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final profile = profileId == null ? null : ref.watch(prepProfileProvider(profileId!));
+    final profile = profileId == null
+        ? null
+        : ref.watch(prepProfileProvider(profileId!));
     final knownRows = knownSourceRows?.call(ref) ?? const <Widget>[];
     final colors = context.colors;
     final gutter = ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp);
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        foregroundColor: colors.textPrimary,
-        centerTitle: true,
-        // Named as every pushed page is.
-        title: const PageTitle('Sources'),
-        actions: [
-          if (profile != null)
-            CardMoreButton(
-              vertical: true,
-              tooltip: 'Profile actions',
-              color: colors.iconPrimary,
-              actions: (_) => [
-                for (final action in prepProfileMenu(context, ref, profile))
-                  if (action.icon != Icons.add_link_rounded) action,
-              ],
-            ),
-          SizedBox(width: 8.w),
-        ],
-      ),
       body: SafeArea(
-        top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: ResponsiveHelper.contentMaxWidth,
-            ),
-            child: profile == null && playerDisplayName == null
-                ? const SizedBox.shrink()
-                : ListView(
-                    padding: EdgeInsets.fromLTRB(gutter, 8.h, gutter, 32.h),
-                    children: [
-                      Text(
-                        playerDisplayName ?? profile!.name,
-                        style: AppTypography.textLgBold.copyWith(
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                      SizedBox(height: 20.h),
-                      Material(
-                        color: colors.surface,
-                        borderRadius: BorderRadius.circular(12.br),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          children: [
-                            for (final source in PrepSource.values)
-                              for (final account in (profile?.accounts ?? const <PrepAccount>[]).where(
-                                (account) => account.source == source,
-                              )) ...[
-                                PrepAccountRow._settings(
-                                  key: ValueKey(account.key),
-                                  profile: profile!,
-                                  account: account,
-                                  showInlineDownload: knownSourceRows != null,
-                                ),
-                              ],
-                            ...knownRows,
-                            if (knownRows.isNotEmpty || profile?.accounts.isNotEmpty == true)
-                              const Divider(height: 1),
-                            if (profile != null)
-                              _addSource(context, ref, profile)
-                            else
-                              ListTile(
-                                title: const Text('Add source'),
-                                trailing: const Icon(Icons.add_rounded),
-                                onTap: onSetUpSources,
-                              ),
-                          ],
-                        ),
-                      ),
+        bottom: false,
+        child: Column(
+          children: [
+            PageHeaderRow(
+              title: 'Sources',
+              trailing: [
+                if (profile != null)
+                  CardMoreButton(
+                    vertical: true,
+                    tooltip: 'Profile actions',
+                    color: colors.iconPrimary,
+                    actions: (_) => [
+                      for (final action in prepProfileMenu(
+                        context,
+                        ref,
+                        profile,
+                      ))
+                        if (action.icon != Icons.add_link_rounded) action,
                     ],
                   ),
-          ),
+              ],
+            ),
+            Expanded(
+              child: SafeArea(
+                top: false,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: ResponsiveHelper.contentMaxWidth,
+                    ),
+                    child: profile == null && playerDisplayName == null
+                        ? const SizedBox.shrink()
+                        : ListView(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              8.h,
+                              gutter,
+                              32.h,
+                            ),
+                            children: [
+                              Text(
+                                playerDisplayName ?? profile!.name,
+                                style: AppTypography.textLgBold.copyWith(
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                              SizedBox(height: 20.h),
+                              Material(
+                                color: colors.surface,
+                                borderRadius: BorderRadius.circular(12.br),
+                                clipBehavior: Clip.antiAlias,
+                                child: Column(
+                                  children: [
+                                    for (final source in PrepSource.values)
+                                      for (final account
+                                          in (profile?.accounts ??
+                                                  const <PrepAccount>[])
+                                              .where(
+                                                (account) =>
+                                                    account.source == source,
+                                              )) ...[
+                                        PrepAccountRow._settings(
+                                          key: ValueKey(account.key),
+                                          profile: profile!,
+                                          account: account,
+                                          showInlineDownload:
+                                              knownSourceRows != null,
+                                        ),
+                                      ],
+                                    ...knownRows,
+                                    if (knownRows.isNotEmpty ||
+                                        profile?.accounts.isNotEmpty == true)
+                                      const Divider(height: 1),
+                                    if (profile != null)
+                                      _addSource(context, ref, profile)
+                                    else
+                                      ListTile(
+                                        title: const Text('Add source'),
+                                        trailing: const Icon(Icons.add_rounded),
+                                        onTap: onSetUpSources,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -189,7 +211,8 @@ class PrepAccountRow extends ConsumerWidget {
     required this.profile,
     required this.account,
     this.onOpenProfile,
-  }) : _opensSettings = false, _showInlineDownload = false;
+  }) : _opensSettings = false,
+       _showInlineDownload = false;
 
   // Other surfaces still use the download/details popup for their source rows.
   const PrepAccountRow._settings({
@@ -266,12 +289,18 @@ class PrepAccountRow extends ConsumerWidget {
                 ],
               ),
             ),
-            if (_showInlineDownload && !busy &&
+            if (_showInlineDownload &&
+                !busy &&
                 account.source != PrepSource.manual &&
-                account.lastSyncAtMs == null && account.gameCount == 0)
+                account.lastSyncAtMs == null &&
+                account.gameCount == 0)
               OutlinedButton(
                 onPressed: () => prepEditDownloadOptions(
-                  context, ref, profile, account, download: true,
+                  context,
+                  ref,
+                  profile,
+                  account,
+                  download: true,
                 ),
                 child: const Text('Download'),
               ),
@@ -308,13 +337,19 @@ class PrepAccountRow extends ConsumerWidget {
           children: [
             if (liveProfile != null && live != null) ...[
               if (live.source != PrepSource.manual &&
-                  live.lastSyncAtMs == null && live.gameCount == 0 && !busy)
+                  live.lastSyncAtMs == null &&
+                  live.gameCount == 0 &&
+                  !busy)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.download_rounded),
                   title: const Text('Download games'),
                   onTap: () => prepEditDownloadOptions(
-                    context, ref, liveProfile, live, download: true,
+                    context,
+                    ref,
+                    liveProfile,
+                    live,
+                    download: true,
                   ),
                 ),
               if (live.source != PrepSource.manual)
