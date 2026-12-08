@@ -87,6 +87,50 @@ final prepLibraryProfilesProvider = Provider<List<PrepProfile>>((ref) {
   ];
 });
 
+/// Display-only Library node; never a cloud folder or a save destination.
+final kPrepPlayersCollection = LibraryFolder(
+  id: '__prep_players__',
+  userId: '',
+  name: 'Players',
+  color: '#0FB4E5',
+  icon: 'folder',
+  orderIndex: 0,
+  createdAt: DateTime(2000),
+  updatedAt: DateTime(2000),
+  nodeType: LibraryFolder.nodeTypeFolder,
+);
+
+// Session-local presentation order. Do not write to the Prep model or sync
+// player-open activity to other devices.
+final _recentLibraryPlayersProvider = StateProvider<List<String>>(
+  (ref) => const [],
+);
+
+String _playersLabel(int count) =>
+    '$count ${count == 1 ? 'player' : 'players'}';
+
+class PrepPlayersCollectionCard extends StatelessWidget {
+  const PrepPlayersCollectionCard({super.key, required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => FolderCard(
+    folder: kPrepPlayersCollection,
+    isExpanded: true,
+    navigationOnly: true,
+    subtitle: _playersLabel(count),
+    onTap: () {
+      HapticFeedbackService.cardTap();
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const _PrepPlayersCollectionScreen(),
+        ),
+      );
+    },
+  );
+}
+
 String? _fideIdOf(PrepProfile profile) =>
     profile.fideId ??
     kPrepFavorites.where((f) => f.id == profile.favoriteId).firstOrNull?.fideId;
@@ -127,7 +171,14 @@ class PrepLibraryFolderCard extends ConsumerWidget {
           title: profile.title,
         ),
       ),
-      onTap: () => PrepLibraryFolderScreen.open(context, profile.id),
+      onTap: () {
+        ref
+            .read(_recentLibraryPlayersProvider.notifier)
+            .update(
+              (ids) => [profile.id, ...ids.where((id) => id != profile.id)],
+            );
+        PrepLibraryFolderScreen.open(context, profile.id);
+      },
       menuActions: (menuContext) => [
         LibraryMenuAction(
           icon: Icons.insights_rounded,
@@ -307,6 +358,69 @@ class _NodeHeader extends StatelessWidget {
           if (actions.isEmpty)
             const SizedBox(width: SearchHeaderMetrics.backTarget),
         ],
+      ),
+    );
+  }
+}
+
+class _PrepPlayersCollectionScreen extends ConsumerWidget {
+  const _PrepPlayersCollectionScreen();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profiles = ref.watch(prepLibraryProfilesProvider);
+    final recentIds = ref.watch(_recentLibraryPlayersProvider);
+    final byId = {for (final profile in profiles) profile.id: profile};
+    final ordered = [
+      for (final id in recentIds)
+        if (byId.remove(id) case final profile?) profile,
+      ...byId.values,
+    ];
+
+    return Scaffold(
+      backgroundColor: context.colors.background,
+      body: ScreenWrapper(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: ResponsiveHelper.isTablet
+                  ? ResponsiveHelper.contentMaxWidth
+                  : double.infinity,
+            ),
+            child: Column(
+              children: [
+                SizedBox(height: _headerInset(context)),
+                _NodeHeader(
+                  title: 'Players',
+                  subtitle: _playersLabel(ordered.length),
+                ),
+                Expanded(
+                  child: ordered.isEmpty
+                      ? Center(
+                          child: Text(
+                            'No prep players yet',
+                            style: AppTypography.textSmMedium.copyWith(
+                              color: context.colors.textSecondary,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 32.h),
+                          itemCount: ordered.length,
+                          separatorBuilder: (_, _) => SizedBox(height: 8.h),
+                          itemBuilder: (context, index) {
+                            final profile = ordered[index];
+                            return PrepLibraryFolderCard(
+                              key: ValueKey(profile.id),
+                              profile: profile,
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
