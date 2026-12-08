@@ -40,7 +40,10 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// PGN parsing inside [GamesTourModel.fromGame] is heavy and must stay off the
 /// main thread). Kept top-level so it can run via [compute].
 List<GamesTourModel> sortEventGamesForBoardNavigation(List<Games> games) {
-  final sorted = sortGamesForGamesTab(games: games, pinnedIds: const <String>[]);
+  final sorted = sortGamesForGamesTab(
+    games: games,
+    pinnedIds: const <String>[],
+  );
   if (!looksLikeTeamMatchupGames(sorted)) return sorted;
   return orderTeamEventGamesForBoardNavigation(sorted);
 }
@@ -240,10 +243,9 @@ class _GameCardWrapperProvider {
     if (combined != null) return combined;
 
     final isSingleTourList = orderedGames.every((g) => g.tourId == tourId);
-    final sameTourGames =
-        isSingleTourList
-            ? orderedGames
-            : orderedGames.where((g) => g.tourId == tourId).toList();
+    final sameTourGames = isSingleTourList
+        ? orderedGames
+        : orderedGames.where((g) => g.tourId == tourId).toList();
     final coveredRounds = sameTourGames.map((g) => g.roundId).toSet();
     // For You always carries a re-ranked top-N preview (never the full event),
     // so it always expands. A single-event multi-round list is left alone
@@ -559,6 +561,9 @@ class _GameCardWrapperProvider {
     bool showClock = true,
     SavedAnalysisData? savedAnalysisData,
     Map<String, int>? initialMoveIndexByGameId,
+    String? initialFen,
+    List<String> initialFenCandidates = const [],
+    Map<String, List<String>> initialFenCandidatesByGameId = const {},
   }) => _whileNavigating(() async {
     if (orderedGames.isEmpty || !context.mounted) return;
     final tappedGame =
@@ -630,6 +635,9 @@ class _GameCardWrapperProvider {
           showClock: showClock,
           savedAnalysisData: savedAnalysisData,
           initialMoveIndexByGameId: initialMoveIndexByGameId,
+          initialFen: initialFen,
+          initialFenCandidates: initialFenCandidates,
+          initialFenCandidatesByGameId: initialFenCandidatesByGameId,
         );
         return teachDiscoveryLikes
             ? DiscoveryLikesTeachingScope(child: board)
@@ -726,6 +734,9 @@ class _ExpandingChessBoardScreen extends StatefulWidget {
     required this.showClock,
     this.savedAnalysisData,
     this.initialMoveIndexByGameId,
+    this.initialFen,
+    this.initialFenCandidates = const [],
+    this.initialFenCandidatesByGameId = const {},
   });
 
   final SwipeCoachingVisit? swipeCoachingVisit;
@@ -741,6 +752,9 @@ class _ExpandingChessBoardScreen extends StatefulWidget {
   final bool showClock;
   final SavedAnalysisData? savedAnalysisData;
   final Map<String, int>? initialMoveIndexByGameId;
+  final String? initialFen;
+  final List<String> initialFenCandidates;
+  final Map<String, List<String>> initialFenCandidatesByGameId;
 
   @override
   State<_ExpandingChessBoardScreen> createState() =>
@@ -795,10 +809,9 @@ class _ExpandingChessBoardScreenState
   void initState() {
     super.initState();
     _games = widget.initialGames;
-    _index =
-        widget.initialGames.isEmpty
-            ? widget.initialIndex
-            : widget.initialIndex.clamp(0, widget.initialGames.length - 1);
+    _index = widget.initialGames.isEmpty
+        ? widget.initialIndex
+        : widget.initialIndex.clamp(0, widget.initialGames.length - 1);
     _openedGameId = _games.isEmpty ? null : _games[_index].gameId;
     _visibleGameId = _openedGameId;
     unawaited(_applyExpandedNavigation());
@@ -883,12 +896,16 @@ class _ExpandingChessBoardScreenState
       showGamebaseButton: widget.showGamebaseButton,
       disableGamebaseOverlayByDefault: widget.disableGamebaseOverlayByDefault,
       showClock: widget.showClock,
+      initialFen: widget.initialFen,
+      initialFenGameId: _openedGameId,
+      initialFenCandidates: widget.initialFenCandidates,
+      initialFenCandidatesByGameId: widget.initialFenCandidatesByGameId,
       // Expansion may finish after the user swipes to a sibling. Only the
       // originally opened game owns this position/analysis snapshot.
       savedAnalysisData:
           _games.isNotEmpty && _games[_index].gameId == _openedGameId
-              ? widget.savedAnalysisData
-              : null,
+          ? widget.savedAnalysisData
+          : null,
       initialMoveIndexByGameId: widget.initialMoveIndexByGameId,
       onVisibleGameChanged: (gameId) => _visibleGameId = gameId,
     );

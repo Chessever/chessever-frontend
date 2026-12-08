@@ -289,9 +289,10 @@ class _Archive {
   _Archive() {
     dio.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (request, handler) {
+        onRequest: (request, handler) async {
           requests.add(request);
           final page = request.queryParameters['pageNumber'] as int;
+          if (page == 0 && firstPageGate != null) await firstPageGate!.future;
           if (failures.remove(page)) {
             return handler.reject(
               DioException(
@@ -333,6 +334,7 @@ class _Archive {
 
   final dio = Dio();
   final requests = <RequestOptions>[];
+  Completer<void>? firstPageGate;
 
   /// Pages whose next read fails, once each.
   final failures = <int>{};
@@ -581,6 +583,8 @@ void main() {
         find.byKey(ValueKey('smart_$id')),
       );
       expect(card.gamesData.gamesTourModels[card.gameIndex].gameId, id);
+      expect(card.initialFenCandidatesByGameId['live'], contains(_kingPawn));
+      expect(card.initialFenCandidatesByGameId['finished'], contains(_kingPawn));
     }
     expect(
       tester
@@ -592,7 +596,7 @@ void main() {
     );
 
     // The Petrov's card: its games alone, asked by its own code.
-    await _segment(tester, 'Repertoire');
+    await _segment(tester, 'Saved');
     scene.feed.matches.clear();
     await tester.tap(find.byKey(ValueKey(petrov.id)));
     await tester.pumpAndSettle();
@@ -605,20 +609,20 @@ void main() {
     // An opening followed by its code has no position to look further by.
     expect(find.byKey(_olderGames), findsNothing);
 
-    // Closing it returns to the whole repertoire, which was kept: its rows
-    // are there in the next frame, with nothing loading.
+    // Back returns to Saved; Games still holds the union feed.
     scene.feed.matches.clear();
-    await tester.tap(find.byTooltip('Close'));
-    await tester.pump();
-    expect(find.byKey(_strip), findsNothing);
-    expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
-    expect(find.byKey(const ValueKey('smart_games_loading')), findsNothing);
+    expect(find.byTooltip('Remove saved entry'), findsOneWidget);
+    await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(find.byKey(_strip), findsNothing);
+    expect(find.byKey(ValueKey(petrov.id)), findsOneWidget);
+    await _segment(tester, 'Games');
+    expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
     expect(scene.feed.matches, everyElement(whole));
 
     // The position's card: asked by its key alone, with the way into its
     // older games after the last day.
-    await _segment(tester, 'Repertoire');
+    await _segment(tester, 'Saved');
     await tester.tap(find.byKey(ValueKey(position.id)));
     await tester.pumpAndSettle();
     expect(scene.feed.matches.toSet(), {position.match});
@@ -743,7 +747,7 @@ void main() {
 
     // Leaving it, a free reader with an opening saved is back on the list:
     // the whole repertoire's games are Premium, and closing never asks.
-    await tester.tap(find.byTooltip('Close'));
+    await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.byKey(_strip), findsNothing);
     expect(find.text('Openings'), findsOneWidget);
@@ -786,11 +790,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(_archiveList), findsOneWidget);
     expect(find.text('First Page'), findsOneWidget);
-    // Closing returns to the whole repertoire: nothing here is Premium, and
-    // the page says where the games are.
-    await tester.tap(find.byTooltip('Close'));
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(find.text('Open a position to see its games.'), findsOneWidget);
+    expect(find.byKey(ValueKey(position.id)).hitTestable(), findsOneWidget);
     expect(scene.asked, isEmpty);
     expect(tester.takeException(), isNull);
   });
@@ -1163,7 +1165,7 @@ void main() {
     final capsule = tester.getRect(
       find.byKey(const ValueKey('repertoire_live_first')),
     );
-    await _segment(tester, 'Repertoire');
+    await _segment(tester, 'Saved');
     final add = tester.getRect(find.byKey(const ValueKey('repertoire_add')));
     // Both inside the centred column, on its end edge and its bottom.
     final column = ResponsiveHelper.contentMaxWidth;
@@ -1183,18 +1185,22 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final scene = _Scene('repertoire-archive-skeleton', premium: false);
     addTearDown(scene.clear);
+    final gate = Completer<void>();
+    scene.archive.firstPageGate = gate;
     final position = await scene.addPosition();
     GameRepository.debugRejectRepertoireRpcs();
     await scene.show(tester);
     await tester.tap(find.byKey(ValueKey(position.id)));
     await tester.pump();
 
+    await tester.pump(const Duration(milliseconds: 350));
     final bone = find.descendant(
       of: find.byKey(const ValueKey('repertoire_archive_loading')),
       matching: find.byType(LibraryGameCard),
     );
     expect(bone, findsWidgets);
     final boneTop = tester.getTopLeft(bone.first).dy;
+    gate.complete();
     await tester.pumpAndSettle();
     expect(find.text('First Page'), findsOneWidget);
     expect(

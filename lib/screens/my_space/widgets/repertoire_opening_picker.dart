@@ -591,7 +591,6 @@ class _RepertoireOpeningPickerState
                                   SizedBox(height: 4.h),
                                   _lineRow(
                                     settings: settings,
-                                    positionLabel: positionLabel,
                                     canReset:
                                         _root.children.isNotEmpty ||
                                         opening != null,
@@ -599,6 +598,14 @@ class _RepertoireOpeningPickerState
                                   if (savingPosition &&
                                       _root.children.isNotEmpty)
                                     _notation(settings),
+                                  if (savingPosition && positionLabel != null)
+                                    Padding(
+                                      padding: EdgeInsets.only(top: 4.h),
+                                      child: Text(positionLabel.hierarchyLabel,
+                                        softWrap: true,
+                                        style: discoveryType(context, DiscoveryType.body),
+                                      ),
+                                    ),
                                   if (!savingPosition) ...[
                                     SizedBox(height: 8.h),
                                     _searchField(searching),
@@ -798,7 +805,6 @@ class _RepertoireOpeningPickerState
   /// and the two glyphs that take moves back.
   Widget _lineRow({
     required BoardSettingsNew settings,
-    required OpeningSearchSuggestion? positionLabel,
     required bool canReset,
   }) {
     final colors = context.colors;
@@ -809,12 +815,7 @@ class _RepertoireOpeningPickerState
         style: discoveryType(context, DiscoveryType.meta),
       );
     } else if (widget.savingPosition) {
-      lead = Text(
-        positionLabel?.hierarchyLabel ?? '',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: discoveryType(context, DiscoveryType.body),
-      );
+      lead = const SizedBox.shrink();
     } else {
       lead = _notation(settings);
     }

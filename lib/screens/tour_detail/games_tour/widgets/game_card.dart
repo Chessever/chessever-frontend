@@ -633,6 +633,7 @@ class _BottomSection extends ConsumerWidget {
       if (finished != null) {
         return GameCardFrame.footerStrip(context, child: finished);
       }
+      if (style.hideWhenMissing) return const SizedBox.shrink();
     }
     final storedWithoutClocks =
         game.source != GameSource.supabase &&
@@ -737,11 +738,13 @@ class FinishedFooterStyle {
     this.leads = FinishedFooterLeads.event,
     this.showEco = true,
     this.showDate = true,
+    this.hideWhenMissing = false,
   });
 
   final FinishedFooterLeads leads;
   final bool showEco;
   final bool showDate;
+  final bool hideWhenMissing;
 
   /// Everything the row knows: event, opening code, date.
   static const event = FinishedFooterStyle();
@@ -754,6 +757,14 @@ class FinishedFooterStyle {
 
   /// The day heads the group: the event and its code.
   static const eventOnly = FinishedFooterStyle(showDate: false);
+
+  /// Repertoire's list is already grouped by date. Never fall back to final
+  /// clocks or move notation if the opening metadata happens to be absent.
+  static const repertoire = FinishedFooterStyle(
+    leads: FinishedFooterLeads.opening,
+    showDate: false,
+    hideWhenMissing: true,
+  );
 }
 
 /// The footer line of a finished game: its time-control mark, where it was
@@ -835,7 +846,7 @@ class FinishedGameFooter extends StatelessWidget {
     final opening = _known(game.openingName) ? game.openingName!.trim() : '';
     final eco = _known(game.eco) ? game.eco!.trim() : '';
     final title = style.leads == FinishedFooterLeads.opening
-        ? (opening.isNotEmpty ? opening : event)
+        ? (opening.isNotEmpty || style.hideWhenMissing ? opening : event)
         : (event.isNotEmpty ? event : opening);
     final code = style.showEco ? eco : '';
     final date = style.showDate

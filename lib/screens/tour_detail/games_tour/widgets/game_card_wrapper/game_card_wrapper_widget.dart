@@ -31,6 +31,9 @@ class GameCardWrapperWidget extends ConsumerWidget {
   final bool streamEnabled;
   final LiveGamesBatchKey? liveBatchKey;
   final Future<bool> Function()? onBeforeOpen;
+  final String? initialFen;
+  final List<String> initialFenCandidates;
+  final Map<String, List<String>> initialFenCandidatesByGameId;
 
   /// Side mapping for compact cards (left/right players, clocks, score, eval).
   /// Defaults to white-left; team score card / games-tab pass opposite when the
@@ -75,6 +78,9 @@ class GameCardWrapperWidget extends ConsumerWidget {
     this.streamEnabled = true,
     this.liveBatchKey,
     this.onBeforeOpen,
+    this.initialFen,
+    this.initialFenCandidates = const [],
+    this.initialFenCandidatesByGameId = const {},
     this.comparison = MatchComparison.sameOrder,
     this.showPieceColorMarks = false,
     this.footerDetail,
@@ -94,20 +100,19 @@ class GameCardWrapperWidget extends ConsumerWidget {
         );
     // Watch live game updates for ongoing games
     // Use gameId as the stable key to prevent provider recreation
-    final liveGame =
-        isChessBoardVisible
-            ? watchLiveGamePosition(
-              ref,
-              game,
-              batchKey: effectiveLiveBatchKey,
-              streamEnabled: streamEnabled,
-            )
-            : watchLiveGame(
-              ref,
-              game,
-              batchKey: effectiveLiveBatchKey,
-              streamEnabled: streamEnabled,
-            );
+    final liveGame = isChessBoardVisible
+        ? watchLiveGamePosition(
+            ref,
+            game,
+            batchKey: effectiveLiveBatchKey,
+            streamEnabled: streamEnabled,
+          )
+        : watchLiveGame(
+            ref,
+            game,
+            batchKey: effectiveLiveBatchKey,
+            streamEnabled: streamEnabled,
+          );
     // `streamEnabled: false` means "no realtime subscription" (archive feeds
     // such as Miniatures), not "no evaluation". Only live cards answer to the
     // global streaming switch; archive cards still need the engine to fill in
@@ -155,6 +160,9 @@ class GameCardWrapperWidget extends ConsumerWidget {
                 navigationListPolicy ??
                 boardNavigationListPolicyForGamesData(gamesData),
             playerProfileDataSource: playerProfileDataSource,
+            initialFen: initialFen,
+            initialFenCandidates: initialFenCandidates,
+            initialFenCandidatesByGameId: initialFenCandidatesByGameId,
           );
     }
 
@@ -163,43 +171,42 @@ class GameCardWrapperWidget extends ConsumerWidget {
     // event section), so without this a single live tick repaints the whole
     // section. One cheap compositing layer, big win on live-heavy lists.
     return RepaintBoundary(
-      child:
-          isChessBoardVisible
-              ? ChessBoardFromFENNew(
-                key: ValueKey(keyValue),
-                gamesTourModel: liveGame,
-                onChanged: navigateToGame,
-                pinnedIds: gamesData.pinnedGamedIs,
-                onPinToggle: handlePinToggle,
-                fixedBottomSide: fixedBottomSide,
-                allowStockfishFallback: effectiveAllowStockfishFallback,
-                liveBatchKey: effectiveLiveBatchKey,
-                scoreCardViewSource: viewSource,
-                scoreCardGamesContext: getUpdatedGamesList(),
-                playerProfileDataSource: playerProfileDataSource,
-                // Same Pin policy as the list card below: hosts with no pin
-                // target (Discovery wide boards, archive lists) drop the row
-                // instead of offering one that pins into the wrong scope.
-                showPin: showPin,
-                menuActions: menuActions,
-              )
-              : GameCard(
-                key: ValueKey(keyValue),
-                matchComparison: MatchWithComparison(
-                  game: liveGame,
-                  comparison: comparison,
-                ),
-                pinnedIds: gamesData.pinnedGamedIs,
-                onPinToggle: handlePinToggle,
-                showPieceColorMarks: showPieceColorMarks,
-                onShare: (game) => showGameShareOverlay(context, ref, game),
-                allowStockfishFallback: effectiveAllowStockfishFallback,
-                footerDetail: footerDetail,
-                finishedFooter: finishedFooter,
-                showPin: showPin,
-                menuActions: menuActions,
-                onTap: navigateToGame,
+      child: isChessBoardVisible
+          ? ChessBoardFromFENNew(
+              key: ValueKey(keyValue),
+              gamesTourModel: liveGame,
+              onChanged: navigateToGame,
+              pinnedIds: gamesData.pinnedGamedIs,
+              onPinToggle: handlePinToggle,
+              fixedBottomSide: fixedBottomSide,
+              allowStockfishFallback: effectiveAllowStockfishFallback,
+              liveBatchKey: effectiveLiveBatchKey,
+              scoreCardViewSource: viewSource,
+              scoreCardGamesContext: getUpdatedGamesList(),
+              playerProfileDataSource: playerProfileDataSource,
+              // Same Pin policy as the list card below: hosts with no pin
+              // target (Discovery wide boards, archive lists) drop the row
+              // instead of offering one that pins into the wrong scope.
+              showPin: showPin,
+              menuActions: menuActions,
+            )
+          : GameCard(
+              key: ValueKey(keyValue),
+              matchComparison: MatchWithComparison(
+                game: liveGame,
+                comparison: comparison,
               ),
+              pinnedIds: gamesData.pinnedGamedIs,
+              onPinToggle: handlePinToggle,
+              showPieceColorMarks: showPieceColorMarks,
+              onShare: (game) => showGameShareOverlay(context, ref, game),
+              allowStockfishFallback: effectiveAllowStockfishFallback,
+              footerDetail: footerDetail,
+              finishedFooter: finishedFooter,
+              showPin: showPin,
+              menuActions: menuActions,
+              onTap: navigateToGame,
+            ),
     );
   }
 }
