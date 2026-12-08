@@ -97,7 +97,9 @@ class _PrepFilterDialogState extends State<PrepFilterDialog> {
           label: 'Source',
           value:
               _draft.accountKey ??
-              (_draft.source == null
+              (_draft.accountFiles != null
+                  ? 'picked'
+                  : _draft.source == null
                   ? 'combined'
                   : 'source:${_draft.source!.name}'),
           items: [
@@ -105,6 +107,12 @@ class _PrepFilterDialogState extends State<PrepFilterDialog> {
               value: 'combined',
               child: Text('All attached sources'),
             ),
+            // The accounts chosen in My Games' account menu, kept as chosen.
+            if (_draft.accountFiles case final files?)
+              DropdownMenuItem(
+                value: 'picked',
+                child: Text('${files.length} chosen accounts'),
+              ),
             if (_draft.accountKey == null && _draft.source != null)
               DropdownMenuItem(
                 value: 'source:${_draft.source!.name}',
@@ -138,6 +146,7 @@ class _PrepFilterDialogState extends State<PrepFilterDialog> {
               widget.onManageSources?.call();
               return;
             }
+            if (key == 'picked') return;
 
             final account = widget.profile.accounts
                 .where((a) => a.key == key)
@@ -152,6 +161,7 @@ class _PrepFilterDialogState extends State<PrepFilterDialog> {
                 accountFile: account == null
                     ? null
                     : PrepRepository.gamesFileName(account),
+                accountFiles: null,
               ),
             );
           },

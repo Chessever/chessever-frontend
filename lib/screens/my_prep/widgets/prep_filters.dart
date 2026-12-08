@@ -38,6 +38,7 @@ class PrepFilter {
     this.side = PrepSide.both,
     this.accountKey,
     this.accountFile,
+    this.accountFiles,
     this.outcome,
     this.year,
     this.eco,
@@ -53,6 +54,10 @@ class PrepFilter {
   final PrepSide side;
   final String? accountKey;
   final String? accountFile;
+
+  /// Several of the profile's sources read together, fewer than all of
+  /// them: their games files. Null when one source or every source is read.
+  final Set<String>? accountFiles;
   final PrepOutcome? outcome;
   final int? year;
   final String? eco;
@@ -64,7 +69,8 @@ class PrepFilter {
   final PrepStatsWindow window;
   final GameFilter? base;
 
-  bool get isActive => source != null || accountKey != null || narrows;
+  bool get isActive =>
+      source != null || accountKey != null || accountFiles != null || narrows;
 
   /// Whether anything but the choice of source narrows the games. A source
   /// read alone is the whole of what About shows, not a slice of it.
@@ -77,7 +83,7 @@ class PrepFilter {
   /// How many narrowings are on, for the filter button's badge.
   int get activeCount =>
       [
-        source != null || accountKey != null,
+        source != null || accountKey != null || accountFiles != null,
         speed != null,
         side != PrepSide.both,
         window != PrepStatsWindow.all,
@@ -235,6 +241,7 @@ class PrepFilter {
   Uint8List? _scope(PrepFacets facets) {
     if (source == null &&
         accountFile == null &&
+        accountFiles == null &&
         window == PrepStatsWindow.all &&
         opening == null &&
         base == null) {
@@ -243,14 +250,19 @@ class PrepFilter {
     final within = PrepFilter(
       source: source,
       accountFile: accountFile,
+      accountFiles: accountFiles,
       window: window,
       opening: opening,
       base: base,
     );
     final since = within._since(facets.games);
+    // A set compares by identity: its sorted files name it instead.
+    final files = accountFiles;
+    final accounts = files == null ? null : (files.toList()..sort()).join('\n');
     return facets.scoped((
       source,
       accountFile,
+      accounts,
       window,
       opening,
       base,
@@ -263,6 +275,7 @@ class PrepFilter {
     PrepSide? side,
     Object? accountKey = _keep,
     Object? accountFile = _keep,
+    Object? accountFiles = _keep,
     Object? outcome = _keep,
     Object? year = _keep,
     Object? eco = _keep,
@@ -281,6 +294,9 @@ class PrepFilter {
     accountFile: identical(accountFile, _keep)
         ? this.accountFile
         : accountFile as String?,
+    accountFiles: identical(accountFiles, _keep)
+        ? this.accountFiles
+        : accountFiles as Set<String>?,
     outcome: identical(outcome, _keep) ? this.outcome : outcome as PrepOutcome?,
     year: identical(year, _keep) ? this.year : year as int?,
     eco: identical(eco, _keep) ? this.eco : eco as String?,
@@ -295,6 +311,7 @@ class PrepFilter {
       (source == null || g.source == source) &&
       (speed == null || g.speed == speed) &&
       (accountFile == null || g.sourcePath.endsWith(accountFile!)) &&
+      _inAccounts(g) &&
       (outcome == null || g.outcome == outcome) &&
       (year == null || g.date?.year == year) &&
       (eco == null || g.eco?.trim().toUpperCase() == eco!.toUpperCase()) &&
@@ -311,6 +328,11 @@ class PrepFilter {
         PrepSide.white => g.playerIsWhite == true,
         PrepSide.black => g.playerIsWhite == false,
       };
+
+  bool _inAccounts(PrepGame game) {
+    final files = accountFiles;
+    return files == null || files.any(game.sourcePath.endsWith);
+  }
 
   bool _matchesBase(PrepGame game) {
     final f = base;
@@ -358,6 +380,7 @@ class PrepFilter {
   List<PrepGame> apply(List<PrepGame> games) {
     if (source == null &&
         accountFile == null &&
+        accountFiles == null &&
         speed == null &&
         side == PrepSide.both &&
         !hasFacets &&
@@ -382,6 +405,7 @@ class PrepFilter {
       if (accountFile != null && !game.sourcePath.endsWith(accountFile!)) {
         continue;
       }
+      if (!_inAccounts(game)) continue;
       final date = game.date;
       if (date != null && (latest == null || date.isAfter(latest))) {
         latest = date;

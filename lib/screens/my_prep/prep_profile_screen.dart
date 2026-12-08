@@ -17,6 +17,7 @@ import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
 import 'package:chessever2/screens/my_prep/prep_sources_screen.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_accounts_menu.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
@@ -144,15 +145,25 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
   PrepFilter _filter = const PrepFilter();
   bool _checkedFreshness = false;
 
-  /// The source About reads alone, or null for every source together.
-  String? _account;
+  /// The sources read, or null for every source together. One source is
+  /// read from its own index; several (My Games' account menu ticks them)
+  /// from every source's, narrowed to theirs.
+  Set<String>? _picked;
   bool _openedOnAccount = false;
+
+  /// The accounts the profile held at the last build: one added since is
+  /// said, and joins the accounts read.
+  Set<String>? _knownAccounts;
+
+  /// The one source read alone, or null for several or every source.
+  String? get _account => _picked?.length == 1 ? _picked!.single : null;
 
   /// The games About last had statistics for, and the source they are from
   /// (empty for every source together). They stay on screen while another
   /// source's games are read, so choosing a source moves nothing.
   PrepAnalysis? _shown;
   String? _shownKey;
+  Set<String>? _shownPicked;
 
   /// What Games last listed: the read it came from and the games it showed.
   /// While a newly chosen source's games are read they stay on screen, the
@@ -190,7 +201,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     return _gameRatings;
   }
 
-  /// [_filter] as About reads it, within the source its statistics are of.
+  /// [_filter] as About reads it, within the sources its statistics are of.
   PrepFilter? _aboutFrom;
   String? _aboutKey;
   PrepFilter _aboutFilter = const PrepFilter();
@@ -230,15 +241,19 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
 
   /// [_filter] within [account], or every source's games for null: the same
   /// instance until either changes, so what is counted from it is kept.
-  PrepFilter _aboutWithin(PrepAccount? account) {
-    final key = account?.key ?? '';
+  PrepFilter _aboutWithin(PrepProfile profile, Set<String>? picked) {
+    final key = _pickedKey(picked);
     if (!identical(_aboutFrom, _filter) || _aboutKey != key) {
       _aboutFrom = _filter;
       _aboutKey = key;
-      _aboutFilter = _within(_filter, account);
+      _aboutFilter = _within(_filter, profile, picked);
     }
     return _aboutFilter;
   }
+
+  /// Names a selection of sources: '' for every source.
+  static String _pickedKey(Set<String>? picked) =>
+      picked == null ? '' : (picked.toList()..sort()).join('\n');
 
   /// Takes a choice made on About. It stays on About, which narrows to it;
   /// Games follows, and its tab says how many games that is. Narrowing is
@@ -276,23 +291,81 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
   /// Reads one source alone, or every source together for null. Games
   /// follows, so a source's profile shows that source's games; its other
   /// filters stay as they were.
-  void _chooseAccount(PrepProfile profile, String? key) {
-    final account = profile.accounts.length < 2
-        ? null
-        : profile.accounts.where((a) => a.key == key).firstOrNull;
-    _account = account?.key;
-    _filter = _within(_filter, account);
+  void _chooseAccount(PrepProfile profile, String? key) =>
+      _pick(profile, key == null ? null : {key});
+
+  /// Reads the sources [picked] (every source for null). Games follows.
+  void _pick(PrepProfile profile, Set<String>? picked) {
+    _picked = prepNormalizePicked(profile, picked);
+    _filter = _within(_filter, profile, _picked);
   }
 
-  /// [filter] narrowed to one source's games, or widened to every source's.
-  static PrepFilter _within(PrepFilter filter, PrepAccount? account) =>
-      filter.copyWith(
-        source: account?.source,
-        accountKey: account?.key,
-        accountFile: account == null
-            ? null
-            : PrepRepository.gamesFileName(account),
+  /// The sources a Games filter reads, as My Games' title names them: one
+  /// account, several, a site's accounts, or null for every source.
+  static Set<String>? _pickedBy(PrepProfile profile, PrepFilter filter) {
+    if (filter.accountKey case final key?) return {key};
+    final files = filter.accountFiles;
+    final source = filter.source;
+    if (files == null && source == null) return null;
+    return {
+      for (final a in profile.accounts)
+        if (files != null
+            ? files.contains(PrepRepository.gamesFileName(a))
+            : a.source == source)
+          a.key,
+    };
+  }
+
+  /// [filter] narrowed to the games of the sources [picked], or widened to
+  /// every source's for null.
+  static PrepFilter _within(
+    PrepFilter filter,
+    PrepProfile profile,
+    Set<String>? picked,
+  ) {
+    final accounts = picked == null
+        ? const <PrepAccount>[]
+        : profile.accounts.where((a) => picked.contains(a.key)).toList();
+    final one = accounts.length == 1 ? accounts.single : null;
+    return filter.copyWith(
+      source: one?.source,
+      accountKey: one?.key,
+      accountFile: one == null ? null : PrepRepository.gamesFileName(one),
+      accountFiles: accounts.length > 1
+          ? {for (final a in accounts) PrepRepository.gamesFileName(a)}
+          : null,
+    );
+  }
+
+  /// Accounts added to My Games since the last build: said in a snack, and
+  /// read with the others when only some are read, so a new one is never
+  /// left out of sight.
+  void _noticeAdded(PrepProfile profile) {
+    final keys = {for (final a in profile.accounts) a.key};
+    final known = _knownAccounts;
+    _knownAccounts = keys;
+    if (known == null || profile.kind != PrepKind.mine) return;
+    final added = [
+      for (final a in prepAccountsInOrder(profile))
+        if (!known.contains(a.key)) a,
+    ];
+    if (added.isEmpty) return;
+    if (_picked case final picked?) {
+      _pick(profile, {...picked, for (final a in added) a.key});
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final first = added.first;
+      showAppSnack(
+        context,
+        added.length == 1
+            ? '${prepAccountName(first)} (${first.source.label}) added. '
+                  'Downloading its games.'
+            : '${added.length} accounts added. Downloading their games.',
+        tone: AppSnackTone.success,
       );
+    });
+  }
 
   @override
   void initState() {
@@ -423,14 +496,16 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     final fresh = reading || failed ? null : analysis.requireValue;
     var arriving = false;
     if (fresh != null && fresh.games.isNotEmpty) {
-      final key = account?.key ?? '';
+      final key = _pickedKey(_picked);
       arriving = _shown != null && _shownKey != key;
       _shown = fresh;
       _shownKey = key;
+      _shownPicked = _picked;
     } else if (!reading) {
       // Nothing to show, or a failure: neither is kept for the next source.
       _shown = null;
       _shownKey = null;
+      _shownPicked = null;
     }
     final shown = _shown;
     final stale = reading && shown != null;
@@ -443,7 +518,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     // What About narrows to stays within the source its statistics are
     // from, and so does what Games then lists.
     final filter = _aboutWithin(
-      profile.accounts.where((a) => a.key == _shownKey).firstOrNull,
+      profile,
+      _shown == null ? _picked : _shownPicked,
     );
     final statsLocked = profile.kind == PrepKind.mine && !unlocked;
     final stats = shown == null || statsLocked
@@ -497,7 +573,10 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
               profile: profile,
               accountKey: _account,
               progress: stale ? progress : null,
-              onAccount: (key) => setState(() => _chooseAccount(profile, key)),
+              // My Games picks its accounts from its title.
+              onAccount: profile.kind == PrepKind.mine
+                  ? null
+                  : (key) => setState(() => _chooseAccount(profile, key)),
               onSources: () => PrepSourcesScreen.open(context, profile.id),
             ),
       message: statsLocked
@@ -528,8 +607,10 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     final profile = ref.watch(prepProfileProvider(widget.profileId));
     if (profile == null) {
       if (ref.watch(prepProfilesProvider.select((s) => s.isLoading))) {
-        return Scaffold(backgroundColor: context.colors.background,
-          body: const Center(child: CircularProgressIndicator()));
+        return Scaffold(
+          backgroundColor: context.colors.background,
+          body: const Center(child: CircularProgressIndicator()),
+        );
       }
       // Removed from its own menu: leave once this frame settles.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -551,12 +632,17 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         fideId: fideId,
         playerName: profile.name,
         initialTab: gamesShortcut ? PlayerProfileTab.games : null,
-        initialGamePool: widget.accountKey ?? (gamesShortcut
-            ? downloaded.length > 1 ? profileCombinedSource : downloaded.firstOrNull?.key
-            : null),
+        initialGamePool:
+            widget.accountKey ??
+            (gamesShortcut
+                ? downloaded.length > 1
+                      ? profileCombinedSource
+                      : downloaded.firstOrNull?.key
+                : null),
       );
     }
     _checkFreshness(profile);
+    _noticeAdded(profile);
     if (!_openedOnAccount) {
       _openedOnAccount = true;
       _chooseAccount(profile, widget.accountKey);
@@ -572,11 +658,13 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         !profile.accounts.any((a) => a.source == _filter.source)) {
       _filter = _filter.copyWith(source: null);
     }
-    // A detached source, or the last one left, reads as every source again.
-    final account = profile.accounts.length < 2
-        ? null
-        : profile.accounts.where((a) => a.key == _account).firstOrNull;
-    _account = account?.key;
+    // A detached source, or the last one left, reads as every source again;
+    // several read go on without one that was detached.
+    final picked = prepNormalizePicked(profile, _picked);
+    if (_pickedKey(picked) != _pickedKey(_picked)) _pick(profile, picked);
+    final account = profile.accounts
+        .where((a) => a.key == _account)
+        .firstOrNull;
     AutoDisposeFutureProvider<PrepAnalysis> analysisOf(String? accountKey) =>
         accountKey == null
         ? prepAnalysisProvider(profile.id)
@@ -644,6 +732,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         children: [
           _TopBar(
             profile: profile,
+            picked: _picked,
+            onPicked: (picked) => setState(() => _pick(profile, picked)),
             // On Games the menu also acts on the games it shows; their
             // count, filters and layout are on the list's own line.
             games: _tab == 1 ? _gamesController : null,
@@ -724,7 +814,14 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
           search: _query,
           onClearSearch: _search.text.clear,
           filterButtonKey: const ValueKey('prep_games_filters'),
-          onFilterChanged: (f) => setState(() => _filter = f),
+          onFilterChanged: (f) => setState(() {
+            _filter = f;
+            // My Games' title names the accounts read: a source chosen in
+            // Games' filters is read on About too.
+            if (profile.kind == PrepKind.mine) {
+              _pick(profile, _pickedBy(profile, f));
+            }
+          }),
         );
       },
     );
@@ -904,10 +1001,21 @@ class _FilterLine extends StatelessWidget {
 }
 
 class _TopBar extends ConsumerWidget {
-  const _TopBar({required this.profile, required this.onSources, this.games});
+  const _TopBar({
+    required this.profile,
+    required this.onSources,
+    required this.picked,
+    required this.onPicked,
+    this.games,
+  });
   final PrepProfile profile;
   final VoidCallback onSources;
   final PrepGamesController? games;
+
+  /// The accounts read, or null for every one. My Games names them in its
+  /// title, which picks them.
+  final Set<String>? picked;
+  final ValueChanged<Set<String>?> onPicked;
 
   /// Square targets for Add and the overflow menu.
   static const double _menuTarget = 44;
@@ -982,13 +1090,22 @@ class _TopBar extends ConsumerWidget {
           // voice, a heading, its words growing no further than the bar's.
           Expanded(
             child: Center(
-              child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: HomeTopBarMetrics.maxTextScale,
-                child: Semantics(
-                  header: true,
-                  child: _identity(context, colors),
-                ),
-              ),
+              // My Games is every account the reader adds, so it is named
+              // as itself, not after the first account.
+              child: profile.kind == PrepKind.mine
+                  ? PrepAccountsTitle(
+                      profileId: profile.id,
+                      picked: picked,
+                      onPicked: onPicked,
+                      onAdd: () => prepAddAccountTo(context, ref, profile),
+                    )
+                  : MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: HomeTopBarMetrics.maxTextScale,
+                      child: Semantics(
+                        header: true,
+                        child: _identity(context, colors),
+                      ),
+                    ),
             ),
           ),
           SizedBox.square(

@@ -1060,7 +1060,26 @@ class PrepPerformanceHeader extends StatelessWidget {
     if (onAccount == null || profile.accounts.length < 2) {
       return Row(
         children: [
-          Expanded(child: Text(_title, style: AppTypography.textSmBold)),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_title, style: AppTypography.textSmBold),
+                // My Games picks its accounts in its title; the games being
+                // read for a new pick are still said here.
+                if (progress case final reading?)
+                  PrepShimmerText(
+                    reading,
+                    key: const ValueKey('prep_switch_progress'),
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.colors.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+          ),
           if (profile.accounts.isNotEmpty)
             IconButton(
               tooltip: 'Manage sources',
