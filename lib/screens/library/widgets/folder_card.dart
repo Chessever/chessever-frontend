@@ -70,6 +70,9 @@ class FolderCard extends ConsumerWidget {
   /// Prep player and their databases live on this device).
   final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
 
+  /// A built-in navigation row, not a folder the user can manage.
+  final bool navigationOnly;
+
   const FolderCard({
     super.key,
     required this.folder,
@@ -80,6 +83,7 @@ class FolderCard extends ConsumerWidget {
     this.subtitle,
     this.badge,
     this.menuActions,
+    this.navigationOnly = false,
   });
 
   void _navigateToFolder(BuildContext context) {
@@ -192,7 +196,7 @@ class FolderCard extends ConsumerWidget {
     final isMiniatures = folder.id == kMiniaturesBookId;
     final isLiked = folder.isLikedGames;
     // Synthetic / special, permanent collections — no rename/delete/share menu.
-    final isProtected = isTwic || isMiniatures || isLiked;
+    final isProtected = isTwic || isMiniatures || isLiked || navigationOnly;
 
     // CSS specs: featured = 64x64 icon, ~18px radius; regular = 36x36 icon, 10px radius
     final iconSize = isFeatured ? 64.0.h : 36.0.h;
@@ -453,6 +457,8 @@ class FolderCard extends ConsumerWidget {
               ),
       ),
     );
+
+    if (navigationOnly) return card;
 
     // Long-press and the 3-dot open one menu: the card lifts in place with
     // its actions. Built-in collections have nothing to rename or delete, so

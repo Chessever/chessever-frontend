@@ -582,15 +582,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final rest = likedIdx == -1
         ? folders
         : (List<LibraryFolder>.from(folders)..removeAt(likedIdx));
-    // My Prep players are Library folders too, as on desktop: each holds a
-    // database per account.
+    // Keep the Library root compact. A deliberate name search can still
+    // jump straight to a player's existing databases.
     final prepProfiles = ref.watch(prepLibraryProfilesProvider);
-    final prepById = {for (final p in prepProfiles) prepLibraryFolder(p).id: p};
+    final prepById = {
+      if (_searchQuery.isNotEmpty)
+        for (final p in prepProfiles)
+          if (p.name.toLowerCase().contains(_searchQuery)) p.id: p,
+    };
     final allFolders = <LibraryFolder>[
       if (likedIdx != -1) folders[likedIdx],
       kTwicFolder,
       if (!widget.databasesOnly) kMiniaturesFolder,
-      for (final p in prepProfiles) prepLibraryFolder(p),
+      if (prepProfiles.isNotEmpty) kPrepPlayersCollection,
+      for (final p in prepById.values) prepLibraryFolder(p),
       ...rest,
     ];
     final filteredFolders = _filterFolders(allFolders);
@@ -600,7 +605,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
 
     Widget card(LibraryFolder folder) {
-      final prep = prepById[folder.id];
+      if (folder.id == kPrepPlayersCollection.id) {
+        return PrepPlayersCollectionCard(count: prepProfiles.length);
+      }
+      final prep = prepById[prepProfileIdOfLibraryFolder(folder.id)];
       if (prep != null) return PrepLibraryFolderCard(profile: prep);
       return FolderCard(
         folder: folder,
