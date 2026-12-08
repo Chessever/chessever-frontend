@@ -42,9 +42,7 @@ Use case: stylized-concept. Asset type: full-bleed background for a small rectan
 
 ## library
 
-Asset: [assets/pngs/hub_library_simple.webp](../assets/pngs/hub_library_simple.webp)
-
-Use case: stylized-concept. Asset type: full-bleed background for a small rectangular ChessEver mobile navigation tile, landscape 3:2. Primary request: extremely simple and immediately understandable, one contextual subject filling the canvas, NOT a small icon parked in a corner. Style: restrained flat graphic, neutral near-black #0c0c0e and charcoal with silver-grey shapes; very limited tonal shading, no photography, no realistic materials, no 3D render, no cartoon. Composition: subject spans most of width and height, naturally cropped by top/right edges; bottom-left is quiet and dark for a native white label added later. No text, lettering, numbers, badges, avatars, hearts, texture noise, glows, particles, collage, scattered mini symbols, decorative borders or frames. Keep the image legible at 180x108 logical pixels. Subject: a single broad open chess-study book, drawn as a flat minimal silver-grey outline and charcoal page planes spanning the whole canvas diagonally. Just the outer page contours and central fold, no writing, no page lines, no board, no piece icons. Crop the upper and right page ends so the book is a full background, not a corner icon.
+Replaced. `hub_library_simple.webp` is now the drawn My Space Library scene; see [hub-my-space-artwork.md](hub-my-space-artwork.md).
 
 ## smartEvents
 
@@ -56,7 +54,7 @@ Use case: stylized-concept. Asset type: full-bleed background for a small rectan
 
 Assets: [assets/pngs/hub_events_simple.webp](../assets/pngs/hub_events_simple.webp) (dark) and [assets/pngs/hub_events_simple_light.webp](../assets/pngs/hub_events_simple_light.webp) (light)
 
-Generated on 2026-11-23 with Codex's built-in image generation tool (`image_gen`, Codex CLI 0.171.0, `codex exec` with the references attached by `-i`), at 1536 × 1024. The chosen candidates are unedited tool output; the only processing is the post-processing listed below. Discovery shows them on the full-row Events tile through `HubRowSceneBackdrop`: the picture keeps the right column's width and crop, its left edge fades into the tile.
+Generated on 2026-11-23 with Codex's built-in image generation tool (`image_gen`, Codex CLI 0.171.0, `codex exec` with the references attached by `-i`), at 1536 × 1024. The chosen candidates are unedited tool output; the only processing is the post-processing listed below. Discovery shows them on the full-row Events tile through `HubSceneBackdrop`.
 
 Dark references: the Feed, News, Reports and Collections dark backgrounds. Three subjects were generated with the same prompt: a tournament chess clock, a demonstration board on its stand, and a pairing bracket. The clock was chosen. It stays legible at 180 × 108 (two big silver dials in one charcoal case, the weight of News' picture block and Feed's play triangle), and it belongs to no neighbour: Smart Events has the board deck and the trophy, Collections the checkered book. The demonstration board's 7 × 7 grid was busy at tile size and close to Collections' checkerboard. The bracket's slots blurred into small shapes, and it came on a backing panel.
 
@@ -74,7 +72,7 @@ Post-processing, then 768 × 512 (Lanczos), opaque RGB WebP. Dark, lossy at qual
 4. The soft shading of the back plate, rims and stems stays a smooth ramp, in 1-level steps along its one colour line, so it does not band.
 5. Each anti-aliased edge pixel goes on the mixing line of the two fills it sits between, its coverage in steps of at most 5 levels.
 
-No pixel moves more than 6 levels from the mapped picture (0.5 on average). The dials, hubs, buttons and silhouette measure the same before and after the flattening. The file is 12,768 bytes; the light Feed, Reports, Collections and News drawings are 4.0, 4.1, 5.4 and 13.6 KB. Lossless WebP decodes the field as exactly #eaf2f2 (PIL and dwebp agree), so no stripe shows where `HubRowSceneBackdrop` fades the picture's left edge into the tile. The first light drawing was lossy, and its field decoded as #e9f3f2, one level off, which showed as a faint vertical band.
+No pixel moves more than 6 levels from the mapped picture (0.5 on average). The dials, hubs, buttons and silhouette measure the same before and after the flattening. The file is 12,768 bytes; the light Feed, Reports, Collections and News drawings are 4.0, 4.1, 5.4 and 13.6 KB. Lossless WebP decodes the field as exactly #eaf2f2 (PIL and dwebp agree), so the field matches the paper tile and shows no stripe. The first light drawing was lossy, and its field decoded as #e9f3f2, one level off, which showed as a faint vertical band.
 
 Exact dark prompt:
 

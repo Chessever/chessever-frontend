@@ -386,7 +386,6 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
             ? SpacePersonalShortcut(
                 key: gamesKey,
                 kind: SpacePersonalKind.games,
-                mine: mine,
                 onTap: () => openGames(tileContext),
               )
             : SmartEventCard(
@@ -477,8 +476,11 @@ class _MyPrepTile extends StatelessWidget {
       dotId: 'my_space.tile.my_prep',
       title: 'Prep',
       caption: 'Profiles and players',
-      ramp: false,
-      artwork: const HubSceneBackdrop(scene: HubScene.myPrep),
+      artwork: const HubSeatedSceneBackdrop(
+        scene: HubScene.myPrep,
+        title: 'Prep',
+        caption: 'Profiles and players',
+      ),
       onTap: () => openMyPrep(context),
     ),
   );
@@ -553,8 +555,11 @@ class _LibraryTile extends StatelessWidget {
       dotId: 'my_space.tile.library',
       title: 'Library',
       caption: 'Your databases',
-      ramp: false,
-      artwork: const HubLibraryBackdrop(),
+      artwork: const HubSeatedSceneBackdrop(
+        scene: HubScene.library,
+        title: 'Library',
+        caption: 'Your databases',
+      ),
       onTap: () {
         HapticFeedbackService.cardTap();
         _open(context);

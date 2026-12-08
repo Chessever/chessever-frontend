@@ -1,8 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/hub_illustration.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
 export 'hub_paired_hearts.dart' show HubLikesBackdrop;
@@ -17,6 +18,8 @@ enum HubScene {
   smartEvents,
   mostLiked,
   myPrep,
+  myGames,
+  repertoire,
   collections,
   events,
   versus,
@@ -26,19 +29,23 @@ enum HubScene {
 /// drawing for the dark media tile and its own drawing for the light paper
 /// tile ([lightAsset]); the paper tile lays no wash over it.
 class HubSceneBackdrop extends StatelessWidget implements HubPaperArtwork {
-  const HubSceneBackdrop({super.key, required this.scene, this.shift = 0});
+  const HubSceneBackdrop({
+    super.key,
+    required this.scene,
+    this.alignment = Alignment.topCenter,
+  });
   final HubScene scene;
 
-  /// How far right a study scene's picture sits of the card's edge.
-  final double shift;
+  /// Where the picture holds on when its box is not its own 3:2.
+  final Alignment alignment;
 
   /// [scene]'s drawing for the dark tile.
   static String darkAsset(HubScene scene) => switch (scene) {
     HubScene.miniatures => 'assets/pngs/hub_miniatures_icon.webp',
-    HubScene.library => 'assets/pngs/hub_library_icon.webp',
     HubScene.smartEvents => 'assets/pngs/hub_smart_events_icon.webp',
     HubScene.mostLiked => 'assets/pngs/hub_most_liked_icon.webp',
-    HubScene.myPrep => 'assets/pngs/hub_my_prep_icon.webp',
+    HubScene.myPrep => 'assets/pngs/hub_my_prep_simple.webp',
+    HubScene.myGames => 'assets/pngs/hub_my_games_simple.webp',
     _ => 'assets/pngs/hub_${scene.name}_simple.webp',
   };
 
@@ -51,66 +58,85 @@ class HubSceneBackdrop extends StatelessWidget implements HubPaperArtwork {
   Widget build(BuildContext context) => HubIllustration(
     asset: darkAsset(scene),
     lightAsset: lightAsset(scene),
-    framed: scene == HubScene.myPrep || scene == HubScene.library,
-    shift: shift,
+    alignment: alignment,
   );
 }
 
-/// A [HubScene] on a tile that spans a whole [HubTileRow]. The picture keeps
-/// a paired tile's width on the row's right, so its subject has the scale,
-/// crop and seat of the right column above it at every width, and the row's
-/// left stays calm for the label. Its left edge fades into the tile's own
-/// ground, so no seam shows where the picture begins.
-class HubRowSceneBackdrop extends StatelessWidget implements HubPaperArtwork {
-  const HubRowSceneBackdrop({super.key, required this.scene});
+/// A [HubScene] on a tile whose width the reader chooses: My Space's cards
+/// are half a row or a whole one. The picture keeps a paired tile's
+/// proportions on the tile's right, so its subject has one scale, crop and
+/// seat at either width, and the rest of a whole-row tile is the tile's own
+/// ground for the label. The My Space scenes are drawn on no field of their
+/// own, so nothing shows where the picture begins.
+class HubSeatedSceneBackdrop extends StatelessWidget
+    implements HubPaperArtwork {
+  const HubSeatedSceneBackdrop({
+    super.key,
+    required this.scene,
+    required this.title,
+    required this.caption,
+  });
   final HubScene scene;
 
-  /// Eased from clear to full over the picture's first fifth: only its quiet
-  /// field fades, never the subject.
-  static Shader _leftFade(Rect bounds) => const LinearGradient(
-    colors: [
-      Colors.transparent,
-      Color(0x10ffffff),
-      Color(0x40ffffff),
-      Color(0x80ffffff),
-      Color(0xc0ffffff),
-      Color(0xf0ffffff),
-      Colors.white,
-    ],
-    stops: [0, .03, .07, .11, .15, .19, .22],
-  ).createShader(bounds);
+  /// The tile's own words: where its label begins decides how far down the
+  /// light drawing may show.
+  final String title;
+  final String caption;
+
+  /// A paired tile's width over its height, where the scenes are composed.
+  static const double pairedAspect = 174 / 108;
+
+  /// How far down its picture a light My Space drawing reaches.
+  static const double _paperSubjectDepth = 0.44;
+
+  /// What is left of the light drawing under the label.
+  static const Color _underLabel = Color(0x1FFFFFFF);
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      // The artwork box is the tile less its 1px border on each side, so a
-      // paired tile's box is half the row less the gap, less its own border.
-      final width = math.min(
-        constraints.maxWidth,
-        (constraints.maxWidth - HubTileRow.gap) / 2 - 1,
+      final height = constraints.maxHeight;
+      final width = math.min(constraints.maxWidth, height * pairedAspect);
+      Widget picture = HubSceneBackdrop(
+        scene: scene,
+        alignment: Alignment.topRight,
       );
+      if (context.isLightTheme) {
+        // Paper lays no ramp under the label. At the default text size the
+        // light drawing ends above the title. Larger text lifts the label
+        // into the drawing, and there the drawing fades back to a trace, so
+        // no word is set on a dark piece.
+        final label = HubTileFace.labelCapTop(
+          context,
+          title: title,
+          caption: caption,
+          height: height,
+        );
+        final subject = math.max(height, width * 2 / 3) * _paperSubjectDepth;
+        if (label < subject) {
+          final to = (label / height).clamp(0.0, 1.0);
+          final from = ((label - 14.sp) / height).clamp(0.0, to);
+          picture = ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: const [
+                Colors.white,
+                Colors.white,
+                _underLabel,
+                _underLabel,
+              ],
+              stops: [0, from, to, 1],
+            ).createShader(bounds),
+            child: picture,
+          );
+        }
+      }
       return Align(
         alignment: Alignment.centerRight,
-        child: SizedBox(
-          width: width,
-          height: constraints.maxHeight,
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: _leftFade,
-            child: HubSceneBackdrop(scene: scene),
-          ),
-        ),
+        child: SizedBox(width: width, height: height, child: picture),
       );
     },
   );
-}
-
-class HubLibraryBackdrop extends StatelessWidget implements HubPaperArtwork {
-  const HubLibraryBackdrop({super.key});
-
-  // The picture alone moves: on paper its ground still reaches the card's
-  // left edge.
-  @override
-  Widget build(BuildContext context) =>
-      HubSceneBackdrop(scene: HubScene.library, shift: 12.w);
 }

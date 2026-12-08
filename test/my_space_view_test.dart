@@ -1,3 +1,4 @@
+import 'package:chessever2/widgets/hub_context_art.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
@@ -856,7 +857,7 @@ class _ChromeHostState extends State<_ChromeHost>
 
 void main() {
   testWidgets(
-    'illustrated My Games has a larger portrait beside its title and caption',
+    'My Games and Repertoire wear drawn scenes, never the reader\'s photo',
     (tester) async {
       const mine = PrepProfile(
         id: 'own',
@@ -872,21 +873,33 @@ void main() {
         favorites: _Favorites([_follow('Carlsen, Magnus', 1503014, 2837)]),
       );
       final gameTile = find.byKey(const ValueKey('my_space_my_games_card'));
-      // One caption, no row of source marks: the card reads like the hub
-      // tiles beside it.
-      expect(
-        find.descendant(of: gameTile, matching: find.byType(PrepSourceMark)),
-        findsNothing,
+      final repertoireTile = find.byKey(
+        const ValueKey('my_space_repertoire_card'),
       );
-      final portrait = find.descendant(
-        of: gameTile,
-        matching: find.byType(SpacePlayerAvatar),
-      );
-      final portraitRect = tester.getRect(portrait);
-      expect(portraitRect.width, greaterThan(52));
+      for (final (tile, scene) in [
+        (gameTile, HubScene.myGames),
+        (repertoireTile, HubScene.repertoire),
+      ]) {
+        // One caption, no row of source marks and no face: the card reads
+        // like the Prep and Library tiles beside it.
+        expect(
+          find.descendant(of: tile, matching: find.byType(PrepSourceMark)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: tile, matching: find.byType(SpacePlayerAvatar)),
+          findsNothing,
+        );
+        final art = tester.widget<HubSeatedSceneBackdrop>(
+          find.descendant(
+            of: tile,
+            matching: find.byType(HubSeatedSceneBackdrop),
+          ),
+        );
+        expect(art.scene, scene);
+      }
       final title = tester.getRect(find.text('My Games'));
       final caption = tester.getRect(find.text('Games you played'));
-      expect(portraitRect.right, greaterThan(title.right));
       expect(caption.top, greaterThanOrEqualTo(title.bottom));
       expect(caption.left, title.left);
       final rail = find.byKey(const ValueKey('my_space_portraits'));

@@ -12,11 +12,7 @@ Use case: stylized-concept. Generate a landscape 3:2 full-card background for an
 
 ## library
 
-Asset: [assets/pngs/hub_library_icon.webp](../assets/pngs/hub_library_icon.webp)
-
-Prompt:
-
-Use case: stylized-concept. Generate a landscape 3:2 full-card background for an existing ChessEver navigation tile. Use the attached image as a reference for the EXACT existing app glyph: keep its recognizable silhouette and internal geometry. Enlarge that glyph so it fills most of the image, centered slightly toward the upper right, with tasteful cropping of its outermost right edge only. Keep the lower-left dark for a native white title added later. Neutral nearly black #0c0c0e background, charcoal fill, muted silver-grey outline. Flat, still, very simple, no realism, 3D, objects, glow, textures, scattered symbols, extra illustrations, letters, labels, or watermarks. Full background, not a small corner icon. The reference is the existing chess-database cylinder icon used in Library. Keep the elliptical rim, cylinder silhouette, and tiny 2x2 checkerboard on its front. Use this exact symbol. No book, folder, or trophy.
+Retired. The Library tile now wears a drawn scene; see [hub-my-space-artwork.md](hub-my-space-artwork.md).
 
 ## mostLiked
 
