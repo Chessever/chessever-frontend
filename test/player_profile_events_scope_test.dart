@@ -10,9 +10,12 @@ import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
+import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_events_tab.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_games_toolbar.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -457,4 +460,102 @@ void main() {
       expect(find.text('Games in list'), findsNothing);
     },
   );
+
+  testWidgets(
+    "a downloaded source's Games list searches from the profile's header",
+    (tester) async {
+      ResponsiveHelper.initFromSize(const Size(800, 600));
+      const online = PrepAccount(
+        source: PrepSource.lichess,
+        username: 'example',
+        gameCount: 1,
+      );
+      const profile = PrepProfile(
+        id: 'profile-fixture',
+        kind: PrepKind.opponent,
+        name: 'Example',
+        createdAtMs: 0,
+        accounts: [online],
+      );
+      final query = ValueNotifier('');
+      addTearDown(query.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            prepSourceAnalysisProvider.overrideWith(
+              (ref, scope) async => _FixtureArchive(
+                profileId: scope.profileId,
+                games: [
+                  PrepGame(
+                    index: 1,
+                    source: PrepSource.lichess,
+                    white: 'A',
+                    black: 'B',
+                    result: '1-0',
+                    plies: 20,
+                    event: 'Rated blitz game',
+                    date: DateTime.utc(2026, 10, 4),
+                  ),
+                ],
+              ),
+            ),
+            premiumAccessProvider.overrideWithValue(true),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: PlayerPrepPoolBody(
+                pool: PlayerPrepPool(
+                  id: online.key,
+                  account: online,
+                  profile: profile,
+                ),
+                filter: const PrepFilter(),
+                onFilterChanged: (_) {},
+                fideId: 1,
+                playerName: 'Example',
+                games: true,
+                search: query,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tab = tester.widget<PrepGamesTab>(find.byType(PrepGamesTab));
+      expect(tab.search, same(query));
+      // No second search row under the profile's: its floating button opens
+      // the search in the header.
+      expect(find.byType(PlayerGamesSearchBar), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+    },
+  );
+
+  testWidgets('source tabs end in Add, never a filter button', (tester) async {
+    ResponsiveHelper.initFromSize(const Size(800, 600));
+    var added = 0;
+    int? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PrepSourceTabs(
+            tabs: const [
+              (source: null, label: 'All sources'),
+              (source: PrepSource.chessever, label: 'ChessEver'),
+              (source: PrepSource.chesscom, label: 'Chess.com'),
+            ],
+            current: 0,
+            onSelect: (i) => picked = i,
+            onAdd: () => added++,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('All'), findsOneWidget);
+    expect(find.byIcon(Icons.tune), findsNothing);
+    await tester.tap(find.byTooltip('Add source'));
+    expect(added, 1);
+    await tester.tap(find.byTooltip('Chess.com'));
+    await tester.pumpAndSettle();
+    expect(picked, 2);
+  });
 }

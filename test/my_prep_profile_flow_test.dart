@@ -35,6 +35,8 @@ import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_account_switch.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_accounts_menu.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart'
+    show PrepSourceTabs;
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_profile_card.dart';
@@ -3355,10 +3357,11 @@ void main() {
           find.byTooltip('Filter and sort games').hitTestable(),
           findsNothing,
         );
-        // Sources are picked in the title, as in My Games: About holds no
-        // switch of its own.
+        // Sources are picked in the tabs under the page tabs, as on a
+        // player's profile: About holds no switch of its own.
         expect(find.byType(PrepAccountSwitch), findsNothing);
-        expect(find.byType(PrepAccountsTitle), findsOneWidget);
+        expect(find.byType(PrepSourceTabs), findsOneWidget);
+        expect(find.byType(PrepAccountsTitle), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -3439,26 +3442,26 @@ void main() {
         );
         await tester.binding.setSurfaceSize(const Size(500, 900));
         await tester.pumpAndSettle();
-        // The title names the sources read and picks them, as My Games'.
+        // About's heading says which sources its statistics are of.
         String caption() => tester
-            .widget<Text>(find.byKey(const ValueKey('prep_accounts_summary')))
+            .widget<Text>(find.byKey(const ValueKey('prep_switch_caption')))
             .data!;
-        // Reads [key] alone, or every source for null, from the title's menu.
+        // Reads [key] alone, or every source for null, from the source tabs
+        // under the page tabs, as a player's profile picks them.
         Future<void> pick(String? key, {bool settle = true}) async {
-          await tester.tap(find.byType(PrepAccountsTitle));
-          await tester.pumpAndSettle();
-          final all = find.byKey(const ValueKey('prep_accounts_all'));
-          await tester.tap(all);
-          await tester.pump();
-          if (key != null) {
-            for (final a in profile.accounts) {
-              if (a.key == key) continue;
-              await tester.tap(find.byKey(ValueKey('prep_accounts_${a.key}')));
-              await tester.pump();
-            }
-          }
-          // Closed as a tap outside closes it.
-          Navigator.of(tester.element(all)).pop();
+          final label = switch (key) {
+            null => 'All sources',
+            _ when key == online.key => 'Lichess',
+            _ when key == other.key => 'Chess.com · ClubPlayer',
+            _ when key == empty.key => 'Chess.com · NoGames',
+            _ => slow.source.label,
+          };
+          await tester.tap(
+            find.descendant(
+              of: find.byType(PrepSourceTabs),
+              matching: find.byTooltip(label),
+            ),
+          );
           if (settle) {
             await tester.pumpAndSettle();
           } else {
@@ -3488,8 +3491,9 @@ void main() {
 
         expect(caption(), 'ClubPlayer · Chess.com');
         expect(analyzed(), '2');
-        // About holds no source switch: the title picks.
+        // About holds no source switch: the source tabs pick.
         expect(find.byType(PrepAccountSwitch), findsNothing);
+        expect(find.byTooltip('Add source'), findsOneWidget);
         // The rating columns are that source's own.
         expect(find.text('2100'), findsOneWidget);
         expect(find.text('1900'), findsNothing);
@@ -3520,16 +3524,14 @@ void main() {
         // While a source's games are read, the statistics on screen wait
         // where they are, out of reach, under a heading that says so.
         await pick(slow.key, settle: false);
-        expect(caption(), 'Slow · PGN');
         expect(
           find.byKey(const ValueKey('prep_switch_progress')),
           findsOneWidget,
         );
         expect(find.text('Reading games…'), findsOneWidget);
         expect(find.byKey(const ValueKey('prep_switch_caption')), findsNothing);
-        // The last statistics read stay: ticked out one at a time, the
-        // sources were last read as PGN and the empty Chess.com together.
-        expect(analyzed(), '4');
+        // The last statistics read stay: every source's, read together.
+        expect(analyzed(), '7');
         expect(placed(), at);
         expect(tester.getRect(find.text('Games analyzed')), summaryAt);
         const banner = ValueKey('prep_filter_banner');

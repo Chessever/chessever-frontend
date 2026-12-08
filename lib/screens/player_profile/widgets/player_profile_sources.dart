@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_explorer_state.dart';
@@ -29,6 +30,7 @@ import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show SearchHeaderMetrics;
 import 'package:chessever2/widgets/segmented_switcher.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -277,19 +279,93 @@ String speedLabel(String speed) => switch (speed) {
   _ => speed,
 };
 
+/// One segment of [PrepSourceTabs]: "All" when [source] is null, else the
+/// source's mark. [label] is what a screen reader and the tooltip say.
+typedef PrepSourceTab = ({PrepSource? source, String label});
+
+/// The source switch under a profile's tabs, the same on a player's profile,
+/// a Prep player and My Games: "All", then each source's mark, then Add.
+class PrepSourceTabs extends StatelessWidget {
+  const PrepSourceTabs({
+    super.key,
+    required this.tabs,
+    required this.current,
+    required this.onSelect,
+    this.onAdd,
+    this.addLabel = 'Add source',
+  });
+
+  final List<PrepSourceTab> tabs;
+  final int current;
+  final ValueChanged<int> onSelect;
+  final VoidCallback? onAdd;
+  final String addLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = tabs.isEmpty
+        ? 0
+        : math.min(math.max(current, 0), tabs.length - 1);
+    return Row(
+      children: [
+        Expanded(
+          child: SegmentedSwitcher(
+            options: [for (final tab in tabs) tab.label],
+            optionLabels: [
+              for (final (i, tab) in tabs.indexed)
+                Tooltip(
+                  message: tab.label,
+                  child: tab.source == null
+                      ? const Text('All')
+                      // A mark keeps its colours, so the segments it is not
+                      // selected in step back as the words' ink does.
+                      : AnimatedOpacity(
+                          opacity: i == selected ? 1 : .4,
+                          duration: const Duration(milliseconds: 250),
+                          child: PrepSourceMark(
+                            source: tab.source!,
+                            size: 18.sp,
+                          ),
+                        ),
+                ),
+            ],
+            currentSelection: selected,
+            onSelectionChanged: onSelect,
+          ),
+        ),
+        if (onAdd != null)
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: 4.w),
+            child: Transform.translate(
+              // The glyph's ink ends on the gutter, as a header's does.
+              offset: Offset(SearchHeaderMetrics.trailingReach, 0),
+              child: IconButton(
+                tooltip: addLabel,
+                onPressed: onAdd,
+                iconSize: 22.sp,
+                color: context.colors.textPrimary,
+                icon: const Icon(Icons.add_rounded),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class PlayerProfileSourcePicker extends StatelessWidget {
   const PlayerProfileSourcePicker({
     super.key,
     required this.pools,
     required this.selected,
     required this.onSelect,
-    this.onManage,
+    this.onAdd,
   });
 
   final List<PlayerPrepPool> pools;
   final PlayerPrepPool? selected;
   final ValueChanged<PlayerPrepPool?> onSelect;
-  final VoidCallback? onManage;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -302,8 +378,8 @@ class PlayerProfileSourcePicker extends StatelessWidget {
       ])
         ...pools.where((p) => p.account?.source == source),
     ];
-    // The same switch as the page's tabs above it: All (once two sources
-    // can be combined), ChessEver, then each attached account.
+    // All (once two sources can be combined), ChessEver, then each attached
+    // account.
     final entries = <PlayerPrepPool?>[?all, null, ...sources];
     String label(PlayerPrepPool? pool) {
       if (pool == null) return 'ChessEver';
@@ -319,52 +395,19 @@ class PlayerProfileSourcePicker extends StatelessWidget {
         : selected!.combined
         ? entries.indexWhere((p) => p?.combined == true)
         : entries.indexWhere((p) => p?.id == selected!.id);
-    final current = found < 0 ? 0 : found;
-    return Row(
-      children: [
-        Expanded(
-          child: SegmentedSwitcher(
-            options: [for (final pool in entries) label(pool)],
-            optionLabels: [
-              for (var i = 0; i < entries.length; i++)
-                Tooltip(
-                  message: label(entries[i]),
-                  child: entries[i]?.combined == true
-                      ? const Text('All')
-                      // A mark keeps its colours, so the segments it is not
-                      // selected in step back as the words' ink does.
-                      : AnimatedOpacity(
-                          opacity: i == current ? 1 : .4,
-                          duration: const Duration(milliseconds: 250),
-                          child: PrepSourceMark(
-                            source:
-                                entries[i]?.account?.source ??
-                                PrepSource.chessever,
-                            size: 18.sp,
-                          ),
-                        ),
-                ),
-            ],
-            currentSelection: current,
-            onSelectionChanged: (index) => onSelect(entries[index]),
-          ),
-        ),
-        if (onManage != null)
-          Padding(
-            padding: EdgeInsetsDirectional.only(start: 4.w),
-            child: Transform.translate(
-              // The glyph's ink ends on the gutter, as a header's does.
-              offset: Offset(SearchHeaderMetrics.trailingReach, 0),
-              child: IconButton(
-                tooltip: 'Manage sources',
-                onPressed: onManage,
-                iconSize: 20.sp,
-                color: context.colors.textPrimary,
-                icon: const Icon(Icons.tune),
-              ),
-            ),
+    return PrepSourceTabs(
+      tabs: [
+        for (final pool in entries)
+          (
+            source: pool?.combined == true
+                ? null
+                : pool?.account?.source ?? PrepSource.chessever,
+            label: label(pool),
           ),
       ],
+      current: found < 0 ? 0 : found,
+      onSelect: (index) => onSelect(entries[index]),
+      onAdd: onAdd,
     );
   }
 }
@@ -639,6 +682,8 @@ class PlayerPrepPoolBody extends ConsumerWidget {
     required this.playerName,
     required this.games,
     this.gamesController,
+    this.search,
+    this.onClearSearch,
     this.databaseDetailsOnly = false,
   });
   final PlayerPrepPool pool;
@@ -648,6 +693,11 @@ class PlayerPrepPoolBody extends ConsumerWidget {
   final String playerName;
   final bool games;
   final PrepGamesController? gamesController;
+
+  /// Games' query, typed in the profile's search header (opened from its
+  /// floating button): the list has no search row of its own.
+  final ValueListenable<String>? search;
+  final VoidCallback? onClearSearch;
   final bool databaseDetailsOnly;
 
   @override
@@ -721,6 +771,8 @@ class PlayerPrepPoolBody extends ConsumerWidget {
               games: data.games.where(filter.matches).toList(),
               filter: filter,
               controller: gamesController,
+              search: search,
+              onClearSearch: onClearSearch,
               onFilterChanged: onFilterChanged,
             ),
           ),

@@ -99,7 +99,7 @@ void main() {
       playerEntry: const PlayerProfileScreen(fideId: 5202213, playerName: 'So, Wesley'),
     );
     final before = harness.container.read(_savedPlayer);
-    final manage = find.byTooltip('Manage sources').hitTestable().first;
+    final manage = find.byTooltip('Add source').hitTestable().first;
     await tester.ensureVisible(manage);
     await tester.tap(manage);
     await tester.pumpAndSettle();
@@ -199,7 +199,7 @@ void main() {
         expect(find.text('Events'), findsOneWidget);
         expect(find.byTooltip('ChessEver'), findsOneWidget);
         expect(find.text('ChessEver'), findsNothing);
-        expect(find.byTooltip('Manage sources'), findsOneWidget);
+        expect(find.byTooltip('Add source'), findsOneWidget);
         expect(find.text('All'), findsOneWidget);
         expect(find.text('Download'), findsOneWidget);
         expect(find.text('More statistics'), findsNothing);

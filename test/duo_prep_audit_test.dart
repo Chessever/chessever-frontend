@@ -806,7 +806,10 @@ void main() {
           ),
           seed: seedOpponent,
         );
-        // A choice on About narrows the games; then open Games.
+        // A choice on About narrows the games; then open Games. The source
+        // tabs under the page tabs can push it below a short window's fold.
+        await tester.ensureVisible(find.text('Wins').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Wins').first);
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('prep_filter_banner')), findsWidgets);

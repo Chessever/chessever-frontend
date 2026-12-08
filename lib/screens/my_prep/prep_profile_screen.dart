@@ -41,7 +41,8 @@ import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/page_spring.dart';
-import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
+import 'package:chessever2/widgets/home_top_bar.dart'
+    show HomeTopBarMetrics, PageTitle;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -574,8 +575,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
               accountKey: _account,
               progress: stale ? progress : null,
               summary: prepPickedSummary(profile, _picked),
-              // Every profile picks its sources from its title; About
-              // holds no switch of its own.
+              // Every profile picks its sources from the tabs under its
+              // page tabs; About holds no switch of its own.
               onSources: () => PrepSourcesScreen.open(context, profile.id),
             ),
       message: statsLocked
@@ -731,8 +732,6 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         children: [
           _TopBar(
             profile: profile,
-            picked: _picked,
-            onPicked: (picked) => setState(() => _pick(profile, picked)),
             // On Games the menu also acts on the games it shows; their
             // count, filters and layout are on the list's own line.
             games: _tab == 1 ? _gamesController : null,
@@ -770,6 +769,19 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
               notifyOnReselect: true,
             ),
           ),
+          // The sources, as a player's profile switches them: All, each
+          // source's mark, then Add.
+          if (profile.accounts.isNotEmpty) ...[
+            SizedBox(height: 8.h),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _SourceTabs(
+                profile: profile,
+                account: _account,
+                onSelect: (key) => setState(() => _chooseAccount(profile, key)),
+              ),
+            ),
+          ],
           SizedBox(height: SearchHeaderMetrics.bottomGap),
         ],
       ),
@@ -814,8 +826,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
           onClearSearch: _search.text.clear,
           onFilterChanged: (f) => setState(() {
             _filter = f;
-            // The title names the sources read: a source chosen in Games'
-            // filters is read on About and Build Tree too.
+            // The source tabs name the sources read: a source chosen in
+            // Games' filters is read on About and Build Tree too.
             _pick(profile, _pickedBy(profile, f));
           }),
         );
@@ -921,7 +933,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
                               gamesPage,
                               PrepTreesTab(
                                 profile: profile,
-                                // The sources the title reads.
+                                // The sources the source tabs read.
                                 picked: prepNormalizePicked(profile, _picked),
                                 onSources: () =>
                                     PrepSourcesScreen.open(context, profile.id),
@@ -998,24 +1010,51 @@ class _FilterLine extends StatelessWidget {
   );
 }
 
-class _TopBar extends ConsumerWidget {
-  const _TopBar({
+/// A profile's sources under its page tabs, the switch a player's profile
+/// has: All (with two or more), each source's mark, then Add.
+class _SourceTabs extends ConsumerWidget {
+  const _SourceTabs({
     required this.profile,
-    required this.onSources,
-    required this.picked,
-    required this.onPicked,
-    this.games,
+    required this.account,
+    required this.onSelect,
   });
+
+  final PrepProfile profile;
+
+  /// The one source read alone, or null for every source.
+  final String? account;
+  final ValueChanged<String?> onSelect;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accounts = prepAccountsInOrder(profile);
+    final entries = <PrepAccount?>[if (accounts.length > 1) null, ...accounts];
+    String label(PrepAccount? a) {
+      if (a == null) return 'All ${prepSourceNoun(profile, plural: true)}';
+      final shared = accounts.where((o) => o.source == a.source).length > 1;
+      return shared
+          ? '${a.source.label} · ${prepAccountName(a)}'
+          : a.source.label;
+    }
+
+    final found = entries.indexWhere((a) => a?.key == account);
+    return PrepSourceTabs(
+      tabs: [for (final a in entries) (source: a?.source, label: label(a))],
+      current: found < 0 ? 0 : found,
+      onSelect: (index) => onSelect(entries[index]?.key),
+      addLabel: profile.kind == PrepKind.mine ? 'Add account' : 'Add source',
+      onAdd: () => prepAddAccountTo(context, ref, profile),
+    );
+  }
+}
+
+class _TopBar extends ConsumerWidget {
+  const _TopBar({required this.profile, required this.onSources, this.games});
   final PrepProfile profile;
   final VoidCallback onSources;
   final PrepGamesController? games;
 
-  /// The sources read, or null for every one. The title names them and
-  /// picks them.
-  final Set<String>? picked;
-  final ValueChanged<Set<String>?> onPicked;
-
-  /// Square targets for Add and the overflow menu.
+  /// Square target for the overflow menu.
   static const double _menuTarget = 44;
 
   /// The flag, the title in its accent and the name, as one line.
@@ -1032,12 +1071,9 @@ class _TopBar extends ConsumerWidget {
                   text: '$title ',
                   style: PageTitle.style(
                     context,
-                  ).copyWith(color: colors.titleAccent, height: 1.2),
+                  ).copyWith(color: colors.titleAccent),
                 ),
-              TextSpan(
-                text: profile.name,
-                style: PageTitle.style(context).copyWith(height: 1.2),
-              ),
+              TextSpan(text: profile.name, style: PageTitle.style(context)),
             ],
           ),
           maxLines: 1,
@@ -1073,7 +1109,7 @@ class _TopBar extends ConsumerWidget {
       0.0,
       SearchHeaderMetrics.gutter - SearchHeaderMetrics.trailingReach,
     );
-    final ends = end + 2 * _menuTarget;
+    final ends = end + _menuTarget;
     final starts =
         SearchHeaderMetrics.leadingInset + SearchHeaderMetrics.backTarget;
     return Padding(
@@ -1084,38 +1120,29 @@ class _TopBar extends ConsumerWidget {
       child: Row(
         children: [
           const PageBackButton(),
-          // Balances Add and the menu on the right, so the name stays
-          // centred on the screen.
+          // Balances the menu on the right, so the name stays centred on
+          // the screen.
           SizedBox(width: math.max(0.0, ends - starts)),
           // Named as every pushed page is ([PageTitle]): the one title
           // voice, a heading, its words growing no further than the bar's.
+          // My Games is every account the reader adds, so it is named as
+          // itself; a Prep player by their flag, title and name.
           Expanded(
             child: Center(
-              // My Games and a Prep player share one title: its name over
-              // the sources read, a tap away from ticking them. My Games is
-              // every account the reader adds, so it is named as itself.
-              child: PrepAccountsTitle(
-                profileId: profile.id,
-                picked: picked,
-                onPicked: onPicked,
-                onAdd: () => prepAddAccountTo(context, ref, profile),
-                heading: profile.kind == PrepKind.mine
-                    ? null
-                    : _identity(context, colors),
-                name: profile.kind == PrepKind.mine
-                    ? null
-                    : [?profile.title, profile.name].join(' '),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: HomeTopBarMetrics.maxTextScale,
+                child: Semantics(
+                  header: true,
+                  child: profile.kind == PrepKind.mine
+                      ? Text(
+                          PrepAccountsTitle.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: PageTitle.style(context),
+                        )
+                      : _identity(context, colors),
+                ),
               ),
-            ),
-          ),
-          SizedBox.square(
-            dimension: _menuTarget,
-            child: IconButton(
-              tooltip: profile.kind == PrepKind.mine
-                  ? 'Add account'
-                  : 'Add source',
-              icon: const Icon(Icons.add_rounded),
-              onPressed: () => prepAddAccountTo(context, ref, profile),
             ),
           ),
           CardMoreButton(
@@ -1127,7 +1154,7 @@ class _TopBar extends ConsumerWidget {
               profile,
               games: games,
               onSources: onSources,
-              // The bar holds Add, so the profile's star is here.
+              // The bar holds no star, so the profile's star is here.
               star: prepCanStar(profile)
                   ? LibraryMenuAction(
                       icon: profile.isStarred

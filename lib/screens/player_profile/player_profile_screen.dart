@@ -132,6 +132,7 @@ class PlayerProfileScreen extends ConsumerStatefulWidget {
   /// mounted profile left in [selectedPlayerProfileTabProvider]. When null the
   /// screen keeps that shared tab, as before.
   final PlayerProfileTab? initialTab;
+
   /// Explicit shortcuts may carry a pool; normal entries open the database.
   final String? initialGamePool;
 
@@ -164,9 +165,14 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   PrepFilter _prepFilter = const PrepFilter();
   final _prepGamesController = PrepGamesController();
 
+  /// What a downloaded source's Games list is narrowed to, as typed in the
+  /// search header: '' the moment the search closes.
+  final ValueNotifier<String> _prepQuery = ValueNotifier('');
+
   void _selectPool(PlayerPrepPool? pool) {
     if (pool?.id == _selectedPoolId) return;
     if (_search.isSearching) _search.close();
+    _prepQuery.value = '';
     setState(() {
       _selectedPoolId = pool?.id;
       _prepFilter = const PrepFilter();
@@ -204,6 +210,8 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
 
   /// The host's query, except the '' of a close that keeps the words.
   void _onSearchQuery(String query) {
+    // A downloaded source's list narrows on the phone ([_prepQuery]).
+    if (_selectedPoolId != null) return;
     if (_keepingQuery && query.isEmpty) return;
     _applySearchQuery(query);
   }
@@ -216,7 +224,13 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   /// profile route pushed from the hits writes the shared tab too.
   void _searchFollowTab(PlayerProfileTab tab) {
     if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-    if (_selectedPoolId != null) return;
+    if (_selectedPoolId != null) {
+      // A downloaded source's search is its Games list's alone.
+      if (tab != PlayerProfileTab.games && _search.isSearching) {
+        _search.close();
+      }
+      return;
+    }
     if (tab != PlayerProfileTab.games) {
       if (!_search.isSearching) return;
       // What the field holds now, even inside the pause.
@@ -346,6 +360,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     _search.dispose();
     _chrome.dispose();
     _prepGamesController.dispose();
+    _prepQuery.dispose();
     super.dispose();
   }
 
@@ -360,6 +375,8 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     final currentTab = _currentTab;
     if (nextTab == currentTab) {
       _scrollToTopBus.request();
+      // A downloaded source's list keeps no up arrow of its own.
+      if (nextTab == PlayerProfileTab.games) _prepGamesController.scrollToTop();
       return;
     }
     _pendingInitialTab = null;
@@ -937,7 +954,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     final sources = !_isMemorial && fideId != null && fideId > 0
         ? ref.watch(playerUnifiedSourcesProvider(fideId))
         : null;
-    final pools = sources == null ? const <PlayerPrepPool>[] : playerPrepPools(sources);
+    final pools = sources == null
+        ? const <PlayerPrepPool>[]
+        : playerPrepPools(sources);
     final pool = pools.where((p) => p.id == _selectedPoolId).firstOrNull;
     final databasePool = sources == null || fideId == null
         ? null
@@ -953,7 +972,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
             pools: pools,
             selected: pool,
             onSelect: _selectPool,
-            onManage: () => managePlayerProfileSources(
+            onAdd: () => managePlayerProfileSources(
               context,
               ref,
               fideId: fideId!,
@@ -1024,12 +1043,18 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       // flies the glass back into it as the search closes.
       floatingActionButton: SlidingFabs(
         controller: _chrome,
-        child: selectedTab == PlayerProfileTab.games && pool == null
+        // A downloaded source's list searches from it too: the list keeps
+        // no search row of its own, and the button counts its filters.
+        child:
+            selectedTab == PlayerProfileTab.games &&
+                (pool == null ||
+                    (pool.hasIndex && ref.watch(premiumAccessProvider)))
             ? InkFabStack(
                 children: [
                   SearchInkFab(
                     key: e2eKey(E2eIds.playerGamesSearchFab),
                     label: 'Search games',
+                    badgeCount: pool == null ? 0 : _prepFilter.activeCount,
                   ),
                 ],
               )
@@ -1098,26 +1123,42 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                                 _tabsGap - SearchHeaderMetrics.bottomGap,
                               ),
                             ),
-                            child: SearchModeHeader(
-                              hintText: 'Search',
-                              rotatingHints: _searchHintWords,
-                              textFieldKey: e2eKey(
-                                E2eIds.playerGamesSearchField,
-                              ),
-                              closeKey: const ValueKey(
-                                'player_games_search_close',
-                              ),
-                              fieldAction: PlayerGamesSearchFilterButton(
-                                playerKey: activePlayerKey,
-                              ),
-                              trailing: [
-                                BoardViewToggleButton(
-                                  onTap: () => ref
-                                      .read(gamesListViewModeSwitcher)
-                                      .toggleViewMode(),
-                                ),
-                              ],
-                            ),
+                            child: pool != null
+                                ? SearchModeHeader(
+                                    hintText: 'Search games',
+                                    textFieldKey: const ValueKey(
+                                      'player_prep_games_search',
+                                    ),
+                                    closeKey: const ValueKey(
+                                      'player_games_search_close',
+                                    ),
+                                    trailing: [
+                                      PrepGamesSearchControls(
+                                        filterCount: _prepFilter.activeCount,
+                                        games: _prepGamesController,
+                                      ),
+                                    ],
+                                  )
+                                : SearchModeHeader(
+                                    hintText: 'Search',
+                                    rotatingHints: _searchHintWords,
+                                    textFieldKey: e2eKey(
+                                      E2eIds.playerGamesSearchField,
+                                    ),
+                                    closeKey: const ValueKey(
+                                      'player_games_search_close',
+                                    ),
+                                    fieldAction: PlayerGamesSearchFilterButton(
+                                      playerKey: activePlayerKey,
+                                    ),
+                                    trailing: [
+                                      BoardViewToggleButton(
+                                        onTap: () => ref
+                                            .read(gamesListViewModeSwitcher)
+                                            .toggleViewMode(),
+                                      ),
+                                    ],
+                                  ),
                           ),
                         ),
 
@@ -1227,10 +1268,16 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         // TWIC searches on the server: one query per pause, not per key.
         debounce: const Duration(milliseconds: 400),
         onQuery: _onSearchQuery,
+        onChanged: (query) {
+          if (_selectedPoolId != null) _prepQuery.value = query;
+        },
         // The query goes with the search (not with a tab change, which keeps
         // it); the filters stay, as the list's toolbar says.
         onClose: () {
-          if (!_keepingQuery) _applySearchQuery('');
+          _prepQuery.value = '';
+          if (_selectedPoolId == null && !_keepingQuery) {
+            _applySearchQuery('');
+          }
         },
         child: scaffold,
       ),
@@ -1598,15 +1645,27 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     Widget? sourcePicker,
     PlayerPrepPool? databasePool,
   }) {
-    Widget? prepBody(PlayerPrepPool? active, {required bool games, bool databaseOnly = false}) {
+    Widget? prepBody(
+      PlayerPrepPool? active, {
+      required bool games,
+      bool databaseOnly = false,
+    }) {
       if (active == null || widget.fideId == null) return null;
-      return PlayerPrepPoolBody(key: ValueKey(active.id), pool: active,
-        filter: _prepFilter, onFilterChanged: (filter) => setState(() => _prepFilter = filter),
-        fideId: widget.fideId!, playerName: widget.playerName, games: games,
+      return PlayerPrepPoolBody(
+        key: ValueKey(active.id),
+        pool: active,
+        filter: _prepFilter,
+        onFilterChanged: (filter) => setState(() => _prepFilter = filter),
+        fideId: widget.fideId!,
+        playerName: widget.playerName,
+        games: games,
         gamesController: games ? _prepGamesController : null,
+        search: games ? _prepQuery : null,
+        onClearSearch: _search.text.clear,
         databaseDetailsOnly: databaseOnly,
       );
     }
+
     return ScrollToTopScope(
       bus: _scrollToTopBus,
       child: PageView.builder(
@@ -1631,19 +1690,21 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 onOpenGames: pool == null ? _openGames : null,
                 sourceAnalysis: prepBody(pool, games: false),
                 downloadedDatabaseDetails: pool == null
-                    ? prepBody(databasePool, games: false, databaseOnly: true) : null,
+                    ? prepBody(databasePool, games: false, databaseOnly: true)
+                    : null,
                 sourcePicker: sourcePicker,
                 onlineAccount: pool?.account,
                 combinedSources: pool?.combined == true,
               );
             case PlayerProfileTab.games:
-              return prepBody(pool, games: true) ?? PlayerGamesTab(
-                fideId: widget.fideId,
-                playerName: widget.playerName,
-                dataSource: _source,
-                gamebasePlayerId: _currentGamebasePlayerId,
-                memorialSourceIdentity: widget.memorialSourceIdentity,
-              );
+              return prepBody(pool, games: true) ??
+                  PlayerGamesTab(
+                    fideId: widget.fideId,
+                    playerName: widget.playerName,
+                    dataSource: _source,
+                    gamebasePlayerId: _currentGamebasePlayerId,
+                    memorialSourceIdentity: widget.memorialSourceIdentity,
+                  );
             case PlayerProfileTab.events:
               return PlayerEventsTab(
                 pool: pool,
