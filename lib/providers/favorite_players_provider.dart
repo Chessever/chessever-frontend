@@ -4,6 +4,8 @@ import '../services/watch_companion_service.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever2/screens/my_space/actions/space_player_actions.dart'
+    show spaceForgetUnfollowedPlayer;
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/utils/favorite_constants.dart';
@@ -333,6 +335,11 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
 
       debugPrint('[FavoritePlayers] Removed player $playerName from Supabase');
       WatchCompanionService.instance.scheduleSync();
+      // Unfollowed means gone from My Space's faces too, even where the
+      // player's Prep profile drew the face.
+      unawaited(
+        spaceForgetUnfollowedPlayer(ref, matchedFavorite?.fideId ?? fideId),
+      );
 
       // Refresh state
       await refresh();

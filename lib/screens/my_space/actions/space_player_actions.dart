@@ -1,6 +1,11 @@
 import 'dart:async';
 
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
+import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart'
+    show prepProfileSpaceDraft;
+import 'package:chessever2/screens/my_prep/providers/prep_providers.dart'
+    show prepProfilesProvider;
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/navigation/space_shortcut_navigator.dart';
 import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
@@ -100,4 +105,31 @@ SpacePlayerRemoval Function() spacePlayerRemover(
       },
     );
   };
+}
+
+/// A player the reader stops following leaves My Space's faces with the
+/// follow. A Prep profile of the same player (by FIDE id) is what draws the
+/// face once the follow is gone, so it leaves My Space the way its own
+/// "Remove from My Space" takes it: hidden here, its pin removed. The
+/// profile itself stays in Prep, games and star included.
+///
+/// Best effort: a failure here never fails the unfollow.
+Future<void> spaceForgetUnfollowedPlayer(Ref ref, String? fideId) async {
+  final id = int.tryParse(fideId?.trim() ?? '');
+  if (id == null || id <= 0) return;
+  try {
+    final profiles =
+        ref.read(prepProfilesProvider).valueOrNull ?? const <PrepProfile>[];
+    final hidden = ref.read(spaceHiddenAutoKeysProvider.notifier);
+    final store = ref.read(spaceShortcutsProvider.notifier);
+    for (final profile in profiles) {
+      if (profile.kind != PrepKind.opponent) continue;
+      if (int.tryParse(profile.fideId ?? '') != id) continue;
+      final draft = prepProfileSpaceDraft(profile);
+      hidden.hide(draft.key);
+      await store.removeTarget(draft.kind, draft.targetId);
+    }
+  } catch (error) {
+    debugPrint('[MySpace] could not take an unfollowed player out: $error');
+  }
 }

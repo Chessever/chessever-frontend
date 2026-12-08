@@ -14,7 +14,7 @@ import 'package:chessever2/screens/my_prep/services/prep_watch.dart'
 import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart'
     show togglePrepWatch, unstarPrepFromSpace;
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart'
-    show spaceOpenLabel;
+    show isSpaceMenuAction, spaceAutoRemoveMenuAction, spaceOpenLabel;
 import 'package:chessever2/screens/my_space/actions/space_player_actions.dart'
     show spaceRemovePlayerAction;
 import 'package:chessever2/screens/my_space/actions/space_prep_actions.dart';
@@ -370,18 +370,25 @@ class _PortraitMenu extends ConsumerWidget {
       return CardContextMenu(
         onPreviewTap: onOpen,
         previewBuilder: (_) => preview,
-        actions: (menuContext) => [
-          LibraryMenuAction(
-            icon: Icons.open_in_new_rounded,
-            label: spaceOpenLabel(follow.shortcut.kind),
-            onSelected: onOpen,
-          ),
-          spaceRemovePlayerAction(
+        actions: (menuContext) {
+          final remove = spaceRemovePlayerAction(
             context: menuContext,
             ref: ref,
             entry: follow,
-          ),
-        ],
+          );
+          return _portraitActions(
+            onOpen: onOpen,
+            remove: remove,
+            rows: () => [
+              LibraryMenuAction(
+                icon: Icons.open_in_new_rounded,
+                label: spaceOpenLabel(follow.shortcut.kind),
+                onSelected: onOpen,
+              ),
+              remove,
+            ],
+          );
+        },
         child: child,
       );
     }
@@ -394,26 +401,81 @@ class _PortraitMenu extends ConsumerWidget {
         final draft = prepProfileSpaceDraft(profile);
         final pins = ref.read(spaceShortcutsProvider).valueOrNull ?? const [];
         final pin = pins.where((s) => s.key == draft.key).firstOrNull ?? draft;
-        final live = ref.read(prepProfileProvider(profile.id)) ?? profile;
-        return [
-          if (prepCanStar(live))
-            LibraryMenuAction(
-              icon: live.isStarred
-                  ? Icons.star_rounded
-                  : Icons.star_outline_rounded,
-              label: live.isStarred ? 'Unstar' : 'Star',
-              onSelected: () => live.isStarred
-                  ? unstarPrepFromSpace(
-                      context,
-                      live,
-                      removeFromSpace: spaceShortcutRemover(ref, pin),
-                    )
-                  : togglePrepWatch(context, live),
-            ),
-          ...spacePrepProfileMenu(menuContext, ref, pin, live),
-        ];
+        // The face is in My Space whether or not a pin stands behind it (a
+        // profile with no source is never pinned), so its My Space row
+        // always takes it out: hidden here, and its pin, if any, removed.
+        final remove = spaceAutoRemoveMenuAction(
+          context: menuContext,
+          ref: ref,
+          shortcut: pin,
+        );
+        return _portraitActions(
+          onOpen: onOpen,
+          remove: remove,
+          rows: () {
+            final live = ref.read(prepProfileProvider(profile.id)) ?? profile;
+            return [
+              if (prepCanStar(live))
+                LibraryMenuAction(
+                  icon: live.isStarred
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  label: live.isStarred ? 'Unstar' : 'Star',
+                  onSelected: () => live.isStarred
+                      ? unstarPrepFromSpace(
+                          context,
+                          live,
+                          removeFromSpace: spaceShortcutRemover(ref, pin),
+                        )
+                      : togglePrepWatch(context, live),
+                ),
+              for (final action in spacePrepProfileMenu(
+                menuContext,
+                ref,
+                pin,
+                live,
+              ))
+                isSpaceMenuAction(action) ? remove : action,
+            ];
+          },
+        );
       },
       child: child,
     );
   }
+}
+
+/// A portrait's menu rows, never none: when [rows] cannot be read (a
+/// profile mid-sync, a store that failed to load), the face still holds into
+/// Open and "Remove from My Space" rather than ignoring the press. A held
+/// face that does nothing leaves the reader no way to take it out.
+List<LibraryMenuAction> _portraitActions({
+  required VoidCallback onOpen,
+  required LibraryMenuAction remove,
+  required List<LibraryMenuAction> Function() rows,
+}) {
+  try {
+    final list = rows();
+    if (list.any((a) => a.visible)) {
+      // One My Space row, whatever the rows held.
+      return list.any(isSpaceMenuAction) ? list : [...list, remove];
+    }
+  } catch (error, stack) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'my_space',
+        context: ErrorDescription('while building a portrait\'s menu'),
+      ),
+    );
+  }
+  return [
+    LibraryMenuAction(
+      icon: Icons.open_in_new_rounded,
+      label: spaceOpenLabel(SpaceShortcutKind.player),
+      onSelected: onOpen,
+    ),
+    remove,
+  ];
 }

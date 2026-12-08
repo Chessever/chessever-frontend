@@ -287,6 +287,14 @@ Trello #1387.
 - Nothing in My Space adds or removes a favorite of players, events or
   collections (product decision, 2026-11-12). Collection and event cards in My
   Space end in a chevron; favoriting them stays on the source screens.
+- **The other way round is allowed (39.37.7): unfollowing a player takes
+  their face out of My Space's portrait row**, even when a Prep opponent
+  profile with the same FIDE id draws it (`spaceForgetUnfollowedPlayer`,
+  called from `removeFavorite`). The profile is hidden there and its pin
+  removed, exactly as its own Remove from My Space does; it stays in Prep.
+  A portrait's hold menu always ends in a working `Remove from My Space`,
+  pin or no pin, and falls back to Open plus Remove if its rows cannot be
+  built, so a held face never does nothing.
 - **Smart event cards end in their star (Trello #1411, 2026-11-17,
   reversing 38.4.0 for smart events only).** A smart event's star is its push
   subscription unless the reader chose Just star (see "Stars ask before they

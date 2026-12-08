@@ -38,6 +38,8 @@ import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart'
     show PrepAnalysis;
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_space/actions/space_player_actions.dart'
+    show spaceForgetUnfollowedPlayer;
 import 'package:chessever2/screens/my_space/providers/space_home_layout_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_home_card_size_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_edit_mode_provider.dart';
@@ -289,6 +291,15 @@ class _EngineSettings extends AsyncNotifier<EngineSettings>
 }
 
 /// Hidden keys in memory (the real one writes device storage).
+/// Prep profiles in memory.
+class _PrepProfiles extends StateNotifier<AsyncValue<List<PrepProfile>>>
+    implements PrepProfilesNotifier {
+  _PrepProfiles(List<PrepProfile> profiles) : super(AsyncData(profiles));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Hidden extends SpaceHiddenAutoKeys {
   @override
   Set<String> build() => const <String>{};
@@ -1026,6 +1037,106 @@ void main() {
     }
     expect(find.byKey(const ValueKey('fide:13401319')), findsNothing);
     expect(favorites.unfollows, 0);
+    await _drain(tester);
+  });
+
+  testWidgets('a Prep portrait with no pin still holds into Remove from My '
+      'Space, which takes the face out and keeps the profile', (tester) async {
+    // Added with no source yet: never pinned, but in the row all the same.
+    const esipenko = PrepProfile(
+      id: 'opponent-1-0',
+      kind: PrepKind.opponent,
+      name: 'Esipenko, Andrey',
+      fideIdentity: '24175439',
+      createdAtMs: 42,
+    );
+    final favorites = _Favorites();
+    await _pumpSpace(
+      tester,
+      const [],
+      favorites: favorites,
+      extra: [
+        prepProfilesOfKindProvider(
+          PrepKind.opponent,
+        ).overrideWith((ref) => const [esipenko]),
+        prepProfileProvider(esipenko.id).overrideWith((ref) => esipenko),
+        prepAnalysisProvider.overrideWith(
+          (ref, id) async => PrepAnalysis.empty(id),
+        ),
+      ],
+    );
+    final face = find.byKey(const ValueKey('fide:24175439'));
+    await tester.longPress(face);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Add to My Space'), findsNothing);
+    await tester.tap(find.text('Remove from My Space'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(face, findsNothing);
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(MySpaceView)),
+    );
+    expect(
+      scope.read(spaceHiddenAutoKeysProvider),
+      contains(prepProfileSpaceDraft(esipenko).key),
+    );
+    expect(favorites.unfollows, 0);
+    await _drain(tester);
+  });
+
+  testWidgets('unfollowing a player takes the face their Prep profile drew '
+      'out of My Space, and only that face', (tester) async {
+    const esipenko = PrepProfile(
+      id: 'opponent-1-0',
+      kind: PrepKind.opponent,
+      name: 'Esipenko, Andrey',
+      fideIdentity: '24175439',
+      createdAtMs: 42,
+      accounts: [
+        PrepAccount(
+          source: PrepSource.lichess,
+          username: 'esipenko',
+          fideId: '24175439',
+        ),
+      ],
+    );
+    const candelario = PrepProfile(
+      id: 'opponent-2-0',
+      kind: PrepKind.opponent,
+      name: 'Candelario, Gerardo',
+      fideIdentity: '3509605',
+      createdAtMs: 41,
+    );
+    final store = await _pumpSpace(
+      tester,
+      [prepProfileSpaceDraft(esipenko)],
+      extra: [
+        prepProfilesProvider.overrideWith(
+          (ref) => _PrepProfiles(const [esipenko, candelario]),
+        ),
+        prepProfilesOfKindProvider(
+          PrepKind.opponent,
+        ).overrideWith((ref) => const [esipenko, candelario]),
+        prepAnalysisProvider.overrideWith(
+          (ref, id) async => PrepAnalysis.empty(id),
+        ),
+      ],
+    );
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(MySpaceView)),
+    );
+    final probe = Provider<Ref>((ref) => ref);
+    await spaceForgetUnfollowedPlayer(scope.read(probe), '24175439');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('fide:24175439')), findsNothing);
+    expect(find.byKey(const ValueKey('fide:3509605')), findsOneWidget);
+    expect(
+      store.state.valueOrNull?.any(
+        (s) => s.key == prepProfileSpaceDraft(esipenko).key,
+      ),
+      isFalse,
+    );
     await _drain(tester);
   });
 
