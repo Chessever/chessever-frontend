@@ -88,10 +88,15 @@ set local lock_timeout = '5s';
 -- (order=last_move_time.desc needs last_move_time in select=), or the
 -- request fails with 42703.
 --
--- Every branch starts from an index and ends in games_pkey, and the body is
--- planned without the argument values (search_path is set, so it is never
--- inlined into the caller): the plan does not change with how common a key
--- is.
+-- plpgsql, planned on each call with the values of that call
+-- (plan_cache_mode): a `language sql` body is planned without them, and so
+-- is anything behind a sub-select. Measured on production (PostgreSQL 15.8,
+-- 2026-12-08) the SQL form read every game of a position from the index and
+-- only then kept the day asked for: the day list was a filter, not part of
+-- the index condition. Here the keys and the days are values the planner
+-- sees, and each day meets the index as an equality, which an index
+-- condition always takes: one probe per day, whether the position is in ten
+-- games or in half of them.
 create or replace function public.repertoire_games(
   p_position_keys text[] default null,
   p_eco_codes text[] default null,
@@ -100,44 +105,55 @@ create or replace function public.repertoire_games(
   p_unindexed_eco_codes text[] default null
 )
 returns setof public.games
-language sql
+language plpgsql
 stable
 set search_path = ''
+set plan_cache_mode = force_custom_plan
 as $$
+#variable_conflict use_column
+declare
+  -- The keys as the index stores them. Empty matches nothing.
+  v_hashes bigint[] := array(
+    select distinct public.repertoire_position_key_hash(k)
+    from pg_catalog.unnest(p_position_keys) k
+    where k is not null
+  );
+  -- The days of a window of up to three months; empty for a longer one.
+  v_days date[] := '{}';
+  v_long boolean := coalesce(p_day_to - p_day_from > 92, false);
+begin
+  if p_day_to - p_day_from between 0 and 92 then
+    v_days := array(
+      select d::date
+      from pg_catalog.generate_series(
+        p_day_from::timestamp, p_day_to::timestamp, interval '1 day'
+      ) d
+    );
+  end if;
+
+  return query
   select g.*
   from public.games g
   where g.game_day >= p_day_from
     and g.game_day <= p_day_to
     and g.id in (
       -- By position, settled, up to three months: one probe per day.
-      select i.game_id
-      from public.game_position_index i
-      where p_day_to - p_day_from between 0 and 92
-        and i.game_day = any (array(
-          select d::date
-          from pg_catalog.generate_series(
-            p_day_from::timestamp,
-            least(p_day_to, p_day_from + 92)::timestamp,
-            interval '1 day'
-          ) d
-        ))
-        and i.position_keys operator(pg_catalog.&&) (array(
-          select public.repertoire_position_key_hash(k)
-          from pg_catalog.unnest(p_position_keys) k
-          where k is not null
-        ))
+      select hit.game_id
+      from pg_catalog.unnest(v_days) span(game_day)
+      cross join lateral (
+        select i.game_id
+        from public.game_position_index i
+        where i.game_day = span.game_day
+          and i.position_keys operator(pg_catalog.&&) v_hashes
+      ) hit
       union all
       -- By position, settled, a longer window: from the keys alone, each
       -- row's day read from the row. (`+ 0` keeps the day out of the index
       -- condition: a range there would read every day's entries.)
       select i.game_id
       from public.game_position_index i
-      where p_day_to - p_day_from > 92
-        and i.position_keys operator(pg_catalog.&&) (array(
-          select public.repertoire_position_key_hash(k)
-          from pg_catalog.unnest(p_position_keys) k
-          where k is not null
-        ))
+      where v_long
+        and i.position_keys operator(pg_catalog.&&) v_hashes
         and i.game_day + 0 >= p_day_from
         and i.game_day + 0 <= p_day_to
       union all
@@ -147,11 +163,7 @@ as $$
       where i.is_live
         and i.game_day >= p_day_from
         and i.game_day <= p_day_to
-        and i.live_keys operator(pg_catalog.&&) (array(
-          select public.repertoire_position_key_hash(k)
-          from pg_catalog.unnest(p_position_keys) k
-          where k is not null
-        ))
+        and i.live_keys operator(pg_catalog.&&) v_hashes
       union all
       -- By ECO code, from the index.
       select i.game_id
@@ -188,6 +200,7 @@ as $$
             and i.parse_status = 'ok'
         )
     );
+end;
 $$;
 
 comment on function public.repertoire_games(text[], text[], date, date, text[]) is

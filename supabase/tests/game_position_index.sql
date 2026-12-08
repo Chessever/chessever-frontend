@@ -414,8 +414,9 @@ begin;
 set local role anon;
 do $$
 begin
-  assert (select l.lanname from pg_proc p join pg_language l on l.oid = p.prolang
-          where p.oid = 'public.repertoire_games(text[],text[],date,date,text[])'::regprocedure) = 'sql',
+  assert (select p.prosrc not like '%switched off%' and p.prosrc like '%game_position_index%'
+          from pg_proc p
+          where p.oid = 'public.repertoire_games(text[],text[],date,date,text[])'::regprocedure),
     'back on: the real body';
   perform * from public.repertoire_games(array['k'], array['B00'], current_date, current_date, array['B00']);
   perform public.repertoire_newest_day(p_position_keys => array['k']);

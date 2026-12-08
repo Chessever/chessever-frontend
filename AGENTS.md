@@ -1010,6 +1010,10 @@ Rules:
   minutes" was taken for a third of `games`, and the read did not finish in
   45 s on production. Use plpgsql with `set plan_cache_mode =
   force_custom_plan`, or `EXECUTE ... USING` (38 ms for the same read).
+  A value behind a sub-select (`= any(array(select ...))`) is hidden from the
+  planner the same way: put it in a variable first. On the GIN index a day
+  list is a filter the planner may leave out of the index condition, so
+  `repertoire_games` joins each day as an equality.
 - **Rehearse SQL on production inside `begin; ... rollback;`** before applying
   it (that is how the 45 s plan was found; scratch PostgreSQL 16 with small
   tables passed). End the script with `raise exception` carrying the results:
