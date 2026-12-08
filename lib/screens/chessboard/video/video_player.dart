@@ -97,6 +97,10 @@ class EventVideoSeekGestureRecognizer extends OneSequenceGestureRecognizer {
 const _stoppedVideoHtml =
     '<!doctype html><html><body style="background:#000"></body></html>';
 
+/// How long a stream switch waits for the old document's mute state before
+/// loading the next one with the last known setting.
+const _muteReadTimeout = Duration(milliseconds: 400);
+
 abstract class EventVideoPlayer extends ChangeNotifier {
   bool get failed;
 
@@ -303,9 +307,16 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
           // player simply reports nothing.
           if (_controller != null) {
             try {
-              final value = await _controller!.runJavaScriptReturningResult(
-                'window.chessVideoMuted ? window.chessVideoMuted() : null',
-              );
+              // Bounded: Android drops evaluateJavascript's callback when the
+              // page navigates under it (the stop page or a stream still
+              // loading after quick chip taps). Unbounded, that future never
+              // completes and the next stream never loads: the player stays
+              // on the black stop page until the camera is toggled.
+              final value = await _controller!
+                  .runJavaScriptReturningResult(
+                    'window.chessVideoMuted ? window.chessVideoMuted() : null',
+                  )
+                  .timeout(_muteReadTimeout);
               if (_disposed || generation != _generation) return;
               if (value == true || value == 'true') {
                 session.reportMuted(true, _revision);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/screens/chessboard/video/video_player.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart';
 import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
@@ -40,9 +42,13 @@ class _Controller extends PlatformWebViewController {
   JavaScriptChannelParams? channel;
   bool cancelOnBlank = false;
   Object muteSnapshot = 'null';
+
+  /// Android drops evaluateJavascript's callback when the page navigates
+  /// under it; the future then never completes.
+  bool dropMuteRead = false;
   @override
-  Future<Object> runJavaScriptReturningResult(String script) async =>
-      muteSnapshot;
+  Future<Object> runJavaScriptReturningResult(String script) =>
+      dropMuteRead ? Completer<Object>().future : Future.value(muteSnapshot);
   @override
   Future<void> runJavaScript(String script) async {
     scripts.add(script);
@@ -703,6 +709,29 @@ void main() {
       ),
     );
     expect(h.session.muted, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+  testWidgets('a dropped mute read never strands the player on black', (
+    tester,
+  ) async {
+    final h = _Harness();
+    await tester.pumpWidget(h.widget);
+    await _flushPlayer(tester);
+    h.session.select('english-main');
+    await _flushPlayer(tester);
+    final controller = platform.controllers.single;
+    expect(controller.documents.last, contains('ChessVideo'));
+    // Quick chip taps: the switch's mute read lands mid-navigation and its
+    // callback is lost. The next stream must still load.
+    controller.dropMuteRead = true;
+    h.session.select('german');
+    await _flushPlayer(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await _flushPlayer(tester);
+    expect(controller.documents.last, contains('ChessVideo'));
+    expect(controller.documents.last, contains('Twitch.Player'));
+    expect(h.player.failed, isFalse);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
