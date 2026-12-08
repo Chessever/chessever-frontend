@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:chessever2/screens/library/widgets/archive_game_actions.dart';
 import 'package:chessever2/screens/library/widgets/library_game_card.dart';
 import 'package:chessever2/screens/library/widgets/swipe_action_card.dart';
+import 'package:chessever2/widgets/paywall/pgn_copy_access.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/services/game_tree/game_tree_builder.dart';
@@ -1628,6 +1629,11 @@ class _PrepGameCard extends ConsumerWidget {
         onSelected: () async {
           final pgn = analysis.pgnOf(game);
           if (pgn == null) return;
+          // Copying a PGN is Premium, as everywhere else in the app.
+          if (!await ensurePgnCopyAccess(context, returnTo: 'my_prep/games') ||
+              !context.mounted) {
+            return;
+          }
           await Clipboard.setData(ClipboardData(text: pgn));
           if (context.mounted) showAppSnack(context, 'PGN copied');
         },
