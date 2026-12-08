@@ -952,6 +952,17 @@ the same drag carries on on the PageView. A short window's post
 39.9.0 the collection card's lower half, the annotation's room down to the
 two buttons, did not turn the Feed.
 
+## The board's engine lines hand their drag to the panel below (39.35.1)
+
+With Both on, or more than three broadcast lines, the engine lines sit in
+their own scroll (`board-engine-scroll`, `_BoardEngineAnalysisArea`). A drag
+they cannot use, because they fit or are at their edge, goes on in the
+notation or the explorer under them (`ScrollDragHandoff.target`,
+`visibleVerticalScrollableIn`). The explorer runs under the bottom bar, so
+with six lines its list has no room of its own to drag. Keep
+`AlwaysScrollableScrollPhysics` on that scroll: lines that fit otherwise take
+no drag and pass nothing on.
+
 ## Repertoire: games by position (39.35.0)
 
 A saved position, or a saved named line, matches a game when the game's

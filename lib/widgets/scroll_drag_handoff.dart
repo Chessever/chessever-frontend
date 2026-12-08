@@ -1,19 +1,31 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
 /// Carries a vertical drag past an inner scrollable's edge onto the enclosing
-/// vertical scrollable. Use clamping physics on the inner scrollable so it
-/// reports the unused drag as overscroll.
+/// vertical scrollable, or onto [target] when the scrollable that should go on
+/// with the drag sits beside the inner one. Use clamping physics on the inner
+/// scrollable so it reports the unused drag as overscroll, with an
+/// [AlwaysScrollableScrollPhysics] parent when its content can fit: a
+/// scrollable with nowhere to go otherwise takes no drag at all.
 class ScrollDragHandoff extends StatefulWidget {
   const ScrollDragHandoff({
     required this.child,
     this.enabled = true,
     this.leadingEdgeOnly = false,
+    this.target,
     super.key,
   });
 
   final bool enabled;
   final bool leadingEdgeOnly;
+
+  /// The scrollable that goes on with the drag, in place of the enclosing
+  /// one. Asked once per drag, when the inner scrollable first has no use for
+  /// it. It takes the drag only while it can move the way the finger pushes,
+  /// so a list the finger is not on never bounces.
+  final ScrollableState? Function()? target;
   final Widget child;
 
   @override
@@ -26,6 +38,8 @@ class _ScrollDragHandoffState extends State<ScrollDragHandoff> {
   ScrollHoldController? _innerHold;
   VelocityTracker? _velocity;
   int? _pointer;
+  ScrollableState? _target;
+  bool _targetAsked = false;
 
   @override
   void didChangeDependencies() {
@@ -45,6 +59,8 @@ class _ScrollDragHandoffState extends State<ScrollDragHandoff> {
   void _pointerDown(PointerDownEvent event) {
     if (_pointer != null) return;
     _pointer = event.pointer;
+    _target = null;
+    _targetAsked = false;
     _velocity = VelocityTracker.withKind(event.kind)
       ..addPosition(event.timeStamp, event.position);
   }
@@ -99,10 +115,23 @@ class _ScrollDragHandoffState extends State<ScrollDragHandoff> {
         _pointer == null) {
       return false;
     }
-    final outer = _outer;
+    final beside = widget.target;
+    if (beside != null && !_targetAsked) {
+      _targetAsked = true;
+      _target = beside();
+    }
+    final outer = beside == null ? _outer : _target;
     if (outer == null ||
         !outer.mounted ||
+        !outer.position.hasContentDimensions ||
         !outer.position.physics.shouldAcceptUserOffset(outer.position)) {
+      return false;
+    }
+    if (beside != null &&
+        (notification.overscroll > 0
+                ? outer.position.extentAfter
+                : outer.position.extentBefore) <=
+            0) {
       return false;
     }
     final details = notification.dragDetails!;
@@ -146,4 +175,44 @@ class _ScrollDragHandoffState extends State<ScrollDragHandoff> {
       child: widget.child,
     ),
   );
+}
+
+/// The vertical scrollable on screen under [root], for a
+/// [ScrollDragHandoff.target] beside the drag's own scrollable. Paged content
+/// can keep a neighbouring page laid out off to the side, so the scrollable
+/// sharing the most width with [root] is the one being read. Nothing inside a
+/// vertical scrollable is a candidate.
+ScrollableState? visibleVerticalScrollableIn(BuildContext root) {
+  Rect? boundsOf(RenderObject? object) =>
+      object is RenderBox && object.attached && object.hasSize
+      ? MatrixUtils.transformRect(
+          object.getTransformTo(null),
+          Offset.zero & object.size,
+        )
+      : null;
+  final bounds = boundsOf(root.findRenderObject());
+  if (bounds == null) return null;
+  ScrollableState? found;
+  var foundWidth = 0.0;
+  void visit(Element element) {
+    final state = element is StatefulElement ? element.state : null;
+    if (state is ScrollableState &&
+        axisDirectionToAxis(state.axisDirection) == Axis.vertical) {
+      final rect = boundsOf(element.findRenderObject());
+      if (rect != null) {
+        final shared =
+            math.min(rect.right, bounds.right) -
+            math.max(rect.left, bounds.left);
+        if (shared > foundWidth) {
+          found = state;
+          foundWidth = shared;
+        }
+      }
+      return;
+    }
+    element.visitChildElements(visit);
+  }
+
+  root.visitChildElements(visit);
+  return found;
 }
