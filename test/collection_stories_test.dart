@@ -629,6 +629,47 @@ void main() {
       expect(still.segments.single.evalAfter, isNull);
     });
 
+    test('a missed win needs a 300 cp gap even when Reports marked it', () {
+      List<StorySegment> segments(String playedEval) {
+        final pgn = _blackMissPgn.replaceFirst(
+          'd6 { [%eval 6.0] }',
+          'd6 \$243 { [%eval $playedEval] }',
+        );
+        return pickMissedChanceSegments(parseStoryPgn(pgn)!, hint: 10);
+      }
+
+      expect(segments('-0.31'), isEmpty);
+      expect(segments('-0.30').single.puzzle!.answerSan, 'Qxg2');
+    });
+
+    test('uses the White solution score, not the position before the miss', () {
+      List<StorySegment> segments(String answerEval) {
+        final pgn = _blackMissPgn
+            .replaceFirst('[Result "1-0"]', '[Result "1/2-1/2"]')
+            .replaceFirst(
+              '5. Nxf7 { [%eval -3.3] }',
+              '5. Nxf7 \$243 { [%eval 0.1] } (5. Bxf7+ { [%eval $answerEval] })',
+            )
+            .replaceFirst(
+              '4... Qg5 { [%eval -1.0] }',
+              '4... Qg5 { [%eval 4.0] }',
+            )
+            .replaceFirst(
+              '6. Nxg5 { [%eval 6.2] } 1-0',
+              '6. Nxg5 { [%eval 6.2] } 1/2-1/2',
+            );
+        return pickMissedChanceSegments(parseStoryPgn(pgn)!, hint: 9);
+      }
+
+      expect(segments('3.09').map((s) => s.san), isNot(contains('Nxf7')));
+      expect(segments('3.10').map((s) => s.san), contains('Nxf7'));
+    });
+
+    test('does not accept a hint with no current played-move eval', () {
+      final pgn = _blackMissPgn.replaceFirst('d6 { [%eval 6.0] }', 'd6 \$243');
+      expect(pickMissedChanceSegments(parseStoryPgn(pgn)!, hint: 10), isEmpty);
+    });
+
     test('a missed win asks for the win the PGN gives beside it; the '
         'evaluation is left to the bar, never put in words', () {
       final story = parseStoryPgn(_missedPgn)!;
