@@ -812,7 +812,6 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
           // Typed in the search header.
           search: _query,
           onClearSearch: _search.text.clear,
-          filterButtonKey: const ValueKey('prep_games_filters'),
           onFilterChanged: (f) => setState(() {
             _filter = f;
             // The title names the sources read: a source chosen in Games'
@@ -864,15 +863,15 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         floatingActionButton: SlidingFabs(
           controller: _chrome,
           child: _tab == 1 && (gamesListed || _search.isSearching)
-              // The list's line counts its filters, and it is in view
-              // whenever this button is (both come back as the list scrolls
-              // up); while searching the search header's Filters count them.
-              // So the button carries no count.
-              ? const InkFabStack(
+              // The list has no line of its own, so the button counts the
+              // filters on; while searching the search header's Filters
+              // count them.
+              ? InkFabStack(
                   children: [
                     SearchInkFab(
-                      key: ValueKey('prep_search_fab'),
+                      key: const ValueKey('prep_search_fab'),
                       label: 'Search games',
+                      badgeCount: _filter.activeCount,
                     ),
                   ],
                 )

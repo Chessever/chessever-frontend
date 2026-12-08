@@ -2896,13 +2896,11 @@ void main() {
     final fab = find.byKey(const ValueKey('prep_library_search_fab'));
     expect(fab.hitTestable(), findsOneWidget);
 
-    // The list's own line, as on a player's profile: its count, its layout
-    // and its filters, the one filter count on their glyph.
-    final filters = find.byKey(const ValueKey('prep_library_games_filters'));
-    expect(find.byType(PlayerGamesListToolbar), findsOneWidget);
-    expect(find.text('3 games'), findsOneWidget);
-    expect(filters.hitTestable(), findsOneWidget);
-    expect(find.byTooltip(BoardViewToggleButton.label), findsOneWidget);
+    // No line of its own over the list: the count, layout and Filters are
+    // the search header's.
+    expect(find.byType(PlayerGamesListToolbar), findsNothing);
+    expect(find.text('3 games'), findsNothing);
+    expect(find.byTooltip(BoardViewToggleButton.label), findsNothing);
     // The header's menu keeps what acts on the games listed.
     await tester.tap(find.byType(CardMoreButton));
     await tester.pumpAndSettle();
@@ -2954,24 +2952,21 @@ void main() {
       closeKey: const ValueKey('prep_library_search_close'),
       filters: searchFilters,
     );
-    final line = tester.getRect(find.byType(PlayerGamesListToolbar));
+    expect(find.byTooltip(BoardViewToggleButton.label), findsOneWidget);
     await tester.enterText(field, 'najdorf');
     await tester.pump();
     // The field says what is searched: no summary row pushes in over the
-    // list, which is the same list, narrowed; its line counts the hits
-    // where it stood.
+    // list, which is the same list, narrowed.
     expect(find.textContaining('filter active'), findsNothing);
     expect(
       find.text('Loaded all 1 games', skipOffstage: false),
       findsOneWidget,
     );
-    expect(find.text('1 game'), findsOneWidget);
-    expect(tester.getRect(find.byType(PlayerGamesListToolbar)), line);
+    expect(find.byType(PlayerGamesListToolbar), findsNothing);
     expect(tester.state(find.byType(PrepGamesTab)), same(list));
 
     // While searching the Filters stand at the search header's end, before
-    // Cancel, as on every searched list; the list's line keeps its count.
-    expect(filters.hitTestable(), findsNothing);
+    // Cancel, as on every searched list.
     expect(searchFilters.hitTestable(), findsOneWidget);
     await tester.tap(searchFilters);
     await tester.pumpAndSettle();
@@ -3259,26 +3254,23 @@ void main() {
         expect(tab.filter.speed, PrepTimeControl.rapid);
         // Once Games is open its tab has nothing left to announce.
         expect(find.text('Games 1'), findsNothing);
-        // Games searches from its floating button, which carries no count:
-        // the list's own line counts the filter About chose, and while the
-        // search is open the search header's Filters count it, at the
-        // header's end.
+        // Games searches from its floating button, which counts the filter
+        // About chose (the list has no line of its own); while the search is
+        // open the search header's Filters count it, at the header's end.
         expect(find.byTooltip('Filter and sort games'), findsNothing);
-        final filters = find.byKey(const ValueKey('prep_games_filters'));
         final searchFilters = find.byKey(const ValueKey('prep_search_filters'));
-        expect(filters.hitTestable(), findsOneWidget);
-        expect(find.text('1 filter · 1 game'), findsOneWidget);
+        expect(find.byType(PlayerGamesListToolbar), findsNothing);
+        expect(find.text('1 filter · 1 game'), findsNothing);
         final fab = find.byKey(const ValueKey('prep_search_fab'));
         expect(fab.hitTestable(), findsOneWidget);
         expect(
           find.descendant(of: fab, matching: find.byType(SearchCountBadge)),
-          findsNothing,
+          findsOneWidget,
         );
         final list = tester.state(find.byType(PrepGamesTab));
         final back = tester.getCenter(find.byTooltip('Back'));
         await tester.tap(fab);
         await tester.pumpAndSettle();
-        expect(filters.hitTestable(), findsNothing);
         expect(searchFilters.hitTestable(), findsOneWidget);
         expect(
           find.descendant(
@@ -3306,7 +3298,6 @@ void main() {
         expect(searchFilters.hitTestable(), findsOneWidget);
         await tester.enterText(field, '');
         await tester.pump();
-        expect(find.text('1 filter · 1 game'), findsOneWidget);
         expect(tester.state(find.byType(PrepGamesTab)), same(list));
 
         await tester.tap(searchFilters);
@@ -3346,12 +3337,15 @@ void main() {
           hasLength(3),
         );
         // Cancel closes the search, back on Games with its tabs; the
-        // filters stay where they were, on the list's own line.
+        // filters, reset, leave the button's count with them.
         await tester.tap(find.byKey(const ValueKey('prep_search_close')));
         await tester.pumpAndSettle();
         expect(field, findsNothing);
         expect(find.text('Games').hitTestable(), findsOneWidget);
-        expect(filters.hitTestable(), findsOneWidget);
+        expect(
+          find.descendant(of: fab, matching: find.byType(SearchCountBadge)),
+          findsNothing,
+        );
         expect(tester.getCenter(find.byTooltip('Back')), back);
 
         await tester.tap(find.text('About'));

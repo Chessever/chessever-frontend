@@ -93,9 +93,9 @@ final prepGameCardProvider = Provider.autoDispose
       }
     });
 
-/// Lets the screen around a [PrepGamesTab] act on the games it shows: the
-/// tab's own line holds the count, filters and layout only, as a profile's
-/// does.
+/// Lets the screen around a [PrepGamesTab] act on the games it shows. With
+/// the search in the screen's header the list has no line of its own: the
+/// search header carries the layout and Filters.
 class PrepGamesController {
   _PrepGamesTabState? _tab;
 
@@ -187,8 +187,7 @@ class PrepGamesController {
 
 /// A Prep Games list's controls in its screen's search header, as every
 /// Games search header ends: the board view, then Filters (counted) on the
-/// gutter. While the search is open they stand here, and the list's line
-/// keeps only its count.
+/// gutter. They live only here: the list under it has no line of its own.
 class PrepGamesSearchControls extends ConsumerWidget {
   const PrepGamesSearchControls({
     super.key,
@@ -259,7 +258,6 @@ class PrepGamesTab extends ConsumerStatefulWidget {
     this.controller,
     this.search,
     this.onClearSearch,
-    this.filterButtonKey,
     this.busy = false,
     this.selectionInHeader = false,
   });
@@ -273,11 +271,8 @@ class PrepGamesTab extends ConsumerStatefulWidget {
 
   /// The query, when the screen around the tab types it in its own header
   /// (opened from a floating search button): the list narrows to it as it
-  /// is typed. Over the list then floats the line a player profile's Games
-  /// tab wears ([PlayerGamesListToolbar]): how many games it holds, what
-  /// the filters narrow (with a way to clear them), the layout and the
-  /// filters. It is the list's own line, one height whatever it says, so it
-  /// stays as the search opens and closes and nothing moves while typing.
+  /// is typed, and the search header holds the layout and Filters
+  /// ([PrepGamesSearchControls]); the list starts with its first game.
   /// Null, the row carries the field, the filters, the layout toggle and
   /// the up arrow itself.
   final ValueListenable<String>? search;
@@ -285,9 +280,6 @@ class PrepGamesTab extends ConsumerStatefulWidget {
   /// Empties the screen's field ([search]): what "no matches" clears along
   /// with the filters.
   final VoidCallback? onClearSearch;
-
-  /// The list line's Filters, for a screen that carries [search].
-  final Key? filterButtonKey;
 
   /// The games listed are the last ones while the screen reads others (a
   /// newly chosen source's): they stay, under the Games lists' quiet line,
@@ -580,14 +572,7 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     }
   }
 
-  /// The line's Clear: only what the filters set; an open search keeps its
-  /// words.
-  void _clearFilters() {
-    HapticFeedbackService.buttonPress();
-    widget.onFilterChanged(const PrepFilter());
-  }
-
-  /// The line's Filters. The keyboard of a search typed in the screen's
+  /// The search header's Filters. The keyboard of a search typed in the screen's
   /// header steps aside for the sheet; the field stays as typed.
   void _openListFilters() {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -984,8 +969,8 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
     // Filters or a search leave fewer than every game.
     final narrowed = widget.filter.isActive || searching;
     // The own row's strip counts its search as one more filter. In the
-    // screen's header the field itself says what is searched, so the list's
-    // line counts the filters only.
+    // screen's header the field itself says what is searched, so its
+    // Filters count the filters only.
     final filterCount =
         widget.filter.activeCount + (ownRow && searching ? 1 : 0);
     final working = _working;
@@ -1145,9 +1130,8 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
         // bottom of it; the same height is the least this one takes, so the
         // two sit alike in every state. It grows past that when its rows
         // need more (a second line, larger text), so no control is cut off.
-        // With the search in the screen's header, its last row is the
-        // profile's list line: there in every state, one height, so the
-        // list under it never moves as a search or a filter narrows it.
+        // With the search in the screen's header it holds only what picking
+        // or saving shows; the list otherwise starts with its first row.
         SliverFloatingHeader(
           child: Container(
             color: colors.background,
@@ -1159,7 +1143,7 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                             (narrowed
                                 ? PlayerGamesActiveFiltersChip.heightOf(context)
                                 : 0)
-                      : PlayerGamesListToolbar.heightOf(context)) +
+                      : 0) +
                   (_selecting && !profileSelection
                       ? PlayerGamesSelectionToolbar.heightOf(context) +
                             (ownRow ? 0 : 4.h)
@@ -1262,21 +1246,6 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                       gameCount: list.length,
                       onClear: _clear,
                     ),
-                  ),
-                if (!ownRow && !profileSelection)
-                  PlayerGamesListToolbar(
-                    inset: gutter,
-                    gameCount: list.length,
-                    filterCount: filterCount,
-                    filterButtonKey: widget.filterButtonKey,
-                    // The screen's search header carries the board view
-                    // and Filters while its search is open.
-                    controlsInSearchHeader: true,
-                    onClearFilters: _clearFilters,
-                    onOpenFilters: _openListFilters,
-                    // The switcher gives the tap feedback.
-                    onToggleLayout: () =>
-                        ref.read(gamesListViewModeSwitcher).toggleViewMode(),
                   ),
               ],
             ),
