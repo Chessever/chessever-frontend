@@ -1,7 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/hub_illustration.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:flutter/material.dart';
@@ -66,73 +64,29 @@ class HubSceneBackdrop extends StatelessWidget implements HubPaperArtwork {
 /// are half a row or a whole one. The picture keeps a paired tile's
 /// proportions on the tile's right, so its subject has one scale, crop and
 /// seat at either width, and the rest of a whole-row tile is the tile's own
-/// ground for the label. The My Space scenes are drawn on no field of their
-/// own, so nothing shows where the picture begins.
+/// ground for the label. The pictures are made on that ground, so nothing
+/// shows where they begin.
+///
+/// The light picture is the dark one recoloured, pose for pose, onto
+/// Discovery's light tones (graphite to sage, silver to ink), so it is
+/// [HubPaperArtwork] like Discovery's own: the light tile shows it as drawn.
 class HubSeatedSceneBackdrop extends StatelessWidget
     implements HubPaperArtwork {
-  const HubSeatedSceneBackdrop({
-    super.key,
-    required this.scene,
-    required this.title,
-    required this.caption,
-  });
+  const HubSeatedSceneBackdrop({super.key, required this.scene});
   final HubScene scene;
-
-  /// The tile's own words: where its label begins decides how far down the
-  /// light drawing may show.
-  final String title;
-  final String caption;
 
   /// A paired tile's width over its height, where the scenes are composed.
   static const double pairedAspect = 174 / 108;
-
-  /// How far down its picture a light My Space drawing reaches.
-  static const double _paperSubjectDepth = 0.44;
-
-  /// What is left of the light drawing under the label.
-  static const Color _underLabel = Color(0x1FFFFFFF);
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final height = constraints.maxHeight;
       final width = math.min(constraints.maxWidth, height * pairedAspect);
-      Widget picture = HubSceneBackdrop(
+      final picture = HubSceneBackdrop(
         scene: scene,
         alignment: Alignment.topRight,
       );
-      if (context.isLightTheme) {
-        // Paper lays no ramp under the label. At the default text size the
-        // light drawing ends above the title. Larger text lifts the label
-        // into the drawing, and there the drawing fades back to a trace, so
-        // no word is set on a dark piece.
-        final label = HubTileFace.labelCapTop(
-          context,
-          title: title,
-          caption: caption,
-          height: height,
-        );
-        final subject = math.max(height, width * 2 / 3) * _paperSubjectDepth;
-        if (label < subject) {
-          final to = (label / height).clamp(0.0, 1.0);
-          final from = ((label - 14.sp) / height).clamp(0.0, to);
-          picture = ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: const [
-                Colors.white,
-                Colors.white,
-                _underLabel,
-                _underLabel,
-              ],
-              stops: [0, from, to, 1],
-            ).createShader(bounds),
-            child: picture,
-          );
-        }
-      }
       return Align(
         alignment: Alignment.centerRight,
         child: SizedBox(width: width, height: height, child: picture),

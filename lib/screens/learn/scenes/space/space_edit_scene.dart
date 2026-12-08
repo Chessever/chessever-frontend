@@ -304,11 +304,7 @@ class _SpaceEditStageState extends State<_SpaceEditStage> {
       builder: (_, _) => HubTile(
         title: 'Prep',
         caption: 'Your games and opponents',
-        artwork: const HubSeatedSceneBackdrop(
-          scene: HubScene.myPrep,
-          title: 'Prep',
-          caption: 'Your games and opponents',
-        ),
+        artwork: const HubSeatedSceneBackdrop(scene: HubScene.myPrep),
         onTap: () {},
       ),
     ),
@@ -320,11 +316,7 @@ class _SpaceEditStageState extends State<_SpaceEditStage> {
       builder: (_, _) => HubTile(
         title: 'Library',
         caption: 'Your databases',
-        artwork: const HubSeatedSceneBackdrop(
-          scene: HubScene.library,
-          title: 'Library',
-          caption: 'Your databases',
-        ),
+        artwork: const HubSeatedSceneBackdrop(scene: HubScene.library),
         onTap: () {},
       ),
     ),

@@ -23,6 +23,21 @@ const _cards = <HubScene, (String, String)>{
   HubScene.library: ('Library', 'Your databases'),
 };
 
+/// The dark tile's ink and the paper tile's ground the drawings are made on.
+const _ink = [0x0C, 0x0C, 0x0E];
+const _paper = [0xEA, 0xF2, 0xF2];
+
+List<int> _rgb(ByteData data, int width, int x, int y) => [
+  for (var c = 0; c < 3; c++) data.getUint8((y * width + x) * 4 + c),
+];
+
+Matcher _near(List<int> rgb, int levels) => predicate<List<int>>(
+  (px) => [
+    for (var c = 0; c < 3; c++) (px[c] - rgb[c]).abs() <= levels,
+  ].every((ok) => ok),
+  'within $levels levels of $rgb',
+);
+
 Future<(ui.Image, ByteData)> _pixels(String asset) async {
   final bytes = await rootBundle.load(asset);
   final codec = await ui.instantiateImageCodec(bytes.buffer.asUint8List());
@@ -46,8 +61,8 @@ void main() {
     await loader.load();
   });
 
-  test('each card ships a dark and a light drawing at 768 x 512, on no field '
-      'of its own', () async {
+  test('each card ships a dark and a light drawing at 768 x 512, on the '
+      "tile's own ground", () async {
     final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
     for (final scene in _cards.keys) {
       for (final asset in [
@@ -57,11 +72,13 @@ void main() {
         expect(manifest.listAssets(), contains(asset));
         final (image, data) = await _pixels(asset);
         expect([image.width, image.height], [768, 512], reason: asset);
-        // The label's corner is the tile's own ground: nothing is drawn there.
+        // The label's corner is the tile's own ground (ink in dark, paper
+        // in light), so no edge shows where a whole-row tile's picture ends.
+        final light = asset == HubSceneBackdrop.lightAsset(scene);
         for (final (x, y) in [(4, 4), (4, 507), (120, 300), (240, 480)]) {
           expect(
-            data.getUint8((y * image.width + x) * 4 + 3),
-            0,
+            _rgb(data, image.width, x, y),
+            _near(light ? _paper : _ink, light ? 0 : 3),
             reason: '$asset ($x, $y)',
           );
         }
@@ -102,11 +119,7 @@ void main() {
                               child: HubTile(
                                 title: title,
                                 caption: caption,
-                                artwork: HubSeatedSceneBackdrop(
-                                  scene: scene,
-                                  title: title,
-                                  caption: caption,
-                                ),
+                                artwork: HubSeatedSceneBackdrop(scene: scene),
                                 onTap: () => taps++,
                               ),
                             ),
@@ -168,11 +181,12 @@ void main() {
             );
             expect(inArt(ColorFiltered), findsNothing);
             expect(inArt(CustomPaint), findsNothing);
-            // Only the reader's larger text, on paper, lifts the label into
-            // the drawing; there the drawing fades clear of the words.
+            // The light picture is drawn in Discovery's light tones, so the
+            // light tile shows it as drawn, as it shows Discovery's.
+            expect(inArt(ShaderMask), findsNothing);
             expect(
-              inArt(ShaderMask),
-              light && scale == 2 ? findsOneWidget : findsNothing,
+              HubSeatedSceneBackdrop(scene: scene),
+              isA<HubPaperArtwork>(),
             );
 
             final paragraph = tester.renderObject<RenderParagraph>(
@@ -189,36 +203,6 @@ void main() {
               expect(tile.deflate(1).contains(rect.bottomRight), isTrue);
             }
 
-            if (light && scale == 1) {
-              // Paper has no ramp under the label, so the light drawing
-              // itself keeps clear of every word.
-              late ui.Image drawing;
-              late ByteData data;
-              await tester.runAsync(() async {
-                (drawing, data) = await _pixels(asset);
-              });
-              final fit = math.max(
-                picture.width / drawing.width,
-                picture.height / drawing.height,
-              );
-              final left = picture.center.dx - drawing.width * fit / 2;
-              for (final rect in words) {
-                for (var y = rect.top; y <= rect.bottom; y += 1) {
-                  for (var x = rect.left; x <= rect.right; x += 1) {
-                    final px = ((x - left) / fit).floor();
-                    final py = ((y - picture.top) / fit).floor();
-                    if (px < 0 || px >= drawing.width) continue;
-                    if (py < 0 || py >= drawing.height) continue;
-                    expect(
-                      data.getUint8((py * drawing.width + px) * 4 + 3),
-                      0,
-                      reason: '$asset is drawn under "$title" at $width',
-                    );
-                  }
-                }
-              }
-              drawing.dispose();
-            }
             expect(tester.takeException(), isNull);
 
             if (_previewDir.isNotEmpty && (width == 173 || width == 358)) {

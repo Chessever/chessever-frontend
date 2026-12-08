@@ -333,11 +333,16 @@ Trello #1387.
   fallback event card) and one whose broadcast is not read yet go through
   the shared-link resolver (`DeepLinkService.openEventForShortcut`), which
   reopens the saved category and logs no 'Tournament Opened'.
-- **The hub tiles wear drawn scenes (39.35.2).** My Games, Repertoire, Prep
-  and Library show Discovery-style art through `HubSeatedSceneBackdrop`,
-  never the reader's photo and no chessboard floor. The art comes from
-  `tool/generate_my_space_hub_art.py`; change the script, not the WebP files.
-  `docs/hub-my-space-artwork.md` has the rules.
+- **The hub tiles wear Discovery's art (39.37.0).** My Games, Repertoire,
+  Prep and Library show pictures from the Discovery tiles' family through
+  `HubSeatedSceneBackdrop`, never the reader's photo and no chessboard floor:
+  a graphite object with one silver detail, as Feed, News and Collections
+  draw theirs. The light picture is the dark one recoloured onto Discovery's
+  light tones, so both themes show one drawing in one place, and the light
+  tile shows it as drawn (`HubPaperArtwork`), as it shows Discovery's.
+  Codex image generation, then `tool/my_space_hub_art/`;
+  `docs/hub-my-space-artwork.md` has the prompts, the numbers and the
+  rejected tries (hand-drawn SVG in 39.35.2, bright full-height glyphs).
 - Opens are recorded (`markOpened`) through `openSpaceShortcut`. A
   collection opens itself and reports every open (a direct tap, a screen
   reader's tap, its menu's Open row, a tap on its lifted copy) through

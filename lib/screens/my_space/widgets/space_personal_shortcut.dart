@@ -27,8 +27,6 @@ class SpacePersonalShortcut extends StatelessWidget {
       caption: caption,
       artwork: HubSeatedSceneBackdrop(
         scene: games ? HubScene.myGames : HubScene.repertoire,
-        title: title,
-        caption: caption,
       ),
       onTap: onTap,
     );

@@ -476,11 +476,7 @@ class _MyPrepTile extends StatelessWidget {
       dotId: 'my_space.tile.my_prep',
       title: 'Prep',
       caption: 'Profiles and players',
-      artwork: const HubSeatedSceneBackdrop(
-        scene: HubScene.myPrep,
-        title: 'Prep',
-        caption: 'Profiles and players',
-      ),
+      artwork: const HubSeatedSceneBackdrop(scene: HubScene.myPrep),
       onTap: () => openMyPrep(context),
     ),
   );
@@ -555,11 +551,7 @@ class _LibraryTile extends StatelessWidget {
       dotId: 'my_space.tile.library',
       title: 'Library',
       caption: 'Your databases',
-      artwork: const HubSeatedSceneBackdrop(
-        scene: HubScene.library,
-        title: 'Library',
-        caption: 'Your databases',
-      ),
+      artwork: const HubSeatedSceneBackdrop(scene: HubScene.library),
       onTap: () {
         HapticFeedbackService.cardTap();
         _open(context);
