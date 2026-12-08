@@ -28,9 +28,14 @@ class SegmentedSwitcher extends StatefulWidget {
   /// What assistive technology announces for a segment's long press.
   final String Function(int index)? longPressHint;
 
+  /// A segment that runs an action instead of being selected (a trailing
+  /// Add): return its callback, or null for an ordinary segment.
+  final VoidCallback? Function(int index)? actionFor;
+
   /// When true, segments size to their content and scroll horizontally instead
   /// of splitting the width into equal thirds. Used for the 4-tab team layout.
   final bool isScrollable;
+
   /// Lets compact screens keep scaled labels and 44dp tap targets clear.
   final double? height;
 
@@ -58,6 +63,7 @@ class SegmentedSwitcher extends StatefulWidget {
     this.height,
     this.longPressFor,
     this.longPressHint,
+    this.actionFor,
     this.dotScope,
   }) : assert(
          initialSelection >= 0 && initialSelection < options.length,
@@ -109,7 +115,8 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
   void _centerSelectedSegment() {
     if (!_scrollController.hasClients || _segmentWidth <= 0) return;
     if (_lastCenteredIndex == _selectedIndex) return;
-    final target = (_selectedIndex * _segmentWidth + _segmentWidth / 2) -
+    final target =
+        (_selectedIndex * _segmentWidth + _segmentWidth / 2) -
         _viewportWidth / 2;
     final clamped = target.clamp(
       0.0,
@@ -132,8 +139,9 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
   Widget _segmentTarget(int index, {required Widget child}) {
     final onLongPress = widget.longPressFor?.call(index);
     final dotScope = widget.dotScope;
+    final action = widget.actionFor?.call(index);
     final Widget target = GestureDetector(
-      onTap: () => _onSelectionChanged(index),
+      onTap: action ?? () => _onSelectionChanged(index),
       onLongPress: onLongPress,
       behavior: HitTestBehavior.opaque,
       child: dotScope == null
@@ -172,7 +180,8 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
     final selectedBackgroundColor =
         widget.selectedBackgroundColor ?? context.colors.popup;
     final textColor = widget.textColor ?? context.colors.tabInactive;
-    final selectedTextColor = widget.selectedTextColor ?? context.colors.textPrimary;
+    final selectedTextColor =
+        widget.selectedTextColor ?? context.colors.textPrimary;
     final borderRadius = widget.borderRadius ?? 8.br;
 
     final defaultTextStyle =
@@ -209,13 +218,12 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
                 children: List.generate(widget.options.length, (index) {
                   final isSelected = index == _selectedIndex;
                   final textOpacity = isSelected ? 1.0 : 0.7;
-                  final style = (isSelected
-                          ? defaultSelectedTextStyle
-                          : defaultTextStyle)
-                      .copyWith(
-                        color: (isSelected ? selectedTextColor : textColor)
-                            .withValues(alpha: textOpacity),
-                      );
+                  final style =
+                      (isSelected ? defaultSelectedTextStyle : defaultTextStyle)
+                          .copyWith(
+                            color: (isSelected ? selectedTextColor : textColor)
+                                .withValues(alpha: textOpacity),
+                          );
 
                   return _segmentTarget(
                     index,
@@ -226,24 +234,22 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
                       alignment: Alignment.center,
                       padding: EdgeInsets.symmetric(vertical: 8.h),
                       decoration: BoxDecoration(
-                        color:
-                            isSelected
-                                ? selectedBackgroundColor
-                                : Colors.transparent,
+                        color: isSelected
+                            ? selectedBackgroundColor
+                            : Colors.transparent,
                         borderRadius: BorderRadius.circular(borderRadius),
                       ),
-                      child:
-                          widget.optionLabels != null
-                              ? DefaultTextStyle.merge(
-                                style: style,
-                                child: widget.optionLabels![index],
-                              )
-                              : Text(
-                                widget.options[index],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: style,
-                              ),
+                      child: widget.optionLabels != null
+                          ? DefaultTextStyle.merge(
+                              style: style,
+                              child: widget.optionLabels![index],
+                            )
+                          : Text(
+                              widget.options[index],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: style,
+                            ),
                     ),
                   );
                 }),
@@ -274,10 +280,9 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
                     duration: const Duration(milliseconds: 250),
                     curve: Curves.easeInOutCubic,
                     decoration: BoxDecoration(
-                      color:
-                          isSelected
-                              ? selectedBackgroundColor
-                              : Colors.transparent,
+                      color: isSelected
+                          ? selectedBackgroundColor
+                          : Colors.transparent,
                       borderRadius: BorderRadius.only(
                         topLeft: Radius.circular(isFirst ? 12.0.br : 0.0),
                         bottomLeft: Radius.circular(isFirst ? 12.0.br : 0.0),
@@ -294,13 +299,12 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
             children: List.generate(widget.options.length, (index) {
               final isSelected = index == _selectedIndex;
               final textOpacity = isSelected ? 1.0 : 0.7;
-              final style = (isSelected
-                      ? defaultSelectedTextStyle
-                      : defaultTextStyle)
-                  .copyWith(
-                    color: (isSelected ? selectedTextColor : textColor)
-                        .withValues(alpha: textOpacity),
-                  );
+              final style =
+                  (isSelected ? defaultSelectedTextStyle : defaultTextStyle)
+                      .copyWith(
+                        color: (isSelected ? selectedTextColor : textColor)
+                            .withValues(alpha: textOpacity),
+                      );
 
               return Expanded(
                 child: _segmentTarget(
@@ -308,18 +312,17 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
                   child: Container(
                     alignment: Alignment.center,
                     padding: EdgeInsets.symmetric(vertical: 8.h),
-                    child:
-                        widget.optionLabels != null
-                            ? DefaultTextStyle.merge(
-                              style: style,
-                              child: widget.optionLabels![index],
-                            )
-                            : Text(
-                              widget.options[index],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: style,
-                            ),
+                    child: widget.optionLabels != null
+                        ? DefaultTextStyle.merge(
+                            style: style,
+                            child: widget.optionLabels![index],
+                          )
+                        : Text(
+                            widget.options[index],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style,
+                          ),
                   ),
                 ),
               );

@@ -27,8 +27,6 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
-import 'package:chessever2/widgets/search_mode/search_mode.dart'
-    show SearchHeaderMetrics;
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -306,49 +304,45 @@ class PrepSourceTabs extends StatelessWidget {
     final selected = tabs.isEmpty
         ? 0
         : math.min(math.max(current, 0), tabs.length - 1);
-    return Row(
-      children: [
-        Expanded(
-          child: SegmentedSwitcher(
-            options: [for (final tab in tabs) tab.label],
-            optionLabels: [
-              for (final (i, tab) in tabs.indexed)
-                Tooltip(
-                  message: tab.label,
-                  child: tab.source == null
-                      ? const Text('All')
-                      // A mark keeps its colours, so the segments it is not
-                      // selected in step back as the words' ink does.
-                      : AnimatedOpacity(
-                          opacity: i == selected ? 1 : .4,
-                          duration: const Duration(milliseconds: 250),
-                          child: PrepSourceMark(
-                            source: tab.source!,
-                            size: 18.sp,
-                          ),
-                        ),
-                ),
-            ],
-            currentSelection: selected,
-            onSelectionChanged: onSelect,
+    // Add is the switch's last segment, so the switch spans the page tabs'
+    // width above it, edge for edge. It runs Add and is never selected.
+    final addIndex = onAdd == null ? null : tabs.length;
+    return SegmentedSwitcher(
+      options: [for (final tab in tabs) tab.label, if (onAdd != null) addLabel],
+      optionLabels: [
+        for (final (i, tab) in tabs.indexed)
+          Tooltip(
+            message: tab.label,
+            child: tab.source == null
+                ? const Text('All')
+                // A mark keeps its colours, so the segments it is not
+                // selected in step back as the words' ink does.
+                : AnimatedOpacity(
+                    opacity: i == selected ? 1 : .4,
+                    duration: const Duration(milliseconds: 250),
+                    child: PrepSourceMark(source: tab.source!, size: 18.sp),
+                  ),
           ),
-        ),
         if (onAdd != null)
-          Padding(
-            padding: EdgeInsetsDirectional.only(start: 4.w),
-            child: Transform.translate(
-              // The glyph's ink ends on the gutter, as a header's does.
-              offset: Offset(SearchHeaderMetrics.trailingReach, 0),
-              child: IconButton(
-                tooltip: addLabel,
-                onPressed: onAdd,
-                iconSize: 22.sp,
+          Tooltip(
+            message: addLabel,
+            child: Semantics(
+              button: true,
+              label: addLabel,
+              excludeSemantics: true,
+              child: Icon(
+                Icons.add_rounded,
+                size: 22.sp,
                 color: context.colors.textPrimary,
-                icon: const Icon(Icons.add_rounded),
               ),
             ),
           ),
       ],
+      currentSelection: selected,
+      onSelectionChanged: (index) {
+        if (index != addIndex) onSelect(index);
+      },
+      actionFor: (index) => index == addIndex ? onAdd : null,
     );
   }
 }

@@ -773,8 +773,15 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
           // source's mark, then Add.
           if (profile.accounts.isNotEmpty) ...[
             SizedBox(height: 8.h),
+            // The page tabs' gutter, so both switches start and end on
+            // the same edges.
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: EdgeInsets.symmetric(
+                horizontal: ResponsiveHelper.adaptive(
+                  phone: 20.sp,
+                  tablet: 32.sp,
+                ),
+              ),
               child: _SourceTabs(
                 profile: profile,
                 account: _account,

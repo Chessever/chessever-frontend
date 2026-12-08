@@ -530,7 +530,7 @@ void main() {
     },
   );
 
-  testWidgets('source tabs end in Add, never a filter button', (tester) async {
+  testWidgets('source tabs end in an Add segment, never a filter button', (tester) async {
     ResponsiveHelper.initFromSize(const Size(800, 600));
     var added = 0;
     int? picked;
@@ -553,7 +553,10 @@ void main() {
     expect(find.text('All'), findsOneWidget);
     expect(find.byIcon(Icons.tune), findsNothing);
     await tester.tap(find.byTooltip('Add source'));
+    await tester.pumpAndSettle();
     expect(added, 1);
+    // Add runs, never selects.
+    expect(picked, isNull);
     await tester.tap(find.byTooltip('Chess.com'));
     await tester.pumpAndSettle();
     expect(picked, 2);

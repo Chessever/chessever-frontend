@@ -1178,8 +1178,15 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                           _buildStudyOpeningRow(onTap: openTree),
                         if (selectedTab == PlayerProfileTab.games &&
                             sourcePicker != null)
+                          // The tabs' gutter, so the picker starts and ends
+                          // on their edges.
                           Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: ResponsiveHelper.adaptive(
+                                phone: 20.sp,
+                                tablet: 32.sp,
+                              ),
+                            ),
                             child: Row(
                               children: [
                                 Expanded(child: sourcePicker),
