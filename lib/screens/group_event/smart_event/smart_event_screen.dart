@@ -1950,6 +1950,7 @@ class RepertoireSmartEventGames extends StatelessWidget {
     this.emptyMessage = 'No games have reached your repertoire yet.',
     this.footer,
     this.narrowable = true,
+    this.replayFens = const [],
     super.key,
   });
 
@@ -1977,6 +1978,7 @@ class RepertoireSmartEventGames extends StatelessWidget {
   /// list then says [emptyMessage] whatever filters are saved, never "No
   /// matching games" with nothing on screen to change them.
   final bool narrowable;
+  final List<String> replayFens;
 
   @override
   Widget build(BuildContext context) {
@@ -1997,6 +1999,7 @@ class RepertoireSmartEventGames extends StatelessWidget {
         child: _GamesTab(
           isRepertoire: true,
           repertoire: match,
+          replayFens: replayFens,
           refreshActive: active,
           emptyMessage: emptyMessage,
           footer: footer,
@@ -2010,6 +2013,7 @@ class _GamesTab extends ConsumerStatefulWidget {
   const _GamesTab({
     this.isRepertoire = false,
     this.repertoire,
+    this.replayFens = const [],
     this.refreshActive = true,
     this.emptyMessage,
     this.footer,
@@ -2019,6 +2023,7 @@ class _GamesTab extends ConsumerStatefulWidget {
 
   /// Set for a Repertoire feed: what its games are matched by.
   final RepertoireMatch? repertoire;
+  final List<String> replayFens;
 
   /// Whether a Repertoire feed is seen: it refreshes itself, streams its
   /// live cards and animates only while it is.
@@ -2542,8 +2547,25 @@ class _GamesTabState extends ConsumerState<_GamesTab>
           ..._buildDayRows(rest, gridColumns: columns, expandAll: hitsOpen),
       ];
       final displayed = [if (liveIds.isNotEmpty) ...promoted, ...rest];
+      // The board swipes in the order the cards show. A Repertoire feed
+      // groups its days (or keeps its own sort), so it takes the rows' order;
+      // a collapsed day is not on screen and not in the swipe. Emptiness is
+      // still [displayed]'s: collapsing every day must keep the headers.
+      final boardOrder = widget.isRepertoire
+          ? [
+              for (final row in rows)
+                if (row.gridGames case final games?)
+                  ...games
+                else if (row.game case final game?)
+                  game,
+            ]
+          : displayed;
+      final targets = <String, List<String>>{
+        if (widget.replayFens.isNotEmpty)
+          for (final game in displayed) game.gameId: widget.replayFens,
+      };
       final gamesData = GamesScreenModel(
-        gamesTourModels: displayed,
+        gamesTourModels: boardOrder,
         pinnedGamedIs: event.pinnedGameIds,
       );
       final liveBatchKeyByGameId = liveBatchKeysForGames(
@@ -2639,11 +2661,12 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                     child: j < rowGames.length
                         ? _buildGridGame(
                             rowGames[j],
-                            displayed,
+                            boardOrder,
                             gamesData,
                             liveBatchKeyByGameId[rowGames[j].gameId],
                             allowStockfishFallback,
                             streamEnabled: seen,
+                            replayTargets: targets,
                           )
                         : const SizedBox.shrink(),
                   ),
@@ -2655,7 +2678,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
         final game = row.game!;
         // The index into the list the board is given ([gamesData]):
         // with Live first on, the promoted games lead it.
-        final gameIndex = displayed.indexWhere((g) => g.gameId == game.gameId);
+        final gameIndex = boardOrder.indexWhere((g) => g.gameId == game.gameId);
         return Padding(
           padding: EdgeInsets.only(bottom: row.isLastInSection ? 16.h : 12.h),
           child: GameCardWrapperWidget(
@@ -2669,6 +2692,14 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             liveBatchKey: liveBatchKeyByGameId[game.gameId],
             allowStockfishFallback: allowStockfishFallback,
             streamEnabled: seen,
+            initialFenCandidatesByGameId: targets,
+            navigationListPolicy: widget.isRepertoire
+                ? BoardNavigationListPolicy.preserve
+                : null,
+            finishedFooter:
+                widget.isRepertoire && viewMode == GamesListViewMode.gamesCard
+                ? FinishedFooterStyle.repertoire
+                : null,
             onBeforeOpen: () => _guardGameOpen(context, game),
           ),
         );
@@ -2977,6 +3008,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     LiveGamesBatchKey? liveBatchKey,
     bool allowStockfishFallback, {
     required bool streamEnabled,
+    required Map<String, List<String>> replayTargets,
   }) {
     final gameIndex = games.indexWhere((g) => g.gameId == game.gameId);
     final safeIndex = gameIndex < 0 ? 0 : gameIndex;
@@ -3006,6 +3038,10 @@ class _GamesTabState extends ConsumerState<_GamesTab>
               gameIndex: safeIndex,
               onReturnFromChessboard: (_) {},
               viewSource: _viewSource,
+              listPolicy: widget.isRepertoire
+                  ? BoardNavigationListPolicy.preserve
+                  : BoardNavigationListPolicy.sourceDefault,
+              initialFenCandidatesByGameId: replayTargets,
             );
       },
     );

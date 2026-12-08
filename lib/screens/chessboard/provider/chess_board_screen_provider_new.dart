@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:chessever2/screens/chessboard/utils/move_hold_repeater.dart';
+import 'package:chessever2/screens/chessboard/provider/initial_fen_mainline.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
@@ -200,6 +201,7 @@ class ChessBoardScreenNotifierNew
     this.savedAnalysisData,
     this.startAtLastMove = false,
     this.initialFen,
+    this.initialFenCandidates = const [],
     this.initialMoveIndex,
   }) : super(const AsyncValue.loading()) {
     _stockfishOwnerId = StockfishSingleton.generateOwnerId(game.gameId, index);
@@ -284,6 +286,7 @@ class ChessBoardScreenNotifierNew
   SavedAnalysisData? savedAnalysisData;
   final bool startAtLastMove;
   final String? initialFen;
+  final List<String> initialFenCandidates;
 
   /// The move index the first load shows (-1 is the starting position),
   /// clamped to the game. Discovery's Missed Chance opens before the miss.
@@ -1659,34 +1662,20 @@ class ChessBoardScreenNotifierNew
             currentState?.analysisState.currentMoveIndex ?? lastMoveIndex;
       } else if (isFirstLoad && initialMoveIndex != null) {
         newMoveIndex = initialMoveIndex!.clamp(-1, lastMoveIndex);
-      } else if (isFirstLoad && initialFen != null) {
-        // Find the move that matches the initial FEN
-        final targetFen = _normalizeFen(initialFen!);
-        int matchedIndex = -1;
-
-        // Check starting position
-        if (_normalizeFen(startingPos.fen) == targetFen) {
-          matchedIndex = -1;
-        } else {
-          // Check each move
-          Position checkPos = startingPos;
-          for (int i = 0; i < allMoves.length; i++) {
-            checkPos = checkPos.play(allMoves[i]);
-            if (_normalizeFen(checkPos.fen) == targetFen) {
-              matchedIndex = i;
-              break;
-            }
-          }
-        }
-
-        // If no match found by FEN, fallback to standard logic
-        if (matchedIndex != -1 || _normalizeFen(startingPos.fen) == targetFen) {
-          newMoveIndex = matchedIndex;
-        } else if (game.gameStatus.isFinished && !startAtLastMove) {
-          newMoveIndex = -1;
-        } else {
-          newMoveIndex = lastMoveIndex;
-        }
+      } else if (isFirstLoad &&
+          (initialFen != null || initialFenCandidates.isNotEmpty)) {
+        newMoveIndex =
+            initialFenMoveIndexForMainline(
+              startingPosition: startingPos,
+              moves: allMoves,
+              candidates: [
+                if (initialFen != null) initialFen!,
+                ...initialFenCandidates,
+              ],
+            ) ??
+            (game.gameStatus.isFinished && !startAtLastMove
+                ? -1
+                : lastMoveIndex);
       } else if (isFirstLoad &&
           game.gameStatus.isFinished &&
           !startAtLastMove) {
@@ -4613,7 +4602,8 @@ class ChessBoardScreenNotifierNew
     final needsMainlineExtension =
         game.source == GameSource.boardEditor ||
         game.roundId == 'board_editor' ||
-        initialFen != null;
+        initialFen != null ||
+        initialFenCandidates.isNotEmpty;
 
     if (needsLiveFlag) {
       metadata[ChessGame.metadataIsLiveKey] = true;
@@ -8385,6 +8375,7 @@ class ChessBoardProviderParams {
 
   /// Optional initial position to show.
   final String? initialFen;
+  final List<String> initialFenCandidates;
 
   /// Optional move index to show first (-1 is the starting position).
   final int? initialMoveIndex;
@@ -8395,6 +8386,7 @@ class ChessBoardProviderParams {
     this.savedAnalysisData,
     this.startAtLastMove = false,
     this.initialFen,
+    this.initialFenCandidates = const [],
     this.initialMoveIndex,
   });
 
@@ -8507,6 +8499,7 @@ final chessBoardScreenProviderNew = AutoDisposeStateNotifierProvider.family<
     savedAnalysisData: params.savedAnalysisData,
     startAtLastMove: params.startAtLastMove,
     initialFen: params.initialFen,
+    initialFenCandidates: params.initialFenCandidates,
     initialMoveIndex: params.initialMoveIndex,
   );
 });

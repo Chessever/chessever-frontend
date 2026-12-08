@@ -463,7 +463,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(SegmentedSwitcher),
-          matching: find.text('Repertoire'),
+          matching: find.text('Saved'),
         ),
       );
       await tester.pumpAndSettle();
@@ -581,7 +581,9 @@ void main() {
       await tester.pumpAndSettle();
       // Leaving the position's games, a free reader with an opening saved
       // is back on the list: the whole repertoire's games are Premium.
-      await tester.tap(find.byTooltip('Close'));
+      expect(find.byType(SegmentedSwitcher), findsNothing);
+      expect(find.byTooltip('Remove saved entry'), findsOneWidget);
+      await tester.pageBack();
       await tester.pumpAndSettle();
       expect(strip, findsNothing);
       expect(find.text('Openings'), findsOneWidget);
@@ -953,7 +955,8 @@ void main() {
       await _capture(tester, '03-opening-added');
       await tester.pumpAndSettle();
       expect(find.text('Games'), findsOneWidget);
-      expect(find.text('Repertoire'), findsNWidgets(2));
+      expect(find.text('Repertoire'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
 
       await _add(tester, 'Add Opening');
       final petrov = searchOpeningSuggestions('C42').first;
@@ -1085,7 +1088,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(SegmentedSwitcher),
-          matching: find.text('Repertoire'),
+          matching: find.text('Saved'),
         ),
       );
       await tester.pumpAndSettle();
@@ -1276,7 +1279,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byType(SegmentedSwitcher),
-        matching: find.text('Repertoire'),
+        matching: find.text('Saved'),
       ),
     );
     await tester.pumpAndSettle();

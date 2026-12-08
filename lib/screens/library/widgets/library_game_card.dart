@@ -29,6 +29,7 @@ class LibraryGameCard extends HookConsumerWidget {
     required this.onTap,
     this.onLongPress,
     this.eventName,
+    this.footerTitle,
     this.eco,
     this.date,
     this.showRound = true,
@@ -42,6 +43,7 @@ class LibraryGameCard extends HookConsumerWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final String? eventName;
+  final String? footerTitle;
   final String? eco;
   final DateTime? date;
   final bool showRound;
@@ -228,7 +230,7 @@ class LibraryGameCard extends HookConsumerWidget {
                           SizedBox(width: 4.w),
                           Expanded(
                             child: Text(
-                              displayEventName,
+                              footerTitle ?? displayEventName,
                               style: AppTypography.textXsRegular.copyWith(
                                 color: context.colors.textPrimary,
                               ),
@@ -246,8 +248,9 @@ class LibraryGameCard extends HookConsumerWidget {
                               ),
                             ),
                           ],
-                          // Date (always right-most)
-                          if (displayDate.isNotEmpty) ...[
+                          // The Repertoire opening footer is opening + ECO only.
+                          if (footerTitle == null &&
+                              displayDate.isNotEmpty) ...[
                             SizedBox(width: 8.w),
                             Text(
                               displayDate,

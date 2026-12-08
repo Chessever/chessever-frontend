@@ -62,6 +62,7 @@ class RepertoireEntryGames extends ConsumerWidget {
     required this.match,
     required this.filter,
     required this.onClose,
+    this.onRemove,
     this.caption,
     this.boardFen,
     this.lastMove,
@@ -94,6 +95,7 @@ class RepertoireEntryGames extends ConsumerWidget {
 
   /// Leaves the entry: back to the whole repertoire.
   final VoidCallback onClose;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -112,6 +114,7 @@ class RepertoireEntryGames extends ConsumerWidget {
           boardFen: boardFen,
           lastMove: lastMove,
           onClose: onClose,
+          onRemove: onRemove,
         ),
         Expanded(
           child: archive
@@ -126,6 +129,7 @@ class RepertoireEntryGames extends ConsumerWidget {
                   key: const ValueKey('repertoire_entry_feed'),
                   filter: filter,
                   match: match,
+                  replayFens: [?boardFen],
                   active: active,
                   emptyMessage: history == null
                       ? 'No recent games in this opening yet.'
@@ -146,6 +150,7 @@ class _EntryStrip extends StatelessWidget {
   const _EntryStrip({
     required this.title,
     required this.onClose,
+    this.onRemove,
     this.caption,
     this.boardFen,
     this.lastMove,
@@ -156,6 +161,7 @@ class _EntryStrip extends StatelessWidget {
   final String? boardFen;
   final Move? lastMove;
   final VoidCallback onClose;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -213,11 +219,13 @@ class _EntryStrip extends StatelessWidget {
               end: math.max(0.0, gutter - SearchHeaderMetrics.trailingReach),
             ),
             child: IconButton(
-              tooltip: 'Close',
+              tooltip: onRemove == null ? 'Close' : 'Remove saved entry',
               iconSize: 22.sp,
               color: context.colors.textPrimary,
-              icon: const Icon(Icons.close_rounded),
-              onPressed: onClose,
+              icon: Icon(
+                onRemove == null ? Icons.close_rounded : Icons.delete_outline,
+              ),
+              onPressed: onRemove ?? onClose,
             ),
           ),
         ],

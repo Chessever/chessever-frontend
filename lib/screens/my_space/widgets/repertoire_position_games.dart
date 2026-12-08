@@ -222,6 +222,7 @@ class _RepertoirePositionGamesState
   }) => LibraryGameCard(
     game: game,
     eventName: game.tourSlug,
+    footerTitle: game.openingName?.trim() ?? '',
     eco: game.eco,
     date: game.lastMoveTime,
     onTap: onTap ?? () {},

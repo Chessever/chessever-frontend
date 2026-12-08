@@ -1313,6 +1313,12 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// A shared position belongs to its linked game. Opening-explorer lists
   /// leave this unset because every game in the list contains the position.
   final String? initialFenGameId;
+  final List<String> initialFenCandidates;
+  final Map<String, List<String>> initialFenCandidatesByGameId;
+
+  List<String> initialFenCandidatesFor(String gameId) =>
+      initialFenCandidatesByGameId[gameId] ??
+      (initialFenGameId == gameId ? initialFenCandidates : const []);
   String? initialFenFor(String gameId) =>
       initialFenGameId == null || initialFenGameId == gameId
       ? initialFen
@@ -1405,6 +1411,8 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
     this.showSaveAnalysisOnLoad = false,
     this.initialFen,
     this.initialFenGameId,
+    this.initialFenCandidates = const [],
+    this.initialFenCandidatesByGameId = const {},
     this.initialMoveIndexByGameId,
     this.onVisibleGameChanged,
     this.onStudyPositionChanged,
@@ -2350,6 +2358,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       savedAnalysisData: _getSavedAnalysisDataForIndex(index),
       startAtLastMove: widget.startAtLastMove,
       initialFen: widget.initialFenFor(game.gameId),
+      initialFenCandidates: widget.initialFenCandidatesFor(game.gameId),
       initialMoveIndex: widget.initialMoveIndexByGameId?[game.gameId],
     );
   }
@@ -2404,6 +2413,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     // Skipping the default-position override preserves that target position
     // when the user swipes between games.
     if (widget.initialFenFor(state.game.gameId) != null ||
+        widget.initialFenCandidatesFor(state.game.gameId).isNotEmpty ||
         (initialMove != null && studyMove == null)) {
       _syncedLatestPositions.add(state.game.gameId);
       return;

@@ -559,6 +559,9 @@ class _GameCardWrapperProvider {
     bool showClock = true,
     SavedAnalysisData? savedAnalysisData,
     Map<String, int>? initialMoveIndexByGameId,
+    String? initialFen,
+    List<String> initialFenCandidates = const [],
+    Map<String, List<String>> initialFenCandidatesByGameId = const {},
   }) => _whileNavigating(() async {
     if (orderedGames.isEmpty || !context.mounted) return;
     final tappedGame =
@@ -630,6 +633,9 @@ class _GameCardWrapperProvider {
           showClock: showClock,
           savedAnalysisData: savedAnalysisData,
           initialMoveIndexByGameId: initialMoveIndexByGameId,
+          initialFen: initialFen,
+          initialFenCandidates: initialFenCandidates,
+          initialFenCandidatesByGameId: initialFenCandidatesByGameId,
         );
         return teachDiscoveryLikes
             ? DiscoveryLikesTeachingScope(child: board)
@@ -726,6 +732,9 @@ class _ExpandingChessBoardScreen extends StatefulWidget {
     required this.showClock,
     this.savedAnalysisData,
     this.initialMoveIndexByGameId,
+    this.initialFen,
+    this.initialFenCandidates = const [],
+    this.initialFenCandidatesByGameId = const {},
   });
 
   final SwipeCoachingVisit? swipeCoachingVisit;
@@ -741,6 +750,9 @@ class _ExpandingChessBoardScreen extends StatefulWidget {
   final bool showClock;
   final SavedAnalysisData? savedAnalysisData;
   final Map<String, int>? initialMoveIndexByGameId;
+  final String? initialFen;
+  final List<String> initialFenCandidates;
+  final Map<String, List<String>> initialFenCandidatesByGameId;
 
   @override
   State<_ExpandingChessBoardScreen> createState() =>
@@ -883,6 +895,10 @@ class _ExpandingChessBoardScreenState
       showGamebaseButton: widget.showGamebaseButton,
       disableGamebaseOverlayByDefault: widget.disableGamebaseOverlayByDefault,
       showClock: widget.showClock,
+      initialFen: widget.initialFen,
+      initialFenGameId: _openedGameId,
+      initialFenCandidates: widget.initialFenCandidates,
+      initialFenCandidatesByGameId: widget.initialFenCandidatesByGameId,
       // Expansion may finish after the user swipes to a sibling. Only the
       // originally opened game owns this position/analysis snapshot.
       savedAnalysisData:

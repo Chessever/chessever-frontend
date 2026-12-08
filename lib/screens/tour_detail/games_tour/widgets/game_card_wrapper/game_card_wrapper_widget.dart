@@ -31,6 +31,9 @@ class GameCardWrapperWidget extends ConsumerWidget {
   final bool streamEnabled;
   final LiveGamesBatchKey? liveBatchKey;
   final Future<bool> Function()? onBeforeOpen;
+  final String? initialFen;
+  final List<String> initialFenCandidates;
+  final Map<String, List<String>> initialFenCandidatesByGameId;
 
   /// Side mapping for compact cards (left/right players, clocks, score, eval).
   /// Defaults to white-left; team score card / games-tab pass opposite when the
@@ -75,6 +78,9 @@ class GameCardWrapperWidget extends ConsumerWidget {
     this.streamEnabled = true,
     this.liveBatchKey,
     this.onBeforeOpen,
+    this.initialFen,
+    this.initialFenCandidates = const [],
+    this.initialFenCandidatesByGameId = const {},
     this.comparison = MatchComparison.sameOrder,
     this.showPieceColorMarks = false,
     this.footerDetail,
@@ -155,6 +161,9 @@ class GameCardWrapperWidget extends ConsumerWidget {
                 navigationListPolicy ??
                 boardNavigationListPolicyForGamesData(gamesData),
             playerProfileDataSource: playerProfileDataSource,
+            initialFen: initialFen,
+            initialFenCandidates: initialFenCandidates,
+            initialFenCandidatesByGameId: initialFenCandidatesByGameId,
           );
     }
 
