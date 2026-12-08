@@ -34,6 +34,7 @@ import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_account_switch.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_accounts_menu.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_profile_card.dart';
@@ -3360,9 +3361,10 @@ void main() {
           find.byTooltip('Filter and sort games').hitTestable(),
           findsNothing,
         );
-        // With several sources the marks switch between them instead.
-        expect(find.byTooltip('Manage sources'), findsNothing);
-        expect(find.byType(PrepAccountSwitch), findsOneWidget);
+        // Sources are picked in the title, as in My Games: About holds no
+        // switch of its own.
+        expect(find.byType(PrepAccountSwitch), findsNothing);
+        expect(find.byType(PrepAccountsTitle), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -3441,21 +3443,36 @@ void main() {
             }),
           ],
         );
-        // Wide enough for the whole switch, so nothing here scrolls.
         await tester.binding.setSurfaceSize(const Size(500, 900));
         await tester.pumpAndSettle();
+        // The title names the sources read and picks them, as My Games'.
         String caption() => tester
-            .widget<Text>(find.byKey(const ValueKey('prep_switch_caption')))
+            .widget<Text>(find.byKey(const ValueKey('prep_accounts_summary')))
             .data!;
-        Finder segment(String? key) =>
-            find.byKey(ValueKey('prep_switch_${key ?? 'all'}'));
-        Finder named(String? key, String name) =>
-            find.descendant(of: segment(key), matching: find.text(name));
-        bool selected(String? key) => tester
-            .getSemantics(segment(key))
-            .flagsCollection
-            .isSelected
-            .toBoolOrNull()!;
+        // Reads [key] alone, or every source for null, from the title's menu.
+        Future<void> pick(String? key, {bool settle = true}) async {
+          await tester.tap(find.byType(PrepAccountsTitle));
+          await tester.pumpAndSettle();
+          final all = find.byKey(const ValueKey('prep_accounts_all'));
+          await tester.tap(all);
+          await tester.pump();
+          if (key != null) {
+            for (final a in profile.accounts) {
+              if (a.key == key) continue;
+              await tester.tap(find.byKey(ValueKey('prep_accounts_${a.key}')));
+              await tester.pump();
+            }
+          }
+          // Closed as a tap outside closes it.
+          Navigator.of(tester.element(all)).pop();
+          if (settle) {
+            await tester.pumpAndSettle();
+          } else {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 600));
+          }
+        }
+
         String analyzed() => tester
             .widget<Text>(
               find
@@ -3473,37 +3490,20 @@ void main() {
         List<Rect> placed() => [
           tester.getRect(find.byType(PrepIdentity)),
           tester.getRect(find.text('Overall Performance')),
-          tester.getRect(find.byType(PrepAccountSwitch)),
         ];
 
-        expect(caption(), 'Chess.com · ClubPlayer');
-        expect(selected(other.key), isTrue);
-        expect(selected(null), isFalse);
+        expect(caption(), 'ClubPlayer · Chess.com');
         expect(analyzed(), '2');
+        // About holds no source switch: the title picks.
+        expect(find.byType(PrepAccountSwitch), findsNothing);
         // The rating columns are that source's own.
         expect(find.text('2100'), findsOneWidget);
         expect(find.text('1900'), findsNothing);
-        // Two Chess.com sources are told apart by name; a kind with one
-        // source is its mark alone.
-        expect(named(other.key, 'ClubPlayer'), findsOneWidget);
-        expect(named(empty.key, 'NoGames'), findsOneWidget);
-        expect(named(online.key, 'ClubPlayer'), findsNothing);
-        expect(named(slow.key, 'Slow'), findsNothing);
-        // Every choice is a full tap target, and none is cut by the screen.
-        for (final key in [null, online.key, other.key, empty.key, slow.key]) {
-          final at = tester.getRect(segment(key));
-          expect(at.height, greaterThanOrEqualTo(44));
-          expect(at.left, greaterThanOrEqualTo(0));
-          expect(at.right, lessThanOrEqualTo(500));
-        }
         final at = placed();
         final summaryAt = tester.getRect(find.text('Games analyzed'));
 
-        await tester.tap(segment(online.key));
-        await tester.pumpAndSettle();
-        expect(caption(), 'Lichess · ClubPlayer');
-        expect(selected(online.key), isTrue);
-        expect(selected(other.key), isFalse);
+        await pick(online.key);
+        expect(caption(), 'ClubPlayer · Lichess');
         expect(analyzed(), '1');
         expect(find.text('1900'), findsOneWidget);
         // Choosing a source moves nothing: not the identity, the heading or
@@ -3512,33 +3512,30 @@ void main() {
         expect(tester.getRect(find.text('Games analyzed')), summaryAt);
 
         // A source with nothing downloaded can still be left again.
-        await tester.tap(segment(empty.key));
-        await tester.pumpAndSettle();
-        expect(caption(), 'Chess.com · NoGames');
+        await pick(empty.key);
+        expect(caption(), 'NoGames · Chess.com');
         expect(find.text('No games yet'), findsOneWidget);
         expect(placed(), at);
 
-        await tester.tap(segment(null));
-        await tester.pumpAndSettle();
-        expect(caption(), 'Combined · 4 sources');
-        expect(selected(null), isTrue);
+        await pick(null);
+        expect(caption(), 'All 4 sources');
         expect(analyzed(), '7');
         expect(placed(), at);
         expect(tester.getRect(find.text('Games analyzed')), summaryAt);
 
         // While a source's games are read, the statistics on screen wait
         // where they are, out of reach, under a heading that says so.
-        await tester.tap(segment(slow.key));
-        await tester.pump();
-        await tester.pump();
-        expect(selected(slow.key), isTrue);
+        await pick(slow.key, settle: false);
+        expect(caption(), 'Slow · PGN');
         expect(
           find.byKey(const ValueKey('prep_switch_progress')),
           findsOneWidget,
         );
         expect(find.text('Reading games…'), findsOneWidget);
         expect(find.byKey(const ValueKey('prep_switch_caption')), findsNothing);
-        expect(analyzed(), '7');
+        // The last statistics read stay: ticked out one at a time, the
+        // sources were last read as PGN and the empty Chess.com together.
+        expect(analyzed(), '4');
         expect(placed(), at);
         expect(tester.getRect(find.text('Games analyzed')), summaryAt);
         const banner = ValueKey('prep_filter_banner');
@@ -3547,15 +3544,14 @@ void main() {
         expect(find.byKey(banner), findsNothing);
         read.complete();
         await tester.pumpAndSettle();
-        expect(caption(), 'PGN · Slow');
+        expect(caption(), 'Slow · PGN');
         expect(analyzed(), '4');
         expect(placed(), at);
         expect(tester.getRect(find.text('Games analyzed')), summaryAt);
 
         // Games follows the source About reads, and what About narrows to
         // stays within it.
-        await tester.tap(segment(online.key));
-        await tester.pumpAndSettle();
+        await pick(online.key);
         await tester.tap(find.text('Games'));
         await tester.pumpAndSettle();
         var tab = tester.widget<PrepGamesTab>(find.byType(PrepGamesTab));
@@ -3584,8 +3580,7 @@ void main() {
         await tester.tap(find.text('Wins').last);
         await tester.pumpAndSettle();
         expect(find.byKey(banner), findsNothing);
-        await tester.tap(segment(null));
-        await tester.pumpAndSettle();
+        await pick(null);
         await tester.tap(find.text('Games'));
         await tester.pumpAndSettle();
         tab = tester.widget<PrepGamesTab>(find.byType(PrepGamesTab));
@@ -3593,8 +3588,7 @@ void main() {
         expect(tab.filter.source, isNull);
         expect(tab.filter.outcome, isNull);
 
-        // The marks no longer open the sources screen; the menu does.
-        expect(find.byTooltip('Manage sources'), findsNothing);
+        // The overflow menu opens the sources screen.
         await tester.tap(find.byTooltip('More actions'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Manage sources'));

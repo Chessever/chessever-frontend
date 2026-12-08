@@ -38,24 +38,34 @@ Set<String>? prepNormalizePicked(PrepProfile profile, Set<String>? picked) {
   return kept.isEmpty || kept.length == profile.accounts.length ? null : kept;
 }
 
-/// What My Games' title says is being read: every account, one, or some.
+/// What a profile's sources are called: My Games holds the reader's own
+/// accounts, a Prep player the sources their games come from.
+String prepSourceNoun(PrepProfile profile, {bool plural = false}) {
+  final noun = profile.kind == PrepKind.mine ? 'account' : 'source';
+  return plural ? '${noun}s' : noun;
+}
+
+/// What the title says is being read: every source, one, or some.
 String prepPickedSummary(PrepProfile profile, Set<String>? picked) {
   final accounts = prepAccountsInOrder(profile);
+  final nouns = prepSourceNoun(profile, plural: true);
+  if (accounts.isEmpty) return 'No $nouns yet';
   if (accounts.length == 1) {
     final only = accounts.single;
     return '${prepAccountName(only)} · ${only.source.label}';
   }
-  if (picked == null) return 'All ${accounts.length} accounts';
+  if (picked == null) return 'All ${accounts.length} $nouns';
   if (picked.length == 1) {
     final one = accounts.where((a) => picked.contains(a.key)).firstOrNull;
     if (one != null) return '${prepAccountName(one)} · ${one.source.label}';
   }
-  return '${picked.length} of ${accounts.length} accounts';
+  return '${picked.length} of ${accounts.length} $nouns';
 }
 
-/// My Games' title: one name over every account the reader adds, and under
-/// it whose games are being read. A tap opens the account menu, where each
-/// account is ticked in or out ([showPrepAccountsMenu]).
+/// The title of My Games and of every Prep player: the profile's name over
+/// whose games are being read. A tap opens the source menu, where each
+/// source is ticked in or out ([showPrepAccountsMenu]); About, Games and
+/// Build Tree all read what is ticked.
 class PrepAccountsTitle extends ConsumerStatefulWidget {
   const PrepAccountsTitle({
     super.key,
@@ -63,9 +73,16 @@ class PrepAccountsTitle extends ConsumerStatefulWidget {
     required this.picked,
     required this.onPicked,
     required this.onAdd,
+    this.heading,
+    this.name,
   });
 
   final String profileId;
+
+  /// The first line, when it is not "My Games": a player's flag, title and
+  /// name. [name] is what a screen reader says for it.
+  final Widget? heading;
+  final String? name;
 
   /// The accounts read, or null for every one.
   final Set<String>? picked;
@@ -111,6 +128,7 @@ class _PrepAccountsTitleState extends ConsumerState<PrepAccountsTitle> {
       prepSyncProvider.select((s) => read.any((a) => s.containsKey(a.key))),
     );
     final summary = prepPickedSummary(profile, picked);
+    final nouns = prepSourceNoun(profile, plural: true);
     final caption = AppTypography.textXsMedium.copyWith(
       color: colors.textSecondary,
     );
@@ -120,8 +138,8 @@ class _PrepAccountsTitleState extends ConsumerState<PrepAccountsTitle> {
       child: Semantics(
         button: true,
         header: true,
-        label: '${PrepAccountsTitle.title}, $summary',
-        hint: 'Choose accounts',
+        label: '${widget.name ?? PrepAccountsTitle.title}, $summary',
+        hint: 'Choose $nouns',
         excludeSemantics: true,
         onTap: _openMenu,
         child: TappableScale(
@@ -133,19 +151,22 @@ class _PrepAccountsTitleState extends ConsumerState<PrepAccountsTitle> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  PrepAccountsTitle.title,
-                  maxLines: 1,
-                  style: PageTitle.style(context).copyWith(height: 1.2),
-                ),
+                widget.heading ??
+                    Text(
+                      PrepAccountsTitle.title,
+                      maxLines: 1,
+                      style: PageTitle.style(context).copyWith(height: 1.2),
+                    ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    PrepSourceMarks(
-                      sources: read.map((a) => a.source),
-                      size: 12.sp,
-                    ),
-                    SizedBox(width: 6.w),
+                    if (read.isNotEmpty) ...[
+                      PrepSourceMarks(
+                        sources: read.map((a) => a.source),
+                        size: 12.sp,
+                      ),
+                      SizedBox(width: 6.w),
+                    ],
                     Flexible(
                       child: downloading
                           ? PrepShimmerText(
@@ -303,6 +324,10 @@ class _AccountsMenuState extends ConsumerState<_AccountsMenu> {
     );
     bool isOn(PrepAccount a) => picked == null || picked.contains(a.key);
     final onCount = picked?.length ?? accounts.length;
+    final noun = prepSourceNoun(profile);
+    final nouns = prepSourceNoun(profile, plural: true);
+    final all = 'All $nouns';
+    final add = 'Add $noun';
     final caption = AppTypography.textXsRegular.copyWith(
       color: colors.textSecondary,
       height: 1.3,
@@ -316,14 +341,14 @@ class _AccountsMenuState extends ConsumerState<_AccountsMenu> {
           if (accounts.length > 1) ...[
             _MenuRow(
               key: const ValueKey('prep_accounts_all'),
-              label: 'All accounts',
+              label: all,
               selected: picked == null,
               onTap: picked == null ? null : () => _set(profile, null),
               leading: _Tick(
                 state: picked == null ? _TickState.on : _TickState.some,
               ),
               title: Text(
-                'All accounts',
+                all,
                 maxLines: 1,
                 style: AppTypography.textSmSemiBold.copyWith(
                   color: colors.textPrimary,
@@ -332,7 +357,7 @@ class _AccountsMenuState extends ConsumerState<_AccountsMenu> {
               ),
               subtitle: Text(
                 picked == null
-                    ? 'Every account’s games together'
+                    ? 'Every $noun’s games together'
                     : '$onCount of ${accounts.length} ticked',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -391,7 +416,7 @@ class _AccountsMenuState extends ConsumerState<_AccountsMenu> {
           SizedBox(height: 4.h),
           _MenuRow(
             key: const ValueKey('prep_accounts_add'),
-            label: 'Add account',
+            label: add,
             onTap: () {
               HapticFeedbackService.buttonPress();
               Navigator.of(context).pop();
@@ -403,7 +428,7 @@ class _AccountsMenuState extends ConsumerState<_AccountsMenu> {
               color: colors.accentText,
             ),
             title: Text(
-              'Add account',
+              add,
               maxLines: 1,
               style: AppTypography.textSmSemiBold.copyWith(
                 color: colors.accentText,

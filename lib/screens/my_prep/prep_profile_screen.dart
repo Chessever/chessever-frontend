@@ -41,8 +41,7 @@ import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/page_spring.dart';
-import 'package:chessever2/widgets/home_top_bar.dart'
-    show HomeTopBarMetrics, PageTitle;
+import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -344,7 +343,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     final keys = {for (final a in profile.accounts) a.key};
     final known = _knownAccounts;
     _knownAccounts = keys;
-    if (known == null || profile.kind != PrepKind.mine) return;
+    if (known == null) return;
     final added = [
       for (final a in prepAccountsInOrder(profile))
         if (!known.contains(a.key)) a,
@@ -361,7 +360,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
         added.length == 1
             ? '${prepAccountName(first)} (${first.source.label}) added. '
                   'Downloading its games.'
-            : '${added.length} accounts added. Downloading their games.',
+            : '${added.length} ${prepSourceNoun(profile, plural: true)} '
+                  'added. Downloading their games.',
         tone: AppSnackTone.success,
       );
     });
@@ -573,10 +573,9 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
               profile: profile,
               accountKey: _account,
               progress: stale ? progress : null,
-              // My Games picks its accounts from its title.
-              onAccount: profile.kind == PrepKind.mine
-                  ? null
-                  : (key) => setState(() => _chooseAccount(profile, key)),
+              summary: prepPickedSummary(profile, _picked),
+              // Every profile picks its sources from its title; About
+              // holds no switch of its own.
               onSources: () => PrepSourcesScreen.open(context, profile.id),
             ),
       message: statsLocked
@@ -816,11 +815,9 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
           filterButtonKey: const ValueKey('prep_games_filters'),
           onFilterChanged: (f) => setState(() {
             _filter = f;
-            // My Games' title names the accounts read: a source chosen in
-            // Games' filters is read on About too.
-            if (profile.kind == PrepKind.mine) {
-              _pick(profile, _pickedBy(profile, f));
-            }
+            // The title names the sources read: a source chosen in Games'
+            // filters is read on About and Build Tree too.
+            _pick(profile, _pickedBy(profile, f));
           }),
         );
       },
@@ -925,6 +922,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
                               gamesPage,
                               PrepTreesTab(
                                 profile: profile,
+                                // The sources the title reads.
+                                picked: prepNormalizePicked(profile, _picked),
                                 onSources: () =>
                                     PrepSourcesScreen.open(context, profile.id),
                               ),
@@ -1012,8 +1011,8 @@ class _TopBar extends ConsumerWidget {
   final VoidCallback onSources;
   final PrepGamesController? games;
 
-  /// The accounts read, or null for every one. My Games names them in its
-  /// title, which picks them.
+  /// The sources read, or null for every one. The title names them and
+  /// picks them.
   final Set<String>? picked;
   final ValueChanged<Set<String>?> onPicked;
 
@@ -1034,9 +1033,12 @@ class _TopBar extends ConsumerWidget {
                   text: '$title ',
                   style: PageTitle.style(
                     context,
-                  ).copyWith(color: colors.titleAccent),
+                  ).copyWith(color: colors.titleAccent, height: 1.2),
                 ),
-              TextSpan(text: profile.name, style: PageTitle.style(context)),
+              TextSpan(
+                text: profile.name,
+                style: PageTitle.style(context).copyWith(height: 1.2),
+              ),
             ],
           ),
           maxLines: 1,
@@ -1090,22 +1092,21 @@ class _TopBar extends ConsumerWidget {
           // voice, a heading, its words growing no further than the bar's.
           Expanded(
             child: Center(
-              // My Games is every account the reader adds, so it is named
-              // as itself, not after the first account.
-              child: profile.kind == PrepKind.mine
-                  ? PrepAccountsTitle(
-                      profileId: profile.id,
-                      picked: picked,
-                      onPicked: onPicked,
-                      onAdd: () => prepAddAccountTo(context, ref, profile),
-                    )
-                  : MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: HomeTopBarMetrics.maxTextScale,
-                      child: Semantics(
-                        header: true,
-                        child: _identity(context, colors),
-                      ),
-                    ),
+              // My Games and a Prep player share one title: its name over
+              // the sources read, a tap away from ticking them. My Games is
+              // every account the reader adds, so it is named as itself.
+              child: PrepAccountsTitle(
+                profileId: profile.id,
+                picked: picked,
+                onPicked: onPicked,
+                onAdd: () => prepAddAccountTo(context, ref, profile),
+                heading: profile.kind == PrepKind.mine
+                    ? null
+                    : _identity(context, colors),
+                name: profile.kind == PrepKind.mine
+                    ? null
+                    : [?profile.title, profile.name].join(' '),
+              ),
             ),
           ),
           SizedBox.square(

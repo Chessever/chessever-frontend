@@ -24,6 +24,7 @@ class PrepTreesTab extends ConsumerStatefulWidget {
     required this.profile,
     required this.onSources,
     this.accountKey,
+    this.picked,
     this.downloadedOnly = false,
     this.onDatabase,
     this.databaseGameCount,
@@ -32,6 +33,11 @@ class PrepTreesTab extends ConsumerStatefulWidget {
   final PrepProfile? profile;
   final VoidCallback onSources;
   final String? accountKey;
+
+  /// The sources the profile's title reads, or null for every one. Only
+  /// their trees are offered; the combined tree is every source's, so it is
+  /// offered only while every source is read.
+  final Set<String>? picked;
   final bool downloadedOnly;
   final void Function(GamebasePlayerColor? color, TimeControl? timeControl)?
   onDatabase;
@@ -62,6 +68,7 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
     final profile = widget.profile;
     final accounts = (profile?.accounts ?? const <PrepAccount>[])
         .where((a) => !widget.downloadedOnly || a.gameCount > 0)
+        .where((a) => widget.picked?.contains(a.key) ?? true)
         .toList();
 
     final colors = context.colors;
@@ -143,6 +150,7 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
         ],
         if (profile != null &&
             widget.accountKey == null &&
+            widget.picked == null &&
             (!widget.downloadedOnly || accounts.length >= 2)) ...[
           _TreeRow(
             title: widget.downloadedOnly ? 'Combined tree' : 'Combined',
@@ -226,7 +234,9 @@ class _PrepTreesTabState extends ConsumerState<PrepTreesTab> {
               ),
               SizedBox(height: 8.h),
             ],
-        if (!widget.downloadedOnly && accounts.isEmpty) ...[
+        if (!widget.downloadedOnly &&
+            accounts.isEmpty &&
+            widget.picked == null) ...[
           SizedBox(height: 24.h),
           Center(
             child: BuildTreeActionPill(

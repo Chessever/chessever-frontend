@@ -1041,9 +1041,15 @@ class PrepPerformanceHeader extends StatelessWidget {
     this.onAccount,
     this.onSources,
     this.progress,
+    this.summary,
   });
 
   final PrepProfile profile;
+
+  /// Which sources the statistics are of, as the title names them. Said
+  /// under the heading whenever there are sources to pick, so the line the
+  /// reading progress takes is always there and nothing moves.
+  final String? summary;
   final String? accountKey;
   final ValueChanged<String?>? onAccount;
   final VoidCallback? onSources;
@@ -1066,8 +1072,8 @@ class PrepPerformanceHeader extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(_title, style: AppTypography.textSmBold),
-                // My Games picks its accounts in its title; the games being
-                // read for a new pick are still said here.
+                // Sources are picked in the title; the games being read for
+                // a new pick are said here, else which sources these are.
                 if (progress case final reading?)
                   PrepShimmerText(
                     reading,
@@ -1075,6 +1081,17 @@ class PrepPerformanceHeader extends StatelessWidget {
                     style: AppTypography.textXsRegular.copyWith(
                       color: context.colors.textSecondary,
                       fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  )
+                else if (summary case final said?
+                    when profile.accounts.length > 1)
+                  Text(
+                    said,
+                    key: const ValueKey('prep_switch_caption'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.colors.textSecondary,
                     ),
                   ),
               ],
