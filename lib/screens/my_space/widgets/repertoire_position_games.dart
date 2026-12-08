@@ -1,256 +1,342 @@
-import 'dart:math' as math;
-
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart'
+    show GameRepository, gameRepositoryProvider, repertoireRpcsMissingProvider;
+import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
+    show DiscoverySectionHeader;
 import 'package:chessever2/screens/gamebase/widgets/position_games_sheet.dart'
     show mapGamebasePreviewToTourModel, openGamebaseGame;
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/library/widgets/library_game_card.dart';
-import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart'
-    show GameCardChessboard;
-import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
-    show DiscoveryType, discoveryType;
+import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/date_time_provider.dart';
+import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/widgets/search/opening_position_preview.dart'
-    show openingLineEnd;
+import 'package:chessever2/utils/user_error_message.dart';
+import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/generic_error_widget.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show SearchHeaderMetrics;
-import 'package:dartchess/dartchess.dart' show Side;
+import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-// Repertoire's named-opening feed uses a UTC game-day key, not indexing time.
-String _utcDay(DateTime now) => now.toUtc().toIso8601String().split('T').first;
+/// Every game Gamebase holds that reached [fen], newest first, twenty at a
+/// time: one saved position's games where the server has no position feed,
+/// in the place that feed would stand
+/// ([repertoireEntryReadsArchive]).
+///
+/// The cards, their gaps and their hold menu are the Explorer's games
+/// sheet's ([PositionGamesSheet]); a tap opens the board at the position.
+class RepertoirePositionGames extends ConsumerStatefulWidget {
+  const RepertoirePositionGames({super.key, required this.fen, this.feedMatch});
 
-class RepertoirePositionGames extends ConsumerWidget {
-  const RepertoirePositionGames({
-    super.key,
-    required this.position,
-    required this.onClear,
-  });
-
-  final RepertoirePosition position;
-  final VoidCallback onClear;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final day = ref.watch(
-      dateTimeProvider.select(
-        (value) => _utcDay(value.valueOrNull ?? DateTime.now()),
-      ),
-    );
-    final colors = context.colors;
-    final gutter = SearchHeaderMetrics.gutter;
-    final end = openingLineEnd(moves: position.moves, fen: position.fen);
-    return Column(
-      children: [
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(gutter, 0, 0, 12.h),
-          child: Row(
-            children: [
-              if (end.fen case final fen?) ...[
-                ExcludeSemantics(
-                  child: GameCardChessboard(
-                    fen: fen,
-                    lastMove: end.lastMove,
-                    boardSize: 44.sp,
-                    orientation: Side.white,
-                    showCoordinates: false,
-                    animateEnding: false,
-                    grounded: false,
-                  ),
-                ),
-                SizedBox(width: 12.w),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      position.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: discoveryType(context, DiscoveryType.body),
-                    ),
-                    SizedBox(height: 2.h),
-                    Text(
-                      'Finished today',
-                      style: discoveryType(context, DiscoveryType.meta),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: EdgeInsetsDirectional.only(
-                  end: math.max(
-                    0.0,
-                    gutter - SearchHeaderMetrics.trailingReach,
-                  ),
-                ),
-                child: IconButton(
-                  tooltip: 'Clear position filter',
-                  iconSize: 22.sp,
-                  color: colors.textPrimary,
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: onClear,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: _DayGames(key: ValueKey(day), day: day, fen: position.fen),
-        ),
-      ],
-    );
-  }
-}
-
-class _DayGames extends ConsumerStatefulWidget {
-  const _DayGames({required super.key, required this.day, required this.fen});
-
-  final String day;
   final String fen;
 
+  /// The position feed's match for this position, when the list stands in
+  /// for that feed. A pull to refresh then asks the feed again
+  /// ([GameRepository.retryRepertoireRpcs]): once a server answers it,
+  /// every Repertoire view that watches [repertoireRpcsMissingProvider]
+  /// goes back to the feed.
+  final RepertoireMatch? feedMatch;
+
   @override
-  ConsumerState<_DayGames> createState() => _DayGamesState();
+  ConsumerState<RepertoirePositionGames> createState() =>
+      _RepertoirePositionGamesState();
 }
 
-class _DayGamesState extends ConsumerState<_DayGames> {
-  List<GamesTourModel> _games = const [];
-  bool _loading = false;
-  bool _failed = false;
+class _RepertoirePositionGamesState
+    extends ConsumerState<RepertoirePositionGames> {
+  static const _pageSize = 20;
 
-  /// The server answered but ignored the day: a Gamebase older than the
-  /// day filter. Nothing failed; the games simply aren't offered yet.
-  bool _unsupported = false;
-  bool _retryRefresh = true;
+  /// The rows on screen. Replaced, never edited in place: a tap hands the
+  /// list it saw to the board.
+  List<GamesTourModel> _games = const [];
+
+  /// Nothing has answered yet: the skeleton stands in for the list.
+  bool _firstLoad = true;
+
+  /// The first page is being read (the first time, a retry or a pull):
+  /// later pages wait for it.
+  bool _readingFirst = false;
+
+  /// The first page failed with nothing to show in its place.
+  Object? _firstError;
+
+  bool _loadingMore = false;
+
+  /// A later page failed: the rows stay and the list's last row offers the
+  /// page again.
+  Object? _pageError;
   bool _hasMore = false;
   int _nextPage = 0;
+
+  /// The position's total, when the server counted it exactly.
+  int? _total;
+
+  /// Bumped by every first-page read; an answer for an older one is dropped.
+  int _generation = 0;
 
   @override
   void initState() {
     super.initState();
-    _load(refresh: true);
+    _loadFirst();
   }
 
-  Future<void> _load({bool refresh = false}) async {
-    if (_loading) return;
-    final page = refresh ? 0 : _nextPage;
+  Future<GamebaseSearchQueryResponse> _read(int page) async {
+    final result = await ref
+        .read(gamebaseRepositoryProvider)
+        .getFenPositionGames(
+          fen: widget.fen,
+          sortBy: GamebaseSortField.date,
+          sortDirection: GamebaseSortDirection.desc,
+          pageNumber: page,
+          pageSize: _pageSize,
+        );
+    if (result.status != 'success') {
+      throw const FormatException('Position games were not confirmed');
+    }
+    return result;
+  }
+
+  /// Finished games only. An archive row with no result would draw as a
+  /// game in play, which Gamebase never holds.
+  static Iterable<GamesTourModel> _rows(
+    GamebaseSearchQueryResponse page,
+  ) sync* {
+    for (final row in page.data) {
+      final id = row['id'];
+      if (id is! String || id.isEmpty) continue;
+      if (!const {'W', 'B', 'D'}.contains(row['result'])) continue;
+      yield mapGamebasePreviewToTourModel(row);
+    }
+  }
+
+  /// The first page. A pull ([fromPull]) leaves the list as it is until the
+  /// answer lands, and says a failure in a snack instead of taking the rows
+  /// away; the first read and a retry show the skeleton meanwhile.
+  Future<void> _loadFirst({bool fromPull = false}) async {
+    final generation = ++_generation;
     setState(() {
-      _loading = true;
-      _failed = false;
-      _unsupported = false;
+      _readingFirst = true;
+      _firstError = null;
+      _pageError = null;
+      // A page still on the wire belongs to the rows being replaced; its
+      // answer is dropped when it lands.
+      _loadingMore = false;
+      if (!fromPull) _firstLoad = true;
     });
     try {
-      final result = await ref
-          .read(gamebaseRepositoryProvider)
-          .getFinishedFenPositionGamesOnDate(
-            fen: widget.fen,
-            onDate: widget.day,
-            pageNumber: page,
-          );
-      // Older Gamebase versions silently ignore unknown query parameters. Do
-      // not render the unscoped archive on a server that hasn't deployed yet.
-      if (result.status == 'success' && result.metadata.onDate == null) {
-        if (mounted) setState(() => _unsupported = true);
-        return;
-      }
-      if (result.status != 'success' ||
-          result.metadata.onDate != widget.day ||
-          result.metadata.pageNumber != page ||
-          result.metadata.hasMoreValue == null) {
-        throw const FormatException('Unconfirmed position-games day');
-      }
-      final byId = {
-        if (!refresh)
-          for (final game in _games) game.gameId: game,
-      };
-      for (final row in result.data) {
-        if (row['id'] is! String || (row['id'] as String).isEmpty) continue;
-        if (!const {'W', 'B', 'D'}.contains(row['result'])) continue;
-        final game = mapGamebasePreviewToTourModel(row);
+      final page = await _read(0);
+      if (!mounted || generation != _generation) return;
+      final byId = <String, GamesTourModel>{};
+      for (final game in _rows(page)) {
         byId.putIfAbsent(game.gameId, () => game);
       }
-      if (!mounted) return;
       setState(() {
-        _games = byId.values.toList(growable: false);
-        _hasMore = result.metadata.hasMore;
-        _nextPage = page + 1;
+        _games = List.unmodifiable(byId.values);
+        _hasMore = page.metadata.hasMore && page.data.isNotEmpty;
+        _nextPage = 1;
+        _total = page.metadata.totalCountIsEstimate
+            ? null
+            : page.metadata.totalCount;
+        _firstLoad = false;
+        _readingFirst = false;
       });
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _failed = true;
-          _retryRefresh = refresh;
-        });
+    } catch (error, stack) {
+      talker.handle(error, stack);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _firstLoad = false;
+        _readingFirst = false;
+        if (!fromPull) _firstError = error;
+      });
+      if (fromPull) {
+        showAppSnack(
+          context,
+          userFacingError(error, fallback: 'Couldn’t refresh these games.'),
+          tone: AppSnackTone.danger,
+        );
       }
-    } finally {
-      if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// A pull: the list's first page again, and, beside it, the position feed
+  /// asked once more even within its hold ([feedMatch]). Whatever that read
+  /// says is the repository's to record; its failure is not this list's.
+  Future<void> _pull() async {
+    final match = widget.feedMatch;
+    if (match == null) return _loadFirst(fromPull: true);
+    GameRepository.retryRepertoireRpcs();
+    final repository = ref.read(gameRepositoryProvider);
+    Future<void> askFeed() async {
+      try {
+        await repository.getCurrentSmartEventDay(repertoire: match);
+      } catch (error, stack) {
+        talker.handle(error, stack);
+      }
+    }
+
+    await Future.wait([_loadFirst(fromPull: true), askFeed()]);
+  }
+
+  Future<void> _loadMore() async {
+    if (_readingFirst || _loadingMore || !_hasMore) return;
+    final generation = _generation;
+    final number = _nextPage;
+    setState(() {
+      _loadingMore = true;
+      _pageError = null;
+    });
+    try {
+      final page = await _read(number);
+      if (!mounted || generation != _generation) return;
+      final byId = {for (final game in _games) game.gameId: game};
+      for (final game in _rows(page)) {
+        byId.putIfAbsent(game.gameId, () => game);
+      }
+      setState(() {
+        _games = List.unmodifiable(byId.values);
+        _hasMore = page.metadata.hasMore && page.data.isNotEmpty;
+        _nextPage = number + 1;
+        _loadingMore = false;
+      });
+    } catch (error, stack) {
+      talker.handle(error, stack);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _pageError = error;
+        _loadingMore = false;
+      });
+    }
+  }
+
+  Widget _card(
+    GamesTourModel game, {
+    VoidCallback? onTap,
+    VoidCallback? hold,
+  }) => LibraryGameCard(
+    game: game,
+    eventName: game.tourSlug,
+    eco: game.eco,
+    date: game.lastMoveTime,
+    onTap: onTap ?? () {},
+    onLongPress: hold,
+  );
+
+  /// The Explorer's games sheet's menu for the same card: open it, or pin
+  /// it to My Space.
+  void _showGameActions(
+    BuildContext cardContext,
+    GamesTourModel game,
+    VoidCallback open,
+  ) {
+    final draft = gameSpaceShortcutDraft(game);
+    showLibraryContextMenu(
+      context: cardContext,
+      previewBuilder: (_) => _card(game),
+      onPreviewTap: open,
+      actions: [
+        LibraryMenuAction(
+          icon: Icons.open_in_new_rounded,
+          label: 'Open game',
+          onSelected: open,
+        ),
+        if (draft != null)
+          spaceMenuAction(context: cardContext, ref: ref, draft: draft),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading && _games.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    final showFooter = _hasMore || _failed || _unsupported || _games.isEmpty;
     final gutter = SearchHeaderMetrics.gutter;
+    final end = 20.h + MediaQuery.viewPaddingOf(context).bottom;
+    final padding = EdgeInsets.fromLTRB(gutter, 0, gutter, end);
+
+    if (_firstLoad) return _Skeleton(padding: padding, card: _card);
+    if (_firstError case final error? when _games.isEmpty) {
+      return GenericErrorWidget(
+        key: const ValueKey('repertoire_archive_error'),
+        message: userFacingError(error),
+        onRetry: _loadFirst,
+      );
+    }
+
+    final games = _games;
+    final colors = context.colors;
+    // Head, rows, then one last row while there is more to say: the next
+    // page loading, a page that failed, or a list with nothing in it.
+    final last = games.isEmpty || _hasMore || _pageError != null;
     return RefreshIndicator(
-      onRefresh: () => _load(refresh: true),
+      color: colors.accentText,
+      backgroundColor: colors.surface,
+      onRefresh: _pull,
       child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 20.h),
-        itemCount: _games.length + (showFooter ? 1 : 0),
+        key: const PageStorageKey<String>('repertoire_archive_games'),
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: padding,
+        itemCount: (games.isEmpty ? 0 : games.length + 1) + (last ? 1 : 0),
         itemBuilder: (context, index) {
-          if (index == _games.length) {
-            if (_unsupported) {
-              return const _FooterNote(
-                'Today’s games for saved positions aren’t available yet.',
-              );
-            }
-            if (_failed) {
-              return _FooterNote(
-                'Couldn’t load position games. Try again.',
-                action: _TryAgainButton(
-                  onPressed: () => _load(refresh: _retryRefresh),
-                ),
-              );
-            }
-            if (_hasMore) {
-              // The next page loads as the list reaches its end.
-              if (!_loading) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted && _hasMore && !_failed) _load();
-                });
-              }
-              return Padding(
-                padding: EdgeInsets.symmetric(vertical: 24.h),
-                child: Center(
-                  child: SizedBox.square(
-                    dimension: 20.sp,
-                    child: const CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              );
-            }
-            return const _FooterNote(
-              'No finished games reached this position today.',
+          if (games.isEmpty) {
+            return const _Note('No games have reached this position yet.');
+          }
+          if (index == 0) {
+            return Padding(
+              padding: EdgeInsets.only(bottom: 4.h),
+              child: DiscoverySectionHeader(
+                title: 'All games',
+                count: _total,
+                gutter: 0,
+              ),
             );
           }
-          final game = _games[index];
-          return LibraryGameCard(
-            game: game,
-            eventName: game.tourSlug,
-            eco: game.eco,
-            date: game.lastMoveTime,
-            onTap: () =>
-                openGamebaseGame(context, ref, game, _games, index, widget.fen),
+          final at = index - 1;
+          if (at == games.length) {
+            if (_pageError case final error?) {
+              return _Note(
+                userFacingError(error, fallback: 'Couldn’t load more games.'),
+                onRetry: _loadMore,
+              );
+            }
+            // The next page loads as the list's end comes into reach.
+            if (!_loadingMore) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _pageError == null) _loadMore();
+              });
+            }
+            return Padding(
+              padding: EdgeInsets.symmetric(vertical: 16.h),
+              child: Center(
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+            );
+          }
+          final game = games[at];
+          void open() =>
+              openGamebaseGame(context, ref, game, games, at, widget.fen);
+          return Padding(
+            padding: EdgeInsets.only(bottom: 12.h),
+            // The Builder hands the menu the card's own box to anchor to.
+            child: Builder(
+              builder: (cardContext) => _card(
+                game,
+                onTap: open,
+                hold: () => _showGameActions(cardContext, game, open),
+              ),
+            ),
           );
         },
       ),
@@ -258,55 +344,89 @@ class _DayGamesState extends ConsumerState<_DayGames> {
   }
 }
 
-/// The list's last line: a quiet sentence, and the one way forward when
-/// there is one.
-class _FooterNote extends StatelessWidget {
-  const _FooterNote(this.text, {this.action});
+/// The list before its first answer: the cards themselves as bones, at the
+/// list's own padding and gaps, so the games land where the bones stood.
+class _Skeleton extends StatelessWidget {
+  const _Skeleton({required this.padding, required this.card});
 
-  final String text;
-  final Widget? action;
+  final EdgeInsets padding;
+  final Widget Function(GamesTourModel game) card;
+
+  static final _bone = mapGamebasePreviewToTourModel(const {
+    'id': 'repertoire-archive-bone',
+    'white': 'Player name',
+    'black': 'Player name',
+    'whiteElo': 2600,
+    'blackElo': 2600,
+    'result': 'D',
+    'eco': 'B90',
+    'event': 'Tournament name',
+    'date': '2026-01-01',
+  });
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(vertical: 24.h),
-    child: Column(
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: ListView(
+      key: const ValueKey('repertoire_archive_loading'),
+      physics: const NeverScrollableScrollPhysics(),
+      padding: padding,
       children: [
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: AppTypography.textSmMedium.copyWith(
-            color: context.colors.textSecondary,
+        // The section head itself, unseen: its row is held at the head's
+        // own height at any text size, so the first card does not move.
+        Padding(
+          padding: EdgeInsets.only(bottom: 4.h),
+          child: const Visibility(
+            visible: false,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: DiscoverySectionHeader(title: 'All games', gutter: 0),
           ),
         ),
-        if (action case final action?) ...[SizedBox(height: 12.h), action],
+        for (var i = 0; i < 8; i++)
+          Padding(
+            padding: EdgeInsets.only(bottom: 12.h),
+            child: SkeletonWidget(ignoreContainers: true, child: card(_bone)),
+          ),
       ],
     ),
   );
 }
 
-/// The solid button Prep's empty tabs use, for the one retry.
-class _TryAgainButton extends StatelessWidget {
-  const _TryAgainButton({required this.onPressed});
+/// One quiet line as the list's last row, with the way on when there is one.
+class _Note extends StatelessWidget {
+  const _Note(this.text, {this.onRetry});
 
-  final VoidCallback onPressed;
+  final String text;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        backgroundColor: colors.textPrimary,
-        foregroundColor: colors.textInverse,
-        padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 12.h),
-        minimumSize: const Size(0, 44),
-        elevation: 0,
-        textStyle: AppTypography.textSmBold,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12.br),
-        ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(8.w, 20.h, 8.w, 12.h),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: AppTypography.textSmMedium.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          if (onRetry case final retry?)
+            TextButton(
+              onPressed: retry,
+              style: TextButton.styleFrom(
+                foregroundColor: colors.accentText,
+                minimumSize: const Size(64, 44),
+                textStyle: AppTypography.textSmBold,
+              ),
+              child: const Text('Retry'),
+            ),
+        ],
       ),
-      child: const Text('Try again'),
     );
   }
 }

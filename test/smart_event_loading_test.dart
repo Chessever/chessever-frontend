@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -71,6 +72,7 @@ class _SparseHistoryRepository extends GameRepository {
     DateTime? before,
     String? searchQuery,
     GameFilter? extraFilter,
+    RepertoireMatch? repertoire,
   }) async => newest;
 
   @override
@@ -84,6 +86,7 @@ class _SparseHistoryRepository extends GameRepository {
     String? searchQuery,
     GameFilter? extraFilter,
     bool deferNextDayLookup = false,
+    RepertoireMatch? repertoire,
   }) async {
     dayReads++;
     final last = dayReads == 15;

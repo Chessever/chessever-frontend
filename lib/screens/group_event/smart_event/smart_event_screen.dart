@@ -22,6 +22,8 @@ export 'smart_event_shortcut.dart';
 
 import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart'
+    show GameRepository;
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/for_you/open_for_you_event.dart';
@@ -32,6 +34,8 @@ import 'package:chessever2/screens/group_event/widget/appbar_icons_widget.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_feed_refresher.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -53,6 +57,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/time_utils.dart';
+import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart';
 import 'package:chessever2/widgets/event_card/smart_event_star.dart';
@@ -67,7 +72,7 @@ import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -657,6 +662,287 @@ class _PageSlot extends StatelessWidget {
             )
           : null,
     );
+  }
+}
+
+/// In [_PageSlot]'s place when a Repertoire feed's read of an older day
+/// failed: what went wrong, in the app's words, and the one way on. The days
+/// already loaded stay above it.
+class _PageRetry extends StatelessWidget {
+  const _PageRetry({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Padding(
+      key: const ValueKey('smart_event_page_retry'),
+      padding: EdgeInsets.fromLTRB(8.w, 4.h, 8.w, 12.h),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: AppTypography.textSmMedium.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          TextButton(
+            onPressed: onRetry,
+            style: TextButton.styleFrom(
+              foregroundColor: colors.accentText,
+              minimumSize: const Size(64, 44),
+              textStyle: AppTypography.textSmBold,
+            ),
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Keeps what a Repertoire feed's reader is looking at in place when a
+/// refresh merges games in above it.
+///
+/// Before the build that carries the change, [capture] notes where the rows
+/// on screen sit in the list. On the list's next layout, the first of them
+/// still listed decides: the scroll offset moves by however far that row
+/// moved, in the same frame ([_RenderAnchorSliver]). At the top of the list
+/// nothing is held, so new games arrive in view.
+class _RepertoireScrollAnchor {
+  /// The row showing each game id, or a day header's `h:` key.
+  final Map<String, _RenderAnchorProbe> _probes = {};
+  _RenderAnchorSliver? _list;
+
+  /// Rows on screen at [capture], top first: an id and where its row began.
+  List<(String, double)>? _held;
+
+  /// Corrections the list itself asked for since [capture]; they move every
+  /// row by the same amount and are not the merge's doing.
+  double _listCorrection = 0;
+
+  void _register(_RenderAnchorProbe probe) {
+    for (final id in probe.ids) {
+      _probes[id] = probe;
+    }
+  }
+
+  void _unregister(_RenderAnchorProbe probe, List<String> ids) {
+    for (final id in ids) {
+      if (identical(_probes[id], probe)) _probes.remove(id);
+    }
+  }
+
+  void capture() {
+    final list = _list;
+    if (list == null || !list.attached || list.geometry == null) return;
+    final top = list.constraints.scrollOffset;
+    if (top <= 0) {
+      _held = null;
+      return;
+    }
+    final bottom = top + list.constraints.remainingPaintExtent;
+    final held = <(String, double)>[];
+    for (final MapEntry(key: id, value: probe) in _probes.entries) {
+      final offset = probe.offsetIn(list);
+      if (offset == null || !probe.hasSize) continue;
+      if (offset + probe.size.height <= top || offset >= bottom) continue;
+      held.add((id, offset));
+    }
+    if (held.isEmpty) return;
+    held.sort((a, b) => a.$2.compareTo(b.$2));
+    _held = held;
+    _listCorrection = 0;
+    list.markNeedsLayout();
+  }
+
+  /// After [list] laid its rows out: how far to move the scroll offset, or
+  /// null for nowhere.
+  double? _correctionAfterLayout(_RenderAnchorSliver list, double? own) {
+    final held = _held;
+    if (held == null) return null;
+    if (own != null) {
+      // The list moves every row first; it lays out again after.
+      _listCorrection += own;
+      return null;
+    }
+    _held = null;
+    final shift = _listCorrection;
+    _listCorrection = 0;
+    for (final (id, before) in held) {
+      final now = _probes[id]?.offsetIn(list);
+      if (now == null) continue;
+      final moved = math.max(
+        now - before - shift,
+        -list.constraints.scrollOffset,
+      );
+      return moved.abs() > 0.5 ? moved : null;
+    }
+    return null;
+  }
+}
+
+/// A Repertoire feed's list: [ListView.builder] whose rows can be held in
+/// place by [holder].
+class _AnchoredListView extends ListView {
+  _AnchoredListView({
+    required this.holder,
+    super.key,
+    super.controller,
+    super.scrollCacheExtent,
+    super.padding,
+    super.physics,
+    required super.itemBuilder,
+    super.findChildIndexCallback,
+    super.itemCount,
+  }) : super.builder();
+
+  final _RepertoireScrollAnchor holder;
+
+  @override
+  Widget buildChildLayout(BuildContext context) =>
+      _AnchorSliver(anchor: holder, sliver: super.buildChildLayout(context));
+}
+
+class _AnchorSliver extends SingleChildRenderObjectWidget {
+  const _AnchorSliver({required this.anchor, required Widget sliver})
+    : super(child: sliver);
+
+  final _RepertoireScrollAnchor anchor;
+
+  @override
+  _RenderAnchorSliver createRenderObject(BuildContext context) =>
+      _RenderAnchorSliver(anchor);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderAnchorSliver renderObject,
+  ) => renderObject.anchor = anchor;
+}
+
+class _RenderAnchorSliver extends RenderProxySliver {
+  _RenderAnchorSliver(this._anchor);
+
+  _RepertoireScrollAnchor _anchor;
+  set anchor(_RepertoireScrollAnchor value) {
+    if (identical(value, _anchor)) return;
+    if (identical(_anchor._list, this)) _anchor._list = null;
+    _anchor = value;
+    if (attached) _anchor._list = this;
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _anchor._list = this;
+  }
+
+  @override
+  void detach() {
+    if (identical(_anchor._list, this)) _anchor._list = null;
+    super.detach();
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final correction = _anchor._correctionAfterLayout(
+      this,
+      geometry!.scrollOffsetCorrection,
+    );
+    if (correction != null) {
+      geometry = SliverGeometry(scrollOffsetCorrection: correction);
+    }
+  }
+}
+
+/// Tells a [_RepertoireScrollAnchor] which games (or which day header) a row
+/// of the list shows.
+class _AnchorProbe extends SingleChildRenderObjectWidget {
+  const _AnchorProbe({
+    required this.anchor,
+    required this.ids,
+    required super.child,
+  });
+
+  final _RepertoireScrollAnchor anchor;
+  final List<String> ids;
+
+  @override
+  _RenderAnchorProbe createRenderObject(BuildContext context) =>
+      _RenderAnchorProbe(anchor, ids);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderAnchorProbe renderObject,
+  ) => renderObject
+    ..anchor = anchor
+    ..ids = ids;
+}
+
+class _RenderAnchorProbe extends RenderProxyBox {
+  _RenderAnchorProbe(this._anchor, this._ids);
+
+  _RepertoireScrollAnchor _anchor;
+  set anchor(_RepertoireScrollAnchor value) {
+    if (identical(value, _anchor)) return;
+    if (attached) {
+      _anchor._unregister(this, _ids);
+      value._register(this);
+    }
+    _anchor = value;
+  }
+
+  List<String> _ids;
+  List<String> get ids => _ids;
+  set ids(List<String> value) {
+    if (listEquals(value, _ids)) return;
+    if (attached) _anchor._unregister(this, _ids);
+    _ids = value;
+    if (attached) _anchor._register(this);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _anchor._register(this);
+  }
+
+  @override
+  void detach() {
+    _anchor._unregister(this, _ids);
+    super.detach();
+  }
+
+  /// Where this row begins in [list]'s scroll extent as last laid out, or
+  /// null while [list] does not lay it out (kept alive off screen, moved and
+  /// not laid out yet, or in another list).
+  double? offsetIn(RenderSliver list) {
+    if (!attached) return null;
+    var dy = 0.0;
+    RenderObject node = this;
+    while (true) {
+      final parent = node.parent;
+      if (parent == null) return null;
+      final data = node.parentData;
+      if (parent is RenderSliverMultiBoxAdaptor) {
+        if (!identical(parent.parent, list) ||
+            data is! SliverMultiBoxAdaptorParentData ||
+            data.keptAlive ||
+            data.layoutOffset == null) {
+          return null;
+        }
+        return data.layoutOffset! + dy;
+      }
+      if (data is BoxParentData) dy += data.offset.dy;
+      node = parent;
+    }
   }
 }
 
@@ -1513,7 +1799,9 @@ class _SmartEventRequestScope extends InheritedWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({this.message = 'No games right now', super.key});
+  const _EmptyState({this.message = noGamesNow, super.key});
+
+  static const noGamesNow = 'No games right now';
 
   final String message;
 
@@ -1619,49 +1907,128 @@ class _GameCardShimmerColumn extends StatelessWidget {
   }
 }
 
+/// The request every Repertoire feed reads under. Which games it holds is
+/// its match's to say, so the request names no opening.
+SmartEventRequest _repertoireRequest() => SmartEventRequest(
+  source: SmartEventSource.forYou,
+  tierLabel: 'My Repertoire',
+  titleSuffix: '',
+  minElo: GameFilter.defaultMinRating,
+  maxElo: GameFilter.absoluteMaxRating,
+  caption: '',
+  countSingular: 'game',
+  countPlural: 'games',
+  events: const [],
+);
+
+/// The query [RepertoireSmartEventGames] reads for the same [filter] and
+/// [match]. Watch [smartAggregateEventRepositoryProvider] with it to show
+/// the feed's state outside its list (a failed older page, a server that
+/// answers by ECO code alone), or to call `loadMore` and `refresh` on its
+/// notifier.
+SmartEventGamesQuery repertoireFeedQuery({
+  required GameFilter filter,
+  required RepertoireMatch match,
+}) => SmartEventGamesQuery(
+  request: _repertoireRequest().withNeutralEloRange(),
+  filter: _mergeTierIntoFilter(filter.copyWith(eco: GameEcoFilter.all), 'All'),
+  repertoire: match,
+);
+
 /// Reuses the Smart Event game rows, date pagination, live updates and Board
 /// navigation without its public event header, starring or share actions.
+///
+/// The games are the ones [match] matches, by position or ECO code: the
+/// whole repertoire's match, or one entry's. While [active] and on screen,
+/// the feed reads its newest days again about every 30 seconds, when the app
+/// resumes and when the UTC day turns.
 class RepertoireSmartEventGames extends StatelessWidget {
-  const RepertoireSmartEventGames({required this.filter, super.key});
+  const RepertoireSmartEventGames({
+    required this.filter,
+    required this.match,
+    this.active = true,
+    this.emptyMessage = 'No games have reached your repertoire yet.',
+    this.footer,
+    this.narrowable = true,
+    super.key,
+  });
 
+  /// The reader's view controls: sort, rating, result, time control. Its ECO
+  /// part is not read; [match] decides which games are listed.
   final GameFilter filter;
 
+  final RepertoireMatch match;
+
+  /// False while the feed is built but not seen, such as a tab the reader is
+  /// not on: it stops refreshing itself, its cards hold no live stream and
+  /// nothing in it animates.
+  final bool active;
+
+  /// What the list says when no game matches and the reader narrowed
+  /// nothing.
+  final String emptyMessage;
+
+  /// The list's last row once every day is loaded, also under
+  /// [emptyMessage]: the way on from the feed, such as one entry's older
+  /// games.
+  final Widget? footer;
+
+  /// False where the page hides the feed's layout and filters: an empty
+  /// list then says [emptyMessage] whatever filters are saved, never "No
+  /// matching games" with nothing on screen to change them.
+  final bool narrowable;
+
   @override
-  Widget build(BuildContext context) => _SmartEventRequestScope(
-    request: SmartEventRequest(
-      source: SmartEventSource.forYou,
-      tierLabel: 'My Repertoire',
-      titleSuffix: '',
-      minElo: GameFilter.defaultMinRating,
-      maxElo: GameFilter.absoluteMaxRating,
-      caption: '',
-      countSingular: 'game',
-      countPlural: 'games',
-      events: const [],
-      eco: filter.eco,
-    ),
-    child: _SmartTierFilterScope(
-      tier: 'All',
-      onTierChanged: (_) {},
-      filter: filter,
-      onFilterChanged: (_) {},
-      changedCriteria: filter
-          .copyWith(eco: GameEcoFilter.all)
-          .activeFilterCount,
-      tabIndex: smartEventGamesTab,
-      searchQuery: '',
-      // This route has no floating search button to leave clearance for.
-      searching: true,
-      onClearSearch: () {},
-      child: const _GamesTab(isRepertoire: true),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final view = filter.copyWith(eco: GameEcoFilter.all);
+    return _SmartEventRequestScope(
+      request: _repertoireRequest(),
+      child: _SmartTierFilterScope(
+        tier: 'All',
+        onTierChanged: (_) {},
+        filter: view,
+        onFilterChanged: (_) {},
+        changedCriteria: narrowable ? view.activeFilterCount : 0,
+        tabIndex: smartEventGamesTab,
+        searchQuery: '',
+        // This route has no floating search button to leave clearance for.
+        searching: true,
+        onClearSearch: () {},
+        child: _GamesTab(
+          isRepertoire: true,
+          repertoire: match,
+          refreshActive: active,
+          emptyMessage: emptyMessage,
+          footer: footer,
+        ),
+      ),
+    );
+  }
 }
 
 class _GamesTab extends ConsumerStatefulWidget {
-  const _GamesTab({this.isRepertoire = false});
+  const _GamesTab({
+    this.isRepertoire = false,
+    this.repertoire,
+    this.refreshActive = true,
+    this.emptyMessage,
+    this.footer,
+  });
 
   final bool isRepertoire;
+
+  /// Set for a Repertoire feed: what its games are matched by.
+  final RepertoireMatch? repertoire;
+
+  /// Whether a Repertoire feed is seen: it refreshes itself, streams its
+  /// live cards and animates only while it is.
+  final bool refreshActive;
+
+  /// A Repertoire feed's own words for a list with no game.
+  final String? emptyMessage;
+
+  /// A Repertoire feed's last row once every day is loaded.
+  final Widget? footer;
 
   @override
   ConsumerState<_GamesTab> createState() => _GamesTabState();
@@ -1702,6 +2069,40 @@ class _GamesTabState extends ConsumerState<_GamesTab>
 
   bool _repertoireLiveFirst = false;
 
+  /// Only a Repertoire feed keeps itself current; see [_refreshRepertoire].
+  RepertoireFeedRefresher? _repertoireRefresher;
+
+  /// Holds a Repertoire feed's rows in place when its games change under the
+  /// reader ([_holdPlaceAcrossMerge]).
+  final _RepertoireScrollAnchor _scrollAnchor = _RepertoireScrollAnchor();
+  SmartEventGamesQuery? _anchorQuery;
+  SmartAggregateEvent? _anchorMain;
+  SmartAggregateEvent? _anchorLive;
+
+  /// When the same Repertoire feed's games change from one build to the
+  /// next (a refresh merged games in, an older day was appended), notes
+  /// where the rows on screen sit before the list lays out again. A new
+  /// query, a reload or the first load holds nothing.
+  void _holdPlaceAcrossMerge(
+    SmartEventGamesQuery query,
+    AsyncValue<SmartAggregateEvent> main,
+    SmartAggregateEvent? live,
+  ) {
+    final listed = main.valueOrNull;
+    final changed =
+        query == _anchorQuery &&
+        ((_anchorMain != null &&
+                listed != null &&
+                !identical(listed, _anchorMain)) ||
+            (_anchorLive != null &&
+                live != null &&
+                !identical(live, _anchorLive)));
+    if (changed) _scrollAnchor.capture();
+    _anchorQuery = query;
+    _anchorMain = listed;
+    _anchorLive = live;
+  }
+
   ChessboardView get _viewSource => widget.isRepertoire
       ? ChessboardView.myRepertoire
       : ChessboardView.smartEvent;
@@ -1720,6 +2121,10 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   /// fetch is in flight keeps the list on screen instead of flashing a
   /// spinner or a false empty state.
   SmartAggregateEvent? _lastLoadedEvent;
+
+  /// A Repertoire feed's Live games as last read, shown while their next
+  /// read is in flight or failed ([build]).
+  SmartAggregateEvent? _lastLiveEvent;
 
   /// The games the list last showed for its own query and controls, and
   /// whether controls narrowed them. While a new fetch is in flight and
@@ -1740,21 +2145,163 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       liveGameCardsPauseReasonsProvider.notifier,
     );
     WidgetsBinding.instance.addObserver(this);
+    if (widget.repertoire != null) {
+      _repertoireRefresher = RepertoireFeedRefresher(
+        onRefresh: _refreshRepertoire,
+        // Day headers read the calendar: Today is another day now.
+        onDayChanged: () {
+          if (mounted) setState(() {});
+        },
+      );
+    }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_routeSubscribed) return;
-    final route = ModalRoute.of(context);
-    if (route == null) return;
-    routeObserver.subscribe(this, route);
-    _routeSubscribed = true;
-    _routeIsCurrent = route.isCurrent;
+    if (!_routeSubscribed) {
+      final route = ModalRoute.of(context);
+      if (route != null) {
+        routeObserver.subscribe(this, route);
+        _routeSubscribed = true;
+        _routeIsCurrent = route.isCurrent;
+      }
+    }
+    _syncRepertoireRefresh();
   }
 
   @override
+  void didUpdateWidget(covariant _GamesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncRepertoireRefresh();
+  }
+
+  /// The refresh timer runs only while the feed is seen: its route on top,
+  /// the app in front, and the feed marked active by its owner.
+  void _syncRepertoireRefresh() {
+    _repertoireRefresher?.setVisible(
+      _routeIsCurrent && _appIsResumed && widget.refreshActive,
+    );
+  }
+
+  /// One background pass ([RepertoireFeedRefresher]): the list reads its
+  /// days again, merged by game id into what is loaded, and its Live section
+  /// takes the games in play from that same read
+  /// ([SmartAggregateEventNotifier.absorbLive]). Nothing is invalidated, so
+  /// the list keeps its rows and its offset, unless the pass asks for a
+  /// reload ([SmartEventRefresh.reload]). A pass that fails changes nothing
+  /// and says nothing; the next one asks again.
+  Future<void> _refreshRepertoire() async {
+    if (!mounted) return;
+    final main = _repertoireQuery();
+    final live = _repertoireLiveQuery(main);
+    final pass = await ref
+        .read(smartAggregateEventRepositoryProvider(main).notifier)
+        .refresh();
+    if (!mounted) return;
+    if (pass.reload) {
+      ref.invalidate(smartAggregateEventRepositoryProvider(main));
+      ref.invalidate(smartAggregateEventRepositoryProvider(live));
+    } else if (!pass.failed) {
+      final liveFeed = smartAggregateEventRepositoryProvider(live);
+      if (ref.read(liveFeed).hasError) {
+        // Its first load failed: it loads again on its own.
+        await ref.read(liveFeed.notifier).refresh();
+      } else {
+        ref.read(liveFeed.notifier).absorbLive(pass);
+      }
+    }
+    if (!mounted) return;
+    // A busy day is read less often.
+    _repertoireRefresher?.interval = RepertoireFeedRefresher.intervalFor(
+      ref
+          .read(smartAggregateEventRepositoryProvider(main).notifier)
+          .largestDayRows,
+    );
+    // Day headers are named against the reader's calendar: past local
+    // midnight "Today" is another day, whether or not a game changed.
+    final today = _localDay();
+    if (today != _headersNamedOn) setState(() => _headersNamedOn = today);
+  }
+
+  /// Set when the reader's own pull to refresh failed: the list they had
+  /// stays on screen ([build]) until a read succeeds.
+  bool _pullFailed = false;
+
+  /// The pull in flight waits on this; [dispose] ends the wait.
+  Completer<AsyncValue<SmartAggregateEvent>?>? _pullSettled;
+
+  /// A pull to refresh loads the feed again from the top, its Live section
+  /// too, and asks for the position read again even after the server
+  /// answered by ECO code alone ([GameRepository.retryRepertoireRpcs]). The
+  /// list and its Live games stay on screen meanwhile ([_lastLoadedEvent],
+  /// [_lastLiveEvent]). A pull that fails says why and keeps both.
+  Future<void> _pullRepertoire() async {
+    if (!mounted) return;
+    GameRepository.retryRepertoireRpcs();
+    final main = _repertoireQuery();
+    final feed = smartAggregateEventRepositoryProvider(main);
+    ref.invalidate(feed);
+    ref.invalidate(
+      smartAggregateEventRepositoryProvider(_repertoireLiveQuery(main)),
+    );
+    final settled = Completer<AsyncValue<SmartAggregateEvent>?>();
+    _pullSettled = settled;
+    final subscription = ref.listenManual(feed, (_, next) {
+      if (!next.isLoading && !settled.isCompleted) settled.complete(next);
+    }, fireImmediately: true);
+    final result = await settled.future;
+    subscription.close();
+    if (identical(_pullSettled, settled)) _pullSettled = null;
+    if (!mounted || result == null || !result.hasError) return;
+    setState(() => _pullFailed = true);
+    showAppSnack(
+      context,
+      userFacingError(result.error),
+      tone: AppSnackTone.danger,
+    );
+  }
+
+  static DateTime _localDay() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  /// The local day a Repertoire feed's headers were last named on.
+  DateTime _headersNamedOn = _localDay();
+
+  /// A Repertoire feed whose last read of an older day failed shows the
+  /// failure with a retry ([_PageRetry]); scrolling does not ask again on
+  /// its own.
+  bool get _olderDaysFailed =>
+      widget.isRepertoire && _lastLoadedEvent?.loadMoreError != null;
+
+  SmartEventGamesQuery _repertoireQuery() {
+    final tabScope = _SmartTierFilterScope.of(context);
+    return SmartEventGamesQuery(
+      request: _SmartEventRequestScope.of(context).withNeutralEloRange(),
+      filter: _dataFilterForTier(tabScope.tier),
+      searchQuery: tabScope.searchQuery,
+      repertoire: widget.repertoire,
+    );
+  }
+
+  /// The newest live day of [main]'s games, read apart from the days the
+  /// reader has paged through.
+  SmartEventGamesQuery _repertoireLiveQuery(SmartEventGamesQuery main) =>
+      SmartEventGamesQuery(
+        request: main.request,
+        filter: (main.filter ?? GameFilter()).copyWith(
+          live: GameLiveFilter.live,
+        ),
+        repertoire: main.repertoire,
+      );
+
+  @override
   void dispose() {
+    final pull = _pullSettled;
+    if (pull != null && !pull.isCompleted) pull.complete(null);
+    _repertoireRefresher?.dispose();
     if (_routeSubscribed) {
       routeObserver.unsubscribe(this);
     }
@@ -1794,6 +2341,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   void _setRouteActive(bool isActive) {
     if (!mounted || _routeIsCurrent == isActive) return;
     setState(() => _routeIsCurrent = isActive);
+    _syncRepertoireRefresh();
     if (!isActive) {
       _scrollIdleTimer?.cancel();
       _setLiveCardsPausedForScroll(false);
@@ -1803,6 +2351,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   void _setAppResumed(bool isResumed) {
     if (!mounted || _appIsResumed == isResumed) return;
     setState(() => _appIsResumed = isResumed);
+    _syncRepertoireRefresh();
     if (!isResumed) {
       _scrollIdleTimer?.cancel();
       _setLiveCardsPausedForScroll(false);
@@ -1812,7 +2361,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   bool _handleScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
 
-    if (notification.metrics.extentAfter <= 420) {
+    if (notification.metrics.extentAfter <= 420 && !_olderDaysFailed) {
       _requestOlderDays();
     }
 
@@ -1845,6 +2394,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       request: request.withNeutralEloRange(),
       filter: _dataFilterForTier(tabScope.tier),
       searchQuery: tabScope.searchQuery,
+      repertoire: widget.repertoire,
     );
     ref.read(smartAggregateEventRepositoryProvider(query).notifier).loadMore();
   }
@@ -1901,11 +2451,16 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     // not only for this State object's fields.
     final request = _SmartEventRequestScope.of(context);
     final tier = tabScope.tier;
-    const allowStockfishFallback = true;
+    // A Repertoire feed kept under another one (the whole repertoire under
+    // one entry's games, either under the saved list) holds its rows and its
+    // place, but no live stream and no engine: it costs nothing unseen.
+    final seen = !widget.isRepertoire || widget.refreshActive;
+    final allowStockfishFallback = seen;
     final smartQuery = SmartEventGamesQuery(
       request: request.withNeutralEloRange(),
       filter: _dataFilterForTier(tier),
       searchQuery: _query,
+      repertoire: widget.repertoire,
     );
     final async = ref.watch(smartAggregateEventRepositoryProvider(smartQuery));
     // Query the newest qualifying live day independently of the pages the
@@ -1913,16 +2468,24 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     final live = widget.isRepertoire
         ? ref.watch(
             smartAggregateEventRepositoryProvider(
-              SmartEventGamesQuery(
-                request: smartQuery.request,
-                filter: (smartQuery.filter ?? GameFilter()).copyWith(
-                  live: GameLiveFilter.live,
-                ),
-              ),
+              _repertoireLiveQuery(smartQuery),
             ),
           )
         : null;
-    final liveEvent = live?.valueOrNull;
+    final liveNow = live?.valueOrNull;
+    if (liveNow != null) _lastLiveEvent = liveNow;
+    // While the Live read is in flight (a pull, a reload, a changed filter)
+    // or after it failed, the Live games stay as last read: the Live group
+    // never leaves the top and comes back under the reader's finger. The
+    // next refresh replaces them ([_refreshRepertoire]).
+    final liveEvent =
+        liveNow ??
+        (live != null && (live.isLoading || live.hasError)
+            ? _lastLiveEvent
+            : null);
+    if (widget.isRepertoire) {
+      _holdPlaceAcrossMerge(smartQuery, async, liveEvent);
+    }
     final promoted = liveEvent == null
         ? const <GamesTourModel>[]
         : _applySmartGameControls(
@@ -1987,137 +2550,242 @@ class _GamesTabState extends ConsumerState<_GamesTab>
         games: displayed,
         scopePrefix: 'smart_event:${request.scopeId}',
       );
-      final rowCount = displayed.isEmpty
-          ? 1
-          : rows.length + (event.hasMore || event.isLoadingMore ? 1 : 0);
+      // A Repertoire feed's way on (an entry's older games) comes after its
+      // last day, never between two pages.
+      final footer = event.hasMore || event.isLoadingMore
+          ? null
+          : widget.footer;
+      final rowCount =
+          (displayed.isEmpty
+              ? 1
+              : rows.length + (event.hasMore || event.isLoadingMore ? 1 : 0)) +
+          (footer == null ? 0 : 1);
+      // The row at [i]: the list's end, a Repertoire feed's footer, the
+      // empty line, the older-days slot, a day header, a grid row or a card.
+      Widget buildRow(BuildContext context, int i) {
+        if (i == rowCount) {
+          // The capsule floats over the list's end, above the home
+          // indicator: the last card clears both.
+          if (showLiveButton) {
+            return SizedBox(height: InkFabStack.reach(context));
+          }
+          return const _ListEnd();
+        }
+        if (footer != null && i == rowCount - 1) {
+          // An empty list has no gutter of its own (see padding).
+          return Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: displayed.isEmpty ? inset : 0,
+            ),
+            child: footer,
+          );
+        }
+        if (displayed.isEmpty) {
+          // Narrowed to nothing: the one no-hits line every searched
+          // list shows, with the words echoed and a way to clear them.
+          return narrowed
+              ? SearchNoMatches(
+                  key: const ValueKey('smart_games_filter_empty'),
+                  query: shownQuery,
+                  onClear: shownQuery.isEmpty ? null : tabScope.onClearSearch,
+                )
+              : _EmptyState(
+                  key: const ValueKey('smart_games_filter_empty'),
+                  message: widget.emptyMessage ?? _EmptyState.noGamesNow,
+                );
+        }
+        if (i >= rows.length) {
+          final failure = widget.isRepertoire ? event.loadMoreError : null;
+          if (failure != null && !event.isLoadingMore) {
+            return _PageRetry(
+              message: userFacingError(
+                failure,
+                fallback: 'Couldn’t load older games.',
+              ),
+              onRetry: _requestOlderDays,
+            );
+          }
+          return _PageSlot(loading: event.isLoadingMore);
+        }
+        final row = rows[i];
+        if (row.header != null) {
+          final header = row.header!;
+          return Padding(
+            padding: EdgeInsets.only(bottom: 12.h),
+            child: _DateHeader(
+              dateLabel: header.dateKey == 'live'
+                  ? 'Live'
+                  : _formatDateHeader(header.dateKey),
+              gameCount: header.gameCount,
+              isExpanded: hitsOpen || !_collapsedDates.contains(header.dateKey),
+              // A search's hits keep every day open (and its own
+              // collapsed state untouched), as the event page's
+              // rounds do.
+              onToggle: hitsOpen || header.dateKey == 'live'
+                  ? null
+                  : () => _toggleDateSection(header.dateKey),
+            ),
+          );
+        }
+        if (row.gridGames != null) {
+          final rowGames = row.gridGames!;
+          return Padding(
+            padding: EdgeInsets.only(bottom: row.isLastInSection ? 16.h : 12.h),
+            child: Row(
+              children: [
+                for (int j = 0; j < gridColumns; j++) ...[
+                  if (j > 0) SizedBox(width: 12.sp),
+                  Expanded(
+                    child: j < rowGames.length
+                        ? _buildGridGame(
+                            rowGames[j],
+                            displayed,
+                            gamesData,
+                            liveBatchKeyByGameId[rowGames[j].gameId],
+                            allowStockfishFallback,
+                            streamEnabled: seen,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          );
+        }
+        final game = row.game!;
+        // The index into the list the board is given ([gamesData]):
+        // with Live first on, the promoted games lead it.
+        final gameIndex = displayed.indexWhere((g) => g.gameId == game.gameId);
+        return Padding(
+          padding: EdgeInsets.only(bottom: row.isLastInSection ? 16.h : 12.h),
+          child: GameCardWrapperWidget(
+            key: ValueKey('smart_${game.gameId}'),
+            game: game,
+            gamesData: gamesData,
+            gameIndex: gameIndex < 0 ? 0 : gameIndex,
+            isChessBoardVisible: viewMode == GamesListViewMode.chessBoard,
+            viewSource: _viewSource,
+            onReturnFromChessboard: (_) {},
+            liveBatchKey: liveBatchKeyByGameId[game.gameId],
+            allowStockfishFallback: allowStockfishFallback,
+            streamEnabled: seen,
+            onBeforeOpen: () => _guardGameOpen(context, game),
+          ),
+        );
+      }
+
+      final listKey = PageStorageKey<String>(
+        // Every Repertoire feed shares one request; its match tells the
+        // whole repertoire's offset from one entry's.
+        'smart_event_games_${request.scopeId}'
+        '${widget.repertoire == null ? '' : ':${widget.repertoire.hashCode}'}',
+      );
+      // Narrowed to nothing, the no-hits line keeps the list's gutter itself
+      // ([SearchNoMatches]).
+      final listPadding = displayed.isEmpty
+          ? EdgeInsets.zero
+          : EdgeInsets.fromLTRB(inset, 8.sp, inset, 0);
+      const listPhysics = AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      );
+      final Widget list;
+      if (widget.isRepertoire) {
+        // Each row is keyed by what it shows, so a refresh that merges games
+        // in moves the rows' elements with them, and each row tells the
+        // anchor which games it holds: what the reader is looking at stays
+        // where it is ([_RepertoireScrollAnchor]).
+        String rowKey(int i) {
+          if (i == rowCount) return 'end';
+          if (footer != null && i == rowCount - 1) return 'footer';
+          if (displayed.isEmpty) return 'empty';
+          if (i >= rows.length) return 'older';
+          final row = rows[i];
+          if (row.header case final header?) return 'h:${header.dateKey}';
+          if (row.gridGames case final grid?) {
+            return 'grid:${grid.map((game) => game.gameId).join(',')}';
+          }
+          return 'g:${row.game!.gameId}';
+        }
+
+        List<String> anchorIds(int i) {
+          if (displayed.isEmpty || i >= rows.length) return const [];
+          final row = rows[i];
+          if (row.header case final header?) return ['h:${header.dateKey}'];
+          if (row.gridGames case final grid?) {
+            return [for (final game in grid) game.gameId];
+          }
+          return [row.game!.gameId];
+        }
+
+        Map<String, int>? indexByKey;
+        list = _AnchoredListView(
+          holder: _scrollAnchor,
+          key: listKey,
+          controller: _scrollController,
+          scrollCacheExtent: kListScrollCacheExtent,
+          padding: listPadding,
+          physics: listPhysics,
+          itemCount: rowCount + 1,
+          findChildIndexCallback: (key) {
+            if (key is! ValueKey<String>) return null;
+            indexByKey ??= {for (var i = 0; i <= rowCount; i++) rowKey(i): i};
+            return indexByKey![key.value];
+          },
+          itemBuilder: (context, i) => KeyedSubtree(
+            key: ValueKey<String>(rowKey(i)),
+            child: _AnchorProbe(
+              anchor: _scrollAnchor,
+              ids: anchorIds(i),
+              child: buildRow(context, i),
+            ),
+          ),
+        );
+      } else {
+        list = ListView.builder(
+          key: listKey,
+          controller: _scrollController,
+          scrollCacheExtent: kListScrollCacheExtent,
+          padding: listPadding,
+          physics: listPhysics,
+          // Its last row is the list's end ([_ListEnd]).
+          itemCount: rowCount + 1,
+          itemBuilder: buildRow,
+        );
+      }
       return NotificationListener<ScrollNotification>(
         onNotification: _handleScrollNotification,
         child: RefreshIndicator(
           color: context.colors.accentText,
           backgroundColor: context.colors.surface,
-          onRefresh: () async {
-            // Re-resolve the criteria's membership from the server, then
-            // refresh every tab's slice of the aggregate, not just this query.
-            ref.invalidate(smartEventResolvedEventsProvider);
-            ref.invalidate(smartAggregateEventRepositoryProvider);
-          },
-          child: ListView.builder(
-            key: PageStorageKey<String>('smart_event_games_${request.scopeId}'),
-            controller: _scrollController,
-            scrollCacheExtent: kListScrollCacheExtent,
-            // Narrowed to nothing, the no-hits line keeps the list's gutter
-            // itself ([SearchNoMatches]).
-            padding: displayed.isEmpty
-                ? EdgeInsets.zero
-                : EdgeInsets.fromLTRB(inset, 8.sp, inset, 0),
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            // Its last row is the list's end ([_ListEnd]).
-            itemCount: rowCount + 1,
-            itemBuilder: (context, i) {
-              if (i == rowCount) {
-                if (showLiveButton)
-                  return SizedBox(height: InkFabStack.extent());
-                return const _ListEnd();
-              }
-              if (displayed.isEmpty) {
-                // Narrowed to nothing: the one no-hits line every searched
-                // list shows, with the words echoed and a way to clear them.
-                return narrowed
-                    ? SearchNoMatches(
-                        key: const ValueKey('smart_games_filter_empty'),
-                        query: shownQuery,
-                        onClear: shownQuery.isEmpty
-                            ? null
-                            : tabScope.onClearSearch,
-                      )
-                    : const _EmptyState(
-                        key: ValueKey('smart_games_filter_empty'),
-                      );
-              }
-              if (i >= rows.length) {
-                return _PageSlot(loading: event.isLoadingMore);
-              }
-              final row = rows[i];
-              if (row.header != null) {
-                final header = row.header!;
-                return Padding(
-                  padding: EdgeInsets.only(bottom: 12.h),
-                  child: _DateHeader(
-                    dateLabel: header.dateKey == 'live'
-                        ? 'Live'
-                        : _formatDateHeader(header.dateKey),
-                    gameCount: header.gameCount,
-                    isExpanded:
-                        hitsOpen || !_collapsedDates.contains(header.dateKey),
-                    // A search's hits keep every day open (and its own
-                    // collapsed state untouched), as the event page's
-                    // rounds do.
-                    onToggle: hitsOpen || header.dateKey == 'live'
-                        ? null
-                        : () => _toggleDateSection(header.dateKey),
-                  ),
-                );
-              }
-              if (row.gridGames != null) {
-                final rowGames = row.gridGames!;
-                return Padding(
-                  padding: EdgeInsets.only(
-                    bottom: row.isLastInSection ? 16.h : 12.h,
-                  ),
-                  child: Row(
-                    children: [
-                      for (int j = 0; j < gridColumns; j++) ...[
-                        if (j > 0) SizedBox(width: 12.sp),
-                        Expanded(
-                          child: j < rowGames.length
-                              ? _buildGridGame(
-                                  rowGames[j],
-                                  displayed,
-                                  gamesData,
-                                  liveBatchKeyByGameId[rowGames[j].gameId],
-                                  allowStockfishFallback,
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ],
-                  ),
-                );
-              }
-              final game = row.game!;
-              final gameIndex = games.indexWhere(
-                (g) => g.gameId == game.gameId,
-              );
-              return Padding(
-                padding: EdgeInsets.only(
-                  bottom: row.isLastInSection ? 16.h : 12.h,
-                ),
-                child: GameCardWrapperWidget(
-                  key: ValueKey('smart_${game.gameId}'),
-                  game: game,
-                  gamesData: gamesData,
-                  gameIndex: gameIndex < 0 ? 0 : gameIndex,
-                  isChessBoardVisible: viewMode == GamesListViewMode.chessBoard,
-                  viewSource: _viewSource,
-                  onReturnFromChessboard: (_) {},
-                  liveBatchKey: liveBatchKeyByGameId[game.gameId],
-                  allowStockfishFallback: allowStockfishFallback,
-                  onBeforeOpen: () => _guardGameOpen(context, game),
-                ),
-              );
-            },
-          ),
+          onRefresh: widget.isRepertoire
+              // Loads the feed again from the top; the list stays on screen
+              // meanwhile, and a failure says why.
+              ? _pullRepertoire
+              : () async {
+                  // Re-resolve the criteria's membership from the server,
+                  // then refresh every tab's slice of the aggregate, not
+                  // just this query.
+                  ref.invalidate(smartEventResolvedEventsProvider);
+                  ref.invalidate(smartAggregateEventRepositoryProvider);
+                },
+          child: list,
         ),
       );
     }
 
     final current = async.valueOrNull;
-    if (current != null) _lastLoadedEvent = current;
+    if (current != null) {
+      _lastLoadedEvent = current;
+      _pullFailed = false;
+    }
     // A re-keyed query (settled search, tier switch, filter edit) in flight:
-    // the last loaded games stay on screen meanwhile.
-    final stale = current == null && async.isLoading ? _lastLoadedEvent : null;
+    // the last loaded games stay on screen meanwhile. After a Repertoire
+    // feed's pull to refresh failed they stay too ([_pullRepertoire] said
+    // why), until a read succeeds.
+    final stale =
+        current == null && (async.isLoading || (_pullFailed && async.hasError))
+        ? _lastLoadedEvent
+        : null;
     final event = current ?? stale;
 
     // Fade between the three tab-level states (shimmer / error / content)
@@ -2161,7 +2829,12 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             if (showLiveButton)
               PositionedDirectional(
                 end: kFloatingActionButtonMargin,
-                bottom: kFloatingActionButtonMargin,
+                // The feed's page runs under the home indicator; a button
+                // in the Scaffold's own slot is lifted over it, so this one
+                // is too.
+                bottom:
+                    kFloatingActionButtonMargin +
+                    MediaQuery.viewPaddingOf(context).bottom,
                 child: InkFabStack(
                   children: [
                     LiveFirstCapsule(
@@ -2181,15 +2854,27 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                   ],
                 ),
               ),
-            _QueryProgress(loading: stale != null),
+            _QueryProgress(loading: stale != null && async.isLoading),
           ],
         ),
       );
     } else if (async.hasError) {
       content = GenericErrorWidget(
         key: const ValueKey('smart_games_error'),
-        onRetry: () =>
-            ref.invalidate(smartAggregateEventRepositoryProvider(smartQuery)),
+        // A Repertoire feed says what failed (offline, a timeout) in the
+        // app's own words; a smart event keeps its one line.
+        message: widget.isRepertoire ? userFacingError(async.error) : null,
+        onRetry: () {
+          ref.invalidate(smartAggregateEventRepositoryProvider(smartQuery));
+          // A Repertoire feed's Live games are a read of their own.
+          if (widget.isRepertoire) {
+            ref.invalidate(
+              smartAggregateEventRepositoryProvider(
+                _repertoireLiveQuery(smartQuery),
+              ),
+            );
+          }
+        },
       );
     } else {
       content = const _GamesShimmerList(key: ValueKey('smart_games_loading'));
@@ -2197,7 +2882,8 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     return TickerMode(
       // Preserve the subtree and provider while a child route covers it, but
       // do not spend frames animating an invisible list or a backgrounded app.
-      enabled: _routeIsCurrent && _appIsResumed && tabScope.tabIndex == 1,
+      enabled:
+          _routeIsCurrent && _appIsResumed && tabScope.tabIndex == 1 && seen,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 250),
         switchInCurve: Curves.easeOut,
@@ -2289,8 +2975,9 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     List<GamesTourModel> games,
     GamesScreenModel gamesData,
     LiveGamesBatchKey? liveBatchKey,
-    bool allowStockfishFallback,
-  ) {
+    bool allowStockfishFallback, {
+    required bool streamEnabled,
+  }) {
     final gameIndex = games.indexWhere((g) => g.gameId == game.gameId);
     final safeIndex = gameIndex < 0 ? 0 : gameIndex;
     return GridGameCardWrapperWidget(
@@ -2301,6 +2988,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       pinnedIds: gamesData.pinnedGamedIs,
       liveBatchKey: liveBatchKey,
       allowStockfishFallback: allowStockfishFallback,
+      streamEnabled: streamEnabled,
       // Carried for the player-name tap, which opens the score card straight
       // from the card without going through [navigateToChessBoard].
       viewSource: _viewSource,

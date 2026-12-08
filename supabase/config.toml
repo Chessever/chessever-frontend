@@ -91,5 +91,12 @@ verify_jwt = false
 [functions.gift]
 verify_jwt = false
 
+# Started by pg_cron (kick_index_game_positions) when there is work, with the
+# dispatcher's x-stream-token, never a user JWT; it answers 202 at once and
+# indexes in the background. Gateway verification would 401 every run and the
+# Repertoire would stop finding games by position. NEVER set this to true.
+[functions.index-game-positions]
+verify_jwt = false
+
 # partner-news-sync is owned/deployed by chessever-web-frontend beside create-news.
 # Its existing live deployment and cron remain; do not deploy a mobile copy.

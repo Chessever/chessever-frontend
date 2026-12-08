@@ -3,6 +3,7 @@ import 'package:chessever2/repository/supabase/supabase.dart';
 import 'dart:convert';
 
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
@@ -41,6 +42,24 @@ class RepertoireOpening {
       selection.movePath,
     ],
   ]);
+
+  // A family is its codes even on a row saved without the aggregate flag.
+  bool get _isCodes => selection.isAggregate || selection.filter.isFamily;
+
+  /// What this one opening matches games by: a named line whose moves all
+  /// replay is the position it ends on, a whole code or family (and a line
+  /// that does not replay) is its ECO codes.
+  late final RepertoireMatch match = repertoireOpeningMatch(
+    ecoCodes: selection.filter.exactEcoCodes,
+    moves: selection.movePath,
+    aggregate: _isCodes,
+  );
+
+  /// The position a named line ends on, as a FEN: what its older games are
+  /// asked by. Null for an opening matched by ECO code.
+  late final String? positionFen = _isCodes
+      ? null
+      : repertoireLineEnd(selection.movePath)?.fen;
 
   Map<String, Object?> toJson() => {
     'eco': selection.filter.code,
@@ -206,6 +225,30 @@ class RepertoireState {
   static T _enumValue<T extends Enum>(List<T> values, Object? name) =>
       values.where((value) => value.name == name).firstOrNull ?? values.first;
 }
+
+/// What a whole repertoire matches games by: every opening and every
+/// position together, each as [RepertoireOpening.match] and
+/// [RepertoirePosition.match] read it. Order does not matter, and entries
+/// that reach one position share one key.
+RepertoireMatch repertoireMatchOf({
+  Iterable<RepertoireOpening> openings = const [],
+  Iterable<RepertoirePosition> positions = const [],
+}) => RepertoireMatch.union([
+  for (final opening in openings) opening.match,
+  for (final position in positions) position.match,
+]);
+
+/// The match of everything [account] saved, for the feed of the whole
+/// repertoire. Empty when nothing is saved; a repertoire of positions alone
+/// has one. One entry's feed takes that entry's own `match`.
+final repertoireMatchProvider = Provider.family<RepertoireMatch, String?>(
+  (ref, account) => repertoireMatchOf(
+    openings: ref.watch(
+      myRepertoireProvider(account).select((state) => state.openings),
+    ),
+    positions: ref.watch(repertoirePositionsProvider(account)),
+  ),
+);
 
 /// The saved names and presentation stay local. Only the opted-in, private
 /// alert criteria are sent to the server. The null scope is guest.

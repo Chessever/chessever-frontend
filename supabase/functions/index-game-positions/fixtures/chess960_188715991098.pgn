@@ -1,0 +1,42 @@
+[Event "2026 Freestyle Friday December 04"]
+[Site "https://www.chess.com/events/2026-freestyle-friday-december-04/01/Kumaresh_A-Cervelli_Eduard"]
+[Date "2026.12.04"]
+[Round "01"]
+[White "Kumaresh A"]
+[Black "Cervelli, Eduard"]
+[Result "1-0"]
+[Board "25"]
+[TimeControl "180+2"]
+[WhiteFideId "45022259"]
+[BlackFideId "1351800"]
+[WhiteElo "1937"]
+[BlackElo "2173"]
+[WhiteTitle "CM"]
+[BlackTitle "CM"]
+[WhiteClock "0:01:20"]
+[BlackClock "0:00:11"]
+[WhiteClockMs "100"]
+[BlackClockMs "800"]
+[SourceWhiteName "Kumareshayyachamy"]
+[SourceBlackName "CervelliChess"]
+[SourceGameUrl "https://www.chess.com/game/live/188715991098"]
+[Variant "Chess960"]
+[FEN "bqrnkrnb/pppppppp/8/8/8/8/PPPPPPPP/BQRNKRNB w FCfc - 0 1"]
+[Termination "resigned"]
+[EndDate "2026.12.04"]
+[EndTime "16:06:13"]
+[WhiteFed "IND"]
+[BlackFed "SUI"]
+[UTCDate "2026.12.04"]
+[BroadcastName "Freestyle Friday December 4, 2026"]
+[BroadcastURL "https://broadcast.chessever.com/freestyle-friday-december-4-2026/round-1/CThZaVN8"]
+[GameURL "https://www.chess.com/game/live/188715991098"]
+
+1. b4 {[%clk 0:02:56]}  d5 {[%clk 0:02:54]} 2. g4 {[%clk 0:02:52]}  b6 {[%clk 0:02:52]} 3. c4 {[%clk 0:02:51]}  dxc4 {[%clk 0:02:43]}
+4. Bxa8 {[%clk 0:02:53]}  Qxa8 {[%clk 0:02:44]} 5. Qxh7 {[%clk 0:02:54]}  Nf6 {[%clk 0:02:39]} 6. Bxf6 {[%clk 0:02:53]}  gxf6 {[%clk 0:02:41]}
+7. Rxc4 {[%clk 0:02:52]}  Ne6 {[%clk 0:02:35]} 8. Nf3 {[%clk 0:02:45]}  O-O-O {[%clk 0:02:30]} 9. Ne3 {[%clk 0:02:38]}  Qb7 {[%clk 0:02:09]}
+10. O-O {[%clk 0:02:35]}  Kb8 {[%clk 0:02:04]} 11. Rfc1 {[%clk 0:02:35]}  Rd7 {[%clk 0:02:02]} 12. d3 {[%clk 0:02:28]}  Qa6 {[%clk 0:01:52]}
+13. R1c2 {[%clk 0:02:23]}  Bg7 {[%clk 0:01:48]} 14. Qe4 {[%clk 0:02:16]}  Rfd8 {[%clk 0:01:36]} 15. Nf5 {[%clk 0:02:09]}  Bf8 {[%clk 0:01:33]}
+16. N3d4 {[%clk 0:02:05]}  Ng5 {[%clk 0:01:03]} 17. Nc6+ {[%clk 0:02:00]}  Kc8 {[%clk 0:00:55]} 18. Qg2 {[%clk 0:01:59]}  e6 {[%clk 0:00:51]}
+19. Nxd8 {[%clk 0:01:39]}  Kxd8 {[%clk 0:00:52]} 20. Nd4 {[%clk 0:01:32]}  b5 {[%clk 0:00:15]} 21. Qa8+ {[%clk 0:01:24]}  Ke7 {[%clk 0:00:16]}
+22. Nc6+ {[%clk 0:01:20]}  Qxc6 {[%clk 0:00:11]} 23. Rxc6 {[%clk 0:01:20]} 1-0

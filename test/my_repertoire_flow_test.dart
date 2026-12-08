@@ -11,11 +11,16 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/gamebase/widgets/position_games_sheet.dart'
+    show PositionGamesSheet;
 import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
+import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart'
+    show repertoireFeedQuery;
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
@@ -106,8 +111,25 @@ class _FreeSubscription extends SubscriptionNotifier {
 /// without requiring a production session in a widget test.
 class _Repository implements GameRepository {
   final filters = <GameFilter>[];
+  final matches = <RepertoireMatch>[];
   bool exposeGames = false;
+
+  /// Games that reached a saved opening after the feed was first read.
+  final arrived = <Games>[];
+  int dayReads = 0;
+
+  /// A refresh's light reads of a day, and the ids it then read in full.
+  int stampReads = 0;
+  final idReads = <List<String>>[];
   final today = DateTime.now().toUtc();
+
+  List<Games> _day({required bool liveOnly}) => [
+    if (!liveOnly) ...[
+      _game('fixture-finished', 'Finished fixture', live: false),
+      ...arrived,
+    ],
+    _game('fixture-live', 'Live fixture', live: true),
+  ];
 
   Games _game(String id, String name, {required bool live}) => Games(
     id: id,
@@ -150,14 +172,58 @@ class _Repository implements GameRepository {
     String? searchQuery,
     GameFilter? extraFilter,
     bool deferNextDayLookup = false,
-  }) async => CurrentSmartEventDayPage(
-    day: day,
-    games: [
-      if (!liveOnly) _game('fixture-finished', 'Finished fixture', live: false),
-      _game('fixture-live', 'Live fixture', live: true),
-    ],
-    nextDay: null,
-  );
+    RepertoireMatch? repertoire,
+  }) async {
+    dayReads++;
+    return CurrentSmartEventDayPage(
+      day: day,
+      games: _day(liveOnly: liveOnly),
+      nextDay: null,
+    );
+  }
+
+  @override
+  Future<List<RepertoireRowStamp>> getRepertoireDayStamps({
+    required DateTime day,
+    required RepertoireMatch repertoire,
+    bool liveOnly = false,
+    bool completedOnly = false,
+    int? minGameAverageElo,
+    List<String>? eventTimeControls,
+    String? searchQuery,
+    GameFilter? extraFilter,
+  }) async {
+    stampReads++;
+    matches.add(repertoire);
+    return [
+      if (exposeGames)
+        for (final game in _day(liveOnly: liveOnly))
+          RepertoireRowStamp.ofGame(game),
+    ];
+  }
+
+  @override
+  Future<RepertoireGamesById> getRepertoireGamesByIds({
+    required DateTime day,
+    required Iterable<String> ids,
+    bool liveOnly = false,
+    bool completedOnly = false,
+    int? minGameAverageElo,
+    int? maxGameAverageElo,
+    List<String>? eventTimeControls,
+    String? searchQuery,
+    GameFilter? extraFilter,
+  }) async {
+    final wanted = ids.toSet();
+    idReads.add(wanted.toList()..sort());
+    return RepertoireGamesById(
+      games: [
+        for (final game in _day(liveOnly: liveOnly))
+          if (wanted.contains(game.id)) game,
+      ],
+      rejected: const {},
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -172,8 +238,10 @@ class _Repository implements GameRepository {
     DateTime? before,
     String? searchQuery,
     GameFilter? extraFilter,
+    RepertoireMatch? repertoire,
   }) async {
     if (extraFilter != null) filters.add(extraFilter);
+    if (repertoire != null) matches.add(repertoire);
     return exposeGames && before == null ? today : null;
   }
 }
@@ -257,7 +325,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'empty Repertoire exposes Add Position and explains finished games',
+    'empty Repertoire exposes Add Position and says which games show up',
     (tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -285,7 +353,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Chessboard), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
-      expect(find.text('Games show up once they finish.'), findsOneWidget);
+      expect(
+        find.text('Games that reach it show up, live ones too.'),
+        findsOneWidget,
+      );
       expect(
         tester
             .widget<FilledButton>(
@@ -302,7 +373,6 @@ void main() {
     (tester) async {
       final broadcast = _Repository();
       final requests = <RequestOptions>[];
-      var legacy = true;
       var empty = false;
       final dio = Dio()
         ..interceptors.add(
@@ -327,18 +397,11 @@ void main() {
                           'result': 'D',
                           'date': '2026-12-05T00:00:00.000Z',
                         },
-                      if (!empty)
-                        {
-                          'id': 'fixture-live',
-                          'white': 'Never show live',
-                          'result': '*',
-                        },
                     ],
                     'metadata': {
                       'pageNumber': page,
                       'pageSize': 20,
                       'hasMore': !empty && page == 0,
-                      if (!legacy) 'onDate': '2026-12-05',
                     },
                   },
                 ),
@@ -439,14 +502,21 @@ void main() {
       expect(tester.widget<Chessboard>(board).controller.lastMove?.uci, 'c7c5');
       expect(
         find.text(
-          'Games show up once they finish. Some may also sit under an '
-          'opening you follow.',
+          'Games that reach it show up, live ones too. Some may also sit '
+          'under an opening you follow.',
         ),
         findsOneWidget,
       );
       final boardPosition = Chess.initial.play(Chess.initial.parseSan('e4')!);
       final expectedFen = boardPosition.play(boardPosition.parseSan('c5')!).fen;
       await tester.tap(find.byKey(const ValueKey('repertoire-save-position')));
+      // Frames, not a settle: the snack would run its five seconds out.
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // Adding a position says so, as adding an opening does.
+      expect(find.text('Position added'), findsOneWidget);
+      expect(find.text('See games'), findsOneWidget);
       await tester.pumpAndSettle();
       final saved = container
           .read(repertoirePositionsProvider(_positionAccount))
@@ -474,59 +544,68 @@ void main() {
         isEmpty,
       );
       final row = find.byKey(ValueKey(saved.id));
+      final strip = find.byKey(const ValueKey('repertoire_entry_strip'));
+      final older = find.byKey(const ValueKey('repertoire_older_games'));
+      Iterable<RequestOptions> positionReads() => requests.where(
+        (request) => request.path.endsWith('/api/game-position/fen/games'),
+      );
+      broadcast.matches.clear();
       await tester.tap(row);
       await tester.pumpAndSettle();
-      expect(find.text('Finished today'), findsOneWidget);
-      expect(find.text('Position Match'), findsNothing);
-      // A Gamebase without the day filter answers with every game: none is
-      // shown, and nothing reads as a failure.
-      expect(
-        find.text('Today’s games for saved positions aren’t available yet.'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Couldn’t load position games. Try again.'),
-        findsNothing,
-      );
-      expect(find.text('Try again'), findsNothing);
-      // The clock can emit its fixture day after the first build; only
-      // assert the request for the settled day, not the fallback clock.
-      final todayRequest = requests.last;
-      expect(todayRequest.path, endsWith('/api/game-position/fen/games'));
-      expect(todayRequest.queryParameters['onDate'], '2026-12-05');
-      expect(todayRequest.queryParameters['fen'], expectedFen);
-      expect(todayRequest.queryParameters.containsKey('moves'), isFalse);
-      legacy = false;
-      // Once the server has it, pulling the list down shows the day's games.
-      await tester.fling(
-        find.text('Today’s games for saved positions aren’t available yet.'),
-        const Offset(0, 400),
-        1000,
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Position Match'), findsOneWidget);
-      expect(find.text('Never show live'), findsNothing);
-      // The next page loads on its own once the list ends on screen.
-      await tester.pumpAndSettle();
-      expect(requests.last.queryParameters['pageNumber'], 1);
-      expect(find.text('Another Match'), findsOneWidget);
-      await tester.tap(find.byTooltip('Clear position filter'));
-      await tester.pumpAndSettle();
+      // The position's own games, from the same feed the openings read: it
+      // is asked by the position's key alone, never with the Sicilian saved
+      // beside it, and a free reader is not asked to pay for it.
+      expect(strip, findsOneWidget);
       expect(find.text('Finished today'), findsNothing);
-      empty = true;
+      expect(broadcast.matches, isNotEmpty);
+      expect(broadcast.matches.toSet(), {saved.match});
+      expect(saved.match.positionKeys, [RepertoirePosition.keyOf(expectedFen)]);
+      expect(saved.match.ecoCodes, isEmpty);
+      // Nothing recent yet says so, and the older games stay one tap away.
+      expect(find.text('No recent games here yet.'), findsOneWidget);
+      expect(older, findsOneWidget);
+      expect(positionReads(), isEmpty);
+      // That tap opens the Explorer's own list for the position, with no
+      // day in the question.
       await tester.tap(
-        find.descendant(
-          of: find.byType(SegmentedSwitcher),
-          matching: find.text('Repertoire'),
-        ),
+        find.bySemanticsLabel('All games that reached this position'),
       );
       await tester.pumpAndSettle();
+      expect(find.byType(PositionGamesSheet), findsOneWidget);
+      final read = positionReads().last;
+      expect(read.queryParameters['fen'], expectedFen);
+      expect(read.queryParameters.containsKey('onDate'), isFalse);
+      expect(read.queryParameters.containsKey('moves'), isFalse);
+      expect(find.text('Position Match'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(PositionGamesSheet))).pop();
+      await tester.pumpAndSettle();
+      // Leaving the position's games, a free reader with an opening saved
+      // is back on the list: the whole repertoire's games are Premium.
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(strip, findsNothing);
+      expect(find.text('Openings'), findsOneWidget);
+      expect(find.text('Positions'), findsOneWidget);
+      // With games in the feed the same card shows them, Live among them,
+      // and the older games come after the last day.
+      broadcast.exposeGames = true;
+      container.invalidate(smartAggregateEventRepositoryProvider);
       await tester.tap(row);
       await tester.pumpAndSettle();
-      expect(
-        find.text('No finished games reached this position today.'),
-        findsOneWidget,
-      );
+      expect(strip, findsOneWidget);
+      expect(find.text('No recent games here yet.'), findsNothing);
+      for (final id in ['finished', 'live']) {
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget.key == ValueKey('smart_fixture-$id') ||
+                widget.key == ValueKey('smart_grid_fixture-$id'),
+          ),
+          findsOneWidget,
+        );
+      }
+      expect(older, findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -584,6 +663,41 @@ void main() {
       tester.getBottomLeft(strip).dy,
       lessThanOrEqualTo(tester.getTopLeft(search).dy),
     );
+  });
+
+  testWidgets('a screen reader turns the board over without the drag', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [boardSettingsProviderNew.overrideWith(_Settings.new)],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const RepertoireOpeningPicker();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final board = find.byType(Chessboard);
+    final node = find.semantics.byLabel('Board');
+    expect(tester.widget<Chessboard>(board).orientation, Side.white);
+    expect(node.evaluate().single.value, 'White at the bottom');
+    tester.semantics.customAction(
+      node,
+      const CustomSemanticsAction(label: 'Flip board'),
+    );
+    await tester.pump();
+    expect(tester.widget<Chessboard>(board).orientation, Side.black);
+    expect(node.evaluate().single.value, 'Black at the bottom');
+    // Still no button on screen: the drag is the sighted way.
+    expect(find.byTooltip('Flip board'), findsNothing);
+    semantics.dispose();
   });
 
   test('both move orders recognize the B25 Botvinnik line', () {
@@ -860,7 +974,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byTooltip('Filters'), findsOneWidget);
-      expect(repo.filters.last.eco.exactEcoCodes, containsAll(['B97', 'C42']));
+      // The feed is asked by the repertoire's match, never by an ECO filter:
+      // the Sicilian family by its codes, the Petrov too on a server without
+      // the position RPCs.
+      expect(repo.matches.last.ecoCodes, contains('B97'));
+      expect(repo.matches.last.fallbackEcoCodes, containsAll(['B97', 'C42']));
+      expect(repo.filters.where((filter) => !filter.eco.isAll), isEmpty);
 
       await tester.tap(find.byTooltip('Filters'));
       await tester.pumpAndSettle();
@@ -885,7 +1004,8 @@ void main() {
       expect(state.filters.live, GameLiveFilter.all);
       expect(state.filters.sorts, hasLength(1));
       expect(state.filters.minRating, 2500);
-      expect(repo.filters.last.eco.exactEcoCodes, containsAll(['B97', 'C42']));
+      expect(repo.matches.last.fallbackEcoCodes, containsAll(['B97', 'C42']));
+      expect(repo.filters.where((filter) => !filter.eco.isAll), isEmpty);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Open repertoire'));
@@ -911,6 +1031,48 @@ void main() {
       expect(row('finished'), findsOneWidget);
       expect(row('live'), findsOneWidget);
       expect(readsBefore(row('finished'), row('live')), isTrue);
+
+      // Left open, the feed reads its newest day again and merges the answer
+      // into the list that is already there: no reload, no new list.
+      final feedList = find
+          .ancestor(of: row('finished'), matching: find.byType(Scrollable))
+          .first;
+      final listState = tester.state(feedList);
+      final reads = repo.dayReads;
+      final stamps = repo.stampReads;
+      repo.idReads.clear();
+      repo.arrived.add(
+        repo._game('fixture-fresh', 'Fresh fixture', live: false),
+      );
+      await tester.pump(const Duration(seconds: 31));
+      await tester.pumpAndSettle();
+      // Read light first; in full only the game that is new. The Live
+      // section takes its games from the same pass.
+      expect(repo.stampReads, stamps + 1);
+      expect(repo.idReads, [
+        ['fixture-fresh'],
+      ]);
+      expect(repo.dayReads, reads);
+      expect(row('fresh'), findsOneWidget);
+      expect(row('finished'), findsOneWidget);
+      expect(row('live'), findsOneWidget);
+      expect(tester.state(feedList), same(listState));
+      expect(find.byKey(const ValueKey('smart_games_loading')), findsNothing);
+      // The same feed is readable from outside its list, by its query.
+      final shown = scope.read(myRepertoireProvider(_reader.id));
+      final feed = smartAggregateEventRepositoryProvider(
+        repertoireFeedQuery(
+          filter: shown.filters,
+          match: scope.read(repertoireMatchProvider(_reader.id)),
+        ),
+      );
+      expect(scope.exists(feed), isTrue);
+      expect(
+        scope.read(feed).requireValue.games.map((game) => game.gameId),
+        contains('fixture-fresh'),
+      );
+      expect(scope.read(feed).requireValue.repertoireEcoOnly, isFalse);
+      expect(scope.read(feed).requireValue.loadMoreError, isNull);
       await tester.tap(liveFirst);
       await tester.pumpAndSettle();
       expect(row('live'), findsOneWidget);
@@ -1099,13 +1261,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked.last, ('my_repertoire_games', true));
     expect(find.text('4 of 4 free'), findsOneWidget);
-    expect(find.byTooltip('Filters'), findsNothing);
+    // The glyph's place is held on the list; it is neither seen nor tapped.
+    expect(find.byTooltip('Filters').hitTestable(), findsNothing);
 
     // The ad watched, Games opens.
     grant = true;
     await tester.tap(games);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Filters'), findsOneWidget);
+    expect(find.byTooltip('Filters').hitTestable(), findsOneWidget);
     expect(find.text('Openings'), findsNothing);
 
     // The unlock opens Games, never a fifth entry.

@@ -6,6 +6,7 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/time_control_bonus.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -412,6 +413,222 @@ String formatSmartEventDay(DateTime day) {
       '${day.day.toString().padLeft(2, '0')}';
 }
 
+/// The day rows of a Repertoire feed, read through `repertoire_games`.
+///
+/// [_smartEventDaySelectColumns] with every other column the feed's filters
+/// and orders name ([_applyCurrentSmartEventPredicates], the filter chain,
+/// the day order): `is_mirror` and `player_max_rating`, and the rounds the
+/// started-round filter reads. PostgREST 12.2 builds an RPC's result from
+/// the selected columns only, so a filter or an order on a column left out
+/// answers 400 (`42703`); later documentation filters on unselected columns
+/// too. Selecting them all is valid on both, and should a server still
+/// reject the request, the feed reads by ECO code alone
+/// ([repertoireRpcRejected]).
+const String _repertoireDaySelectColumns =
+    '$_smartEventDaySelectColumns,\n'
+    'is_mirror,\n'
+    'player_max_rating,\n'
+    'rounds!games_round_id_fkey!inner(starts_at)';
+
+/// What a Repertoire refresh reads first of a day ([RepertoireRowStamp]):
+/// whether a game is new or changed, plus every column the feed's filters
+/// name ([_repertoireDaySelectColumns]). A search names five more; with
+/// event time controls, the broadcast's control is read to apply them.
+/// `players` (about 210 characters a row) carries the names and ratings a
+/// relay corrects on a game that no longer moves.
+@visibleForTesting
+String repertoireStampSelectColumns({
+  required bool search,
+  required bool timeControls,
+}) => [
+  'id',
+  'tour_id',
+  'is_mirror',
+  'status',
+  'last_move',
+  'last_move_time',
+  'last_clock_white',
+  'last_clock_black',
+  'player_max_rating',
+  'players',
+  'game_day',
+  'date_start',
+  'lichess_id',
+  'eco',
+  if (search) ...['name', 'player_white', 'player_black', 'opening_name'],
+  'rounds!games_round_id_fkey!inner(starts_at)',
+  if (timeControls)
+    'tours!games_tour_id_fkey('
+        'group_broadcasts!tours_group_broadcast_id_fkey(time_control))',
+].join(',');
+
+/// How many ids one refresh read of full rows names: a short URL.
+const int _repertoireIdChunkSize = 100;
+
+/// One game of a Repertoire day as a refresh first reads it: enough to tell
+/// a new or changed game from the one already loaded, never the game.
+@immutable
+class RepertoireRowStamp {
+  const RepertoireRowStamp({
+    required this.id,
+    this.status,
+    this.lastMoveTime,
+    this.gameDay,
+    this.timeControl,
+    this.players = '',
+  });
+
+  factory RepertoireRowStamp.fromJson(Map<dynamic, dynamic> row) {
+    DateTime? time(Object? raw) =>
+        raw is String ? DateTime.tryParse(raw) : null;
+    final tour = row['tours'];
+    final broadcast = tour is Map ? tour['group_broadcasts'] : null;
+    final players = row['players'];
+    return RepertoireRowStamp(
+      id: row['id'] as String,
+      status: row['status'] as String?,
+      lastMoveTime: time(row['last_move_time']),
+      gameDay: time(row['game_day']),
+      timeControl: broadcast is Map
+          ? broadcast['time_control'] as String?
+          : null,
+      players: players is List
+          ? _playersMark([
+              for (final player in players)
+                if (player is Map)
+                  Player.fromJson(Map<String, dynamic>.from(player)),
+            ])
+          : '',
+    );
+  }
+
+  factory RepertoireRowStamp.ofGame(Games game) => RepertoireRowStamp(
+    id: game.id,
+    status: game.status,
+    lastMoveTime: game.lastMoveTime,
+    gameDay: game.gameDay,
+    timeControl: game.timeControl,
+    players: _playersMark(game.players ?? const []),
+  );
+
+  /// The players as a card shows them, read through [Player.fromJson] on
+  /// both sides so a stamp and a decoded game agree: name, title, rating,
+  /// FIDE id and federation, never the clock (it moves with the game).
+  static String _playersMark(List<Player> players) => [
+    for (final player in players)
+      '${player.name}~${player.title}~${player.rating}~'
+          '${player.fideId}~${player.fed}',
+  ].join(';');
+
+  final String id;
+  final String? status;
+  final DateTime? lastMoveTime;
+  final DateTime? gameDay;
+
+  /// The broadcast's time control, read only when the feed is narrowed by
+  /// one.
+  final String? timeControl;
+
+  /// The players' names, titles, ratings, FIDE ids and federations: a relay
+  /// corrects these on a game whose status and last move stay the same.
+  final String players;
+
+  /// Equal for two reads of the same game exactly when its status, its last
+  /// move, its day and its players are the same. A change to any other
+  /// column alone (the event's name, the opening's name) reaches a loaded
+  /// card at the next full read: a pull, or a reload.
+  String get key =>
+      '${status ?? ''}|'
+      '${lastMoveTime?.toUtc().microsecondsSinceEpoch ?? ''}|'
+      '${gameDay == null ? '' : formatSmartEventDay(gameDay!)}|'
+      '$players';
+}
+
+/// What a refresh read of full rows by id brought back.
+class RepertoireGamesById {
+  const RepertoireGamesById({required this.games, required this.rejected});
+
+  static const none = RepertoireGamesById(games: [], rejected: {});
+
+  /// The rows that pass every filter of the feed, as a day read sorts them.
+  final List<Games> games;
+
+  /// Ids read again that the feed's own filters now leave out (time
+  /// control, result, rating). An id asked for that is in neither set was
+  /// not on the day any more.
+  final Set<String> rejected;
+}
+
+/// The arguments of `repertoire_games` for [match] on the inclusive UTC game
+/// days [from]..[to]. Every list always travels, empty when it holds
+/// nothing: the request is a POST, so they go as JSON arrays in its body.
+/// `p_unindexed_eco_codes` lists, for the games the server has not indexed,
+/// the codes of the named lines matched by position.
+@visibleForTesting
+Map<String, dynamic> repertoireGamesRpcParams(
+  RepertoireMatch match, {
+  required DateTime from,
+  required DateTime to,
+}) => {
+  'p_position_keys': match.positionKeys,
+  'p_eco_codes': match.ecoCodes,
+  'p_unindexed_eco_codes': match.unindexedEcoCodes,
+  'p_day_from': formatSmartEventDay(from),
+  'p_day_to': formatSmartEventDay(to),
+};
+
+/// What a Repertoire feed asks a server without the position RPCs:
+/// [extraFilter] with the ECO codes of every opening, named lines included,
+/// exactly the query builds up to 39.34.1 send. Null when no opening is
+/// saved: an ECO query has nothing to ask for, and must never ask for all.
+@visibleForTesting
+GameFilter? repertoireEcoOnlyFilter(
+  RepertoireMatch match,
+  GameFilter? extraFilter,
+) {
+  final codes = match.fallbackEcoCodes;
+  if (codes.isEmpty) return null;
+  return (extraFilter ?? GameFilter()).copyWith(
+    eco: GameEcoFilter.anyOf([
+      for (final code in codes) GameEcoFilter(code: code),
+    ]),
+  );
+}
+
+/// PostgREST (`PGRST202`) or Postgres (`42883`) knows no such function: the
+/// server predates an additive RPC. Every other failure is a real one.
+bool _isMissingFunction(PostgrestException error) =>
+    error.code == 'PGRST202' || error.code == '42883';
+
+/// Whether [error], the answer to a Repertoire read through
+/// `repertoire_games` or `repertoire_newest_day`, says this server cannot
+/// take the request as it is built: it has no such function (`PGRST202`, or
+/// `42883` naming one of the two, never a helper missing inside one), or it
+/// rejects the request's shape (`PGRST100` parse, `PGRST200` relationship,
+/// `PGRST203` overload, `42703` column). The feed then reads by ECO code
+/// alone. A timeout (`57014`), a network failure and every other error are
+/// real ones and propagate.
+@visibleForTesting
+bool repertoireRpcRejected(PostgrestException error) => switch (error.code) {
+  'PGRST202' || 'PGRST100' || 'PGRST200' || 'PGRST203' || '42703' => true,
+  '42883' =>
+    error.message.contains('repertoire_games') ||
+        error.message.contains('repertoire_newest_day'),
+  _ => false,
+};
+
+/// Whether this session's Repertoire feeds read by ECO code alone, as a
+/// server without the position feed answered
+/// ([GameRepository.repertoireRpcsMissing]). Rebuilds what watches it when
+/// that changes: on a fallback, and when a later read is answered again.
+final repertoireRpcsMissingProvider = Provider.autoDispose<bool>((ref) {
+  final missing = GameRepository.repertoireRpcsMissingListenable;
+  void changed() => ref.invalidateSelf();
+  missing.addListener(changed);
+  ref.onDispose(() => missing.removeListener(changed));
+  return missing.value;
+});
+
 /// Average of the two structured player ratings. Both sides must be rated —
 /// a 2600 paired with an unrated player is not a GM game. Matches desktop.
 int gameStructuredAverageRating(Games game) {
@@ -783,6 +1000,94 @@ List<DateTime> _filterDatesForLiveFilter(
 
 class GameRepository extends BaseRepository {
   bool _smartEventDayRpcAvailable = true;
+
+  /// When a Repertoire RPC last met a server that cannot take it
+  /// ([repertoireRpcRejected]). For [repertoireRpcsRetryAfter] from then,
+  /// across repository instances, Repertoire reads go by ECO code alone
+  /// without asking, so a feed that refreshes itself does not ask such a
+  /// server again and again. Null asks at the next read.
+  static DateTime? _repertoireRpcsRejectedAt;
+
+  static final ValueNotifier<bool> _repertoireRpcsMissing = ValueNotifier(
+    false,
+  );
+
+  static DateTime Function() _repertoireClock = DateTime.now;
+
+  /// How long a fallback holds before a read asks the RPCs again.
+  static const Duration repertoireRpcsRetryAfter = Duration(minutes: 10);
+
+  /// Whether this session's Repertoire feeds are answered by ECO code alone
+  /// because the server has no position RPCs: saved positions and named
+  /// lines then have no live or recent games. It changes only when a server
+  /// answers: true on a fallback, false once a read through the RPCs works.
+  static bool get repertoireRpcsMissing => _repertoireRpcsMissing.value;
+
+  /// [repertoireRpcsMissing], for what rebuilds when it changes
+  /// ([repertoireRpcsMissingProvider]).
+  static ValueListenable<bool> get repertoireRpcsMissingListenable =>
+      _repertoireRpcsMissing;
+
+  /// The next Repertoire read asks the RPCs again, however recent the last
+  /// fallback: the reader pulled to refresh. What the feeds show changes
+  /// only once that read is answered.
+  static void retryRepertoireRpcs() => _repertoireRpcsRejectedAt = null;
+
+  /// Whether the next Repertoire read goes by ECO code alone without asking
+  /// the RPCs: a server rejected them less than [repertoireRpcsRetryAfter]
+  /// ago and no pull has asked for them since ([retryRepertoireRpcs]).
+  static bool get repertoireRpcsHeldBack {
+    final rejectedAt = _repertoireRpcsRejectedAt;
+    return rejectedAt != null &&
+        _repertoireClock().difference(rejectedAt) < repertoireRpcsRetryAfter;
+  }
+
+  static void _repertoireRpcsAnswered({required bool missing}) {
+    _repertoireRpcsRejectedAt = missing ? _repertoireClock() : null;
+    _repertoireRpcsMissing.value = missing;
+  }
+
+  @visibleForTesting
+  static void debugResetRepertoireRpcs({DateTime Function()? clock}) {
+    _repertoireRpcsRejectedAt = null;
+    _repertoireRpcsMissing.value = false;
+    _repertoireClock = clock ?? DateTime.now;
+  }
+
+  /// As after a server rejected a Repertoire RPC just now.
+  @visibleForTesting
+  static void debugRejectRepertoireRpcs() =>
+      _repertoireRpcsAnswered(missing: true);
+
+  /// As after a read through the Repertoire RPCs was answered just now.
+  @visibleForTesting
+  static void debugAnswerRepertoireRpcs() =>
+      _repertoireRpcsAnswered(missing: false);
+
+  /// A Repertoire read: [rpc] through the position RPCs, unless a server
+  /// rejected them within [repertoireRpcsRetryAfter]; then, or when the
+  /// server rejects them now ([repertoireRpcRejected]), [ecoOnly], the read
+  /// builds up to 39.34.1 send. An empty [match] asks the RPCs nothing and
+  /// is [nothing]. Every other failure propagates.
+  Future<T> _repertoireRead<T>(
+    RepertoireMatch match, {
+    required Future<T> Function() rpc,
+    required Future<T> Function() ecoOnly,
+    required T nothing,
+  }) async {
+    if (!repertoireRpcsHeldBack) {
+      if (match.isEmpty) return nothing;
+      try {
+        final result = await rpc();
+        _repertoireRpcsAnswered(missing: false);
+        return result;
+      } on PostgrestException catch (error) {
+        if (!repertoireRpcRejected(error)) rethrow;
+        _repertoireRpcsAnswered(missing: true);
+      }
+    }
+    return ecoOnly();
+  }
 
   List<int> _parseFideIds(List<String> fideIds) {
     return fideIds.map((id) => int.tryParse(id)).whereType<int>().toList();
@@ -2297,6 +2602,37 @@ class GameRepository extends BaseRepository {
     return tourIds.toList(growable: false);
   }
 
+  /// One smart-collection [day] of rows, projected as [columns] and narrowed
+  /// by [narrow]: `games` itself, or, for a Repertoire feed, the games
+  /// `repertoire_games` matched on that day.
+  ///
+  /// The RPC's rows take their projection after the filters: postgrest's
+  /// `select` hands back a builder with no filter methods. PostgREST reads
+  /// the same `select`, filters, `order` and range off either request. A
+  /// Repertoire read selects every column it filters or orders on
+  /// ([_repertoireDaySelectColumns], [repertoireStampSelectColumns]).
+  dynamic _smartEventDayRows(
+    String columns, {
+    required DateTime day,
+    required RepertoireMatch? repertoire,
+    required dynamic Function(dynamic rows) narrow,
+  }) {
+    if (repertoire == null) {
+      return narrow(
+        supabase
+            .from('games')
+            .select(columns)
+            .eq('game_day', formatSmartEventDay(day)),
+      );
+    }
+    return narrow(
+      supabase.rpc(
+        'repertoire_games',
+        params: repertoireGamesRpcParams(repertoire, from: day, to: day),
+      ),
+    ).select(columns);
+  }
+
   /// Applies the shared smart-collection row predicates to [query].
   ///
   /// Kept in one place so the day probe and the day fetch can never disagree
@@ -2373,6 +2709,7 @@ class GameRepository extends BaseRepository {
     int? minGameAverageElo,
     String? searchQuery,
     GameFilter? extraFilter,
+    RepertoireMatch? repertoire,
   }) async {
     final chunks = tourIds == null
         ? <List<String>?>[null]
@@ -2385,24 +2722,26 @@ class GameRepository extends BaseRepository {
 
     for (final chunk in chunks) {
       final chunkRows = await _readAllRows((from, to) {
-        dynamic gamesQuery = supabase
-            .from('games')
-            .select(
-              '$_smartEventDaySelectColumns,\nrounds!games_round_id_fkey!inner(starts_at)',
-            )
-            .eq('game_day', formatSmartEventDay(day));
+        final gamesQuery = _smartEventDayRows(
+          repertoire == null
+              ? '$_smartEventDaySelectColumns,\nrounds!games_round_id_fkey!inner(starts_at)'
+              : _repertoireDaySelectColumns,
+          day: day,
+          repertoire: repertoire,
+          narrow: (query) {
+            if (chunk != null) {
+              query = query.inFilter('tour_id', chunk);
+            }
 
-        if (chunk != null) {
-          gamesQuery = gamesQuery.inFilter('tour_id', chunk);
-        }
-
-        gamesQuery = _applyCurrentSmartEventPredicates(
-          gamesQuery,
-          liveOnly: liveOnly,
-          completedOnly: completedOnly,
-          minGameAverageElo: minGameAverageElo,
-          searchQuery: searchQuery,
-          extraFilter: extraFilter,
+            return _applyCurrentSmartEventPredicates(
+              query,
+              liveOnly: liveOnly,
+              completedOnly: completedOnly,
+              minGameAverageElo: minGameAverageElo,
+              searchQuery: searchQuery,
+              extraFilter: extraFilter,
+            );
+          },
         );
 
         return gamesQuery
@@ -2435,91 +2774,147 @@ class GameRepository extends BaseRepository {
     DateTime? before,
     String? searchQuery,
     GameFilter? extraFilter,
+    RepertoireMatch? repertoire,
   }) async {
     return handleApiCall(() async {
-      if (_smartEventDayRpcAvailable) {
-        final filter = extraFilter;
-        final resultStatuses = switch (filter?.result) {
+      // The arguments `get_current_smart_event_day` takes; the Repertoire
+      // probe takes the same ones, with its match in place of the ECO codes.
+      Map<String, dynamic> dayRpcParams(GameFilter? filter) => {
+        'p_before': before == null ? null : formatSmartEventDay(before),
+        'p_min_rating': minGameAverageElo,
+        'p_max_rating': maxGameAverageElo,
+        'p_time_controls': eventTimeControls
+            ?.map((value) => value.trim().toLowerCase())
+            .toSet()
+            .toList(),
+        'p_eco_codes': filter == null || filter.eco.isAll
+            ? null
+            : filter.eco.exactEcoCodes,
+        'p_live_only': liveOnly,
+        'p_completed_only': completedOnly,
+        'p_search': searchQuery?.trim(),
+        'p_results': switch (filter?.result) {
           GameResultFilter.whiteWins => const ['1-0'],
           GameResultFilter.blackWins => const ['0-1'],
           GameResultFilter.draw => _drawStatusValues,
           GameResultFilter.all || null => null,
-        };
-        try {
+        },
+        'p_min_year':
+            filter == null || filter.minYear == GameFilter.defaultMinYear
+            ? null
+            : filter.minYear,
+        'p_max_year': filter == null || filter.maxYear >= DateTime.now().year
+            ? null
+            : filter.maxYear,
+        'p_online': switch (filter?.online) {
+          GameOnlineFilter.online => true,
+          GameOnlineFilter.otb => false,
+          GameOnlineFilter.all || null => null,
+        },
+      };
+
+      if (repertoire == null) {
+        return _newestSmartEventDay(
+          dayRpcParams: dayRpcParams,
+          filter: extraFilter,
+          before: before,
+          liveOnly: liveOnly,
+          completedOnly: completedOnly,
+          minGameAverageElo: minGameAverageElo,
+          searchQuery: searchQuery,
+        );
+      }
+      return _repertoireRead<DateTime?>(
+        repertoire,
+        rpc: () async {
           final rawDay = await supabase.rpc(
-            'get_current_smart_event_day',
+            'repertoire_newest_day',
             params: {
-              'p_before': before == null ? null : formatSmartEventDay(before),
-              'p_min_rating': minGameAverageElo,
-              'p_max_rating': maxGameAverageElo,
-              'p_time_controls': eventTimeControls
-                  ?.map((value) => value.trim().toLowerCase())
-                  .toSet()
-                  .toList(),
-              'p_eco_codes': filter == null || filter.eco.isAll
-                  ? null
-                  : filter.eco.exactEcoCodes,
-              'p_live_only': liveOnly,
-              'p_completed_only': completedOnly,
-              'p_search': searchQuery?.trim(),
-              'p_results': resultStatuses,
-              'p_min_year':
-                  filter == null || filter.minYear == GameFilter.defaultMinYear
-                  ? null
-                  : filter.minYear,
-              'p_max_year':
-                  filter == null || filter.maxYear >= DateTime.now().year
-                  ? null
-                  : filter.maxYear,
-              'p_online': switch (filter?.online) {
-                GameOnlineFilter.online => true,
-                GameOnlineFilter.otb => false,
-                GameOnlineFilter.all || null => null,
-              },
+              ...dayRpcParams(_withoutEco(extraFilter)),
+              'p_eco_codes': repertoire.ecoCodes,
+              'p_position_keys': repertoire.positionKeys,
+              'p_unindexed_eco_codes': repertoire.unindexedEcoCodes,
             },
           );
           if (rawDay == null) return null;
           return DateTime.parse(rawDay as String);
-        } on PostgrestException catch (error) {
-          // Keep older environments readable during an additive rollout.
-          // Timeouts and real failures must propagate, never look like no games.
-          if (error.code != 'PGRST202' && error.code != '42883') rethrow;
-          _smartEventDayRpcAvailable = false;
-        }
-      }
-      final today = _todayUtc();
-      dynamic dayQuery = supabase
-          .from('games')
-          .select('game_day,\nrounds!games_round_id_fkey!inner(starts_at)')
-          .not('game_day', 'is', null)
-          .lte('game_day', formatSmartEventDay(today));
-
-      if (before != null) {
-        dayQuery = dayQuery.lt('game_day', formatSmartEventDay(before));
-      }
-
-      dayQuery = _applyCurrentSmartEventPredicates(
-        dayQuery,
-        liveOnly: liveOnly,
-        completedOnly: completedOnly,
-        minGameAverageElo: minGameAverageElo,
-        searchQuery: searchQuery,
-        extraFilter: extraFilter,
+        },
+        ecoOnly: () async {
+          final filter = repertoireEcoOnlyFilter(repertoire, extraFilter);
+          if (filter == null) return null;
+          return _newestSmartEventDay(
+            dayRpcParams: dayRpcParams,
+            filter: filter,
+            before: before,
+            liveOnly: liveOnly,
+            completedOnly: completedOnly,
+            minGameAverageElo: minGameAverageElo,
+            searchQuery: searchQuery,
+          );
+        },
+        nothing: null,
       );
-
-      final response = await dayQuery
-          .order('game_day', ascending: false, nullsFirst: false)
-          .limit(1);
-
-      final rows = response as List;
-      if (rows.isEmpty) return null;
-
-      final rawDay = rows.first['game_day'] as String?;
-      if (rawDay == null) return null;
-      final parsed = DateTime.tryParse(rawDay);
-      if (parsed == null) return null;
-      return DateTime(parsed.year, parsed.month, parsed.day);
     });
+  }
+
+  /// [getCurrentSmartEventDay] read by [filter]: `get_current_smart_event_day`
+  /// with [dayRpcParams], or, on a server without it, `games` itself.
+  Future<DateTime?> _newestSmartEventDay({
+    required Map<String, dynamic> Function(GameFilter? filter) dayRpcParams,
+    required GameFilter? filter,
+    required DateTime? before,
+    required bool liveOnly,
+    required bool completedOnly,
+    required int? minGameAverageElo,
+    required String? searchQuery,
+  }) async {
+    if (_smartEventDayRpcAvailable) {
+      try {
+        final rawDay = await supabase.rpc(
+          'get_current_smart_event_day',
+          params: dayRpcParams(filter),
+        );
+        if (rawDay == null) return null;
+        return DateTime.parse(rawDay as String);
+      } on PostgrestException catch (error) {
+        // Keep older environments readable during an additive rollout.
+        // Timeouts and real failures must propagate, never look like no games.
+        if (!_isMissingFunction(error)) rethrow;
+        _smartEventDayRpcAvailable = false;
+      }
+    }
+    final today = _todayUtc();
+    dynamic dayQuery = supabase
+        .from('games')
+        .select('game_day,\nrounds!games_round_id_fkey!inner(starts_at)')
+        .not('game_day', 'is', null)
+        .lte('game_day', formatSmartEventDay(today));
+
+    if (before != null) {
+      dayQuery = dayQuery.lt('game_day', formatSmartEventDay(before));
+    }
+
+    dayQuery = _applyCurrentSmartEventPredicates(
+      dayQuery,
+      liveOnly: liveOnly,
+      completedOnly: completedOnly,
+      minGameAverageElo: minGameAverageElo,
+      searchQuery: searchQuery,
+      extraFilter: filter,
+    );
+
+    final response = await dayQuery
+        .order('game_day', ascending: false, nullsFirst: false)
+        .limit(1);
+
+    final rows = response as List;
+    if (rows.isEmpty) return null;
+
+    final rawDay = rows.first['game_day'] as String?;
+    if (rawDay == null) return null;
+    final parsed = DateTime.tryParse(rawDay);
+    if (parsed == null) return null;
+    return DateTime(parsed.year, parsed.month, parsed.day);
   }
 
   /// Every in-scope smart-collection game on [day], plus the next older day.
@@ -2538,91 +2933,262 @@ class GameRepository extends BaseRepository {
     String? searchQuery,
     GameFilter? extraFilter,
     bool deferNextDayLookup = false,
+    RepertoireMatch? repertoire,
+  }) async {
+    return handleApiCall(() async {
+      Future<CurrentSmartEventDayPage> read(
+        GameFilter? filter,
+        RepertoireMatch? match,
+      ) => _smartEventGamesOnDay(
+        day: day,
+        liveOnly: liveOnly,
+        completedOnly: completedOnly,
+        minGameAverageElo: minGameAverageElo,
+        maxGameAverageElo: maxGameAverageElo,
+        eventTimeControls: eventTimeControls,
+        searchQuery: searchQuery,
+        extraFilter: filter,
+        deferNextDayLookup: deferNextDayLookup,
+        repertoire: match,
+      );
+      if (repertoire == null) return read(extraFilter, null);
+
+      final nothing = CurrentSmartEventDayPage(
+        day: DateTime(day.year, day.month, day.day),
+        games: const <Games>[],
+        nextDay: null,
+      );
+      return _repertoireRead(
+        repertoire,
+        rpc: () => read(_withoutEco(extraFilter), repertoire),
+        ecoOnly: () async {
+          final ecoOnly = repertoireEcoOnlyFilter(repertoire, extraFilter);
+          return ecoOnly == null ? nothing : read(ecoOnly, null);
+        },
+        nothing: nothing,
+      );
+    });
+  }
+
+  /// What a Repertoire refresh reads first of [day]: one stamp per game the
+  /// feed's day read would list ([RepertoireRowStamp]), through the same
+  /// source ([_repertoireRead]: `repertoire_games`, or the ECO-only read)
+  /// and the same filters, the time control and a finished-only feed's
+  /// status applied as the day read applies them. The rating filters need
+  /// the players, which only [getRepertoireGamesByIds] reads.
+  Future<List<RepertoireRowStamp>> getRepertoireDayStamps({
+    required DateTime day,
+    required RepertoireMatch repertoire,
+    bool liveOnly = false,
+    bool completedOnly = false,
+    int? minGameAverageElo,
+    List<String>? eventTimeControls,
+    String? searchQuery,
+    GameFilter? extraFilter,
   }) async {
     return handleApiCall(() async {
       final normalizedDay = DateTime(day.year, day.month, day.day);
-      final tourIds = await _smartEventTourIdsForDay(
-        day: normalizedDay,
-        eventTimeControls: eventTimeControls,
-        liveOnly: liveOnly,
-        completedOnly: completedOnly,
-        minGameAverageElo: minGameAverageElo,
-        searchQuery: searchQuery,
-        extraFilter: extraFilter,
+      final timeControls = (eventTimeControls ?? const <String>[])
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toList(growable: false);
+      final search = searchQuery?.trim();
+      final columns = repertoireStampSelectColumns(
+        search: search != null && search.isNotEmpty,
+        timeControls: timeControls.isNotEmpty,
       );
 
-      if (tourIds != null && tourIds.isEmpty) {
-        return CurrentSmartEventDayPage(
-          day: normalizedDay,
-          games: const <Games>[],
-          nextDay: deferNextDayLookup
-              ? normalizedDay
-              : await getCurrentSmartEventDay(
-                  liveOnly: liveOnly,
-                  completedOnly: completedOnly,
-                  minGameAverageElo: minGameAverageElo,
-                  maxGameAverageElo: maxGameAverageElo,
-                  eventTimeControls: eventTimeControls,
-                  before: normalizedDay,
-                  searchQuery: searchQuery,
-                  extraFilter: extraFilter,
-                ),
-          nextDayIsBoundary: deferNextDayLookup,
+      Future<List<RepertoireRowStamp>> read(
+        GameFilter? filter,
+        RepertoireMatch? match,
+      ) async {
+        final rows = await _readAllRows(
+          (from, to) => _smartEventDayRows(
+            columns,
+            day: normalizedDay,
+            repertoire: match,
+            narrow: (query) => _applyCurrentSmartEventPredicates(
+              query,
+              liveOnly: liveOnly,
+              completedOnly: completedOnly,
+              minGameAverageElo: minGameAverageElo,
+              searchQuery: searchQuery,
+              extraFilter: filter,
+            ),
+          ).order('id', ascending: true).range(from, to),
+          label: 'repertoire stamps on ${formatSmartEventDay(normalizedDay)}',
         );
+        final seen = <String>{};
+        return [
+          for (final row in rows)
+            if (row is Map && row['id'] is String && seen.add(row['id']))
+              RepertoireRowStamp.fromJson(row),
+        ].where((stamp) {
+          if (timeControls.isNotEmpty &&
+              !broadcastMatchesTimeControlFilter(
+                stamp.timeControl,
+                timeControls,
+              )) {
+            return false;
+          }
+          return !completedOnly ||
+              smartEventGameStatusIsCompleted(stamp.status);
+        }).toList(growable: false);
       }
 
-      final response = await _readSmartEventDayGameRows(
-        day: normalizedDay,
-        tourIds: tourIds,
-        liveOnly: liveOnly,
+      return _repertoireRead(
+        repertoire,
+        rpc: () => read(_withoutEco(extraFilter), repertoire),
+        ecoOnly: () async {
+          final ecoOnly = repertoireEcoOnlyFilter(repertoire, extraFilter);
+          return ecoOnly == null
+              ? const <RepertoireRowStamp>[]
+              : read(ecoOnly, null);
+        },
+        nothing: const <RepertoireRowStamp>[],
+      );
+    });
+  }
+
+  /// The full rows of [ids] on [day], for a Repertoire refresh that found
+  /// them new or changed ([getRepertoireDayStamps]). The ids were matched
+  /// there, so they are read from `games` itself, with the feed's other
+  /// filters, a hundred to a request, and then narrowed as the day read
+  /// narrows its rows.
+  Future<RepertoireGamesById> getRepertoireGamesByIds({
+    required DateTime day,
+    required Iterable<String> ids,
+    bool liveOnly = false,
+    bool completedOnly = false,
+    int? minGameAverageElo,
+    int? maxGameAverageElo,
+    List<String>? eventTimeControls,
+    String? searchQuery,
+    GameFilter? extraFilter,
+  }) async {
+    final wanted = ids.toSet().toList()..sort();
+    if (wanted.isEmpty) return RepertoireGamesById.none;
+    return handleApiCall(() async {
+      final normalizedDay = DateTime(day.year, day.month, day.day);
+      final rows = <Map<String, dynamic>>[];
+      for (final chunk in _chunks(wanted, _repertoireIdChunkSize)) {
+        final page = await _applyCurrentSmartEventPredicates(
+          supabase
+              .from('games')
+              .select(
+                '$_smartEventDaySelectColumns,\nrounds!games_round_id_fkey!inner(starts_at)',
+              )
+              .eq('game_day', formatSmartEventDay(normalizedDay))
+              .inFilter('id', chunk),
+          liveOnly: liveOnly,
+          completedOnly: completedOnly,
+          minGameAverageElo: minGameAverageElo,
+          searchQuery: searchQuery,
+          extraFilter: _withoutEco(extraFilter),
+        );
+        rows.addAll((page as List).cast<Map<String, dynamic>>());
+      }
+      final read = await compute(_decodeGamesInIsolate, rows);
+      final games = _smartEventClientFilter(
+        read,
+        eventTimeControls: eventTimeControls,
         completedOnly: completedOnly,
         minGameAverageElo: minGameAverageElo,
-        searchQuery: searchQuery,
-        extraFilter: extraFilter,
+        maxGameAverageElo: maxGameAverageElo,
+      )..sort(_compareCurrentSmartGames);
+      final kept = {for (final game in games) game.id};
+      return RepertoireGamesById(
+        games: games,
+        rejected: {
+          for (final game in read)
+            if (!kept.contains(game.id)) game.id,
+        },
       );
+    });
+  }
 
-      final jsonList = response.cast<Map<String, dynamic>>().toList();
-      var games = await compute(_decodeGamesInIsolate, jsonList);
+  /// The match replaces the ECO filter in a Repertoire read.
+  static GameFilter? _withoutEco(GameFilter? filter) =>
+      filter?.copyWith(eco: GameEcoFilter.all);
 
-      if (eventTimeControls != null &&
-          eventTimeControls.isNotEmpty &&
-          tourIds == null) {
-        games = games
-            .where(
-              (game) => broadcastMatchesTimeControlFilter(
-                game.timeControl,
-                eventTimeControls,
-              ),
-            )
-            .toList();
-      }
+  /// What a smart-collection day read keeps of the rows it decoded: the
+  /// [eventTimeControls] (when no tour list applied them), a finished-only
+  /// feed's results, and the players' average against the rating bounds.
+  static List<Games> _smartEventClientFilter(
+    List<Games> games, {
+    required List<String>? eventTimeControls,
+    required bool completedOnly,
+    required int? minGameAverageElo,
+    required int? maxGameAverageElo,
+  }) {
+    if (eventTimeControls != null && eventTimeControls.isNotEmpty) {
+      games = games
+          .where(
+            (game) => broadcastMatchesTimeControlFilter(
+              game.timeControl,
+              eventTimeControls,
+            ),
+          )
+          .toList();
+    }
 
-      if (completedOnly) {
-        games = games
-            .where((game) => smartEventGameStatusIsCompleted(game.status))
-            .toList();
-      }
+    if (completedOnly) {
+      games = games
+          .where((game) => smartEventGameStatusIsCompleted(game.status))
+          .toList();
+    }
 
-      if (minGameAverageElo != null) {
-        games = games
-            .where(
-              (game) => gameStructuredAverageRating(game) >= minGameAverageElo,
-            )
-            .toList();
-      }
-      if (maxGameAverageElo != null) {
-        games = games.where((game) {
-          final avg = gameStructuredAverageRating(game);
-          return avg > 0 && avg <= maxGameAverageElo;
-        }).toList();
-      }
+    if (minGameAverageElo != null) {
+      games = games
+          .where(
+            (game) => gameStructuredAverageRating(game) >= minGameAverageElo,
+          )
+          .toList();
+    }
+    if (maxGameAverageElo != null) {
+      games = games.where((game) {
+        final avg = gameStructuredAverageRating(game);
+        return avg > 0 && avg <= maxGameAverageElo;
+      }).toList();
+    }
+    return games;
+  }
 
-      final result = _deduplicateGames(games);
-      result.sort(_compareCurrentSmartGames);
+  /// One day's read behind [getCurrentSmartEventGamesOnDay]. With
+  /// [repertoire] the rows come from `repertoire_games`; without it, from
+  /// `games`, as every smart collection reads them.
+  Future<CurrentSmartEventDayPage> _smartEventGamesOnDay({
+    required DateTime day,
+    required bool liveOnly,
+    required bool completedOnly,
+    required int? minGameAverageElo,
+    required int? maxGameAverageElo,
+    required List<String>? eventTimeControls,
+    required String? searchQuery,
+    required GameFilter? extraFilter,
+    required bool deferNextDayLookup,
+    required RepertoireMatch? repertoire,
+  }) async {
+    final normalizedDay = DateTime(day.year, day.month, day.day);
+    // A Repertoire day is one `repertoire_games` read, its time control
+    // applied to the rows: a tour list first would run the position match
+    // again for every forty tours.
+    final tourIds = repertoire != null
+        ? null
+        : await _smartEventTourIdsForDay(
+            day: normalizedDay,
+            eventTimeControls: eventTimeControls,
+            liveOnly: liveOnly,
+            completedOnly: completedOnly,
+            minGameAverageElo: minGameAverageElo,
+            searchQuery: searchQuery,
+            extraFilter: extraFilter,
+          );
 
+    if (tourIds != null && tourIds.isEmpty) {
       return CurrentSmartEventDayPage(
         day: normalizedDay,
-        games: result,
+        games: const <Games>[],
         nextDay: deferNextDayLookup
             ? normalizedDay
             : await getCurrentSmartEventDay(
@@ -2634,10 +3200,54 @@ class GameRepository extends BaseRepository {
                 before: normalizedDay,
                 searchQuery: searchQuery,
                 extraFilter: extraFilter,
+                repertoire: repertoire,
               ),
         nextDayIsBoundary: deferNextDayLookup,
       );
-    });
+    }
+
+    final response = await _readSmartEventDayGameRows(
+      day: normalizedDay,
+      tourIds: tourIds,
+      liveOnly: liveOnly,
+      completedOnly: completedOnly,
+      minGameAverageElo: minGameAverageElo,
+      searchQuery: searchQuery,
+      extraFilter: extraFilter,
+      repertoire: repertoire,
+    );
+
+    final jsonList = response.cast<Map<String, dynamic>>().toList();
+    final games = _smartEventClientFilter(
+      await compute(_decodeGamesInIsolate, jsonList),
+      // A tour list already holds only tours of the time controls.
+      eventTimeControls: tourIds == null ? eventTimeControls : null,
+      completedOnly: completedOnly,
+      minGameAverageElo: minGameAverageElo,
+      maxGameAverageElo: maxGameAverageElo,
+    );
+
+    final result = _deduplicateGames(games);
+    result.sort(_compareCurrentSmartGames);
+
+    return CurrentSmartEventDayPage(
+      day: normalizedDay,
+      games: result,
+      nextDay: deferNextDayLookup
+          ? normalizedDay
+          : await getCurrentSmartEventDay(
+              liveOnly: liveOnly,
+              completedOnly: completedOnly,
+              minGameAverageElo: minGameAverageElo,
+              maxGameAverageElo: maxGameAverageElo,
+              eventTimeControls: eventTimeControls,
+              before: normalizedDay,
+              searchQuery: searchQuery,
+              extraFilter: extraFilter,
+              repertoire: repertoire,
+            ),
+      nextDayIsBoundary: deferNextDayLookup,
+    );
   }
 
   /// Legacy path: smart-event games from a frozen tour-id snapshot.

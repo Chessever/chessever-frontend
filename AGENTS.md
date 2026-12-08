@@ -192,6 +192,7 @@ onesignal-dispatch         github-webhook            fetch-fide-photo-webp
 fetch-lichess-annotations  stripe-checkout           stripe-portal
 entitlement                prep-games-check          finish-live-saved-games
 collection-purchase        collection-stripe-webhook gift
+index-game-positions
 ```
 
 ### How to deploy
@@ -950,6 +951,79 @@ the same drag carries on on the PageView. A short window's post
 (`FeedPageViewport`) and the collection card's annotation use it. Until
 39.9.0 the collection card's lower half, the annotation's room down to the
 two buttons, did not turn the Feed.
+
+## Repertoire: games by position (39.35.0)
+
+A saved position, or a saved named line, matches a game when the game's
+mainline passes through that position. A family (an ECO range) matches by its
+codes. A position key is the first four FEN fields, with the en passant square
+only when an en passant capture is legal. Two sources, one rule:
+
+- **Cloud, live and the last 90 days**: `public.game_position_index`, one row
+  per `games` row (migrations `20261208120000`, `20261208120100`,
+  `20261208120200`). Settled games keep their keys in `position_keys` (GIN,
+  with `game_day`); a game in play keeps them in `live_keys`, which no index
+  covers, so a move is a HOT update. The edge function `index-game-positions`
+  writes it; three pg_cron jobs start it through `kick_index_game_positions`
+  (live every minute, backfill every two, sweep every ten) only when there is
+  work.
+- **Gamebase, history**: `GET /api/game-position/fen/games` with no date, or
+  with `onDate` / `dateFrom` / `dateTo` (gamebase 1.25.0). Builds 39.31.7 to
+  39.34.1 send `onDate` and require `status: 'success'`, `metadata.onDate`
+  equal to the day sent, `metadata.pageNumber` and a boolean
+  `metadata.hasMore`. Never change those.
+
+Rules:
+
+- **The app reads `repertoire_games` and `repertoire_newest_day`** through
+  `_applyCurrentSmartEventPredicates`, the chain every smart event uses. Every
+  column a request filters or orders on must also be in its `select=`:
+  PostgREST builds the result of a function from the selected columns only and
+  answers 42703 otherwise.
+- **No build may be worse than 39.34.1.** When the server rejects the reads
+  (`repertoireRpcRejected`: `PGRST202`, `PGRST100`, `PGRST200`, `PGRST203`,
+  `42703`, or a `42883` naming one of the two functions), the feed reads by
+  ECO code alone and asks again after ten minutes. A named line also sends its
+  codes as `p_unindexed_eco_codes`, so a game with no `ok` index row is found
+  as before. The off switch is in the header of `20261208120200`: replace both
+  bodies with one that raises `42883`. Never `REVOKE`: 42501 is shown as an
+  error.
+- **Keys must be the same in three libraries**: dartchess (the app,
+  `repertoirePositionKey`), chessops (the edge function, `positions.ts`) and
+  chess.js (gamebase). `fixtures/dartchess_keys.json` pins the first two
+  (`positions_test.ts`, `test/repertoire_position_keys_fixture_test.dart`).
+  When the keys a PGN produces change, raise `INDEX_VERSION` in `positions.ts`
+  and `game_position_index_version()` together, in a new migration.
+- **A function that reads `games` by its arguments is never `language sql`.**
+  A SQL function is planned without the argument values: "moved in the last 30
+  minutes" was taken for a third of `games`, and the read did not finish in
+  45 s on production. Use plpgsql with `set plan_cache_mode =
+  force_custom_plan`, or `EXECUTE ... USING` (38 ms for the same read).
+- **Rehearse SQL on production inside `begin; ... rollback;`** before applying
+  it (that is how the 45 s plan was found; scratch PostgreSQL 16 with small
+  tables passed). End the script with `raise exception` carrying the results:
+  nothing persists.
+- **Never hold a pg_net request open.** pg_net reads no further request until
+  its batch has answered, so one slow answer delays every push. The function
+  answers 202 and works in `EdgeRuntime.waitUntil`; the kick's timeout is 5 s.
+- Nothing on `public.games` changes (no column, index, trigger or foreign
+  key), and nothing is deleted: the row of a deleted game is overwritten as
+  an `orphan`.
+- Pause the indexer with `select cron.alter_job(jobid, active := false) from
+  cron.job where jobname like 'index-game-positions-%';`. After more than two
+  days paused, post `{"mode":"sweep","floorDays":30}` once.
+- **Gamebase day windows** read 21 partial date indexes on `game_position`
+  kept right by the trigger `game_position_date_sync`
+  (`sql/repertoire-position-window-indexes.sql` in gamebase, run by hand). Do
+  not drop either. Kill switches: `EXPLORER_GAMES_WINDOW_DATE_INDEX=false`,
+  `EXPLORER_GAMES_WINDOW_WALK=false`. A gamebase deploy answers 503 for about
+  a minute while its containers swap.
+- Tests: `deno test --allow-read --allow-env --allow-net=registry.npmjs.org
+  supabase/functions/index-game-positions/`;
+  `supabase/tests/game_position_index.sql` in a scratch PostgreSQL only (it
+  applies the three migrations itself); `flutter test --no-pub` on
+  `test/repertoire_*_test.dart`, `test/my_repertoire_flow_test.dart` and
+  `test/smart_event_loading_test.dart`.
 
 ## Commits and delivery
 

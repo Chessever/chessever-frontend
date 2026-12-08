@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -18,8 +19,12 @@ class RepertoirePosition {
 
   // The clock counters aren't part of the chess position. Legal en-passant
   // rights, castling rights and the side to move are part of the identity.
-  static String keyOf(String fen) => fen.split(' ').take(4).join(' ');
+  static String keyOf(String fen) => repertoirePositionKey(fen);
   String get id => keyOf(fen);
+
+  /// What this one position matches games by: every game whose mainline
+  /// passes through it, whatever the move order.
+  late final RepertoireMatch match = repertoirePositionMatch(fen);
 
   Map<String, Object?> toJson() => {'fen': fen, 'title': title, 'moves': moves};
 

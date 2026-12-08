@@ -1,4 +1,6 @@
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart'
+    show GameRepository;
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart'
     show GameCardChessboard;
@@ -7,13 +9,18 @@ import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.da
     show DiscoverySectionHeader, DiscoveryType, discoveryType;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
     show LibraryMenuAction;
+import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
+    show prepSegmentHeight;
+import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart'
+    show SmartAggregateEvent, smartAggregateEventRepositoryProvider;
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_tiers.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
-import 'package:chessever2/screens/my_space/widgets/repertoire_position_games.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_entry_games.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -31,7 +38,9 @@ import 'package:chessever2/widgets/search_mode/search_mode_filter_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show SearchHeaderMetrics;
 import 'package:chessever2/widgets/segmented_switcher.dart';
-import 'package:dartchess/dartchess.dart' show Side;
+import 'package:chessever2/widgets/space_shortcut_drafts.dart'
+    show spaceEcoMovePath, spaceFenAfter;
+import 'package:dartchess/dartchess.dart' show Move, Side;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -82,23 +91,66 @@ class _PrivateRepertoire extends ConsumerStatefulWidget {
 class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   static const _games = 0;
   static const _repertoire = 1;
-  // Without access the screen opens on the list: Games asks first.
-  late int _selectedTab =
-      ref.read(_provider).openings.isEmpty || !ref.read(premiumAccessProvider)
-      ? _repertoire
-      : _games;
+
+  // The screen opens on Games when there are games the reader may see
+  // without being asked; otherwise on the list, where Games asks first. A
+  // repertoire of positions alone opens on the list too where the server is
+  // known to answer by ECO code only: its feed could list nothing.
+  late int _selectedTab = _hasEntries && _gamesAreOpen && !_unionUnreadable
+      ? _games
+      : _repertoire;
+
+  /// The screen still shows the segment it opened on: the reader has not
+  /// picked a segment or an entry, and the whole repertoire's first read has
+  /// not answered. Only then does that read move the screen ([build]).
+  bool _landed = true;
+
+  /// Positions alone, on a server already known to answer by ECO code only.
+  bool get _unionUnreadable =>
+      ref
+          .read(repertoireMatchProvider(widget.account))
+          .fallbackEcoCodes
+          .isEmpty &&
+      GameRepository.repertoireRpcsMissing;
+
+  /// The whole repertoire's feed has been shown. Built on first use and then
+  /// kept, so leaving Games and coming back finds its rows and its place.
+  late bool _unionOpened = _selectedTab == _games;
+
+  /// The one opening or position whose games the Games segment shows in
+  /// place of the whole repertoire's. Kept while the reader looks at the
+  /// list, so the same card opens it where it was.
+  _Entry? _entry;
   bool _asking = false;
   bool _editing = false;
-  RepertoirePosition? _activePosition;
+
+  NotifierFamilyProvider<
+    RepertoirePositionsNotifier,
+    List<RepertoirePosition>,
+    String?
+  >
   get _positionsProvider => repertoirePositionsProvider(widget.account);
 
-  var _disposed = false;
+  NotifierFamilyProvider<MyRepertoireNotifier, RepertoireState, String?>
   get _provider => myRepertoireProvider(widget.account);
+
+  var _disposed = false;
 
   bool get _sameAccount =>
       !_disposed &&
       mounted &&
       ref.read(currentUserProvider)?.id == widget.account;
+
+  bool get _hasEntries =>
+      ref.read(_provider).openings.isNotEmpty ||
+      ref.read(_positionsProvider).isNotEmpty;
+
+  /// Opening games are Premium, with the watch-an-ad unlock beside the
+  /// subscription; a saved position's games are free. So the whole
+  /// repertoire's feed is open to a reader with access, and to one who
+  /// saved positions only.
+  bool get _gamesAreOpen =>
+      ref.read(_provider).openings.isEmpty || ref.read(premiumAccessProvider);
 
   @override
   void dispose() {
@@ -132,8 +184,10 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     }
   }
 
-  void _showMessage(String message) {
-    showAppSnack(context, message, tone: AppSnackTone.danger);
+  /// A failure by default. Something that did not fail (the entry is
+  /// already saved) says so in the neutral tone.
+  void _showMessage(String message, {AppSnackTone tone = AppSnackTone.danger}) {
+    showAppSnack(context, message, tone: tone);
   }
 
   Future<void> _pickOpening() async {
@@ -155,15 +209,25 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       switch (result) {
         case RepertoireSave.saved:
           setState(() => _selectedTab = _repertoire);
+          final id = RepertoireOpening(opening).id;
+          final saved = ref
+              .read(_provider)
+              .openings
+              .where((item) => item.id == id)
+              .firstOrNull;
           showAppSnack(
             context,
             'Opening added',
             tone: AppSnackTone.success,
             actionLabel: 'See games',
-            onAction: () => _select(_games),
+            onAction: () =>
+                saved == null ? _select(_games) : _showOpening(saved),
           );
         case RepertoireSave.duplicate:
-          _showMessage('That opening is already in your repertoire.');
+          _showMessage(
+            'That opening is already in your repertoire.',
+            tone: AppSnackTone.neutral,
+          );
         case RepertoireSave.limit:
           await _upgrade();
         case RepertoireSave.unavailable:
@@ -195,12 +259,22 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       final result = await ref
           .read(_positionsProvider.notifier)
           .save(position, premium: ref.read(subscriptionProvider).isSubscribed);
-      if (!_sameAccount) return;
+      if (!mounted || !_sameAccount) return;
       switch (result) {
         case PositionSave.saved:
           setState(() => _selectedTab = _repertoire);
+          showAppSnack(
+            context,
+            'Position added',
+            tone: AppSnackTone.success,
+            actionLabel: 'See games',
+            onAction: () => _showPosition(position),
+          );
         case PositionSave.duplicate:
-          _showMessage('That position is already in your repertoire.');
+          _showMessage(
+            'That position is already in your repertoire.',
+            tone: AppSnackTone.neutral,
+          );
         case PositionSave.limit:
           await _upgrade();
         case PositionSave.unavailable:
@@ -211,21 +285,122 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     }
   }
 
-  Future<void> _removePosition(RepertoirePosition position) async {
-    final saved = await ref
-        .read(_positionsProvider.notifier)
-        .remove(position.id);
-    if (!_sameAccount) return;
-    if (!saved) {
-      _showMessage('Couldn’t remove this position.');
-    } else if (_activePosition?.id == position.id) {
-      setState(() => _activePosition = null);
+  /// What the screen holds of an entry that is no longer saved.
+  void _forget(String id) => setState(() {
+    if (_entry?.id == id) _entry = null;
+    if (!_hasEntries) {
+      _selectedTab = _repertoire;
+      _unionOpened = false;
     }
+  });
+
+  /// Removal is at once and undone from its snack. Undo saves the entry
+  /// again through the same path a new one takes, so it comes back as the
+  /// last of its section. The snack can outlive this screen: it works on
+  /// the account's own providers, never on this State.
+  Future<void> _removeOpening(RepertoireOpening opening) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final provider = _provider;
+    final star = ref.read(provider).star;
+    final removed = await ref.read(provider.notifier).remove(opening.id);
+    if (!_sameAccount) return;
+    if (!removed) {
+      _showMessage('Couldn’t remove this opening.');
+      return;
+    }
+    _forget(opening.id);
+    showAppSnackOn(
+      messenger,
+      'Opening removed',
+      actionLabel: 'Undo',
+      onAction: () async {
+        final result = await container
+            .read(provider.notifier)
+            .save(
+              opening.selection,
+              premium: container.read(subscriptionProvider).isSubscribed,
+            );
+        // Removing the last opening took the star with it.
+        if (result == RepertoireSave.saved &&
+            star != RepertoireStarChoice.off &&
+            container.read(provider).star == RepertoireStarChoice.off) {
+          await container.read(provider.notifier).setStar(star);
+        }
+        if (!_sameAccount) return;
+        if (result == RepertoireSave.limit) await _upgrade();
+        if (result == RepertoireSave.unavailable) {
+          _showMessage('Couldn’t bring this opening back.');
+        }
+      },
+    );
   }
 
-  void _showPositionGames(RepertoirePosition position) => setState(() {
-    _activePosition = position;
+  Future<void> _removePosition(RepertoirePosition position) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final provider = _positionsProvider;
+    final removed = await ref.read(provider.notifier).remove(position.id);
+    if (!_sameAccount) return;
+    if (!removed) {
+      _showMessage('Couldn’t remove this position.');
+      return;
+    }
+    _forget(position.id);
+    showAppSnackOn(
+      messenger,
+      'Position removed',
+      actionLabel: 'Undo',
+      onAction: () async {
+        final result = await container
+            .read(provider.notifier)
+            .save(
+              position,
+              premium: container.read(subscriptionProvider).isSubscribed,
+            );
+        if (!_sameAccount) return;
+        if (result == PositionSave.limit) await _upgrade();
+        if (result == PositionSave.unavailable) {
+          _showMessage('Couldn’t bring this position back.');
+        }
+      },
+    );
+  }
+
+  /// One saved position's games. Free, as they always were.
+  void _showPosition(RepertoirePosition position) {
+    if (!_sameAccount) return;
+    _showEntry(_Entry.position(position));
+  }
+
+  /// One saved opening's games: Premium like the whole repertoire's, asked
+  /// for the same way.
+  Future<void> _showOpening(RepertoireOpening opening) async {
+    if (!_sameAccount) return;
+    if (!ref.read(premiumAccessProvider)) {
+      if (!await _ask('my_repertoire_games', rewarded: true)) return;
+      if (!_sameAccount) return;
+    }
+    _showEntry(_Entry.opening(opening));
+  }
+
+  void _showEntry(_Entry entry) => setState(() {
+    _landed = false;
+    // The same card again finds its games where the reader left them.
+    if (_entry?.id != entry.id) _entry = entry;
     _selectedTab = _games;
+  });
+
+  /// Leaves one entry's games for the whole repertoire's, or for the list
+  /// when those would have to be asked for: closing never opens a paywall
+  /// and never shows a feed the reader was not let into.
+  void _closeEntry() => setState(() {
+    _entry = null;
+    if (_gamesAreOpen) {
+      _unionOpened = true;
+    } else {
+      _selectedTab = _repertoire;
+    }
   });
 
   Future<void> _setFilters() async {
@@ -245,18 +420,13 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     if (!saved && _sameAccount) _showMessage('Couldn’t save your filters.');
   }
 
-  Future<void> _remove(RepertoireOpening opening) async {
-    final saved = await ref.read(_provider.notifier).remove(opening.id);
-    if (!_sameAccount) return;
-    if (!saved) _showMessage('Couldn’t remove this opening.');
-  }
-
-  /// Opening games are Premium, with the watch-an-ad unlock beside the
-  /// subscription. Declined, the list stays where it is.
+  /// Games is the whole repertoire. With an opening saved it is Premium,
+  /// with the watch-an-ad unlock beside the subscription. Declined, the
+  /// list stays where it is.
   Future<void> _select(int tab) async {
-    if (tab == _games &&
-        ref.read(_provider).openings.isNotEmpty &&
-        !ref.read(premiumAccessProvider)) {
+    if (!_sameAccount) return;
+    _landed = false;
+    if (tab == _games && !_gamesAreOpen) {
       // The switch stays on the list while access is asked for.
       setState(() {});
       if (!await _ask('my_repertoire_games', rewarded: true)) return;
@@ -264,7 +434,10 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     }
     setState(() {
       _selectedTab = tab;
-      if (tab == _games) _activePosition = null;
+      if (tab == _games) {
+        _entry = null;
+        _unionOpened = true;
+      }
     });
   }
 
@@ -274,16 +447,46 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     final subscribed = ref.watch(
       subscriptionProvider.select((state) => state.isSubscribed),
     );
-    final query = repertoire.gamesFilter;
     final positions = ref.watch(_positionsProvider);
-    final hasEntries = query != null || positions.isNotEmpty;
-    final activePosition = _activePosition;
+    final hasEntries = repertoire.openings.isNotEmpty || positions.isNotEmpty;
     final gamesSelected = _selectedTab == _games;
+    final entry = _entry;
     final gutter = SearchHeaderMetrics.gutter;
+    if (_landed && _unionOpened && gamesSelected && entry == null) {
+      _settleLanding(repertoire);
+    }
+    final unionMatch = ref.watch(repertoireMatchProvider(widget.account));
+    // Positions alone, on a server that answers by ECO code only: the whole
+    // repertoire's feed can list nothing ([_union]).
+    final unionUnread =
+        unionMatch.fallbackEcoCodes.isEmpty &&
+        repertoireFeedIsEcoOnly(
+          ref,
+          filter: repertoire.filters,
+          match: unionMatch,
+        );
+    // The layout and filters show over a feed that can list games: one
+    // entry's feed (not Gamebase's list, where the server has no position
+    // feed), or the whole repertoire's while it has something to match by.
+    final feedShown =
+        hasEntries &&
+        gamesSelected &&
+        (entry == null
+            ? !unionMatch.isEmpty && !unionUnread
+            : !repertoireEntryReadsArchive(
+                ref,
+                filter: repertoire.filters,
+                match: entry.match,
+                historyFen: entry.historyFen,
+              ));
     return Scaffold(
       backgroundColor: context.colors.background,
       // The app's one add: the ink button with its choices, as on My Space
-      // and Prep. Games keeps its corner for its own Live first capsule.
+      // and Prep. Games keeps its corner for its own Live first capsule, on
+      // the same edge: the page's column's, on a tablet too.
+      floatingActionButtonLocation: _ColumnEndFloat(
+        ResponsiveHelper.contentMaxWidth,
+      ),
       floatingActionButton: hasEntries && gamesSelected
           ? null
           : InkFabStack(
@@ -311,70 +514,328 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
             ),
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: [
-            PageHeaderRow(
-              title: 'Repertoire',
-              trailing: [
-                if (query != null) const RepertoireStar(title: 'Repertoire'),
-                if (gamesSelected &&
-                    query != null &&
-                    activePosition == null) ...[
-                  const SmartEventGamesLayoutButton(),
-                  SearchModeFilterButton(
-                    count:
-                        repertoire.filters.activeFilterCount +
-                        repertoire.filters.activeSortCount,
-                    onTap: _setFilters,
+        // One column on a tablet, as Prep, Library and Likes keep theirs.
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: ResponsiveHelper.contentMaxWidth,
+            ),
+            child: Column(
+              children: [
+                PageHeaderRow(
+                  title: 'Repertoire',
+                  // Every glyph keeps its place whether or not it shows, so
+                  // the star never moves as the segments and entries change.
+                  trailing: [
+                    _HeaderSlot(
+                      visible: repertoire.openings.isNotEmpty,
+                      child: const RepertoireStar(title: 'Repertoire'),
+                    ),
+                    _HeaderSlot(
+                      visible: feedShown,
+                      child: const SmartEventGamesLayoutButton(),
+                    ),
+                    _HeaderSlot(
+                      visible: feedShown,
+                      child: SearchModeFilterButton(
+                        count:
+                            repertoire.filters.activeFilterCount +
+                            repertoire.filters.activeSortCount,
+                        onTap: _setFilters,
+                      ),
+                    ),
+                  ],
+                ),
+                if (hasEntries)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(gutter, 4.h, gutter, 12.h),
+                    child: SegmentedSwitcher(
+                      height: prepSegmentHeight(context),
+                      options: const ['Games', 'Repertoire'],
+                      currentSelection: _selectedTab,
+                      initialSelection: _selectedTab,
+                      onSelectionChanged: _select,
+                    ),
                   ),
-                ],
+                Expanded(
+                  child: !hasEntries
+                      ? const _EmptyRepertoire()
+                      // Each layer is kept once built: switching segments
+                      // or leaving an entry never reads a feed again or
+                      // loses its place. A hidden feed holds no live stream
+                      // and does not refresh ([RepertoireSmartEventGames
+                      // .active]).
+                      : Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (_unionOpened)
+                              _Layer(
+                                key: const ValueKey('repertoire_layer_union'),
+                                visible: gamesSelected && entry == null,
+                                child: _union(
+                                  repertoire,
+                                  positions,
+                                  match: unionMatch,
+                                  unread: unionUnread,
+                                ),
+                              ),
+                            if (entry != null)
+                              _Layer(
+                                key: const ValueKey('repertoire_layer_entry'),
+                                visible: gamesSelected,
+                                child: RepertoireEntryGames(
+                                  key: ValueKey('repertoire_entry:${entry.id}'),
+                                  title: entry.title,
+                                  caption: entry.caption,
+                                  boardFen: entry.boardFen,
+                                  lastMove: entry.lastMove,
+                                  match: entry.match,
+                                  historyFen: entry.historyFen,
+                                  filter: repertoire.filters,
+                                  active: gamesSelected,
+                                  onClose: _closeEntry,
+                                ),
+                              ),
+                            _Layer(
+                              key: const ValueKey('repertoire_layer_list'),
+                              visible: !gamesSelected,
+                              child: _RepertoireList(
+                                repertoire: repertoire,
+                                subscribed: subscribed,
+                                onOpenOpening: _showOpening,
+                                onRemoveOpening: _removeOpening,
+                                positions: positions,
+                                onOpenPosition: _showPosition,
+                                onRemovePosition: _removePosition,
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
               ],
             ),
-            if (hasEntries)
-              Padding(
-                padding: EdgeInsets.fromLTRB(gutter, 4.h, gutter, 12.h),
-                child: SegmentedSwitcher(
-                  height: 40,
-                  options: const ['Games', 'Repertoire'],
-                  currentSelection: _selectedTab,
-                  initialSelection: _selectedTab,
-                  onSelectionChanged: _select,
-                ),
-              ),
-            Expanded(
-              child: !hasEntries
-                  ? const _EmptyRepertoire()
-                  : gamesSelected
-                  ? (activePosition != null
-                        ? RepertoirePositionGames(
-                            key: ValueKey(activePosition.id),
-                            position: activePosition,
-                            onClear: () =>
-                                setState(() => _activePosition = null),
-                          )
-                        : query != null
-                        ? RepertoireSmartEventGames(
-                            key: ValueKey(query.eco),
-                            filter: query,
-                          )
-                        : const _QuietNote(
-                            'Tap a saved position to see its games.',
-                          ))
-                  : _RepertoireList(
-                      repertoire: repertoire,
-                      subscribed: subscribed,
-                      onSeeGames: () => _select(_games),
-                      onRemove: _remove,
-                      positions: positions,
-                      onRemovePosition: _removePosition,
-                      onViewPosition: _showPositionGames,
-                    ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
+
+  /// Waits for the whole repertoire's first read while the screen is where
+  /// it opened. A repertoire of positions alone that the server answers by
+  /// ECO code only moves to the list: its feed can list nothing, while each
+  /// position still has its own games there.
+  void _settleLanding(RepertoireState repertoire) {
+    final match = ref.read(repertoireMatchProvider(widget.account));
+    if (match.isEmpty) return;
+    ref.listen<AsyncValue<SmartAggregateEvent>>(
+      smartAggregateEventRepositoryProvider(
+        repertoireFeedQuery(filter: repertoire.filters, match: match),
+      ),
+      (_, next) {
+        if (next.isLoading || !_landed || !mounted) return;
+        _landed = false;
+        final unread =
+            next.valueOrNull?.repertoireEcoOnly == true &&
+            match.fallbackEcoCodes.isEmpty;
+        if (unread && _selectedTab == _games && _entry == null) {
+          setState(() => _selectedTab = _repertoire);
+        }
+      },
+    );
+  }
+
+  /// The whole repertoire's games: every opening and every position
+  /// together ([match]), so a repertoire of positions alone has its feed
+  /// too. [unread]: positions alone, on a server that answers by ECO code
+  /// only, where nothing can be listed here while each position still has
+  /// its Gamebase list.
+  Widget _union(
+    RepertoireState repertoire,
+    List<RepertoirePosition> positions, {
+    required RepertoireMatch match,
+    required bool unread,
+  }) {
+    if (match.isEmpty) {
+      return const _QuietNote('Nothing here to match games by yet.');
+    }
+    return RepertoireSmartEventGames(
+      // A changed repertoire is another feed: it starts from its top.
+      key: ValueKey<RepertoireMatch>(match),
+      filter: repertoire.filters,
+      match: match,
+      active: _selectedTab == _games && _entry == null,
+      // Its controls are hidden there ([build]): the line says where the
+      // games are, whatever filters are saved.
+      narrowable: !unread,
+      emptyMessage: unread
+          ? 'Open a position to see its games.'
+          : 'No recent games in your repertoire yet.',
+      // The feed reaches back only as far as the server has indexed a saved
+      // position's games; each position's own page goes further.
+      footer: positions.isEmpty || unread
+          ? null
+          : RepertoireUnionOlderGames(onOpenList: () => _select(_repertoire)),
+    );
+  }
+}
+
+/// One layer of the page's body: built once and kept, drawn and touched
+/// only while it is the one showing.
+class _Layer extends StatelessWidget {
+  const _Layer({
+    required super.key,
+    required this.visible,
+    required this.child,
+  });
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Visibility(visible: visible, maintainState: true, child: child);
+}
+
+/// A header glyph's place, held whether or not the glyph shows.
+class _HeaderSlot extends StatelessWidget {
+  const _HeaderSlot({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Visibility(
+    visible: visible,
+    maintainSize: true,
+    maintainAnimation: true,
+    maintainState: true,
+    child: child,
+  );
+}
+
+/// The end-float corner of the page's column rather than of the window:
+/// where the Games feed stands its Live first capsule, so the corner
+/// control does not move sideways between the segments on a tablet, whose
+/// column is held to [maxWidth] and centred. On a phone it is the end-float
+/// corner exactly.
+class _ColumnEndFloat extends StandardFabLocation
+    with FabEndOffsetX, FabFloatOffsetY {
+  const _ColumnEndFloat(this.maxWidth);
+
+  final double maxWidth;
+
+  @override
+  double getOffsetX(
+    ScaffoldPrelayoutGeometry scaffoldGeometry,
+    double adjustment,
+  ) {
+    final x = super.getOffsetX(scaffoldGeometry, adjustment);
+    // The column is centred inside the safe area ([SafeArea] in the body).
+    final insets = scaffoldGeometry.minInsets;
+    final available =
+        scaffoldGeometry.scaffoldSize.width - insets.left - insets.right;
+    if (!(available > maxWidth)) return x;
+    final gutter = (available - maxWidth) / 2;
+    return switch (scaffoldGeometry.textDirection) {
+      TextDirection.ltr => x - gutter,
+      TextDirection.rtl => x + gutter,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ColumnEndFloat && other.maxWidth == maxWidth;
+
+  @override
+  int get hashCode => maxWidth.hashCode;
+
+  @override
+  String toString() => '_ColumnEndFloat($maxWidth)';
+}
+
+/// A saved line as its card and its games view draw it: the position it
+/// ends on with its last move marked, and "B90 · After 6.Be3" under its
+/// name.
+class _SavedLine {
+  factory _SavedLine({required List<String> moves, String? code, String? fen}) {
+    final end = openingLineEnd(moves: moves, fen: fen);
+    // A family saved by its code alone plays its catalog line on the card.
+    final familyOnly = end.fen == null && code != null;
+    return _SavedLine._(
+      fen: end.fen,
+      lastMove: end.lastMove,
+      familyCode: familyOnly ? code : null,
+      caption: [
+        if (code != null && !familyOnly) code,
+        ?openingAfterLine(moves),
+      ].join(' · '),
+    );
+  }
+
+  const _SavedLine._({
+    required this.fen,
+    required this.lastMove,
+    required this.familyCode,
+    required this.caption,
+  });
+
+  final String? fen;
+  final Move? lastMove;
+  final String? familyCode;
+  final String caption;
+
+  /// The position the card's board shows ([OpeningEventCard] plays a
+  /// family's catalog line the same way).
+  String? get boardFen {
+    final code = familyCode;
+    return fen ??
+        (code == null
+            ? null
+            : spaceFenAfter(spaceEcoMovePath(code.split('-').first)));
+  }
+
+  /// The line under [name] where the card is not there to print it.
+  String captionUnder(String name) {
+    final code = familyCode;
+    return [
+      if (code != null && !name.startsWith(code)) code,
+      if (caption.isNotEmpty) caption,
+    ].join(' · ');
+  }
+}
+
+/// One saved opening or position as its games view shows it: what its card
+/// draws, and what its games are matched by.
+class _Entry {
+  _Entry.opening(RepertoireOpening opening)
+    : id = opening.id,
+      title = opening.selection.hierarchyLabel,
+      match = opening.match,
+      historyFen = opening.positionFen,
+      _line = _SavedLine(
+        moves: opening.selection.movePath,
+        code: opening.selection.codeLabel,
+      );
+
+  _Entry.position(RepertoirePosition position)
+    : id = position.id,
+      title = position.title,
+      match = position.match,
+      historyFen = position.fen,
+      _line = _SavedLine(moves: position.moves, fen: position.fen);
+
+  final String id;
+  final String title;
+  final RepertoireMatch match;
+
+  /// The position Gamebase is asked by; null for an opening matched by its
+  /// ECO code.
+  final String? historyFen;
+  final _SavedLine _line;
+
+  String? get boardFen => _line.boardFen;
+  Move? get lastMove => _line.lastMove;
+  String get caption => _line.captionUnder(title);
 }
 
 enum _RepertoireAdd { opening, position }
@@ -466,7 +927,8 @@ class _QuietNote extends StatelessWidget {
 class _PrivacyNote extends StatelessWidget {
   const _PrivacyNote({this.allowance});
 
-  /// "2 of 5 free", for a reader without a subscription.
+  /// "2 of 4 free" ([freeRepertoireEntries]), for a reader without a
+  /// subscription.
   final String? allowance;
 
   @override
@@ -493,28 +955,27 @@ class _PrivacyNote extends StatelessWidget {
   }
 }
 
-/// "After 3.Bb5" / "After 5...a6": where a line stops, as a saved opening
-/// on My Space says it.
+/// The saved openings and positions, each a card that opens its own games.
 class _RepertoireList extends StatelessWidget {
   const _RepertoireList({
     required this.repertoire,
     required this.subscribed,
-    required this.onSeeGames,
-    required this.onRemove,
+    required this.onOpenOpening,
+    required this.onRemoveOpening,
     required this.positions,
+    required this.onOpenPosition,
     required this.onRemovePosition,
-    required this.onViewPosition,
   });
 
   final RepertoireState repertoire;
 
   /// Only a paid subscription lifts [freeRepertoireEntries].
   final bool subscribed;
-  final VoidCallback onSeeGames;
-  final ValueChanged<RepertoireOpening> onRemove;
+  final ValueChanged<RepertoireOpening> onOpenOpening;
+  final ValueChanged<RepertoireOpening> onRemoveOpening;
   final List<RepertoirePosition> positions;
+  final ValueChanged<RepertoirePosition> onOpenPosition;
   final ValueChanged<RepertoirePosition> onRemovePosition;
-  final ValueChanged<RepertoirePosition> onViewPosition;
 
   @override
   Widget build(BuildContext context) {
@@ -526,6 +987,7 @@ class _RepertoireList extends StatelessWidget {
       child: child,
     );
     return ListView(
+      key: const PageStorageKey<String>('repertoire_saved_list'),
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
@@ -544,10 +1006,12 @@ class _RepertoireList extends StatelessWidget {
             card(
               _savedCard(
                 name: opening.selection.hierarchyLabel,
-                code: opening.selection.codeLabel,
-                moves: opening.selection.movePath,
-                onTap: onSeeGames,
-                onRemove: () => onRemove(opening),
+                line: _SavedLine(
+                  moves: opening.selection.movePath,
+                  code: opening.selection.codeLabel,
+                ),
+                onOpen: () => onOpenOpening(opening),
+                onRemove: () => onRemoveOpening(opening),
                 removeLabel: 'Remove opening',
               ),
               ValueKey(opening.id),
@@ -565,9 +1029,8 @@ class _RepertoireList extends StatelessWidget {
             card(
               _savedCard(
                 name: position.title,
-                moves: position.moves,
-                fen: position.fen,
-                onTap: () => onViewPosition(position),
+                line: _SavedLine(moves: position.moves, fen: position.fen),
+                onOpen: () => onOpenPosition(position),
                 onRemove: () => onRemovePosition(position),
                 removeLabel: 'Remove position',
               ),
@@ -589,37 +1052,30 @@ class _RepertoireList extends StatelessWidget {
 
   /// A saved line as every opening card draws it ([OpeningEventCard]): the
   /// line's position with its last move marked, its name, its code and
-  /// where it stops. Remove sits in the card's menu, not on its face.
+  /// where it stops. A tap opens that entry's own games; Remove sits in the
+  /// card's menu, not on its face.
   Widget _savedCard({
     required String name,
-    required List<String> moves,
-    required VoidCallback onTap,
+    required _SavedLine line,
+    required VoidCallback onOpen,
     required VoidCallback onRemove,
     required String removeLabel,
-    String? code,
-    String? fen,
   }) {
-    final end = openingLineEnd(moves: moves, fen: fen);
-    // A family saved by its code alone plays its catalog line on the card.
-    final familyOnly = end.fen == null && code != null;
     return OpeningEventCard(
       name: name,
-      eco: familyOnly ? code : null,
-      fen: end.fen,
-      lastMove: end.lastMove,
-      caption: [
-        if (code != null && !familyOnly) code,
-        ?openingAfterLine(moves),
-      ].join(' · '),
+      eco: line.familyCode,
+      fen: line.fen,
+      lastMove: line.lastMove,
+      caption: line.caption,
       onTap: () {
         HapticFeedbackService.cardTap();
-        onTap();
+        onOpen();
       },
       menuActions: (_) => [
         LibraryMenuAction(
-          icon: Icons.grid_view_outlined,
+          icon: Icons.open_in_new_rounded,
           label: 'See games',
-          onSelected: onTap,
+          onSelected: onOpen,
         ),
         LibraryMenuAction(
           icon: Icons.delete_outline_rounded,

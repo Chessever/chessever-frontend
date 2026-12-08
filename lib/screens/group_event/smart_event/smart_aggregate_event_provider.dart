@@ -13,6 +13,7 @@ import 'package:chessever2/screens/group_event/providers/group_event_screen_prov
     show filterBroadcastsByPopupState, liveBroadcastIdsProvider;
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/eco_openings.dart';
@@ -758,11 +759,18 @@ class SmartEventGamesQuery {
     required this.request,
     this.filter,
     this.searchQuery = '',
+    this.repertoire,
   });
 
   final SmartEventRequest request;
   final GameFilter? filter;
   final String searchQuery;
+
+  /// Set for a Repertoire feed: the games are the ones this matches, by
+  /// position or ECO code, in place of the ECO part of [filter] and
+  /// [request]. Part of the key by value, so an equal match built again
+  /// reads the same feed.
+  final RepertoireMatch? repertoire;
 
   String get normalizedSearchQuery => searchQuery.trim().toLowerCase();
 
@@ -777,11 +785,13 @@ class SmartEventGamesQuery {
         other is SmartEventGamesQuery &&
             other.request == request &&
             other.filter == filter &&
-            other.normalizedSearchQuery == normalizedSearchQuery;
+            other.normalizedSearchQuery == normalizedSearchQuery &&
+            other.repertoire == repertoire;
   }
 
   @override
-  int get hashCode => Object.hash(request, filter, normalizedSearchQuery);
+  int get hashCode =>
+      Object.hash(request, filter, normalizedSearchQuery, repertoire);
 }
 
 /// The generating criteria of a smart event as a value object — the family
@@ -974,6 +984,8 @@ class SmartAggregateEvent {
     required this.gameEventIds,
     this.hasMore = false,
     this.isLoadingMore = false,
+    this.loadMoreError,
+    this.repertoireEcoOnly = false,
   });
 
   /// Ordered by day, then pinned games, then average rating.
@@ -991,6 +1003,16 @@ class SmartAggregateEvent {
   final Map<String, String> gameEventIds;
   final bool hasMore;
   final bool isLoadingMore;
+
+  /// Why the last read of an older day failed, null when it did not. The
+  /// games already loaded stay, [hasMore] stays true, and
+  /// [SmartAggregateEventNotifier.loadMore] asks for that day again.
+  final Object? loadMoreError;
+
+  /// A Repertoire feed answered by ECO code alone, because the server has no
+  /// position RPCs: saved positions bring no games, and a named line brings
+  /// every game of its ECO code. Always false for other feeds.
+  final bool repertoireEcoOnly;
 
   int get liveGameCount =>
       games.where((g) => g.effectiveGameStatus.isOngoing).length;
@@ -1025,6 +1047,8 @@ class SmartAggregateEvent {
     Map<String, String>? gameEventIds,
     bool? hasMore,
     bool? isLoadingMore,
+    Object? loadMoreError = _keep,
+    bool? repertoireEcoOnly,
   }) {
     return SmartAggregateEvent(
       games: games ?? this.games,
@@ -1041,8 +1065,16 @@ class SmartAggregateEvent {
       gameEventIds: gameEventIds ?? this.gameEventIds,
       hasMore: hasMore ?? this.hasMore,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      loadMoreError: identical(loadMoreError, _keep)
+          ? this.loadMoreError
+          : loadMoreError,
+      repertoireEcoOnly: repertoireEcoOnly ?? this.repertoireEcoOnly,
     );
   }
+
+  /// [SmartAggregateEvent.copyWith] leaves [loadMoreError] as it is unless
+  /// one is passed, null included.
+  static const Object _keep = Object();
 }
 
 class SmartEventGameGroup {
@@ -1292,14 +1324,53 @@ class SmartAggregateEventNotifier
   bool _cursorReady = false;
   bool _isFetching = false;
   bool _didPrefetch = false;
+  bool _isRefreshing = false;
+
+  /// A Repertoire feed's refresh state ([refresh]). The UTC day the last
+  /// successful read began on: a refresh reads every day from it through
+  /// today.
+  DateTime? _lastReadDay;
+
+  /// The stamp ([RepertoireRowStamp.key]) of every loaded game as it was
+  /// read, and of each row a refresh read that the feed's own filters left
+  /// out: neither is read in full again until its stamp changes.
+  final Map<String, String> _loadedStamps = {};
+  final Map<String, String> _rejectedStamps = {};
+
+  /// Games in play that the last read of their day did not return. One
+  /// such read can be the server's index catching up; the next one decides.
+  final Set<String> _missedOnce = {};
+
+  int _largestDayRows = 0;
+
+  /// Rows of the largest day the feed last read, before its own filters:
+  /// what its refresh interval follows ([RepertoireFeedRefresher]).
+  int get largestDayRows => _largestDayRows;
 
   /// Days to pull in after first paint so Yesterday / older headers appear
   /// without waiting on a scroll. First paint itself is still one day.
   static const int _prefetchOlderDays = 6;
 
+  /// Every loaded state is written here. A Repertoire feed says whether the
+  /// server answered it by ECO code alone; every other feed is written as is.
+  void _show(SmartAggregateEvent event) {
+    state = AsyncValue.data(
+      _query.repertoire == null
+          ? event
+          : event.copyWith(
+              repertoireEcoOnly: GameRepository.repertoireRpcsMissing,
+            ),
+    );
+  }
+
   Future<void> _initialize() async {
+    final started = DateTime.now();
     await _fetchNextNonEmptyDay(append: false);
-    if (!mounted || _didPrefetch) return;
+    if (!mounted) return;
+    if (state.hasValue && !state.hasError) {
+      _lastReadDay = smartEventUtcDay(started);
+    }
+    if (_didPrefetch) return;
     _didPrefetch = true;
     unawaited(_prefetch());
   }
@@ -1309,14 +1380,233 @@ class SmartAggregateEventNotifier
       if (!mounted) return;
       final current = state.valueOrNull;
       if (current == null || !current.hasMore) return;
+      // A Repertoire feed shows a failed older day with its retry: the
+      // background does not ask again behind it.
+      if (_query.repertoire != null && current.loadMoreError != null) return;
       await _fetchNextNonEmptyDay(append: true);
     }
   }
 
+  /// Loads the next older day. After a read that failed
+  /// ([SmartAggregateEvent.loadMoreError]) this asks for the same day again.
   Future<void> loadMore() async {
     final current = state.valueOrNull;
     if (current == null || current.isLoadingMore || !current.hasMore) return;
     await _fetchNextNonEmptyDay(append: true);
+  }
+
+  /// Keeps a Repertoire feed current without reloading it: reads every day
+  /// from the last read through today ([smartEventRefreshDays]) and merges
+  /// them into the loaded games by id ([mergeRefreshedSmartEventDays]).
+  ///
+  /// Each day is read light first ([GameRepository.getRepertoireDayStamps]),
+  /// then in full only for the games that are new or changed
+  /// ([GameRepository.getRepertoireGamesByIds]). A new game takes its place,
+  /// a changed one is replaced, and one its day no longer returns leaves,
+  /// unless it is in play and this is the first read to miss it: the
+  /// server's index can lag a game's move by seconds. Games that did not
+  /// change keep their instances and their order, the paging cursor does
+  /// not move, and the state never passes through loading. With nothing
+  /// changed, no state is written at all.
+  ///
+  /// Asks for a reload ([SmartEventRefresh.reload]) when the last read is
+  /// more than [smartEventRefreshDayCap] days back, or when the server
+  /// moved between the position RPCs and the ECO-only read since the feed
+  /// loaded. A feed whose first load failed loads again instead. A refresh
+  /// that fails changes nothing and says so ([SmartEventRefresh.failed]).
+  Future<SmartEventRefresh> refresh({DateTime? now}) async {
+    final match = _query.repertoire;
+    if (!mounted || _isRefreshing || match == null) {
+      return SmartEventRefresh.none;
+    }
+    if (state.hasError) {
+      if (_isFetching) return SmartEventRefresh.none;
+      _nextDay = null;
+      _nextDayIsBoundary = false;
+      _cursorReady = false;
+      _didPrefetch = false;
+      await _initialize();
+      return SmartEventRefresh.none;
+    }
+    final loaded = state.valueOrNull;
+    // The first load is still on its way: it reads these days itself.
+    if (loaded == null) return SmartEventRefresh.none;
+
+    final clock = now ?? DateTime.now();
+    final days = smartEventRefreshDays(
+      loaded.games,
+      now: clock,
+      lastReadDay: _lastReadDay,
+    );
+    if (days == null) return const SmartEventRefresh(reload: true);
+
+    _isRefreshing = true;
+    try {
+      final repository = _ref.read(gameRepositoryProvider);
+      final scope = smartEventFetchScopeFor(_query);
+      final extraFilter = _residualSmartEventFilter(
+        _query.filter,
+        requestEco: _query.request.eco,
+      );
+      final search = _query.normalizedSearchQuery.isEmpty
+          ? null
+          : _query.normalizedSearchQuery;
+
+      final stamps = <DateTime, List<RepertoireRowStamp>>{};
+      final seenOn = <String, DateTime>{};
+      var largest = 0;
+      for (final day in days) {
+        final rows = await repository.getRepertoireDayStamps(
+          day: day,
+          repertoire: match,
+          liveOnly: scope.liveOnly,
+          completedOnly: scope.completedOnly,
+          minGameAverageElo: scope.minGameAverageElo,
+          eventTimeControls: scope.eventTimeControls,
+          searchQuery: search,
+          extraFilter: extraFilter,
+        );
+        if (!mounted) return SmartEventRefresh.none;
+        stamps[day] = rows;
+        if (rows.length > largest) largest = rows.length;
+        for (final row in rows) {
+          seenOn.putIfAbsent(row.id, () => day);
+        }
+      }
+      // Loaded from the other read: its rows mean something else now.
+      if (loaded.repertoireEcoOnly != GameRepository.repertoireRpcsMissing) {
+        return const SmartEventRefresh(reload: true);
+      }
+
+      final loadedById = {for (final game in loaded.games) game.gameId: game};
+      final liveIds = _ref.read(liveBroadcastIdsProvider);
+      final refreshed = <DateTime, SmartAggregateEvent>{};
+      for (final day in days) {
+        final rows = stamps[day]!;
+        final keep = <String, GamesTourModel>{};
+        final wanted = <String, String>{};
+        for (final row in rows) {
+          final key = row.key;
+          final held = loadedById[row.id];
+          if (held != null &&
+              _loadedStamps[row.id] == key &&
+              _smartGameDay(held) == day) {
+            keep[row.id] = held;
+          } else if (held != null || _rejectedStamps[row.id] != key) {
+            wanted[row.id] = key;
+          }
+        }
+
+        final read = wanted.isEmpty
+            ? RepertoireGamesById.none
+            : await repository.getRepertoireGamesByIds(
+                day: day,
+                ids: wanted.keys,
+                liveOnly: scope.liveOnly,
+                completedOnly: scope.completedOnly,
+                minGameAverageElo: scope.minGameAverageElo,
+                maxGameAverageElo: scope.maxGameAverageElo,
+                eventTimeControls: scope.eventTimeControls,
+                searchQuery: search,
+                extraFilter: extraFilter,
+              );
+        if (!mounted) return SmartEventRefresh.none;
+
+        final built = read.games.isEmpty
+            ? SmartAggregateEvent.empty
+            : _buildAggregateEventFromGameRows(
+                request: _query.request,
+                games: read.games,
+                liveIds: liveIds,
+                minAverageElo:
+                    scope.minGameAverageElo ?? GameFilter.defaultMinRating,
+                maxAverageElo:
+                    scope.maxGameAverageElo ?? GameFilter.absoluteMaxRating,
+              );
+        final builtIds = {for (final game in built.games) game.gameId};
+        final rejected = {
+          ...read.rejected,
+          for (final game in read.games)
+            if (!builtIds.contains(game.id)) game.id,
+        };
+        // Every id asked for and not listed is not asked for again until its
+        // stamp changes: one the feed's filters left out, and one the read
+        // by id did not find (it left the day or the match between the two
+        // reads). A loaded game in play among them still has its one miss
+        // below, and is read again because it is loaded.
+        wanted.forEach((id, key) {
+          if (builtIds.contains(id)) {
+            _rejectedStamps.remove(id);
+          } else {
+            _rejectedStamps[id] = key;
+          }
+        });
+        for (final game in read.games) {
+          if (builtIds.contains(game.id)) {
+            _loadedStamps[game.id] = RepertoireRowStamp.ofGame(game).key;
+          }
+        }
+
+        // The loaded games of this day that are not listed again.
+        for (final held in loaded.games) {
+          final id = held.gameId;
+          if (_smartGameDay(held) != day) continue;
+          if (keep.containsKey(id) || builtIds.contains(id)) {
+            _missedOnce.remove(id);
+            continue;
+          }
+          final elsewhere = seenOn[id] != null && seenOn[id] != day;
+          if (!rejected.contains(id) &&
+              !elsewhere &&
+              GameFilterHelper.isInPlay(held, now: clock) &&
+              _missedOnce.add(id)) {
+            keep[id] = held;
+            continue;
+          }
+          _missedOnce.remove(id);
+        }
+
+        refreshed[day] = _withLoadedGames(built, keep.values, from: loaded);
+      }
+
+      // An older day may have been appended meanwhile: merge into what is
+      // loaded now, not into what was loaded when the reads began.
+      final current = state.valueOrNull;
+      if (current == null) return SmartEventRefresh.none;
+      final merged = mergeRefreshedSmartEventDays(current, refreshed);
+      if (merged != null) _show(merged);
+      final listed = {
+        for (final game in (merged ?? current).games) game.gameId,
+      };
+      _loadedStamps.removeWhere((id, _) => !listed.contains(id));
+      _rejectedStamps.removeWhere((id, _) => !seenOn.containsKey(id));
+      _missedOnce.retainWhere(listed.contains);
+      _lastReadDay = smartEventUtcDay(clock);
+      _largestDayRows = largest;
+      return SmartEventRefresh(days: refreshed, largestDayRows: largest);
+    } catch (_) {
+      // The list on screen is still true to its last read. Never replace it
+      // with an error or an empty state because a background read failed.
+      return const SmartEventRefresh(failed: true);
+    } finally {
+      _isRefreshing = false;
+    }
+  }
+
+  /// A Repertoire feed's Live section takes the games in play from what its
+  /// list just read ([refresh]) for the days it read: the same refresh,
+  /// with no read of its own. A state still loading is left to its load.
+  void absorbLive(SmartEventRefresh pass, {DateTime? now}) {
+    if (!mounted || pass.days.isEmpty) return;
+    final current = state.valueOrNull;
+    if (current == null || state.hasError) return;
+    final clock = now ?? DateTime.now();
+    final inPlay = {
+      for (final entry in pass.days.entries)
+        entry.key: _onlyInPlay(entry.value, clock),
+    };
+    final merged = mergeRefreshedSmartEventDays(current, inPlay);
+    if (merged != null) _show(merged);
   }
 
   Future<void> _fetchNextNonEmptyDay({required bool append}) async {
@@ -1325,7 +1615,9 @@ class SmartAggregateEventNotifier
     if (append) {
       final current = state.valueOrNull;
       if (current != null) {
-        state = AsyncValue.data(current.copyWith(isLoadingMore: true));
+        state = AsyncValue.data(
+          current.copyWith(isLoadingMore: true, loadMoreError: null),
+        );
       }
     }
 
@@ -1351,6 +1643,7 @@ class SmartAggregateEventNotifier
               before: _cursorReady ? _nextDay : null,
               searchQuery: search,
               extraFilter: extraFilter,
+              repertoire: _query.repertoire,
             );
       if (!mounted) return;
       _cursorReady = true;
@@ -1358,13 +1651,11 @@ class SmartAggregateEventNotifier
       if (targetDay == null) {
         _nextDay = null;
         if (!append) {
-          state = const AsyncValue.data(SmartAggregateEvent.empty);
+          _show(SmartAggregateEvent.empty);
         } else {
           final current = state.valueOrNull;
           if (current != null) {
-            state = AsyncValue.data(
-              current.copyWith(hasMore: false, isLoadingMore: false),
-            );
+            _show(current.copyWith(hasMore: false, isLoadingMore: false));
           }
         }
         return;
@@ -1381,10 +1672,19 @@ class SmartAggregateEventNotifier
           searchQuery: search,
           extraFilter: extraFilter,
           deferNextDayLookup: true,
+          repertoire: _query.repertoire,
         );
         if (!mounted) return;
         _nextDay = page.nextDay;
         _nextDayIsBoundary = page.nextDayIsBoundary;
+        if (_query.repertoire != null) {
+          for (final game in page.games) {
+            _loadedStamps[game.id] = RepertoireRowStamp.ofGame(game).key;
+          }
+          if (!append && page.games.length > _largestDayRows) {
+            _largestDayRows = page.games.length;
+          }
+        }
 
         if (page.games.isNotEmpty) {
           final liveIds = _ref.read(liveBroadcastIdsProvider);
@@ -1404,21 +1704,17 @@ class SmartAggregateEventNotifier
                 )
               : dayEvent;
           if (!mounted) return;
-          state = AsyncValue.data(
-            merged.copyWith(hasMore: page.hasMore, isLoadingMore: false),
-          );
+          _show(merged.copyWith(hasMore: page.hasMore, isLoadingMore: false));
           return;
         }
 
         if (page.nextDay == null) {
           if (!append) {
-            state = const AsyncValue.data(SmartAggregateEvent.empty);
+            _show(SmartAggregateEvent.empty);
           } else {
             final current = state.valueOrNull;
             if (current != null) {
-              state = AsyncValue.data(
-                current.copyWith(hasMore: false, isLoadingMore: false),
-              );
+              _show(current.copyWith(hasMore: false, isLoadingMore: false));
             }
           }
           return;
@@ -1434,6 +1730,7 @@ class SmartAggregateEventNotifier
                 before: page.nextDay,
                 searchQuery: search,
                 extraFilter: extraFilter,
+                repertoire: _query.repertoire,
               );
         if (!mounted) return;
       }
@@ -1441,20 +1738,20 @@ class SmartAggregateEventNotifier
       final current = state.valueOrNull;
       _nextDay = null;
       if (!append) {
-        state = const AsyncValue.data(SmartAggregateEvent.empty);
+        _show(SmartAggregateEvent.empty);
       } else if (current != null) {
-        state = AsyncValue.data(
-          current.copyWith(hasMore: false, isLoadingMore: false),
-        );
+        _show(current.copyWith(hasMore: false, isLoadingMore: false));
       }
     } catch (error, stackTrace) {
       if (!mounted) return;
       if (!append) {
         state = AsyncValue.error(error, stackTrace);
       } else {
+        // The loaded games stay and the day can be asked for again: the
+        // failure is kept as state, never shown as the end of the list.
         final current = state.valueOrNull;
         if (current != null) {
-          state = AsyncValue.data(current.copyWith(isLoadingMore: false));
+          _show(current.copyWith(isLoadingMore: false, loadMoreError: error));
         }
       }
     } finally {
@@ -1490,6 +1787,235 @@ GameFilter? smartEventResidualFilterForTest(
   GameFilter? filter, {
   GameEcoFilter requestEco = GameEcoFilter.all,
 }) => _residualSmartEventFilter(filter, requestEco: requestEco);
+
+/// The most days one refresh reads, today included. A feed last read
+/// longer ago than that loads again from the top instead.
+const int smartEventRefreshDayCap = 7;
+
+/// The UTC calendar day of [time], as the feed keys its days
+/// (`DateTime(year, month, day)`).
+DateTime smartEventUtcDay(DateTime time) {
+  final utc = time.toUtc();
+  return DateTime(utc.year, utc.month, utc.day);
+}
+
+/// The game days a refresh reads again, newest first: every UTC day from
+/// [lastReadDay], the day the feed was last read on, through today, and
+/// the day of each [loaded] game still in play ([GameFilterHelper.isInPlay],
+/// which lets a game go once it has not moved for a while).
+///
+/// Null when that would be more than [smartEventRefreshDayCap] days: the
+/// feed is read again from the top.
+@visibleForTesting
+List<DateTime>? smartEventRefreshDays(
+  Iterable<GamesTourModel> loaded, {
+  required DateTime now,
+  DateTime? lastReadDay,
+}) {
+  final today = smartEventUtcDay(now);
+  final last = lastReadDay == null
+      ? today
+      : DateTime(lastReadDay.year, lastReadDay.month, lastReadDay.day);
+  // Calendar days apart, counted in UTC so a daylight-saving change never
+  // makes a day 23 or 25 hours long.
+  final span = DateTime.utc(
+    today.year,
+    today.month,
+    today.day,
+  ).difference(DateTime.utc(last.year, last.month, last.day)).inDays;
+  if (span >= smartEventRefreshDayCap) return null;
+  final days = <DateTime>{
+    for (var back = 0; back <= (span < 0 ? 0 : span); back++)
+      DateTime(today.year, today.month, today.day - back),
+  };
+  for (final game in loaded) {
+    if (!GameFilterHelper.isInPlay(game, now: now)) continue;
+    final day = _smartGameDay(game);
+    if (!day.isAfter(today)) days.add(day);
+  }
+  return days.toList(growable: false)..sort((a, b) => b.compareTo(a));
+}
+
+/// What one Repertoire refresh did ([SmartAggregateEventNotifier.refresh]).
+@immutable
+class SmartEventRefresh {
+  const SmartEventRefresh({
+    this.days = const {},
+    this.largestDayRows = 0,
+    this.reload = false,
+    this.failed = false,
+  });
+
+  /// Nothing was read: the feed was loading, already refreshing, or gone.
+  static const none = SmartEventRefresh();
+
+  /// Every day the refresh read, as it reads now. The feed's Live section
+  /// takes its games in play from here
+  /// ([SmartAggregateEventNotifier.absorbLive]).
+  final Map<DateTime, SmartAggregateEvent> days;
+
+  /// Rows of the largest day read, before the feed's own filters.
+  final int largestDayRows;
+
+  /// The feed has to load again from the top, as a pull to refresh does:
+  /// it was last read more than [smartEventRefreshDayCap] days ago, or the
+  /// server moved between the position RPCs and the ECO-only read since.
+  final bool reload;
+
+  /// A read failed. The feed shows what it showed; the next refresh asks
+  /// again.
+  final bool failed;
+}
+
+/// [day] as read again, with [kept], loaded games the refresh keeps as they
+/// are, listed beside its games under their loaded events.
+SmartAggregateEvent _withLoadedGames(
+  SmartAggregateEvent day,
+  Iterable<GamesTourModel> kept, {
+  required SmartAggregateEvent from,
+}) {
+  final keptGames = kept.toList(growable: false);
+  if (keptGames.isEmpty) return day;
+  final gameEventIds = {...day.gameEventIds};
+  final gameEventNames = {...day.gameEventNames};
+  for (final game in keptGames) {
+    final id = game.gameId;
+    if (from.gameEventIds[id] case final eventId?) gameEventIds[id] = eventId;
+    if (from.gameEventNames[id] case final name?) gameEventNames[id] = name;
+  }
+  final listed = gameEventIds.values.toSet();
+  return SmartAggregateEvent(
+    games: [...day.games, ...keptGames],
+    tournamentCount: 0,
+    avgElo: 0,
+    minElo: day.minElo,
+    tournamentNames: const <String>[],
+    dateStart: null,
+    dateEnd: null,
+    timeControls: const <String>[],
+    pinnedGameIds: const <String>[],
+    events: <GroupEventCardModel>[
+      ...{
+        for (final event in from.events)
+          if (listed.contains(event.id)) event.id: event,
+        for (final event in day.events) event.id: event,
+      }.values,
+    ],
+    gameEventNames: gameEventNames,
+    gameEventIds: gameEventIds,
+  );
+}
+
+/// The games of [day] in play at [now], with their events.
+SmartAggregateEvent _onlyInPlay(SmartAggregateEvent day, DateTime now) {
+  final games = [
+    for (final game in day.games)
+      if (GameFilterHelper.isInPlay(game, now: now)) game,
+  ];
+  if (games.length == day.games.length) return day;
+  final ids = {for (final game in games) game.gameId};
+  final gameEventIds = {
+    for (final entry in day.gameEventIds.entries)
+      if (ids.contains(entry.key)) entry.key: entry.value,
+  };
+  final listed = gameEventIds.values.toSet();
+  return day.copyWith(
+    games: games,
+    events: [
+      for (final event in day.events)
+        if (listed.contains(event.id)) event,
+    ],
+    gameEventIds: gameEventIds,
+    gameEventNames: {
+      for (final entry in day.gameEventNames.entries)
+        if (ids.contains(entry.key)) entry.key: entry.value,
+    },
+  );
+}
+
+/// [current] with every day of [refreshed] as it reads now, each keyed by
+/// its game day: a game read again replaces the loaded one of the same id
+/// (the loaded instance stays when nothing in it changed), a loaded game on
+/// one of those days that was not read again leaves, and every other loaded
+/// game stays. Paging state is carried over untouched.
+///
+/// Null when that changes nothing, so a refresh with no news writes no state.
+@visibleForTesting
+SmartAggregateEvent? mergeRefreshedSmartEventDays(
+  SmartAggregateEvent current,
+  Map<DateTime, SmartAggregateEvent> refreshed,
+) {
+  final days = {
+    for (final day in refreshed.keys) DateTime(day.year, day.month, day.day),
+  };
+  final loadedById = {for (final game in current.games) game.gameId: game};
+  final fresh = <String, GamesTourModel>{};
+  final freshEvents = <String, GroupEventCardModel>{};
+  final freshEventIds = <String, String>{};
+  final freshEventNames = <String, String>{};
+  for (final day in refreshed.values) {
+    for (final game in day.games) {
+      final loaded = loadedById[game.gameId];
+      fresh.putIfAbsent(game.gameId, () => loaded == game ? loaded! : game);
+    }
+    for (final event in day.events) {
+      freshEvents[event.id] = event;
+    }
+    freshEventIds.addAll(day.gameEventIds);
+    freshEventNames.addAll(day.gameEventNames);
+  }
+
+  final games = _sortSmartGames([
+    for (final game in current.games)
+      if (!fresh.containsKey(game.gameId) &&
+          !days.contains(_smartGameDay(game)))
+        game,
+    ...fresh.values,
+  ], pinnedIds: current.pinnedGameIds);
+
+  var changed = games.length != current.games.length;
+  for (var i = 0; !changed && i < games.length; i++) {
+    changed = !identical(games[i], current.games[i]);
+  }
+  if (!changed) return null;
+
+  final gameEventIds = <String, String>{};
+  final gameEventNames = <String, String>{};
+  for (final game in games) {
+    final id = game.gameId;
+    final eventId = freshEventIds[id] ?? current.gameEventIds[id];
+    if (eventId != null) gameEventIds[id] = eventId;
+    final eventName = freshEventNames[id] ?? current.gameEventNames[id];
+    if (eventName != null) gameEventNames[id] = eventName;
+  }
+  final listed = gameEventIds.values.toSet();
+  final eventsById = <String, GroupEventCardModel>{
+    for (final event in current.events)
+      if (listed.contains(event.id)) event.id: event,
+    for (final event in freshEvents.values)
+      if (listed.contains(event.id)) event.id: event,
+  };
+
+  return _createSmartAggregateEvent(
+    minElo:
+        current.minElo ??
+        refreshed.values.map((day) => day.minElo).whereType<int>().firstOrNull,
+    participatingEvents: _sortEventsByAvgElo(
+      eventsById.values.toList(growable: false),
+      games: games,
+      gameEventIds: gameEventIds,
+    ),
+    orderedGames: games,
+    gameEventNames: gameEventNames,
+    gameEventIds: gameEventIds,
+    pinnedIds: current.pinnedGameIds,
+    hasMore: current.hasMore,
+  ).copyWith(
+    isLoadingMore: current.isLoadingMore,
+    loadMoreError: current.loadMoreError,
+    repertoireEcoOnly: current.repertoireEcoOnly,
+  );
+}
 
 SmartAggregateEvent _mergeOlderDay(
   SmartAggregateEvent newer,

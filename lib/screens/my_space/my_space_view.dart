@@ -20,6 +20,8 @@ import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/library/library_screen.dart';
+import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
+    show LibraryMenuAction;
 import 'package:chessever2/widgets/hub_context_art.dart';
 // import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_edit_mode_provider.dart';
@@ -37,6 +39,7 @@ import 'package:chessever2/screens/my_space/widgets/space_edit_tutorial.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/card_context_menu.dart';
 
 // import 'package:chessever2/widgets/event_card/event_card.dart';
 // import 'package:chessever2/widgets/event_card/event_context_menu.dart'
@@ -413,27 +416,45 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
         wide: !compactPersonal && !small(kSpaceHomeRepertoire),
         onResize: () => resize(kSpaceHomeRepertoire),
         radius: compactPersonal ? 14.br : 8.br,
-        builder: (tileContext, _) => compactPersonal
-            ? SpacePersonalShortcut(
-                key: repertoireKey,
-                kind: SpacePersonalKind.repertoire,
-                onTap: () => MyRepertoireScreen.open(tileContext),
-              )
-            : SmartEventCard(
-                key: repertoireKey,
-                tierLabel: repertoireTitle,
-                titleSuffix: '',
-                showMeta: false,
-                star: RepertoireStar(title: repertoireTitle),
-                editing: editing,
-                caption: 'Follow your openings',
-                minElo: 0,
-                liveCount: 0,
-                avgElo: 0,
-                stacked: small(kSpaceHomeRepertoire),
-                plateContent: const RepertoireProfilePhoto(),
-                onTap: () => MyRepertoireScreen.open(tileContext),
+        builder: (tileContext, _) {
+          void open() => MyRepertoireScreen.open(tileContext);
+          // Holds into the focus menu like the page's other cards. Open only:
+          // a repertoire is private, and no link leads to it.
+          return CardContextMenu(
+            onPreviewTap: open,
+            actions: (_) => [
+              LibraryMenuAction(
+                icon: Icons.open_in_new_rounded,
+                label: 'Open Repertoire',
+                onSelected: open,
               ),
+            ],
+            child: compactPersonal
+                ? SpacePersonalShortcut(
+                    key: repertoireKey,
+                    kind: SpacePersonalKind.repertoire,
+                    onTap: () {
+                      HapticFeedbackService.cardTap();
+                      open();
+                    },
+                  )
+                : SmartEventCard(
+                    key: repertoireKey,
+                    tierLabel: repertoireTitle,
+                    titleSuffix: '',
+                    showMeta: false,
+                    star: RepertoireStar(title: repertoireTitle),
+                    editing: editing,
+                    caption: 'Follow your openings',
+                    minElo: 0,
+                    liveCount: 0,
+                    avgElo: 0,
+                    stacked: small(kSpaceHomeRepertoire),
+                    plateContent: const RepertoireProfilePhoto(),
+                    onTap: open,
+                  ),
+          );
+        },
       ),
     };
   }

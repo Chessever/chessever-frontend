@@ -25,8 +25,10 @@ import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:motor/motor.dart';
 
 /// One selection flow: play a line or look up a named opening.
 class RepertoireOpeningPicker extends ConsumerStatefulWidget {
@@ -84,7 +86,13 @@ class _RepertoireOpeningPickerState
   static const _edgeOn = .5;
   static const _flipThreshold = .18;
   static const _flingThreshold = 600.0;
-  static const _halfFlip = Duration(milliseconds: 220);
+
+  /// How the board finishes a turn or falls back: one spring that keeps the
+  /// finger's speed through the edge and lands flat without rocking.
+  static const Motion _flipMotion = CupertinoMotion.smooth(
+    duration: Duration(milliseconds: 380),
+    snapToEnd: true,
+  );
 
   late _Ply _root = _startLine();
   late _Ply _current = _root;
@@ -93,12 +101,15 @@ class _RepertoireOpeningPickerState
   final _focus = FocusNode();
   final _scroll = ScrollController();
   Side _orientation = Side.white;
-  late final _tilt = AnimationController(
-    vsync: this,
-    lowerBound: -_edgeOn,
-    upperBound: _edgeOn,
-    value: 0,
-  );
+
+  /// The board's tilt in half turns: 0 lies flat, [_edgeOn] is edge-on and 1
+  /// lies flat again with the other side in view. A finger tips it as far as
+  /// the edge; letting go springs it over or back.
+  late final _tilt = SingleMotionController(motion: _flipMotion, vsync: this)
+    ..addListener(_onTilt);
+
+  /// Whether the tilt is past the edge, where the far side is the one shown.
+  bool _pastEdge = false;
   bool _returning = false;
   List<OpeningSearchSuggestion> _results = const [];
   late final ChessboardController _board;
@@ -190,46 +201,84 @@ class _RepertoireOpeningPickerState
     _selectCurrent(opening);
   }
 
-  Future<void> _finishFlip(double velocity) async {
+  /// The side at the bottom of the board as it is drawn now.
+  Side get _shownSide => _pastEdge ? _orientation.opposite : _orientation;
+
+  void _onTilt() {
+    final past = _tilt.value.abs() > _edgeOn;
+    if (past == _pastEdge) return;
+    setState(() => _pastEdge = past);
+    // The moment the other side comes into view.
+    if (past) HapticFeedback.lightImpact();
+  }
+
+  /// A finger takes the board. Past the edge the far side is already in
+  /// view, so that turn counts and the tilt carries on from there.
+  void _holdTilt() {
+    final at = _tilt.value;
+    _tilt.stop(canceled: true);
+    if (!_pastEdge) return;
+    setState(() {
+      _orientation = _orientation.opposite;
+      _pastEdge = false;
+    });
+    _tilt.value = (at - at.sign).clamp(-_edgeOn, _edgeOn);
+  }
+
+  /// Turns the board over at once: the screen reader's action, and every
+  /// flip for a reader who asked for less motion.
+  void _flipNow() {
+    final next = _shownSide.opposite;
+    _tilt.stop(canceled: true);
+    setState(() {
+      _orientation = next;
+      _pastEdge = false;
+    });
+    _tilt.value = 0;
+    HapticFeedback.lightImpact();
+  }
+
+  Future<void> _finishFlip(double velocity, double boardSize) async {
     final direction = velocity.abs() >= _flingThreshold
         ? velocity.sign
         : _tilt.value.abs() >= _flipThreshold
         ? _tilt.value.sign
         : 0.0;
     if (MediaQuery.disableAnimationsOf(context)) {
-      if (direction != 0) setState(() => _orientation = _orientation.opposite);
-      _tilt.value = 0;
+      if (direction == 0) {
+        _tilt.value = 0;
+      } else {
+        _flipNow();
+      }
       return;
     }
-    final target = direction * _edgeOn;
-    final distance = (target - _tilt.value).abs();
     try {
       await _tilt
           .animateTo(
-            target,
-            duration: Duration(
-              milliseconds: math.max(
-                1,
-                (_halfFlip.inMilliseconds * distance / _edgeOn).round(),
-              ),
-            ),
-            curve: Curves.easeInOutCubic,
+            direction,
+            // The finger's speed in half turns a second, held to what a
+            // spring with no bounce lands without swinging past flat.
+            withVelocity: (velocity / boardSize * _edgeOn).clamp(-4.0, 4.0),
           )
           .orCancel;
       if (!mounted || direction == 0) return;
-      setState(() => _orientation = _orientation.opposite);
-      HapticFeedback.lightImpact();
-      _tilt.value = -target;
-      await _tilt
-          .animateTo(0, duration: _halfFlip, curve: Curves.easeInOutCubic)
-          .orCancel;
+      // Landed on the far side: it becomes the board's own, lying flat.
+      setState(() {
+        _orientation = _orientation.opposite;
+        _pastEdge = false;
+      });
+      _tilt.value = 0;
     } on TickerCanceled {
-      // A new drag can take over from the current tilt, or the route closed.
+      // A new drag took the board over, or the route closed.
     }
   }
 
   void _cancelFlip() {
-    _tilt.animateTo(0, duration: _halfFlip, curve: Curves.easeInOutCubic);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _tilt.value = 0;
+    } else {
+      _tilt.animateTo(0, withVelocity: 0);
+    }
   }
 
   void _save(OpeningSearchSelection opening) {
@@ -494,164 +543,187 @@ class _RepertoireOpeningPickerState
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
-        child: Column(
-          children: [
-            PageHeaderRow(
-              title: savingPosition
-                  ? 'Add Position'
-                  : editing
-                  ? 'Change Opening'
-                  : 'Add Opening',
+        // One column on a tablet, as the Repertoire page keeps its own.
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: ResponsiveHelper.contentMaxWidth,
             ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, bounds) {
-                  final boardSize = math.min(
-                    math.min(bounds.maxWidth - 2 * gutter, 440.0),
-                    math.max(
-                      128.0,
-                      bounds.maxHeight - (savingPosition ? 112 : 200),
-                    ),
-                  );
-                  return CustomScrollView(
-                    key: const ValueKey('repertoire-opening-tree'),
-                    controller: _scroll,
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    slivers: [
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(gutter, 4.h, gutter, 0),
-                        sliver: SliverToBoxAdapter(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Center(child: _tiltingBoard(boardSize, settings)),
-                              SizedBox(height: 4.h),
-                              _lineRow(
-                                settings: settings,
-                                positionLabel: positionLabel,
-                                canReset:
-                                    _root.children.isNotEmpty ||
-                                    opening != null,
-                              ),
-                              if (savingPosition && _root.children.isNotEmpty)
-                                _notation(settings),
-                              if (!savingPosition) ...[
-                                SizedBox(height: 8.h),
-                                _searchField(searching),
-                              ],
-                              if (note != null)
-                                Padding(
-                                  padding: EdgeInsets.only(top: 16.h),
-                                  child: Text(
-                                    note,
-                                    textAlign: TextAlign.center,
-                                    style: meta,
+            child: Column(
+              children: [
+                PageHeaderRow(
+                  title: savingPosition
+                      ? 'Add Position'
+                      : editing
+                      ? 'Change Opening'
+                      : 'Add Opening',
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, bounds) {
+                      final boardSize = math.min(
+                        math.min(bounds.maxWidth - 2 * gutter, 440.0),
+                        math.max(
+                          128.0,
+                          bounds.maxHeight - (savingPosition ? 112 : 200),
+                        ),
+                      );
+                      return CustomScrollView(
+                        key: const ValueKey('repertoire-opening-tree'),
+                        controller: _scroll,
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        slivers: [
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              4.h,
+                              gutter,
+                              0,
+                            ),
+                            sliver: SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Center(
+                                    child: _tiltingBoard(boardSize, settings),
                                   ),
-                                ),
-                              if (visibleCount > 0) ...[
-                                SizedBox(height: 16.h),
-                                DiscoverySectionHeader(
-                                  title: searching
-                                      ? 'Openings'
-                                      : matches.retained
-                                      ? 'Last matching openings'
-                                      : 'Matching openings',
-                                  count: visibleCount,
-                                  gutter: 0,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 12.h),
-                        sliver: SliverList.builder(
-                          itemCount: visibleCount,
-                          itemBuilder: (context, index) {
-                            final result = searching
-                                ? _results[index]
-                                : matching[index];
-                            final selection = result.selection;
-                            final selected = isSelected(selection);
-                            final end = openingLineEnd(moves: result.movePath);
-                            return Padding(
-                              padding: EdgeInsets.only(bottom: 12.h),
-                              child: OpeningEventCard(
-                                key: ValueKey('result:${result.id}'),
-                                name: result.hierarchyLabel,
-                                fen: end.fen,
-                                lastMove: end.lastMove,
-                                caption: [
-                                  result.codeLabel,
-                                  ?openingAfterLine(result.movePath),
-                                ].join(' · '),
-                                trailing: selected
-                                    ? Icon(
-                                        Icons.check_rounded,
-                                        size: 20.sp,
-                                        color: colors.textPrimary,
-                                        semanticLabel: 'Selected',
-                                      )
-                                    : null,
-                                onTap: () {
-                                  HapticFeedbackService.cardTap();
-                                  _choose(selection);
-                                },
+                                  SizedBox(height: 4.h),
+                                  _lineRow(
+                                    settings: settings,
+                                    positionLabel: positionLabel,
+                                    canReset:
+                                        _root.children.isNotEmpty ||
+                                        opening != null,
+                                  ),
+                                  if (savingPosition &&
+                                      _root.children.isNotEmpty)
+                                    _notation(settings),
+                                  if (!savingPosition) ...[
+                                    SizedBox(height: 8.h),
+                                    _searchField(searching),
+                                  ],
+                                  if (note != null)
+                                    Padding(
+                                      padding: EdgeInsets.only(top: 16.h),
+                                      child: Text(
+                                        note,
+                                        textAlign: TextAlign.center,
+                                        style: meta,
+                                      ),
+                                    ),
+                                  if (visibleCount > 0) ...[
+                                    SizedBox(height: 16.h),
+                                    DiscoverySectionHeader(
+                                      title: searching
+                                          ? 'Openings'
+                                          : matches.retained
+                                          ? 'Last matching openings'
+                                          : 'Matching openings',
+                                      count: visibleCount,
+                                      gutter: 0,
+                                    ),
+                                  ],
+                                ],
                               ),
-                            );
-                          },
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            if (savingPosition)
-              Padding(
-                padding: EdgeInsets.fromLTRB(gutter, 8.h, gutter, 0),
-                child: Text(
-                  overlaps
-                      ? 'Games show up once they finish. Some may also sit '
-                            'under an opening you follow.'
-                      : 'Games show up once they finish.',
-                  textAlign: TextAlign.center,
-                  style: meta,
-                ),
-              ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(gutter, 12.h, gutter, 8.h),
-              child: FilledButton(
-                key: ValueKey(
-                  savingPosition
-                      ? 'repertoire-save-position'
-                      : 'repertoire-save-opening',
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.textPrimary,
-                  foregroundColor: colors.textInverse,
-                  disabledBackgroundColor: colors.surface,
-                  disabledForegroundColor: colors.textSecondary,
-                  minimumSize: Size.fromHeight(48.h),
-                  elevation: 0,
-                  textStyle: AppTypography.textSmBold,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.br),
+                            ),
+                          ),
+                          SliverPadding(
+                            padding: EdgeInsets.fromLTRB(
+                              gutter,
+                              0,
+                              gutter,
+                              12.h,
+                            ),
+                            sliver: SliverList.builder(
+                              itemCount: visibleCount,
+                              itemBuilder: (context, index) {
+                                final result = searching
+                                    ? _results[index]
+                                    : matching[index];
+                                final selection = result.selection;
+                                final selected = isSelected(selection);
+                                final end = openingLineEnd(
+                                  moves: result.movePath,
+                                );
+                                return Padding(
+                                  padding: EdgeInsets.only(bottom: 12.h),
+                                  child: OpeningEventCard(
+                                    key: ValueKey('result:${result.id}'),
+                                    name: result.hierarchyLabel,
+                                    fen: end.fen,
+                                    lastMove: end.lastMove,
+                                    caption: [
+                                      result.codeLabel,
+                                      ?openingAfterLine(result.movePath),
+                                    ].join(' · '),
+                                    trailing: selected
+                                        ? Icon(
+                                            Icons.check_rounded,
+                                            size: 20.sp,
+                                            color: colors.textPrimary,
+                                            semanticLabel: 'Selected',
+                                          )
+                                        : null,
+                                    onTap: () {
+                                      HapticFeedbackService.cardTap();
+                                      _choose(selection);
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
-                onPressed: savingPosition
-                    ? (canSavePosition
-                          ? () => _savePosition(positionLabel)
-                          : null)
-                    : opening == null || searching
-                    ? null
-                    : () => _save(opening),
-                child: Text(saveLabel),
-              ),
+                if (savingPosition)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(gutter, 8.h, gutter, 0),
+                    child: Text(
+                      overlaps
+                          ? 'Games that reach it show up, live ones too. Some may '
+                                'also sit under an opening you follow.'
+                          : 'Games that reach it show up, live ones too.',
+                      textAlign: TextAlign.center,
+                      style: meta,
+                    ),
+                  ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(gutter, 12.h, gutter, 8.h),
+                  child: FilledButton(
+                    key: ValueKey(
+                      savingPosition
+                          ? 'repertoire-save-position'
+                          : 'repertoire-save-opening',
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colors.textPrimary,
+                      foregroundColor: colors.textInverse,
+                      disabledBackgroundColor: colors.surface,
+                      disabledForegroundColor: colors.textSecondary,
+                      minimumSize: Size.fromHeight(48.h),
+                      elevation: 0,
+                      textStyle: AppTypography.textSmBold,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12.br),
+                      ),
+                    ),
+                    onPressed: savingPosition
+                        ? (canSavePosition
+                              ? () => _savePosition(positionLabel)
+                              : null)
+                        : opening == null || searching
+                        ? null
+                        : () => _save(opening),
+                    child: Text(saveLabel),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -662,7 +734,7 @@ class _RepertoireOpeningPickerState
   Widget _tiltingBoard(double boardSize, BoardSettingsNew settings) =>
       GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onVerticalDragStart: (_) => _tilt.stop(),
+        onVerticalDragStart: (_) => _holdTilt(),
         onVerticalDragUpdate: (details) {
           final delta = details.primaryDelta ?? 0;
           _tilt.value = (_tilt.value + delta / boardSize * _edgeOn).clamp(
@@ -671,38 +743,53 @@ class _RepertoireOpeningPickerState
           );
         },
         onVerticalDragEnd: (details) =>
-            _finishFlip(details.primaryVelocity ?? 0),
+            _finishFlip(details.primaryVelocity ?? 0, boardSize),
         onVerticalDragCancel: _cancelFlip,
-        child: AnimatedBuilder(
-          animation: _tilt,
-          builder: (context, child) {
-            final rotation = _tilt.value * math.pi;
-            final scale = 1 - .06 * math.sin(rotation.abs());
-            return Transform(
-              key: const ValueKey('repertoire-board-tilt'),
-              alignment: Alignment.center,
-              transformHitTests: false,
-              transform: Matrix4.identity()
-                ..setEntry(3, 2, .0014)
-                ..rotateX(rotation)
-                ..scaleByDouble(scale, scale, scale, 1),
-              child: child,
-            );
+        // The drag is the only way to turn the board on screen, so a screen
+        // reader gets the turn as an action of the board.
+        child: Semantics(
+          container: true,
+          label: 'Board',
+          value: _shownSide == Side.white
+              ? 'White at the bottom'
+              : 'Black at the bottom',
+          customSemanticsActions: {
+            const CustomSemanticsAction(label: 'Flip board'): _flipNow,
           },
-          child: Chessboard(
-            key: const ValueKey('repertoire-opening-board'),
-            controller: _board,
-            size: boardSize,
-            orientation: _orientation,
-            settings: ChessboardSettings(
-              colorScheme: settings.colorScheme,
-              pieceAssets: settings.pieceAssets,
-              enableCoordinates: settings.showCoordinates,
-              pieceShiftMethod: PieceShiftMethod.tapTwoSquares,
-              enablePremoves: false,
-              animationDuration: const Duration(milliseconds: 180),
+          child: AnimatedBuilder(
+            animation: _tilt,
+            builder: (context, child) {
+              final tilt = _tilt.value;
+              // Past the edge the far side turns in from the opposite edge.
+              final rotation =
+                  (tilt.abs() > _edgeOn ? tilt - tilt.sign : tilt) * math.pi;
+              final scale = 1 - .06 * math.sin(rotation.abs());
+              return Transform(
+                key: const ValueKey('repertoire-board-tilt'),
+                alignment: Alignment.center,
+                transformHitTests: false,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, .0014)
+                  ..rotateX(rotation)
+                  ..scaleByDouble(scale, scale, scale, 1),
+                child: child,
+              );
+            },
+            child: Chessboard(
+              key: const ValueKey('repertoire-opening-board'),
+              controller: _board,
+              size: boardSize,
+              orientation: _shownSide,
+              settings: ChessboardSettings(
+                colorScheme: settings.colorScheme,
+                pieceAssets: settings.pieceAssets,
+                enableCoordinates: settings.showCoordinates,
+                pieceShiftMethod: PieceShiftMethod.tapTwoSquares,
+                enablePremoves: false,
+                animationDuration: const Duration(milliseconds: 180),
+              ),
+              onMove: _play,
             ),
-            onMove: _play,
           ),
         ),
       );
