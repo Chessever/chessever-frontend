@@ -82,7 +82,7 @@ class FeedActionRail extends StatelessWidget {
     this.backing = true,
     required this.likeIconKey,
     this.onLike,
-    required this.onShare,
+    this.onShare,
     this.onSave,
     required this.onAnalyze,
     super.key,
@@ -121,7 +121,10 @@ class FeedActionRail extends StatelessWidget {
 
   /// Null when the game cannot be liked; the cell is dropped.
   final VoidCallback? onLike;
-  final VoidCallback onShare;
+
+  /// Null when the game may not be shared (a collection game the board
+  /// offers no Share for); the cell is dropped.
+  final VoidCallback? onShare;
 
   /// Null when the game's moves stay where they are (licensed content the
   /// board does not export either); the cell is dropped.
@@ -134,6 +137,7 @@ class FeedActionRail extends StatelessWidget {
     final ink = colors.textPrimary;
     final like = onLike;
     final save = onSave;
+    final share = onShare;
     final likeCount = feedLikeCount(shownLikes ?? likes);
     final saveLabel = feedSaveLabel(saved: saved);
 
@@ -180,12 +184,13 @@ class FeedActionRail extends StatelessWidget {
           onTap: onAnalyze,
           icon: glyph(FeedGlyphs.analyze),
         ),
-        cell(
-          key: const ValueKey('feed_share_button'),
-          semanticsLabel: 'Share',
-          onTap: onShare,
-          icon: glyph(FeedGlyphs.share),
-        ),
+        if (share != null)
+          cell(
+            key: const ValueKey('feed_share_button'),
+            semanticsLabel: 'Share',
+            onTap: share,
+            icon: glyph(FeedGlyphs.share),
+          ),
         if (save != null)
           cell(
             key: const ValueKey('feed_save_button'),

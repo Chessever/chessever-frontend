@@ -188,7 +188,11 @@ import 'package:chessever2/screens/chessboard/widgets/notation_footer_actions.da
 import 'package:chessever2/screens/chessboard/widgets/toby_live_prediction.dart';
 import 'package:chessever2/screens/chessboard/utils/toby_palette.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart'
-    show TobyQuery, TobyStatus, tobyReadingProvider, tobyReaderHasPremiumProvider;
+    show
+        TobyQuery,
+        TobyStatus,
+        tobyReadingProvider,
+        tobyReaderHasPremiumProvider;
 import 'package:chessever2/screens/chessboard/utils/like_learning_prompt_tracker.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_move_line.dart';
@@ -1339,6 +1343,12 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// `canCopy` (Collection.canCopy).
   final bool allowGameCopy;
 
+  /// Whether the reader may share a game (Share Game, the screenshot nudge,
+  /// Share on the post Watch opens, Share in the game switcher). Defaults to
+  /// [allowGameCopy], so a collection's `canCopy` governs it. A broadcast
+  /// story keeps Copy PGN off but shares as it always did.
+  final bool allowGameShare;
+
   /// Whether the reader may save a game: the app-bar save button (Save to
   /// Library, with its like badge) and Save on the post Watch opens; when
   /// passed, likes too ([allowGameLike]). Defaults to [allowGameExport]. A
@@ -1366,6 +1376,11 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
   /// [CollectionCopyLevel.none].
   bool allowCopyFor(String gameId) =>
       allowGameCopy && copyLevelFor(gameId) != CollectionCopyLevel.none;
+
+  /// Share for [gameId]: [allowGameShare], and the game's level is not
+  /// [CollectionCopyLevel.none].
+  bool allowShareFor(String gameId) =>
+      allowGameShare && copyLevelFor(gameId) != CollectionCopyLevel.none;
 
   /// Save to Library for [gameId]: [allowGameSave], and the game's level is
   /// not [CollectionCopyLevel.none].
@@ -1418,10 +1433,12 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
     this.onStudyPositionChanged,
     this.allowGameExport = true,
     bool? allowGameCopy,
+    bool? allowGameShare,
     bool? allowGameSave,
     this.gameCopyLevels,
     super.key,
   }) : allowGameCopy = allowGameCopy ?? allowGameExport,
+       allowGameShare = allowGameShare ?? allowGameCopy ?? allowGameExport,
        allowGameSave = allowGameSave ?? allowGameExport,
        allowGameLike = allowGameSave ?? true;
 
@@ -2407,7 +2424,9 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     if (state.isLoadingMoves) return;
 
     final initialMove = widget.initialMoveIndexByGameId?[state.game.gameId];
-    final studyMove = widget.onStudyPositionChanged == null ? null : initialMove;
+    final studyMove = widget.onStudyPositionChanged == null
+        ? null
+        : initialMove;
     // When opened from the opening explorer's games sheet, every page's
     // provider already navigates to the move matching widget.initialFen.
     // Skipping the default-position override preserves that target position
@@ -2875,7 +2894,8 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
         _resolveGameForIndex(_currentPageIndex).gameId != state.game.gameId) {
       return;
     }
-    if ((widget.initialMoveIndexByGameId?.containsKey(state.game.gameId) ?? false) &&
+    if ((widget.initialMoveIndexByGameId?.containsKey(state.game.gameId) ??
+            false) &&
         !_syncedLatestPositions.contains(state.game.gameId)) {
       return;
     }
@@ -4241,6 +4261,10 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                                                       .allowCopyFor(
                                                         game.gameId,
                                                       ),
+                                                  allowGameShare: widget
+                                                      .allowShareFor(
+                                                        game.gameId,
+                                                      ),
                                                   allowGameSave: widget
                                                       .allowSaveFor(
                                                         game.gameId,
@@ -4353,6 +4377,9 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                                           viewSource: widget.viewSource,
                                           playerProfileDataSource:
                                               widget.playerProfileDataSource,
+                                          allowCopyFor: widget.allowShareFor,
+                                          movesOnlyExportFor:
+                                              widget.movesOnlyExportFor,
                                           currentGameIndex: _currentPageIndex
                                               .clamp(0, syncedGames.length - 1),
                                           isLoading: false,
@@ -4976,6 +5003,7 @@ bool _sameAppBar(_AppBar a, _AppBar b) =>
     identical(a.savedAnalysisData, b.savedAnalysisData) &&
     a.isActivePage == b.isActivePage &&
     a.allowGameCopy == b.allowGameCopy &&
+    a.allowGameShare == b.allowGameShare &&
     a.allowGameSave == b.allowGameSave &&
     a.allowGameLike == b.allowGameLike &&
     a.movesOnlyExport == b.movesOnlyExport;
@@ -5021,6 +5049,7 @@ class _GamePage extends ConsumerWidget {
   final bool showClock;
   final SavedAnalysisData? savedAnalysisData;
   final bool allowGameCopy;
+  final bool allowGameShare;
   final bool allowGameSave;
   final bool allowGameLike;
   final bool movesOnlyExport;
@@ -5040,6 +5069,7 @@ class _GamePage extends ConsumerWidget {
     this.showClock = true,
     this.savedAnalysisData,
     this.allowGameCopy = true,
+    this.allowGameShare = true,
     this.allowGameSave = true,
     this.allowGameLike = true,
     this.movesOnlyExport = false,
@@ -5086,6 +5116,7 @@ class _GamePage extends ConsumerWidget {
           savedAnalysisData: savedAnalysisData,
           isActivePage: currentGameIndex == currentPageIndex,
           allowGameCopy: allowGameCopy,
+          allowGameShare: allowGameShare,
           allowGameSave: allowGameSave,
           allowGameLike: allowGameLike,
           movesOnlyExport: movesOnlyExport,
@@ -5406,6 +5437,10 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
   /// Mirrors [ChessBoardScreenNew.allowGameCopy]: no Copy PGN row when off.
   final bool allowGameCopy;
 
+  /// Mirrors [ChessBoardScreenNew.allowShareFor] for this page's game: no
+  /// Share Game row, screenshot nudge or Watch-post Share when off.
+  final bool allowGameShare;
+
   /// Mirrors [ChessBoardScreenNew.allowGameSave]: no save button when off,
   /// and the post Watch opens offers no Save.
   final bool allowGameSave;
@@ -5428,6 +5463,7 @@ class _AppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
     this.savedAnalysisData,
     this.isActivePage = false,
     this.allowGameCopy = true,
+    this.allowGameShare = true,
     this.allowGameSave = true,
     this.allowGameLike = true,
     this.movesOnlyExport = false,
@@ -5579,6 +5615,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
               ?.analysisCleared ??
           false,
       allowCopyPgn: widget.allowGameCopy,
+      allowShareGame: widget.allowGameShare,
       allowAttachVideo: gameVideoAddOfferedFor(widget.game),
     );
   }
@@ -5639,9 +5676,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
 
   void _sendUnsentVideos(int unsent) {
     final game = widget.game;
-    if (unsent == 0 ||
-        !widget.isActivePage ||
-        !gameVideoSendsForReview(game)) {
+    if (unsent == 0 || !widget.isActivePage || !gameVideoSendsForReview(game)) {
       return;
     }
     final user = ref.read(currentUserProvider);
@@ -5714,7 +5749,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
             )
             .flipBoard();
       case 'share':
-        await shareGameBtnClicked();
+        if (widget.allowGameShare) await shareGameBtnClicked();
       case 'copy_pgn':
         if (widget.allowGameCopy) copyPgnBtnClicked();
       case 'attach_video':
@@ -6013,6 +6048,9 @@ class _AppBarState extends ConsumerState<_AppBar> {
         widget.movesOnlyExport ? movesOnlyPgn(watched) : watched,
         likeable: likeable,
         exportable: exportable,
+        // No Share where this board offers none.
+        shareable: widget.allowGameShare,
+        movesOnly: widget.movesOnlyExport,
         hideEvaluation: hideEvaluation,
         hideResult: hideResult,
       );
@@ -6059,6 +6097,9 @@ class _AppBarState extends ConsumerState<_AppBar> {
   }
 
   Future<void> shareGameBtnClicked() async {
+    // Share hands out the PGN: refused where Copy PGN is (contract section 8
+    // and 10), whichever path asked.
+    if (!widget.allowGameShare) return;
     try {
       final resolved = await _resolveAppBarShareData(captureBoardImage: true);
       if (!mounted) return;
@@ -6196,9 +6237,9 @@ class _AppBarState extends ConsumerState<_AppBar> {
         localGameVideosProvider.select(
           (games) =>
               games[unsentKey]
-                      ?.where((video) => video.unsent && video.reviewable)
-                      .length ??
-                  0,
+                  ?.where((video) => video.unsent && video.reviewable)
+                  .length ??
+              0,
         ),
       ),
     );
@@ -6228,7 +6269,8 @@ class _AppBarState extends ConsumerState<_AppBar> {
     // Its own layer: page repaints (the clock, engine lines) skip it.
     return RepaintBoundary(
       child: ScreenshotShareNudge(
-        enabled: widget.isActivePage && !widget.isLoading,
+        enabled:
+            widget.isActivePage && !widget.isLoading && widget.allowGameShare,
         onShare: shareGameBtnClicked,
         child: AppBar(
           elevation: 0,
@@ -6711,6 +6753,12 @@ class _GameDropdownOverlay extends StatelessWidget {
   final List<GamesTourModel> games;
   final ChessboardView viewSource;
   final PlayerProfileDataSource playerProfileDataSource;
+
+  /// [ChessBoardScreenNew.allowCopyFor] and
+  /// [ChessBoardScreenNew.movesOnlyExportFor]: a card's Share follows its
+  /// own game's copy rules.
+  final bool Function(String gameId) allowCopyFor;
+  final bool Function(String gameId) movesOnlyExportFor;
   final int currentGameIndex;
   final bool isLoading;
   final ValueChanged<int> onSelect;
@@ -6724,6 +6772,8 @@ class _GameDropdownOverlay extends StatelessWidget {
     required this.games,
     required this.viewSource,
     required this.playerProfileDataSource,
+    required this.allowCopyFor,
+    required this.movesOnlyExportFor,
     required this.currentGameIndex,
     required this.isLoading,
     required this.onSelect,
@@ -6810,6 +6860,8 @@ class _GameDropdownOverlay extends StatelessWidget {
       games: games,
       viewSource: viewSource,
       playerProfileDataSource: playerProfileDataSource,
+      allowCopyFor: allowCopyFor,
+      movesOnlyExportFor: movesOnlyExportFor,
       currentGameIndex: currentGameIndex,
       isLoading: isLoading,
       onSelect: onSelect,
@@ -7100,6 +7152,8 @@ class _GameDropdownContent extends ConsumerStatefulWidget {
   final List<GamesTourModel> games;
   final ChessboardView viewSource;
   final PlayerProfileDataSource playerProfileDataSource;
+  final bool Function(String gameId) allowCopyFor;
+  final bool Function(String gameId) movesOnlyExportFor;
   final int currentGameIndex;
   final bool isLoading;
   final ValueChanged<int> onSelect;
@@ -7112,6 +7166,8 @@ class _GameDropdownContent extends ConsumerStatefulWidget {
     required this.games,
     required this.viewSource,
     required this.playerProfileDataSource,
+    required this.allowCopyFor,
+    required this.movesOnlyExportFor,
     required this.currentGameIndex,
     required this.isLoading,
     required this.onSelect,
@@ -7451,6 +7507,8 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
                           gamesContext: widget.games,
                           playerProfileDataSource:
                               widget.playerProfileDataSource,
+                          allowCopyFor: widget.allowCopyFor,
+                          movesOnlyExportFor: widget.movesOnlyExportFor,
                           onTap: () {
                             HapticFeedback.selectionClick();
                             // Any game tap dismisses the popdown. Re-tapping the
@@ -7768,6 +7826,8 @@ class _GameSelectorCard extends ConsumerWidget {
     required this.viewSource,
     required this.gamesContext,
     required this.playerProfileDataSource,
+    required this.allowCopyFor,
+    required this.movesOnlyExportFor,
     this.liveBatchKey,
     this.isPreview = false,
   });
@@ -7790,6 +7850,8 @@ class _GameSelectorCard extends ConsumerWidget {
         viewSource: viewSource,
         gamesContext: gamesContext,
         playerProfileDataSource: playerProfileDataSource,
+        allowCopyFor: allowCopyFor,
+        movesOnlyExportFor: movesOnlyExportFor,
         liveBatchKey: liveBatchKey,
         isPreview: true,
       ),
@@ -7800,11 +7862,19 @@ class _GameSelectorCard extends ConsumerWidget {
           label: 'Open game',
           onSelected: onTap,
         ),
-        LibraryMenuAction(
-          icon: Icons.ios_share_rounded,
-          label: 'Share',
-          onSelected: () => showGameShareOverlay(cardContext, ref, live),
-        ),
+        // Share hands out the PGN: only where this game may be copied, and
+        // at copy level `moves` the moves-only one (contract §8, §10).
+        if (allowCopyFor(live.gameId))
+          LibraryMenuAction(
+            icon: Icons.ios_share_rounded,
+            label: 'Share',
+            onSelected: () => showGameShareOverlay(
+              cardContext,
+              ref,
+              live,
+              movesOnly: movesOnlyExportFor(live.gameId),
+            ),
+          ),
         if (spaceDraft != null)
           spaceMenuAction(context: cardContext, ref: ref, draft: spaceDraft),
       ],
@@ -7817,6 +7887,11 @@ class _GameSelectorCard extends ConsumerWidget {
   final ChessboardView viewSource;
   final List<GamesTourModel> gamesContext;
   final PlayerProfileDataSource playerProfileDataSource;
+
+  /// Whether [game]'s Share is offered, and whether it hands out the
+  /// moves-only PGN (the board's per-game copy rules).
+  final bool Function(String gameId) allowCopyFor;
+  final bool Function(String gameId) movesOnlyExportFor;
 
   /// Shared batched realtime channel for this game's round chunk. Null for
   /// finished/non-live games (no subscription).
@@ -8553,7 +8628,10 @@ class CompactBoardPinnedAnalysisLayout extends StatelessWidget {
 /// notation or the explorer below: with Both on, the explorer's own list can
 /// be left with no room above the bottom bar to put a finger on.
 class _BoardEngineAnalysisArea extends StatefulWidget {
-  const _BoardEngineAnalysisArea({required this.engine, required this.analysis});
+  const _BoardEngineAnalysisArea({
+    required this.engine,
+    required this.analysis,
+  });
 
   final Widget engine;
   final Widget analysis;
@@ -8575,18 +8653,23 @@ class _BoardEngineAnalysisAreaState extends State<_BoardEngineAnalysisArea> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final notationReserve = math.min(
-        context.textExtent(96.sp), constraints.maxHeight * .44,
+        context.textExtent(96.sp),
+        constraints.maxHeight * .44,
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: constraints.maxHeight - notationReserve),
+            constraints: BoxConstraints(
+              maxHeight: constraints.maxHeight - notationReserve,
+            ),
             child: ScrollDragHandoff(
               target: _analysisScrollable,
               // The edge leads into the panel below: no glow or stretch here.
               child: ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(overscroll: false),
                 child: SingleChildScrollView(
                   key: const ValueKey('board-engine-scroll'),
                   primary: false,
@@ -8684,8 +8767,7 @@ class _BoardPositionExplorer extends ConsumerWidget {
     final explorerLineUcis = resolveExplorerMoveLine(analysis);
     // Always prefer real game start; force initial fen when it is the
     // standard start so fromInitial stays true for deep line queries.
-    final rawStart =
-        resolveExplorerStartingFen(analysis) ?? Chess.initial.fen;
+    final rawStart = resolveExplorerStartingFen(analysis) ?? Chess.initial.fen;
     final explorerStartingFen = isInitialExplorerFen(rawStart)
         ? Chess.initial.fen
         : rawStart;
@@ -8700,9 +8782,7 @@ class _BoardPositionExplorer extends ConsumerWidget {
       lineUcis: explorerLineUcis,
       onMoveSelected: (uci) {
         final params = ChessBoardProviderParams(game: game, index: index);
-        final notifier = ref.read(
-          chessBoardScreenProviderNew(params).notifier,
-        );
+        final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
         try {
           if (uci.length < 4) return;
           final from = Square.fromName(uci.substring(0, 2));
@@ -8711,11 +8791,7 @@ class _BoardPositionExplorer extends ConsumerWidget {
           if (uci.length > 4) {
             promotion = Role.fromChar(uci[4]);
           }
-          final move = NormalMove(
-            from: from,
-            to: to,
-            promotion: promotion,
-          );
+          final move = NormalMove(from: from, to: to, promotion: promotion);
           notifier.onAnalysisMove(move);
         } catch (e) {
           debugPrint('Error making move from UCI: $e');
@@ -8766,26 +8842,41 @@ class _AnalysisGameBody extends ConsumerWidget {
     );
     // Pause the display, not the engine or its saved per-surface preferences.
     final engineDisplayEnabled = ref.watch(_boardEngineDisplayOnProvider);
-    final canShowPv = engineDisplayEnabled && state.isAnalysisMode &&
-        state.showEngineAnalysis && state.showPrincipalVariations;
-    final stockfishLinesVisible = ref.watch(boardEngineLinesVisibleProvider).valueOrNull ?? true;
+    final canShowPv =
+        engineDisplayEnabled &&
+        state.isAnalysisMode &&
+        state.showEngineAnalysis &&
+        state.showPrincipalVariations;
+    final stockfishLinesVisible =
+        ref.watch(boardEngineLinesVisibleProvider).valueOrNull ?? true;
     final tobySelected = ref.watch(boardUsesTobyProvider);
 
-    final wantsBoth = ref.watch(boardEngineSettingsProvider.select(
-      (value) => value.valueOrNull?.wantsBothEngines ?? false,
-    ));
+    final wantsBoth = ref.watch(
+      boardEngineSettingsProvider.select(
+        (value) => value.valueOrNull?.wantsBothEngines ?? false,
+      ),
+    );
     final entitled = ref.watch(tobyReaderHasPremiumProvider);
     final (stockfishRows, tobyRows, tobyLinesVisible) = ref.watch(
       boardEngineSettingsProvider.select((value) {
         final settings = value.valueOrNull ?? const EngineSettings();
-        return (settings.multiPvForLichess(), settings.tobyLineCount, settings.showTobyLines);
+        return (
+          settings.multiPvForLichess(),
+          settings.tobyLineCount,
+          settings.showTobyLines,
+        );
       }),
     );
-    final hideEvaluation = game.source == GameSource.supabase && ref.watch(
-      eventNoSpoilersProvider(game.tourId).select((value) => shouldHideEventEvaluation(
-        isBroadcastGame: true, spoilerState: value,
-      )),
-    );
+    final hideEvaluation =
+        game.source == GameSource.supabase &&
+        ref.watch(
+          eventNoSpoilersProvider(game.tourId).select(
+            (value) => shouldHideEventEvaluation(
+              isBroadcastGame: true,
+              spoilerState: value,
+            ),
+          ),
+        );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -8807,18 +8898,29 @@ class _AnalysisGameBody extends ConsumerWidget {
             both &&
             !hideEvaluation &&
             state.showEngineAnalysis &&
-            ref.watch(boardEngineSettingsProvider.select((value) {
-              final settings = value.valueOrNull;
-              return settings?.showTobyGaugeInBoth ?? false;
-            }));
-        final showBothLines = both && tobyLinesVisible && isVisiblePage &&
-            !hideEvaluation && !expandGamesOverPv && !state.isPvPreviewActive &&
+            ref.watch(
+              boardEngineSettingsProvider.select((value) {
+                final settings = value.valueOrNull;
+                return settings?.showTobyGaugeInBoth ?? false;
+              }),
+            );
+        final showBothLines =
+            both &&
+            tobyLinesVisible &&
+            isVisiblePage &&
+            !hideEvaluation &&
+            !expandGamesOverPv &&
+            !state.isPvPreviewActive &&
             !state.isThreatsMode;
-        final showPrimaryLines = !both && tobySelected ? tobyLinesVisible : stockfishLinesVisible;
+        final showPrimaryLines = !both && tobySelected
+            ? tobyLinesVisible
+            : stockfishLinesVisible;
         final showPv = canShowPv && (showPrimaryLines || showBothLines);
-        final scrollEngine = showPv && (both ||
-            (game.source == GameSource.supabase &&
-                (tobySelected ? tobyRows : stockfishRows) > 3));
+        final scrollEngine =
+            showPv &&
+            (both ||
+                (game.source == GameSource.supabase &&
+                    (tobySelected ? tobyRows : stockfishRows) > 3));
         final compactThreshold = 620.h;
         final useCompactLayout =
             availableHeight < compactThreshold && !isTabletLandscape;
@@ -8984,7 +9086,8 @@ class _AnalysisGameBody extends ConsumerWidget {
                 // Same audience as the other board lessons (no Explorer, board
                 // editor or local boards) and never over a live game, whose
                 // moves would snap a running peek back.
-                explorerCuePosition: !ResponsiveHelper.isTablet &&
+                explorerCuePosition:
+                    !ResponsiveHelper.isTablet &&
                         !isTabletLandscape &&
                         shouldShowChessBoardTeachingsForGame(game) &&
                         state.game.gameStatus != GameStatus.ongoing &&
@@ -9000,7 +9103,10 @@ class _AnalysisGameBody extends ConsumerWidget {
         }
 
         Widget withEngineScroll(Widget analysis) => scrollEngine
-            ? _BoardEngineAnalysisArea(engine: collapsingPv!, analysis: analysis)
+            ? _BoardEngineAnalysisArea(
+                engine: collapsingPv!,
+                analysis: analysis,
+              )
             : analysis;
 
         final video = EventVideoLayoutScope.maybeOf(context);
@@ -9078,7 +9184,8 @@ class _AnalysisGameBody extends ConsumerWidget {
           final evalBarWidth = 20.sp;
 
           final leadingPadding = 12.sp;
-          final boardChrome = evalBarWidth + 24.sp + (rightTobyGauge ? evalBarWidth : 0);
+          final boardChrome =
+              evalBarWidth + 24.sp + (rightTobyGauge ? evalBarWidth : 0);
           var sectionGap = 12.sp;
           final fold = AdaptiveWindow.verticalFoldOf(context);
           final leadingExtent = fold?.leadingExtentFrom(leadingPadding);
@@ -9172,22 +9279,24 @@ class _AnalysisGameBody extends ConsumerWidget {
                         if (!scrollEngine) ...pvSection,
                         // Moves panel with elegant container
                         Expanded(
-                          child: withEngineScroll(Container(
-                            decoration: BoxDecoration(
-                              color: context.colors.surface,
-                              borderRadius: BorderRadius.circular(12.sp),
-                              border: Border.all(
-                                color: context.isLightTheme
-                                    ? context.colors.divider.withValues(
-                                        alpha: 0.55,
-                                      )
-                                    : Colors.white.withValues(alpha: 0.06),
-                                width: 1,
+                          child: withEngineScroll(
+                            Container(
+                              decoration: BoxDecoration(
+                                color: context.colors.surface,
+                                borderRadius: BorderRadius.circular(12.sp),
+                                border: Border.all(
+                                  color: context.isLightTheme
+                                      ? context.colors.divider.withValues(
+                                          alpha: 0.55,
+                                        )
+                                      : Colors.white.withValues(alpha: 0.06),
+                                  width: 1,
+                                ),
                               ),
+                              clipBehavior: Clip.antiAlias,
+                              child: buildAnalysisView(),
                             ),
-                            clipBehavior: Clip.antiAlias,
-                            child: buildAnalysisView(),
-                          )),
+                          ),
                         ),
                       ],
                     ),
@@ -9240,7 +9349,7 @@ class _AnalysisGameBody extends ConsumerWidget {
                       game: game,
                       maxSize: stackedBoardLimit,
                       stockfishPrimary: both,
-            showRightTobyGauge: rightTobyGauge,
+                      showRightTobyGauge: rightTobyGauge,
                     ),
                     SizedBox(height: 4.sp),
                     // Bottom player with padding
@@ -9266,44 +9375,46 @@ class _AnalysisGameBody extends ConsumerWidget {
                     if (pvSection.isEmpty) SizedBox(height: 4.sp),
                     // Moves panel with elegant container
                     Expanded(
-                      child: withEngineScroll(Container(
-                        margin: EdgeInsets.symmetric(horizontal: 16.sp),
-                        decoration: BoxDecoration(
-                          color: context.colors.surface,
-                          borderRadius: BorderRadius.only(
-                            topLeft: Radius.circular(12.sp),
-                            topRight: Radius.circular(12.sp),
+                      child: withEngineScroll(
+                        Container(
+                          margin: EdgeInsets.symmetric(horizontal: 16.sp),
+                          decoration: BoxDecoration(
+                            color: context.colors.surface,
+                            borderRadius: BorderRadius.only(
+                              topLeft: Radius.circular(12.sp),
+                              topRight: Radius.circular(12.sp),
+                            ),
+                            border: Border(
+                              top: BorderSide(
+                                color: context.isLightTheme
+                                    ? context.colors.divider.withValues(
+                                        alpha: 0.55,
+                                      )
+                                    : Colors.white.withValues(alpha: 0.06),
+                                width: 1,
+                              ),
+                              left: BorderSide(
+                                color: context.isLightTheme
+                                    ? context.colors.divider.withValues(
+                                        alpha: 0.55,
+                                      )
+                                    : Colors.white.withValues(alpha: 0.06),
+                                width: 1,
+                              ),
+                              right: BorderSide(
+                                color: context.isLightTheme
+                                    ? context.colors.divider.withValues(
+                                        alpha: 0.55,
+                                      )
+                                    : Colors.white.withValues(alpha: 0.06),
+                                width: 1,
+                              ),
+                            ),
                           ),
-                          border: Border(
-                            top: BorderSide(
-                              color: context.isLightTheme
-                                  ? context.colors.divider.withValues(
-                                      alpha: 0.55,
-                                    )
-                                  : Colors.white.withValues(alpha: 0.06),
-                              width: 1,
-                            ),
-                            left: BorderSide(
-                              color: context.isLightTheme
-                                  ? context.colors.divider.withValues(
-                                      alpha: 0.55,
-                                    )
-                                  : Colors.white.withValues(alpha: 0.06),
-                              width: 1,
-                            ),
-                            right: BorderSide(
-                              color: context.isLightTheme
-                                  ? context.colors.divider.withValues(
-                                      alpha: 0.55,
-                                    )
-                                  : Colors.white.withValues(alpha: 0.06),
-                              width: 1,
-                            ),
-                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: buildAnalysisView(),
                         ),
-                        clipBehavior: Clip.antiAlias,
-                        child: buildAnalysisView(),
-                      )),
+                      ),
                     ),
                   ],
                 ),
@@ -9487,22 +9598,40 @@ class _TabletPlayerCard extends StatelessWidget {
 /// The stack and right-side gauge share the exact per-position reader. A
 /// second listener won't start another request, and neither view retains odds
 /// across position changes, threats mode, or a line preview.
-TobyQuery? _stackedTobyQuery(WidgetRef ref, ChessBoardStateNew state, ChessBoardProviderParams params) {
-  if (state.isThreatsMode || state.isPvPreviewActive ||
+TobyQuery? _stackedTobyQuery(
+  WidgetRef ref,
+  ChessBoardStateNew state,
+  ChessBoardProviderParams params,
+) {
+  if (state.isThreatsMode ||
+      state.isPvPreviewActive ||
       !ref.read(gamebaseRepositoryProvider).hasApiKey) {
     return null;
   }
-  final position = state.isAnalysisMode ? state.analysisState.position : state.position;
+  final position = state.isAnalysisMode
+      ? state.analysisState.position
+      : state.position;
   if (position == null || position.isGameOver) return null;
-  final request = buildTobyRequestFromBoardState(state, targetFen: position.fen);
+  final request = buildTobyRequestFromBoardState(
+    state,
+    targetFen: position.fen,
+  );
   if (request == null || !request.isSupported) return null;
-  return TobyQuery(request: request,
-    session: ref.read(chessBoardScreenProviderNew(params).notifier).tobySession);
+  return TobyQuery(
+    request: request,
+    session: ref.read(chessBoardScreenProviderNew(params).notifier).tobySession,
+  );
 }
 
 class _SecondaryTobyGauge extends ConsumerWidget {
-  const _SecondaryTobyGauge({required this.state, required this.game,
-    required this.index, required this.active, required this.height, required this.width});
+  const _SecondaryTobyGauge({
+    required this.state,
+    required this.game,
+    required this.index,
+    required this.active,
+    required this.height,
+    required this.width,
+  });
 
   final ChessBoardStateNew state;
   final GamesTourModel game;
@@ -9513,17 +9642,35 @@ class _SecondaryTobyGauge extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final position = state.isAnalysisMode ? state.analysisState.position : state.position;
+    final position = state.isAnalysisMode
+        ? state.analysisState.position
+        : state.position;
     final eligible = active && !state.isThreatsMode && !state.isPvPreviewActive;
-    final query = eligible ? _stackedTobyQuery(ref, state, ChessBoardProviderParams(game: game, index: index)) : null;
+    final query = eligible
+        ? _stackedTobyQuery(
+            ref,
+            state,
+            ChessBoardProviderParams(game: game, index: index),
+          )
+        : null;
     final outcome = query != null
-        ? ref.watch(tobyReadingProvider(query).select((result) => result.reading?.positionWdl))
-        : eligible && position != null && position.isGameOver ? tobyOverWdl(position.fen) : null;
+        ? ref.watch(
+            tobyReadingProvider(
+              query,
+            ).select((result) => result.reading?.positionWdl),
+          )
+        : eligible && position != null && position.isGameOver
+        ? tobyOverWdl(position.fen)
+        : null;
     return SizedBox(
       key: const ValueKey('board-toby-secondary-gauge'),
       height: height,
       width: width,
-      child: TobyOutcomeBar(outcome: outcome, axis: Axis.vertical, whiteFirst: state.isBoardFlipped),
+      child: TobyOutcomeBar(
+        outcome: outcome,
+        axis: Axis.vertical,
+        whiteFirst: state.isBoardFlipped,
+      ),
     );
   }
 }
@@ -9569,9 +9716,7 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
           ),
         );
     final showEngineGauge =
-        ref.watch(
-          _boardEngineDisplayOnProvider,
-        ) &&
+        ref.watch(_boardEngineDisplayOnProvider) &&
         engineGaugeEnabled &&
         state.showEngineAnalysis &&
         !hideEventEvaluation;
@@ -9617,8 +9762,14 @@ class _TabletBoardWithSidebar extends ConsumerWidget {
           game: state.game,
         ),
         if (showRightTobyGauge)
-          _SecondaryTobyGauge(state: state, game: game, index: index,
-            active: index == currentPageIndex, height: boardSize, width: evalBarWidth),
+          _SecondaryTobyGauge(
+            state: state,
+            game: game,
+            index: index,
+            active: index == currentPageIndex,
+            height: boardSize,
+            width: evalBarWidth,
+          ),
       ],
     );
   }
@@ -9745,11 +9896,11 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
           ),
         );
     final tobyGauge =
-        _isPhoneBroadcast(widget.game) && !widget.stockfishPrimary && ref.watch(boardUsesTobyProvider);
+        _isPhoneBroadcast(widget.game) &&
+        !widget.stockfishPrimary &&
+        ref.watch(boardUsesTobyProvider);
     final showEngineGauge =
-        ref.watch(
-          _boardEngineDisplayOnProvider,
-        ) &&
+        ref.watch(_boardEngineDisplayOnProvider) &&
         engineGaugeEnabled &&
         widget.state.showEngineAnalysis &&
         !hideEventEvaluation;
@@ -9773,8 +9924,10 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
         final maxBoardWidth = pinchRange.max;
         final minBoardWidth = pinchRange.min;
         final boardSize =
-            (sharedBoardWidth.value ?? _boardWidth ?? pinchRange.initial)
-                .clamp(minBoardWidth, maxBoardWidth);
+            (sharedBoardWidth.value ?? _boardWidth ?? pinchRange.initial).clamp(
+              minBoardWidth,
+              maxBoardWidth,
+            );
 
         // Analysis mode is always active, always use analysis state
         // DISABLED: currentIndex only used for move impact analysis
@@ -9835,65 +9988,65 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
             evalBar: !showEngineGauge
                 ? null
                 : Builder(
-                      builder: (context) {
-                        final activePosition = widget.state.isAnalysisMode
-                            ? widget.state.analysisState.position
-                            : widget.state.position;
-                        if (tobyGauge) {
-                          final reading = widget.state.tobyPosition;
-                          final outcome =
-                              reading != null &&
-                                  reading.fen == activePosition?.fen &&
-                                  !widget.state.isThreatsMode &&
-                                  !widget.state.isPvPreviewActive
-                              ? reading.outcome
-                              : null;
-                          return TobyOutcomeBar(
-                            key: const ValueKey('toby-position-outcomes'),
-                            outcome: outcome,
-                            axis: Axis.vertical,
-                            whiteFirst: widget.state.isBoardFlipped,
-                          );
-                        }
-                        final bool isWhiteToMove =
-                            activePosition?.turn != Side.black;
-                        return EvaluationBarWidget(
-                          key: e2eKey(E2eIds.boardEvalBar),
-                          width: sideBarWidth,
-                          height: boardSize,
-                          evaluation: widget.state.evaluation,
-                          mate: widget.state.mate,
-                          isEvaluating: widget.state.isEvaluating,
-                          isFlipped: widget.state.isBoardFlipped,
-                          isWhiteToMove: isWhiteToMove,
-                          positionKey: activePosition?.fen,
+                    builder: (context) {
+                      final activePosition = widget.state.isAnalysisMode
+                          ? widget.state.analysisState.position
+                          : widget.state.position;
+                      if (tobyGauge) {
+                        final reading = widget.state.tobyPosition;
+                        final outcome =
+                            reading != null &&
+                                reading.fen == activePosition?.fen &&
+                                !widget.state.isThreatsMode &&
+                                !widget.state.isPvPreviewActive
+                            ? reading.outcome
+                            : null;
+                        return TobyOutcomeBar(
+                          key: const ValueKey('toby-position-outcomes'),
+                          outcome: outcome,
+                          axis: Axis.vertical,
+                          whiteFirst: widget.state.isBoardFlipped,
                         );
-                      },
-                    ),
+                      }
+                      final bool isWhiteToMove =
+                          activePosition?.turn != Side.black;
+                      return EvaluationBarWidget(
+                        key: e2eKey(E2eIds.boardEvalBar),
+                        width: sideBarWidth,
+                        height: boardSize,
+                        evaluation: widget.state.evaluation,
+                        mate: widget.state.mate,
+                        isEvaluating: widget.state.isEvaluating,
+                        isFlipped: widget.state.isBoardFlipped,
+                        isWhiteToMove: isWhiteToMove,
+                        positionKey: activePosition?.fen,
+                      );
+                    },
+                  ),
             board: Stack(
-                  children: [
-                    // Analysis mode is always active, always use analysis board
-                    _AnalysisBoard(
-                      size: boardSize,
-                      chessBoardState: widget.state,
-                      isFlipped: widget.state.isBoardFlipped,
-                      isActivePage: widget.index == widget.currentPageIndex,
-                      index: widget.index,
-                      game: widget.state.game,
-                    ),
-                    // DISABLED: Move annotation overlay (requires move impact analysis)
-                    // // Add move annotation overlay - only show if impact is not normal and not exploring a variant
-                    // if (currentMoveImpact != null &&
-                    //     currentMoveImpact.impact != MoveImpactType.normal &&
-                    //     state.selectedVariantIndex == null)
-                    //   BoardMoveAnnotation(
-                    //     moveImpact: currentMoveImpact,
-                    //     boardSize: boardSize,
-                    //     isFlipped: state.isBoardFlipped,
-                    //     lastMoveSquare: _getLastMoveSquare(),
-                    //   ),
-                  ],
+              children: [
+                // Analysis mode is always active, always use analysis board
+                _AnalysisBoard(
+                  size: boardSize,
+                  chessBoardState: widget.state,
+                  isFlipped: widget.state.isBoardFlipped,
+                  isActivePage: widget.index == widget.currentPageIndex,
+                  index: widget.index,
+                  game: widget.state.game,
                 ),
+                // DISABLED: Move annotation overlay (requires move impact analysis)
+                // // Add move annotation overlay - only show if impact is not normal and not exploring a variant
+                // if (currentMoveImpact != null &&
+                //     currentMoveImpact.impact != MoveImpactType.normal &&
+                //     state.selectedVariantIndex == null)
+                //   BoardMoveAnnotation(
+                //     moveImpact: currentMoveImpact,
+                //     boardSize: boardSize,
+                //     isFlipped: state.isBoardFlipped,
+                //     lastMoveSquare: _getLastMoveSquare(),
+                //   ),
+              ],
+            ),
             rightGauge: widget.showRightTobyGauge
                 ? _SecondaryTobyGauge(
                     state: widget.state,
@@ -10131,10 +10284,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     if (move == null) return const [];
     // A variation's lead-in (`( { [%cal Gh4h5] Instead } 93. h5 )`) draws
     // with its move, as the collection stories draw it.
-    return pgnCommentShapes([
-      ...?move.startingComments,
-      ...?move.comments,
-    ]);
+    return pgnCommentShapes([...?move.startingComments, ...?move.comments]);
   }
 
   /// [selfContainedChild] is true when [child] already paints its own filled
@@ -11368,9 +11518,11 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     final (showPvArrows, bothArrowSource, arrowCount) = ref.watch(
       boardEngineSettingsProvider.select((value) {
         final settings = value.valueOrNull ?? const EngineSettings();
-        return (settings.showPvArrows,
-            settings.wantsBothEngines ? settings.bothEngineArrows : null,
-            settings.maxArrowsOnBoard + 1);
+        return (
+          settings.showPvArrows,
+          settings.wantsBothEngines ? settings.bothEngineArrows : null,
+          settings.maxArrowsOnBoard + 1,
+        );
       }),
     );
 
@@ -11500,11 +11652,18 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     final boardState = widget.chessBoardState;
     final engineDisplayOn = ref.watch(_boardEngineDisplayOnProvider);
     final canDrawArrows = shouldDrawEnginePvArrows(
-      showEngineAnalysis: engineDisplayOn &&
+      showEngineAnalysis:
+          engineDisplayOn &&
           boardState.showEngineAnalysis &&
           boardState.showPrincipalVariations &&
-          (!isBroadcast || !shouldHideEventEvaluation(isBroadcastGame: true, spoilerState: spoilerState)),
-      showPvArrows: bothArrowSource == null ? showPvArrows : bothArrowSource != BothEngineArrows.off,
+          (!isBroadcast ||
+              !shouldHideEventEvaluation(
+                isBroadcastGame: true,
+                spoilerState: spoilerState,
+              )),
+      showPvArrows: bothArrowSource == null
+          ? showPvArrows
+          : bothArrowSource != BothEngineArrows.off,
       isPvPreviewActive: boardState.isPvPreviewActive,
     );
     Iterable<Shape> pvShapes = const [];
@@ -11514,13 +11673,26 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       } else if (ref.watch(currentlyVisiblePageIndexProvider) == widget.index) {
         // Use the same session + position reader as the Toby bar and lines.
         final query = _stackedTobyQuery(ref, boardState, params);
-        final reading = query == null ? null : ref.watch(tobyReadingProvider(query)).reading;
-        final position = boardState.isAnalysisMode ? boardState.analysisState.position : boardState.position;
+        final reading = query == null
+            ? null
+            : ref.watch(tobyReadingProvider(query)).reading;
+        final position = boardState.isAnalysisMode
+            ? boardState.analysisState.position
+            : boardState.position;
         if (reading != null && position != null) {
           final fen = position.fen;
           pvShapes = [
-            for (final token in tobyPredictionTokens(reading, fen, count: arrowCount))
-              if (tobyArrowShape((fen: fen, uci: token.uci, color: token.hue), fen) case final arrow?)
+            for (final token in tobyPredictionTokens(
+              reading,
+              fen,
+              count: arrowCount,
+            ))
+              if (tobyArrowShape((
+                    fen: fen,
+                    uci: token.uci,
+                    color: token.hue,
+                  ), fen)
+                  case final arrow?)
                 arrow,
           ];
         }
@@ -11529,8 +11701,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
 
     final annotationShapes = !showLocalAnnotations
         ? const <Shape>[]
-        : activeMovePointer.isEmpty &&
-              !widget.chessBoardState.isPvPreviewActive
+        : activeMovePointer.isEmpty && !widget.chessBoardState.isPvPreviewActive
         // The start position draws the game comment's arrows: a position
         // shared from a book marks its idea before the first move.
         ? pgnCommentShapes(analysisGame?.rootComments ?? const <String>[])
@@ -12022,7 +12193,8 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
     _userPanelDrag = false;
     _learnFromButton = false;
     unawaited(
-      ref.read(boardFeatureTeachingTrackerProvider)
+      ref
+          .read(boardFeatureTeachingTrackerProvider)
           .markLearned(BoardTeachingFeature.notationSwipe),
     );
   }
@@ -12033,7 +12205,8 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
         _explorerCue.currentState?.isPeeking == true) {
       return false;
     }
-    if (notification is ScrollStartNotification && notification.dragDetails != null) {
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
       _userPanelDrag = true;
       _learnFromButton = false;
     } else if (notification is ScrollEndNotification) {
@@ -12089,7 +12262,8 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
     final video = EventVideoLayoutScope.maybeOf(context);
     final videoCoversNotation =
         video != null && video.showVideo && video.isActive(widget.gameId);
-    final canCue = widget.isActivePage &&
+    final canCue =
+        widget.isActivePage &&
         _currentPage == 0 &&
         position != null &&
         position.fullmoves < 10 &&
@@ -14457,7 +14631,10 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     );
     final color = context.colors.danger;
     NotationActionItem option(
-      NotationDeleteScope scope, IconData icon, String label, String message,
+      NotationDeleteScope scope,
+      IconData icon,
+      String label,
+      String message,
     ) => NotationActionItem(
       icon: icon,
       label: label,
@@ -14471,8 +14648,13 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           _showInfoSnack(host, 'Moves changed. Open the menu again.');
           return;
         }
-        showAppSnack(host, message, tone: AppSnackTone.danger,
-          actionLabel: 'Undo', onAction: () => unawaited(undo()));
+        showAppSnack(
+          host,
+          message,
+          tone: AppSnackTone.danger,
+          actionLabel: 'Undo',
+          onAction: () => unawaited(undo()),
+        );
       },
     );
     final children = [
@@ -14496,8 +14678,13 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       ),
     ];
     if (!children.any((item) => item.enabled)) return null;
-    return NotationActionItem(icon: Icons.delete_outline, label: 'Delete',
-      color: color, onSelected: (_) {}, children: children);
+    return NotationActionItem(
+      icon: Icons.delete_outline,
+      label: 'Delete',
+      color: color,
+      onSelected: (_) {},
+      children: children,
+    );
   }
 
   void _showInfoSnack(BuildContext context, String message) {
@@ -14817,11 +15004,16 @@ class _PrincipalVariationListState
     final engineSettings = ref.watch(boardEngineSettingsProvider).valueOrNull;
     final tobySelected = !widget.both && ref.watch(boardUsesTobyProvider);
     final realTobyLines = tobySelected && _hasTobyStrip(widget.state);
-    final stockfishFallback = !widget.state.isEvaluating &&
-        widget.state.principalVariationsBaseFen == widget.state.analysisState.position.fen &&
+    final stockfishFallback =
+        !widget.state.isEvaluating &&
+        widget.state.principalVariationsBaseFen ==
+            widget.state.analysisState.position.fen &&
         widget.state.principalVariations.any((line) => line.evalLabel == null);
-    final useTobyTable = realTobyLines || (!stockfishFallback &&
-        widget.game.source == GameSource.supabase && _showPhoneTobyStrip(widget.state, tobySelected));
+    final useTobyTable =
+        realTobyLines ||
+        (!stockfishFallback &&
+            widget.game.source == GameSource.supabase &&
+            _showPhoneTobyStrip(widget.state, tobySelected));
     if (!widget.showPrimaryLines) {
       return widget.showBothLines
           ? _buildStackedToby(context, ref, engineSettings)
@@ -14871,13 +15063,12 @@ class _PrincipalVariationListState
       children: [
         Semantics(
           key: const ValueKey('board-stacked-stockfish-lines'),
-          container: true, label: 'Stockfish lines', child: body,
+          container: true,
+          label: 'Stockfish lines',
+          child: body,
         ),
         SizedBox(height: 4.h),
-        Semantics(
-          container: true, label: 'Toby lines',
-          child: toby,
-        ),
+        Semantics(container: true, label: 'Toby lines', child: toby),
       ],
     );
   }
@@ -14891,33 +15082,48 @@ class _PrincipalVariationListState
     final state = widget.state;
     final position = state.analysisState.position;
     final count = settings?.tobyLineCount ?? 3;
-    final params = ChessBoardProviderParams(game: widget.game, index: widget.index);
+    final params = ChessBoardProviderParams(
+      game: widget.game,
+      index: widget.index,
+    );
     final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
     final query = _stackedTobyQuery(ref, state, params);
     final request = query?.request;
     final result = query == null ? null : ref.watch(tobyReadingProvider(query));
     final reading = result?.reading;
-    final candidates = reading == null ? const <TobyPredictionToken>[] :
-        tobyPredictionTokens(reading, position.fen, count: count);
+    final candidates = reading == null
+        ? const <TobyPredictionToken>[]
+        : tobyPredictionTokens(reading, position.fen, count: count);
     final grades = reading == null || request == null || !reading.isFinal
         ? const <String, Never>{}
-        : gradeTobyMoves(reading: reading, request: request, position: position,
+        : gradeTobyMoves(
+            reading: reading,
+            request: request,
+            position: position,
             visibleUcis: candidates.map((token) => token.uci),
             serverVerdictsOnly: isServerVerdictGame(
               state.analysisState.game,
               board: state.game,
-            ));
+            ),
+          );
     Move? legalMove(TobyPredictionToken token) {
       final current = ref.read(chessBoardScreenProviderNew(params)).valueOrNull;
-      if (current == null || current.isPvPreviewActive || current.isThreatsMode ||
+      if (current == null ||
+          current.isPvPreviewActive ||
+          current.isThreatsMode ||
           current.analysisState.position.fen != position.fen ||
           !ref.read(tobyReaderHasPremiumProvider) ||
-          !(ref.read(boardEngineSettingsProvider).valueOrNull?.wantsBothEngines ?? false)) {
+          !(ref
+                  .read(boardEngineSettingsProvider)
+                  .valueOrNull
+                  ?.wantsBothEngines ??
+              false)) {
         return null;
       }
       final move = position.parseSan(token.san) ?? Move.parse(token.uci);
       return move != null && position.isLegal(move) ? move : null;
     }
+
     return Padding(
       padding: EdgeInsets.fromLTRB(12.sp, 0, 12.sp, 4.h),
       child: TobyPredictsLine(
@@ -14925,10 +15131,18 @@ class _PrincipalVariationListState
         compactEngineStrip: true,
         moveLeftInset: moveLeftInset,
         engineRowCount: count,
-        tokens: [for (final token in candidates) token.withQuality(grades[token.uci])],
-        waiting: result?.status == TobyStatus.thinking || result?.status == TobyStatus.network,
+        tokens: [
+          for (final token in candidates) token.withQuality(grades[token.uci]),
+        ],
+        waiting:
+            result?.status == TobyStatus.thinking ||
+            result?.status == TobyStatus.network,
         outcomesPending: result?.status == TobyStatus.network,
-        note: candidates.isNotEmpty ? null : position.isGameOver ? 'Game over' : '—',
+        note: candidates.isNotEmpty
+            ? null
+            : position.isGameOver
+            ? 'Game over'
+            : '—',
         playOnMoveTap: true,
         onMoveTap: (token) {
           final move = legalMove(token);
@@ -14937,8 +15151,13 @@ class _PrincipalVariationListState
         onMoveLongPress: (token) {
           final move = legalMove(token);
           if (move == null) return;
-          _showPvMoveActionSheet(context, token.san,
-            AnalysisLine(moves: [move], sanMoves: [token.san], evaluation: 0), 0, notifier);
+          _showPvMoveActionSheet(
+            context,
+            token.san,
+            AnalysisLine(moves: [move], sanMoves: [token.san], evaluation: 0),
+            0,
+            notifier,
+          );
         },
       ),
     );
@@ -18097,9 +18316,7 @@ class _BothEnginesSplit extends StatelessWidget {
         text,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: AppTypography.textXsMedium.copyWith(
-          color: colors.textSecondary,
-        ),
+        style: AppTypography.textXsMedium.copyWith(color: colors.textSecondary),
       ),
     );
     return Row(

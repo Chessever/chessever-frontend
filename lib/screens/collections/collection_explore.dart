@@ -458,6 +458,12 @@ class _PublishedCollectionGamesViewState
                           streamEnabled: false,
                           finishedFooter: FinishedFooterStyle.event,
                           onOpen: (_, _) => _open(index - 1),
+                          // Games of many collections, with no reader's copy
+                          // rules: Open only, no Share (contract §10.4).
+                          menuActionsFor: (_, _) =>
+                              publishedCollectionGameActions(
+                                () => _open(index - 1),
+                              ),
                         ),
                       ],
                     ),
@@ -468,6 +474,18 @@ class _PublishedCollectionGamesViewState
     );
   }
 }
+
+/// The long-press rows of a game in the published games list: Open only.
+/// The list mixes games of many collections and holds no reader's
+/// `canCopy`, so nothing that hands out the PGN is offered.
+@visibleForTesting
+List<LibraryMenuAction> publishedCollectionGameActions(VoidCallback open) => [
+  LibraryMenuAction(
+    icon: Icons.open_in_new_rounded,
+    label: 'Open game',
+    onSelected: open,
+  ),
+];
 
 EdgeInsets _listPadding(BuildContext context, {double extraBottom = 0}) =>
     EdgeInsets.fromLTRB(

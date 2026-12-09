@@ -22,6 +22,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
+import 'package:chessever2/utils/pgn_export_utils.dart' show movesOnlyPgn;
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/utils/string_utils.dart';
@@ -377,12 +378,20 @@ Future<String> _resolveSharePgn(WidgetRef ref, GamesTourModel game) async {
 /// PGN its GIF export needs ([_resolveSharePgn], which can go to the
 /// network) resolves behind it, and the GIF waits for it if it is tapped
 /// first.
+///
+/// [movesOnly] (copy level `moves`, contract section 10): the PGN the
+/// overlay hands out is the moves-only one, whichever tier it came from.
 Future<void> showGameShareOverlay(
   BuildContext context,
   WidgetRef ref,
-  GamesTourModel game,
-) async {
-  final pendingPgn = _resolveSharePgn(ref, game);
+  GamesTourModel game, {
+  bool movesOnly = false,
+}) async {
+  final resolvedPgn = _resolveSharePgn(ref, game);
+  final pendingPgn =
+      movesOnly
+          ? resolvedPgn.then((pgn) => pgn.isEmpty ? pgn : movesOnlyPgn(pgn))
+          : resolvedPgn;
 
   // ---------------------------------------------------------------------------
   // Build board settings and open overlay
@@ -562,12 +571,16 @@ class ChessBoardFromFENNew extends ConsumerWidget {
                 label: isPinned ? 'Unpin' : 'Pin',
                 onSelected: () => onPinToggle(gamesTourModel),
               ),
-            LibraryMenuAction(
-              icon: Icons.ios_share_rounded,
-              label: 'Share',
-              onSelected:
-                  () => showGameShareOverlay(cardContext, ref, gamesTourModel),
-            ),
+            // A collection game's PGN leaves only through its collection's
+            // board, which knows the reader's copy rules (contract §8, §10).
+            if (!gamesTourModel.isCollectionGame)
+              LibraryMenuAction(
+                icon: Icons.ios_share_rounded,
+                label: 'Share',
+                onSelected:
+                    () =>
+                        showGameShareOverlay(cardContext, ref, gamesTourModel),
+              ),
             if (spaceDraft != null)
               spaceMenuAction(
                 context: cardContext,
@@ -700,12 +713,16 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
                 label: isPinned ? 'Unpin' : 'Pin',
                 onSelected: () => onPinToggle(gamesTourModel),
               ),
-            LibraryMenuAction(
-              icon: Icons.ios_share_rounded,
-              label: 'Share',
-              onSelected:
-                  () => showGameShareOverlay(cardContext, ref, gamesTourModel),
-            ),
+            // A collection game's PGN leaves only through its collection's
+            // board, which knows the reader's copy rules (contract §8, §10).
+            if (!gamesTourModel.isCollectionGame)
+              LibraryMenuAction(
+                icon: Icons.ios_share_rounded,
+                label: 'Share',
+                onSelected:
+                    () =>
+                        showGameShareOverlay(cardContext, ref, gamesTourModel),
+              ),
             if (spaceDraft != null)
               spaceMenuAction(
                 context: cardContext,

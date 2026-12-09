@@ -113,6 +113,7 @@ void main() {
             required index,
             required moves,
             allowCopy,
+            allowShare,
             allowSave,
             copyLevels,
           }) async {

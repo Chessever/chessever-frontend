@@ -162,6 +162,7 @@ typedef StoryBoardOpener =
       required int index,
       required Map<String, int> moves,
       bool? allowCopy,
+      bool? allowShare,
       bool? allowSave,
       Map<String, CollectionCopyLevel>? copyLevels,
     });
@@ -177,6 +178,7 @@ Future<void> _openStoryBoard(
   required int index,
   required Map<String, int> moves,
   bool? allowCopy,
+  bool? allowShare,
   bool? allowSave,
   Map<String, CollectionCopyLevel>? copyLevels,
 }) async {
@@ -191,6 +193,7 @@ Future<void> _openStoryBoard(
         disableGamebaseOverlayByDefault: true,
         allowGameExport: false,
         allowGameCopy: allowCopy,
+        allowGameShare: allowShare,
         allowGameSave: allowSave,
         gameCopyLevels: copyLevels,
         initialMoveIndexByGameId: moves,
@@ -223,6 +226,9 @@ Future<void> openStoryGame(
       games: [game],
       index: 0,
       moves: moves,
+      // A broadcast game is public: it shares as before. A PGN story's game
+      // follows Copy PGN, which stays off.
+      allowShare: story.source == StoryBoardSource.broadcast ? true : null,
     );
     return;
   }

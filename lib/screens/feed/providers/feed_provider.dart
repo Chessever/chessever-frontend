@@ -10,6 +10,8 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/feed/audio/feed_sfx.dart';
 import 'package:chessever2/screens/feed/logic/feed_codec.dart';
+import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart'
+    show movesOnlyGameModel;
 import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
 import 'package:chessever2/screens/feed/logic/feed_moments.dart';
 import 'package:chessever2/screens/feed/logic/feed_pgn.dart';
@@ -739,13 +741,18 @@ List<FeedClip?> _parseFlowClips(List<String> pgns) => [
 /// [game] as the post Watch opens Feed on ([FeedScreen.watch]), its moves
 /// read off [pgn]. Unlike the feed's own draws it needs no report and no
 /// finished result: any game with a move to play is watchable, a live one
-/// up to the move it has reached. [likeable] and [exportable] carry what
-/// the board it came from allows. Null when [pgn] has no playable mainline.
+/// up to the move it has reached. [likeable], [exportable] and [shareable]
+/// carry what the board it came from allows. [movesOnly] (copy level
+/// `moves`, contract section 10) strips the board model's PGN too, so a
+/// Like saves no more than Share hands out. Null when [pgn] has no playable
+/// mainline.
 FeedItem? feedWatchItem(
   GamesTourModel game,
   String pgn, {
   bool likeable = true,
   bool exportable = true,
+  bool shareable = true,
+  bool movesOnly = false,
   bool hideEvaluation = false,
   bool hideResult = false,
 }) {
@@ -765,7 +772,8 @@ FeedItem? feedWatchItem(
     hasEvals: clip.hasEvals,
     likeable: likeable,
     exportable: exportable,
-    boardGame: game,
+    shareable: shareable,
+    boardGame: movesOnly ? movesOnlyGameModel(game) : game,
     hideEvaluation: hideEvaluation,
     hideResult: hideResult,
   );

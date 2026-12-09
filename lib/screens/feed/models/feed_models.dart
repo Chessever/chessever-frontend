@@ -162,6 +162,7 @@ class FeedItem {
     this.reportType,
     this.likeable = true,
     this.exportable = true,
+    this.shareable = true,
     this.boardGame,
     this.hideEvaluation = false,
     this.hideResult = false,
@@ -201,6 +202,12 @@ class FeedItem {
   /// Whether the post offers Save. False for a game Watch brought from a
   /// board that keeps its PGN in (licensed collection content).
   final bool exportable;
+
+  /// Whether the post offers Share (its button and its menu row). Always
+  /// for the feed's own games; false for a game Watch brought from a board
+  /// that offers no Share (a collection game the reader may not copy,
+  /// contract sections 8 and 10).
+  final bool shareable;
 
   /// The board's own model, for a post Watch made: the game as the board
   /// holds it, which a Like saves and the share link is built from, as the
@@ -251,6 +258,7 @@ class FeedItem {
     reportType: reportType,
     likeable: likeable,
     exportable: exportable,
+    shareable: shareable,
     boardGame: boardGame,
     hideEvaluation: hideEvaluation,
     hideResult: hideResult,

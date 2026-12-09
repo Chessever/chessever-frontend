@@ -20,6 +20,8 @@ import 'package:chessever2/screens/chessboard/provider/board_eval_restart_policy
 import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart'
+    show savedAnalysisWrite;
 import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
@@ -340,6 +342,11 @@ class ChessBoardScreenNotifierNew
 
   /// Snapshot of the game tree at last auto-save for diff detection
   String? _lastAutoSavedGameJson;
+
+  /// The attached row was saved at copy level `moves` (contract section
+  /// 10): auto-save and Update keep writing it the moves-only copy, never
+  /// the analysis the board shows ([attachSavedAnalysisId]).
+  bool _savedRowMovesOnly = false;
   int _parseGeneration = 0;
   ({Map<String, dynamic> data, String source})? _notationCutSourceUpdate;
 
@@ -4123,12 +4130,16 @@ class ChessBoardScreenNotifierNew
 
   /// Called after the save-analysis sheet creates a new row in Supabase.
   /// Sets the analysis ID so that auto-save and manual update start working.
+  /// [movesOnly]: the row holds a moves-only copy (copy level `moves`), and
+  /// every later write to it stays moves-only ([savedAnalysisWrite]).
   void attachSavedAnalysisId({
     required String analysisId,
     required String title,
     String? folderId,
     List<String> tags = const <String>[],
+    bool movesOnly = false,
   }) {
+    _savedRowMovesOnly = movesOnly;
     final currentState = state.valueOrNull;
     savedAnalysisData = SavedAnalysisData(
       analysisId: analysisId,
@@ -4177,6 +4188,7 @@ class ChessBoardScreenNotifierNew
   void detachSavedAnalysis() {
     _autoSaveTimer?.cancel();
     savedAnalysisData = null;
+    _savedRowMovesOnly = false;
     final currentState = state.valueOrNull;
     if (currentState != null &&
         currentState.autoSaveStatus != AutoSaveStatus.idle) {
@@ -4223,8 +4235,16 @@ class ChessBoardScreenNotifierNew
       final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) return false;
 
+      final write = savedAnalysisWrite(
+        game: analysisGame,
+        variationComments: currentState.variationComments,
+        moveNags: currentState.moveNags,
+        movePointer: currentState.analysisState.movePointer,
+        currentMoveIndex: currentState.analysisState.currentMoveIndex,
+        movesOnly: _savedRowMovesOnly,
+      );
       final analysisStateJson = <String, dynamic>{
-        'move_pointer': currentState.analysisState.movePointer,
+        'move_pointer': write.movePointer,
         'is_board_flipped': currentState.isBoardFlipped,
       };
 
@@ -4235,11 +4255,11 @@ class ChessBoardScreenNotifierNew
         title:
             savedAnalysisData?.title ??
             '${currentState.game.whitePlayer.name} vs ${currentState.game.blackPlayer.name}',
-        chessGame: analysisGame,
+        chessGame: write.chessGame,
         analysisState: analysisStateJson,
-        variationComments: currentState.variationComments,
-        moveNags: currentState.moveNags,
-        lastViewedPosition: currentState.analysisState.currentMoveIndex,
+        variationComments: write.variationComments,
+        moveNags: write.moveNags,
+        lastViewedPosition: write.lastViewedPosition,
         tags: savedAnalysisData?.tags ?? const <String>[],
         isFavorite: false,
         createdAt: DateTime.now(),
@@ -4315,8 +4335,16 @@ class ChessBoardScreenNotifierNew
       final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) return;
 
+      final write = savedAnalysisWrite(
+        game: analysisGame,
+        variationComments: currentState.variationComments,
+        moveNags: currentState.moveNags,
+        movePointer: currentState.analysisState.movePointer,
+        currentMoveIndex: currentState.analysisState.currentMoveIndex,
+        movesOnly: _savedRowMovesOnly,
+      );
       final analysisStateJson = <String, dynamic>{
-        'move_pointer': currentState.analysisState.movePointer,
+        'move_pointer': write.movePointer,
         'is_board_flipped': currentState.isBoardFlipped,
       };
 
@@ -4327,11 +4355,11 @@ class ChessBoardScreenNotifierNew
         title:
             savedAnalysisData?.title ??
             '${currentState.game.whitePlayer.name} vs ${currentState.game.blackPlayer.name}',
-        chessGame: analysisGame,
+        chessGame: write.chessGame,
         analysisState: analysisStateJson,
-        variationComments: currentState.variationComments,
-        moveNags: currentState.moveNags,
-        lastViewedPosition: currentState.analysisState.currentMoveIndex,
+        variationComments: write.variationComments,
+        moveNags: write.moveNags,
+        lastViewedPosition: write.lastViewedPosition,
         tags: savedAnalysisData?.tags ?? const <String>[],
         isFavorite: false,
         createdAt: DateTime.now(),

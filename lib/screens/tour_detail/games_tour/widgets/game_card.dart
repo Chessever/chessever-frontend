@@ -152,11 +152,14 @@ class GameCard extends ConsumerWidget {
                 label: isPinned ? 'Unpin' : 'Pin',
                 onSelected: () => onPinToggle(game),
               ),
-            LibraryMenuAction(
-              icon: Icons.ios_share_rounded,
-              label: 'Share',
-              onSelected: () => onShare?.call(game),
-            ),
+            // A collection game's PGN leaves only through its collection's
+            // board, which knows the reader's copy rules (contract §8, §10).
+            if (!game.isCollectionGame)
+              LibraryMenuAction(
+                icon: Icons.ios_share_rounded,
+                label: 'Share',
+                onSelected: () => onShare?.call(game),
+              ),
             if (spaceDraft != null)
               spaceMenuAction(context: context, ref: ref, draft: spaceDraft),
           ],

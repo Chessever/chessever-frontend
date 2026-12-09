@@ -662,6 +662,7 @@ Future<void> _watch(
   await _frames(tester, 6);
   if (want.copyPgn case final copyPgn?) {
     expect(find.text('Copy PGN'), copyPgn ? findsOneWidget : findsNothing);
+    expect(find.text('Share Game'), copyPgn ? findsOneWidget : findsNothing);
   }
   expect(find.text('Watch'), findsOneWidget);
   expect(find.byIcon(Icons.smart_display_outlined), findsOneWidget);
@@ -698,7 +699,14 @@ Future<void> _watch(
   );
   expect(onLead('feed_like_button'), want.like ? findsOneWidget : findsNothing);
   expect(onLead('feed_save_button'), want.save ? findsOneWidget : findsNothing);
-  expect(onLead('feed_share_button'), findsOneWidget);
+  // Share hands out the PGN: the post offers it where the board offers
+  // Copy PGN (contract sections 8 and 10), and always on a board with no
+  // rules.
+  expect(
+    onLead('feed_share_button'),
+    want.copyPgn ?? true ? findsOneWidget : findsNothing,
+  );
+  expect(clip.item.shareable, want.copyPgn ?? true);
   expect(clip.item.hideEvaluation, want.hideEvaluation);
   expect(clip.item.hideResult, want.hideResult);
   expect(

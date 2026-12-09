@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'library_game_videos.dart';
+import 'library_copy_rules.dart';
 
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/library/library_book_publication.dart';
@@ -1777,6 +1778,26 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
                               },
                             ),
                             _coverPicker(published),
+                            // Who reads it, who may copy or save its games
+                            // and what a copy holds (CONTRACT §11.2), set on
+                            // the collection the folder became.
+                            if (_publication!.bookId case final bookId?)
+                              LibraryCopyRules(
+                                bookId: bookId,
+                                enabled: _publication!.status != 'archived',
+                                published: published,
+                              )
+                            else
+                              Padding(
+                                padding: EdgeInsets.only(bottom: 20.sp),
+                                child: Text(
+                                  'Save the collection once to choose who may copy or save its games.',
+                                  key: const ValueKey('book_copy_rules_hint'),
+                                  style: AppTypography.textXsRegular.copyWith(
+                                    color: context.textInk(0.55),
+                                  ),
+                                ),
+                              ),
                             if (_error != null)
                               Padding(
                                 padding: EdgeInsets.only(bottom: 16.sp),

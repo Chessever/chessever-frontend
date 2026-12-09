@@ -30,3 +30,43 @@ ChessGame movesOnlyChessGame(ChessGame game) {
     },
   );
 }
+
+/// What a saved Library row receives from the board: what Save to Library
+/// wrote first, auto-save and Update after it. A row saved at copy level
+/// `moves` ([movesOnly]) keeps receiving the moves-only copy
+/// ([movesOnlyChessGame]) with no comments or NAGs beside it, and a
+/// position on the main line (a pointer into a variation would point at
+/// nothing); otherwise the board's analysis as it stands.
+({
+  ChessGame chessGame,
+  Map<String, String> variationComments,
+  Map<String, List<int>> moveNags,
+  List<int> movePointer,
+  int lastViewedPosition,
+})
+savedAnalysisWrite({
+  required ChessGame game,
+  required Map<String, String> variationComments,
+  required Map<String, List<int>> moveNags,
+  required List<int> movePointer,
+  required int currentMoveIndex,
+  required bool movesOnly,
+}) {
+  if (!movesOnly) {
+    return (
+      chessGame: game,
+      variationComments: variationComments,
+      moveNags: moveNags,
+      movePointer: movePointer,
+      lastViewedPosition: currentMoveIndex,
+    );
+  }
+  final keepPosition = movePointer.length <= 1;
+  return (
+    chessGame: movesOnlyChessGame(game),
+    variationComments: const <String, String>{},
+    moveNags: const <String, List<int>>{},
+    movePointer: keepPosition ? movePointer : const <int>[],
+    lastViewedPosition: keepPosition ? currentMoveIndex : -1,
+  );
+}

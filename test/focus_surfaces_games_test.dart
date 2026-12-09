@@ -270,6 +270,30 @@ void main() {
       expect(find.text('Pin'), findsNothing);
       expect(find.text('Share'), findsOneWidget);
     });
+
+    testWidgets('a collection game offers no Share by default', (tester) async {
+      // Its PGN leaves only through its collection's board, which knows
+      // the reader's copy rules (contract sections 8 and 10).
+      await tester.pumpWidget(
+        _host(
+          child: GameCard(
+            matchComparison: MatchWithComparison(
+              game: _game().copyWith(isCollectionGame: true),
+              comparison: MatchComparison.sameOrder,
+            ),
+            pinnedIds: const [],
+            onPinToggle: (_) {},
+            onTap: () {},
+            showPin: false,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.longPress(find.byType(GameCard));
+      await _settleMenu(tester);
+      expect(find.text('Share'), findsNothing);
+    });
   });
 
   group('library cards: 3-dot opens the long-press menu', () {

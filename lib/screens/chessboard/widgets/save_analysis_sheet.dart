@@ -882,6 +882,9 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
               title: title,
               folderId: attached.folderId,
               tags: selectedTags,
+              // A moves-only copy stays moves-only: auto-save and Update
+              // never write the board's analysis over it.
+              movesOnly: movesOnly,
             );
       }
 
@@ -1124,6 +1127,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
               title: replacement.title,
               folderId: replacement.folderId,
               tags: replacement.tags,
+              movesOnly: widget.config.movesOnly,
             );
       } else if (removedAttachedRow) {
         // No selected saved copy remains: drop edit mode and detach the board's

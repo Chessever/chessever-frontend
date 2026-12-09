@@ -1500,6 +1500,7 @@ class _FeedClipState extends ConsumerState<FeedClip>
   /// board. In the viewer's own line the game is shared where the line left
   /// it (the board's pixels show the line, so they are not reused then).
   void _share() {
+    if (!_item.shareable) return;
     _note(FeedAction.share);
     HapticFeedbackService.buttonPress();
     final line = _line;
@@ -1634,11 +1635,12 @@ class _FeedClipState extends ConsumerState<FeedClip>
             label: 'Open game',
             onSelected: _openGame,
           ),
-          LibraryMenuAction(
-            icon: Icons.ios_share_rounded,
-            label: 'Share',
-            onSelected: _share,
-          ),
+          if (_item.shareable)
+            LibraryMenuAction(
+              icon: Icons.ios_share_rounded,
+              label: 'Share',
+              onSelected: _share,
+            ),
           if (draft != null)
             spaceMenuAction(context: context, ref: ref, draft: draft),
         ],
@@ -2528,7 +2530,7 @@ class _FeedClipState extends ConsumerState<FeedClip>
                   backing: !exploring,
                   likeIconKey: _likeIconKey,
                   onLike: _item.likeable ? _likeFromButton : null,
-                  onShare: _share,
+                  onShare: _item.shareable ? _share : null,
                   onSave: _item.exportable ? () => unawaited(_save()) : null,
                   onAnalyze: _openGame,
                 ),

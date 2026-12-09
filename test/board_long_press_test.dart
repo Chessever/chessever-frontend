@@ -313,6 +313,7 @@ void main() {
       List<PopupMenuEntry<String>> entries = [];
       Future<void> pump({
         bool export = true,
+        bool share = true,
         bool cleared = false,
         bool attach = false,
       }) => tester.pumpWidget(
@@ -326,6 +327,7 @@ void main() {
                 videoSession: null,
                 analysisCleared: cleared,
                 allowCopyPgn: export,
+                allowShareGame: share,
                 allowAttachVideo: attach,
               );
               return Material(
@@ -360,6 +362,16 @@ void main() {
         'copy_pgn',
         'clear_analysis',
       ]);
+      // A collection game the reader may not copy: Share hands out the PGN
+      // too, so neither row is offered (contract sections 8 and 10).
+      await pump(export: false, share: false);
+      expect(values(), [
+        'flip_board',
+        'watch',
+        'board_settings',
+        'clear_analysis',
+      ]);
+      expect(find.text('Share Game'), findsNothing);
       await pump(export: false, cleared: true);
       expect(find.text('Copy PGN'), findsNothing);
       expect(find.text('Restore Analysis'), findsOneWidget);

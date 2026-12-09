@@ -11,6 +11,9 @@ List<PopupMenuEntry<String>> chessBoardContextMenuItems(
   required EventVideoSession? videoSession,
   required bool analysisCleared,
   bool allowCopyPgn = true,
+  // Share Game hands out the PGN too: a collection game the reader may not
+  // copy (contract sections 8 and 10) offers no Share row.
+  bool allowShareGame = true,
   bool allowAttachVideo = false,
 }) {
   PopupMenuItem<String> action({
@@ -82,7 +85,12 @@ List<PopupMenuEntry<String>> chessBoardContextMenuItems(
       label: 'Board Settings',
       icon: const Icon(Icons.settings),
     ),
-    action(value: 'share', label: 'Share Game', icon: const Icon(Icons.share)),
+    if (allowShareGame)
+      action(
+        value: 'share',
+        label: 'Share Game',
+        icon: const Icon(Icons.share),
+      ),
     if (allowCopyPgn)
       action(
         value: 'copy_pgn',
