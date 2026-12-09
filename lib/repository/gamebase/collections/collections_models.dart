@@ -196,13 +196,14 @@ enum CollectionViewerPrice {
 
 /// Which readers may do one thing with a collection's games (one half of
 /// [CollectionCopyRules]). A reader in several groups may when any of them
-/// may. A field the server leaves out keeps the default: buyers only.
+/// may. A field the server leaves out keeps the default: nobody (CONTRACT
+/// §12 — a book with no stored rules never opens copy or save by default).
 @immutable
 class CollectionGroupRule {
   const CollectionGroupRule({
     this.free = false,
     this.premium = false,
-    this.buyers = true,
+    this.buyers = false,
   });
 
   /// Every other signed-in reader who can read the collection.
@@ -214,19 +215,25 @@ class CollectionGroupRule {
   /// Readers who bought the collection.
   final bool buyers;
 
-  /// The default when the collection sets nothing: buyers keep what they
-  /// paid for, nobody else may.
-  static const CollectionGroupRule buyersOnly = CollectionGroupRule();
+  /// The default when the collection sets nothing: nobody may copy or
+  /// save through this rule (CONTRACT §12, restricted by default).
+  static const CollectionGroupRule none = CollectionGroupRule();
+
+  /// Buyers only, for callers that offer it as an explicit choice. Never a
+  /// default: a rule nobody set is [none].
+  static const CollectionGroupRule buyersOnly = CollectionGroupRule(
+    buyers: true,
+  );
 
   /// Only a real `true` or `false` counts; anything else keeps the default.
   static CollectionGroupRule fromJson(Object? raw) {
-    if (raw is! Map) return buyersOnly;
+    if (raw is! Map) return none;
     bool read(String key, bool fallback) =>
         raw[key] is bool ? raw[key] as bool : fallback;
     return CollectionGroupRule(
       free: read('free', false),
       premium: read('premium', false),
-      buyers: read('buyers', true),
+      buyers: read('buyers', false),
     );
   }
 
@@ -347,8 +354,8 @@ enum CollectionGameAccess {
 @immutable
 class CollectionCopyRules {
   const CollectionCopyRules({
-    this.copy = CollectionGroupRule.buyersOnly,
-    this.save = CollectionGroupRule.buyersOnly,
+    this.copy = CollectionGroupRule.none,
+    this.save = CollectionGroupRule.none,
     this.analysis = CollectionCopyLevel.full,
     this.access = CollectionPgnAccess.restricted,
     this.scope = CollectionCopyScope.collection,
@@ -419,11 +426,12 @@ class CollectionCopyRules {
 /// PGN is restricted (CONTRACT §12 — restricted wins over the card's own
 /// level, so an older server's `copy: "full"` cannot reopen it), else the
 /// card's own `copy` (the server's effective level for this viewer), else
-/// the collection's `copyRules.analysis`. Under a per-game scope a card
-/// with no level of its own fails closed to `none`: which readers may copy
-/// that game is the game's own answer, and a server that does not give it
-/// has not opened the game. A server that sends no rules at all keeps the
-/// old fallback, `full` (the reader's `canCopy`, false then, still decides).
+/// the collection's `copyRules.analysis`. A card with no level of its own
+/// fails closed to `none` in two cases: no rules were sent at all (no
+/// verdict — §12), and under a per-game scope (which readers may copy that
+/// game is the game's own answer, and a server that does not give it has
+/// not opened the game). Collection content with neither a card level nor
+/// rules never copies at full by default.
 CollectionCopyLevel collectionGameCopyLevel(
   CollectionGameCard card, [
   Collection? collection,
@@ -432,8 +440,7 @@ CollectionCopyLevel collectionGameCopyLevel(
   if (rules != null && !rules.isOpen) return CollectionCopyLevel.none;
   final own = card.copy;
   if (own != null) return own;
-  if (rules == null) return CollectionCopyLevel.full;
-  if (rules.isPerGame) return CollectionCopyLevel.none;
+  if (rules == null || rules.isPerGame) return CollectionCopyLevel.none;
   return rules.analysis;
 }
 
@@ -731,15 +738,16 @@ class Collection {
   final bool canSave;
 
   /// The collection's PGN is restricted for every reader (CONTRACT §12):
-  /// rules were sent and their top switch is not open. A missing access
-  /// reads as restricted, so this also catches an older server that sends
-  /// the rules without `access` yet still answers `canCopy: true`.
-  bool get pgnRestricted => copyRules != null && !copyRules!.isOpen;
+  /// no rules were sent, or their top switch is not open. No rules is no
+  /// verdict — a detail from a server of before §12, or a list row, is
+  /// restricted too, so a stray `canCopy: true` cannot reopen it. A missing
+  /// access inside sent rules also reads as restricted.
+  bool get pgnRestricted => copyRules == null || !copyRules!.isOpen;
 
   /// Whether this viewer may copy, as the board must honour it: the
-  /// server's [canCopy], closed locally while the PGN is restricted. The
-  /// one effective gate every board egress path (copy, share, export)
-  /// goes through; a server that sends no rules keeps [canCopy] as is.
+  /// server's [canCopy], closed locally while the PGN is restricted (no
+  /// rules sent is restricted too). The one effective gate every board
+  /// egress path (copy, share, export) goes through.
   bool get effectiveCanCopy => canCopy && !pgnRestricted;
 
   /// Whether this viewer may save, as the board must honour it:

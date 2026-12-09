@@ -182,15 +182,19 @@ void main() {
       final partial = CollectionCopyRules.fromJson({
         'copy': {'premium': true},
       })!;
+      // §12: a field the server leaves out defaults to nobody, buyers
+      // included — never to buyers-only.
       expect(
         partial.copy,
-        const CollectionGroupRule(free: false, premium: true, buyers: true),
+        const CollectionGroupRule(free: false, premium: true, buyers: false),
       );
-      expect(partial.save, CollectionGroupRule.buyersOnly);
+      expect(partial.save, CollectionGroupRule.none);
+      expect(const CollectionCopyRules().copy, CollectionGroupRule.none);
+      expect(const CollectionCopyRules().save, CollectionGroupRule.none);
       expect(CollectionCopyRules.fromJson('nonsense'), isNull);
       expect(
         CollectionGroupRule.fromJson({'free': 'yes', 'buyers': null}),
-        CollectionGroupRule.buyersOnly,
+        CollectionGroupRule.none,
       );
     });
 
@@ -234,7 +238,8 @@ void main() {
       );
     });
 
-    test('a game\'s level: its card, else the collection\'s, else full', () {
+    test('a game\'s level: its card, else the collection\'s, else none '
+        'without rules (§12)', () {
       final moves = _detail(copyRules: _movesBook);
       final full = _detail(copyRules: {..._movesBook, 'analysis': 'full'});
       final legacy = _detail();
@@ -254,20 +259,24 @@ void main() {
         collectionGameCopyLevel(_card('a'), full),
         CollectionCopyLevel.full,
       );
+      // No rules sent (a legacy detail, or no collection at all): no
+      // verdict, so the game fails closed (§12).
       expect(
         collectionGameCopyLevel(_card('a'), legacy),
-        CollectionCopyLevel.full,
+        CollectionCopyLevel.none,
       );
-      expect(collectionGameCopyLevel(_card('a')), CollectionCopyLevel.full);
+      expect(collectionGameCopyLevel(_card('a')), CollectionCopyLevel.none);
       expect(collectionGameCopyLevels(_cards, moves), {
         'g1': CollectionCopyLevel.none,
         'g2': CollectionCopyLevel.moves,
         'g3': CollectionCopyLevel.moves,
       });
+      // No collection at all: a card's own level is its verdict and
+      // stands; a card with none fails closed (§12).
       expect(collectionGameCopyLevels(_cards), {
         'g1': CollectionCopyLevel.none,
         'g2': CollectionCopyLevel.moves,
-        'g3': CollectionCopyLevel.full,
+        'g3': CollectionCopyLevel.none,
       });
     });
 
@@ -373,12 +382,12 @@ void main() {
       expect(noCopy.effectiveCanCopy, isFalse);
       expect(noCopy.effectiveCanSave, isFalse);
       expect(noCopy.canSaveGames, isFalse);
-      // No rules at all (a list row, a very old server): the gate keeps
-      // the server's answers as they were.
+      // No rules at all (a list row, a very old server): no verdict, so
+      // restricted — a stray canCopy true cannot open copy (§12).
       final legacy = _detail(canCopy: true, canSave: true);
-      expect(legacy.pgnRestricted, isFalse);
-      expect(legacy.effectiveCanCopy, isTrue);
-      expect(legacy.effectiveCanSave, isTrue);
+      expect(legacy.pgnRestricted, isTrue);
+      expect(legacy.effectiveCanCopy, isFalse);
+      expect(legacy.effectiveCanSave, isFalse);
     });
 
     test('per-game scope: a card copy of none blocks, a card with no '
@@ -522,12 +531,17 @@ void main() {
       expect(b.allowSaveFor('g2'), isTrue);
       expect(b.allowLikeFor('g2'), isTrue);
       expect(b.movesOnlyExportFor('g2'), isTrue);
-      // full, and a game with no entry: as published.
-      for (final id in ['g3', 'unlisted']) {
-        expect(b.allowCopyFor(id), isTrue);
-        expect(b.allowSaveFor(id), isTrue);
-        expect(b.movesOnlyExportFor(id), isFalse);
-      }
+      // full: as published.
+      expect(b.allowCopyFor('g3'), isTrue);
+      expect(b.allowSaveFor('g3'), isTrue);
+      expect(b.movesOnlyExportFor('g3'), isFalse);
+      // A game with no entry on a board given a map (a collection board)
+      // fails closed (§12): the map is the verdict, and it did not name
+      // this game. A board given no map at all keeps full (above).
+      expect(b.copyLevelFor('unlisted'), CollectionCopyLevel.none);
+      expect(b.allowCopyFor('unlisted'), isFalse);
+      expect(b.allowSaveFor('unlisted'), isFalse);
+      expect(b.movesOnlyExportFor('unlisted'), isFalse);
     });
 
     test('a level never widens the reader\'s rights', () {
@@ -611,16 +625,29 @@ void main() {
       testWidgets('passes canCopy=$copy and canSave=$save', (tester) async {
         final (board, _) = await openBook(
           tester,
-          _detail(locked: false, canCopy: copy, canSave: save),
+          _detail(
+            locked: false,
+            canCopy: copy,
+            canSave: save,
+            // An open book (§12): the server's booleans are the verdict
+            // only inside sent, open rules. Without rules the gate stays
+            // shut whatever they say (the restricted test below pins it).
+            copyRules: {
+              'access': 'open',
+              'copy': {'free': true, 'premium': true, 'buyers': true},
+              'save': {'free': true, 'premium': true, 'buyers': true},
+              'analysis': 'full',
+            },
+          ),
         );
         expect(board, isNotNull);
         expect(board!.allowGameExport, isFalse);
         expect(board.allowGameCopy, copy);
-        // Save never exceeds copy (§12), even on a legacy detail that
-        // answered canSave without canCopy.
+        // Save never exceeds copy (§12), even where the server answered
+        // canSave without canCopy.
         expect(board.allowGameSave, copy && save);
         expect(board.games.map((g) => g.gameId), ['g1', 'g2', 'g3']);
-        // A legacy detail has no analysis: g3 is full.
+        // g3 has no level of its own: it follows the book's analysis.
         expect(board.gameCopyLevels, {
           'g1': CollectionCopyLevel.none,
           'g2': CollectionCopyLevel.moves,
@@ -814,7 +841,19 @@ void main() {
     testWidgets('an owner gets the detail\'s answers', (tester) async {
       final (rights, _) = await openStory(
         tester,
-        detail: _detail(locked: false, canCopy: true, canSave: false),
+        // The server's answers inside sent, open rules (§12): an owner
+        // copies where the server says so, nowhere by client default.
+        detail: _detail(
+          locked: false,
+          canCopy: true,
+          canSave: false,
+          copyRules: {
+            'access': 'open',
+            'copy': {'free': true, 'premium': true, 'buyers': true},
+            'save': {'free': true, 'premium': true, 'buyers': true},
+            'analysis': 'full',
+          },
+        ),
       );
       expect(rights, [(true, false)]);
     });
@@ -837,7 +876,18 @@ void main() {
           canCopy: false,
           canSave: false,
         ),
-        afterPurchase: _detail(locked: false, canCopy: true, canSave: true),
+        afterPurchase: _detail(
+          locked: false,
+          canCopy: true,
+          canSave: true,
+          // The fresh detail after the purchase, with its open rules (§12).
+          copyRules: {
+            'access': 'open',
+            'copy': {'free': true, 'premium': true, 'buyers': true},
+            'save': {'free': true, 'premium': true, 'buyers': true},
+            'analysis': 'full',
+          },
+        ),
       );
       expect(rights, [(true, true)]);
       expect(server.detailReads, 2);

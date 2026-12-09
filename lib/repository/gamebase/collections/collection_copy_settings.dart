@@ -298,7 +298,9 @@ class CollectionCopyGame {
   /// Null for a row with no id, or when the server sent neither a copy
   /// level (`copy` / `copyOverride`) nor an access (`access` /
   /// `accessOverride`): an older gamebase, which shows no control then.
-  /// A row with only one of the two keeps the other at its default.
+  /// A row with only one of the two keeps the other at its default: an
+  /// access-only row's copy level is `none` until the server sends one —
+  /// never a permissive default (CONTRACT §12).
   static CollectionCopyGame? fromJson(Map<String, dynamic> json) {
     final id = json['id'];
     if (id is! String || id.trim().isEmpty) return null;
@@ -335,7 +337,7 @@ class CollectionCopyGame {
     return CollectionCopyGame(
       id: id,
       label: label,
-      copy: override ?? copy ?? CollectionCopyLevel.full,
+      copy: override ?? copy ?? CollectionCopyLevel.none,
       override: override,
       access: accessOverride ?? access ?? CollectionGameAccess.restricted,
       accessOverride: accessOverride,

@@ -320,6 +320,10 @@ void main() {
       expect(settings.copyRules, const CollectionCopyRules());
       // A book with no rules starts restricted (§12).
       expect(settings.copyRules.access, CollectionPgnAccess.restricted);
+      // And its groups are all off: a copy-rules save from this draft
+      // sends nobody, never buyers-only permissive defaults.
+      expect(settings.copyRules.copy, CollectionGroupRule.none);
+      expect(settings.copyRules.save, CollectionGroupRule.none);
       expect(settings.copyRules.scope, CollectionCopyScope.collection);
     });
 
@@ -385,12 +389,13 @@ void main() {
       expect(accessed.access, CollectionGameAccess.buyers);
       expect(accessed.override, CollectionCopyLevel.none);
       expect(accessed.copy, CollectionCopyLevel.none);
-      // A row with only access fields still shows.
+      // A row with only access fields still shows; its copy level is
+      // none until the server sends one — never a permissive default.
       final only = CollectionCopyGame.fromJson(
         _game('d', copy: null, access: 'buyers'),
       )!;
       expect(only.access, CollectionGameAccess.buyers);
-      expect(only.copy, CollectionCopyLevel.full);
+      expect(only.copy, CollectionCopyLevel.none);
     });
 
     test('the ladder labels', () {

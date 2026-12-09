@@ -1364,13 +1364,19 @@ class ChessBoardScreenNew extends ConsumerStatefulWidget {
 
   /// Per game id, what a copy of that game holds (contract section 10): a
   /// collection's board passes each game's level, and every swipe reads
-  /// the visible game's own. A game with no entry, and every game of a
-  /// board given no map, is [CollectionCopyLevel.full]: today's behaviour.
+  /// the visible game's own. A board given a map is a collection board: a
+  /// game with no entry in it fails closed to [CollectionCopyLevel.none] —
+  /// the map is the verdict, and it did not name this game. A board given
+  /// no map is not a collection board, and every game is
+  /// [CollectionCopyLevel.full], as before the levels existed.
   final Map<String, CollectionCopyLevel>? gameCopyLevels;
 
   /// The copy level of the game [gameId] ([gameCopyLevels]).
-  CollectionCopyLevel copyLevelFor(String gameId) =>
-      gameCopyLevels?[gameId] ?? CollectionCopyLevel.full;
+  CollectionCopyLevel copyLevelFor(String gameId) {
+    final levels = gameCopyLevels;
+    if (levels == null) return CollectionCopyLevel.full;
+    return levels[gameId] ?? CollectionCopyLevel.none;
+  }
 
   /// Copy PGN for [gameId]: [allowGameCopy], and the game's level is not
   /// [CollectionCopyLevel.none].
