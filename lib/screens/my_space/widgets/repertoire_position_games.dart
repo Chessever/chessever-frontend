@@ -2,15 +2,20 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart'
     show GameRepository, gameRepositoryProvider, repertoireRpcsMissingProvider;
+import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
     show DiscoverySectionHeader;
+import 'package:chessever2/screens/gamebase/models/gamebase_game.dart'
+    show TimeControl;
 import 'package:chessever2/screens/gamebase/widgets/position_games_sheet.dart'
     show mapGamebasePreviewToTourModel, openGamebaseGame;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/library/widgets/library_game_card.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
+import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -18,6 +23,7 @@ import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/generic_error_widget.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show SearchHeaderMetrics;
@@ -25,7 +31,7 @@ import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Every game Gamebase holds that reached [fen], newest first, twenty at a
+/// Every game Gamebase holds that reached [fen] and matches [filter], twenty at a
 /// time: one saved position's games where the server has no position feed,
 /// in the place that feed would stand
 /// ([repertoireEntryReadsArchive]).
@@ -33,9 +39,15 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// The cards, their gaps and their hold menu are the Explorer's games
 /// sheet's ([PositionGamesSheet]); a tap opens the board at the position.
 class RepertoirePositionGames extends ConsumerStatefulWidget {
-  const RepertoirePositionGames({super.key, required this.fen, this.feedMatch});
+  const RepertoirePositionGames({
+    super.key,
+    required this.fen,
+    required this.filter,
+    this.feedMatch,
+  });
 
   final String fen;
+  final GameFilter filter;
 
   /// The position feed's match for this position, when the list stands in
   /// for that feed. A pull to refresh then asks the feed again
@@ -87,13 +99,38 @@ class _RepertoirePositionGamesState
     _loadFirst();
   }
 
+  @override
+  void didUpdateWidget(covariant RepertoirePositionGames oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fen != widget.fen || oldWidget.filter != widget.filter) {
+      _games = const [];
+      _hasMore = false;
+      _total = null;
+      _loadFirst();
+    }
+  }
+
   Future<GamebaseSearchQueryResponse> _read(int page) async {
+    final filter = widget.filter;
+    final sort = filter.sorts.firstOrNull;
     final result = await ref
         .read(gamebaseRepositoryProvider)
         .getFenPositionGames(
           fen: widget.fen,
-          sortBy: GamebaseSortField.date,
-          sortDirection: GamebaseSortDirection.desc,
+          timeControl: switch (filter.timeControl) {
+            GameTimeControlFilter.all => null,
+            GameTimeControlFilter.classical => TimeControl.classical,
+            GameTimeControlFilter.rapid => TimeControl.rapid,
+            GameTimeControlFilter.blitz => TimeControl.blitz,
+          },
+          minRating: filter.minRating > GameFilter.defaultMinRating
+              ? filter.minRating
+              : null,
+          maxRating: filter.maxRating < GameFilter.absoluteMaxRating
+              ? filter.maxRating
+              : null,
+          sortBy: sort?.field ?? GamebaseSortField.date,
+          sortDirection: sort?.direction ?? GamebaseSortDirection.desc,
           pageNumber: page,
           pageSize: _pageSize,
         );
@@ -236,21 +273,74 @@ class _RepertoirePositionGamesState
     GamesTourModel game,
     VoidCallback open,
   ) {
-    final draft = gameSpaceShortcutDraft(game);
     showLibraryContextMenu(
       context: cardContext,
       previewBuilder: (_) => _card(game),
       onPreviewTap: open,
-      actions: [
-        LibraryMenuAction(
-          icon: Icons.open_in_new_rounded,
-          label: 'Open game',
-          onSelected: open,
-        ),
-        if (draft != null)
-          spaceMenuAction(context: cardContext, ref: ref, draft: draft),
-      ],
+      actions: _gameActions(cardContext, game, open),
     );
+  }
+
+  List<LibraryMenuAction> _gameActions(
+    BuildContext context,
+    GamesTourModel game,
+    VoidCallback open,
+  ) {
+    final draft = gameSpaceShortcutDraft(game);
+    return [
+      LibraryMenuAction(
+        icon: Icons.open_in_new_rounded,
+        label: 'Open game',
+        onSelected: open,
+      ),
+      if (draft != null)
+        spaceMenuAction(context: context, ref: ref, draft: draft),
+    ];
+  }
+
+  Widget _game(
+    BuildContext context,
+    int at,
+    List<GamesTourModel> games,
+    GamesListViewMode mode,
+  ) {
+    final game = games[at];
+    void open() => openGamebaseGame(context, ref, game, games, at, widget.fen);
+    if (mode == GamesListViewMode.gamesCard) {
+      return Builder(
+        builder: (cardContext) => _card(
+          game,
+          onTap: open,
+          hold: () => _showGameActions(cardContext, game, open),
+        ),
+      );
+    }
+    // Some Gamebase previews omit the final board; show the queried position
+    // instead of the initial board (or starting the wrong game on tap).
+    final preview = game.fen == null ? game.copyWith(fen: widget.fen) : game;
+    List<LibraryMenuAction> menu(BuildContext context) =>
+        _gameActions(context, game, open);
+    return mode == GamesListViewMode.chessBoardGrid
+        ? GridChessBoardFromFENNew(
+            gamesTourModel: preview,
+            onChanged: open,
+            pinnedIds: const [],
+            onPinToggle: (_) {},
+            showPin: false,
+            allowStockfishFallback: false,
+            playerProfileDataSource: PlayerProfileDataSource.twic,
+            menuActions: menu,
+          )
+        : ChessBoardFromFENNew(
+            gamesTourModel: preview,
+            onChanged: open,
+            pinnedIds: const [],
+            onPinToggle: (_) {},
+            showPin: false,
+            allowStockfishFallback: false,
+            playerProfileDataSource: PlayerProfileDataSource.twic,
+            menuActions: menu,
+          );
   }
 
   @override
@@ -258,6 +348,7 @@ class _RepertoirePositionGamesState
     final gutter = SearchHeaderMetrics.gutter;
     final end = 20.h + MediaQuery.viewPaddingOf(context).bottom;
     final padding = EdgeInsets.fromLTRB(gutter, 0, gutter, end);
+    final mode = ref.watch(gamesListViewModeProvider);
 
     if (_firstLoad) return _Skeleton(padding: padding, card: _card);
     if (_firstError case final error? when _games.isEmpty) {
@@ -270,6 +361,21 @@ class _RepertoirePositionGamesState
 
     final games = _games;
     final colors = context.colors;
+    final generation = _generation;
+    final gap = 12.w;
+    final columns = mode == GamesListViewMode.chessBoardGrid
+        ? ResponsiveHelper.columnsForWidth(
+            MediaQuery.sizeOf(
+                  context,
+                ).width.clamp(0, ResponsiveHelper.contentMaxWidth) -
+                padding.horizontal,
+            minItemWidth: 220,
+            spacing: gap,
+            minColumns: 2,
+            maxColumns: 4,
+          )
+        : 1;
+    final rows = (games.length + columns - 1) ~/ columns;
     // Head, rows, then one last row while there is more to say: the next
     // page loading, a page that failed, or a list with nothing in it.
     final last = games.isEmpty || _hasMore || _pageError != null;
@@ -278,15 +384,19 @@ class _RepertoirePositionGamesState
       backgroundColor: colors.surface,
       onRefresh: _pull,
       child: ListView.builder(
-        key: const PageStorageKey<String>('repertoire_archive_games'),
+        key: PageStorageKey((widget.fen, widget.filter, mode)),
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
         padding: padding,
-        itemCount: (games.isEmpty ? 0 : games.length + 1) + (last ? 1 : 0),
+        itemCount: (games.isEmpty ? 0 : rows + 1) + (last ? 1 : 0),
         itemBuilder: (context, index) {
           if (games.isEmpty) {
-            return const _Note('No games have reached this position yet.');
+            return _Note(
+              widget.filter.activeFilterCount > 0
+                  ? 'No games match these filters.'
+                  : 'No games have reached this position yet.',
+            );
           }
           if (index == 0) {
             return Padding(
@@ -298,8 +408,7 @@ class _RepertoirePositionGamesState
               ),
             );
           }
-          final at = index - 1;
-          if (at == games.length) {
+          if (index - 1 == rows) {
             if (_pageError case final error?) {
               return _Note(
                 userFacingError(error, fallback: 'Couldn’t load more games.'),
@@ -309,7 +418,9 @@ class _RepertoirePositionGamesState
             // The next page loads as the list's end comes into reach.
             if (!_loadingMore) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && _pageError == null) _loadMore();
+                if (mounted && generation == _generation && _pageError == null) {
+                  _loadMore();
+                }
               });
             }
             return Padding(
@@ -325,19 +436,23 @@ class _RepertoirePositionGamesState
               ),
             );
           }
-          final game = games[at];
-          void open() =>
-              openGamebaseGame(context, ref, game, games, at, widget.fen);
+          final start = (index - 1) * columns;
           return Padding(
             padding: EdgeInsets.only(bottom: 12.h),
-            // The Builder hands the menu the card's own box to anchor to.
-            child: Builder(
-              builder: (cardContext) => _card(
-                game,
-                onTap: open,
-                hold: () => _showGameActions(cardContext, game, open),
-              ),
-            ),
+            child: columns == 1
+                ? _game(context, start, games, mode)
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: gap,
+                    children: List.generate(columns, (offset) {
+                      final at = start + offset;
+                      return Expanded(
+                        child: at < games.length
+                            ? _game(context, at, games, mode)
+                            : const SizedBox.shrink(),
+                      );
+                    }),
+                  ),
           );
         },
       ),

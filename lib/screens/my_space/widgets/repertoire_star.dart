@@ -4,6 +4,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/event_card/smart_event_star.dart';
+import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -18,6 +19,21 @@ class RepertoireStar extends ConsumerStatefulWidget {
 
 class _RepertoireStarState extends ConsumerState<RepertoireStar> {
   bool _busy = false;
+
+  /// Notify me is offered only where the server can keep the promise. A
+  /// server without Repertoire alerts gets the plain star, as before the
+  /// question existed. An unknown answer still asks: a failed Notify me
+  /// says so and leaves the star off.
+  Future<bool> _alertsAvailable(String account) async {
+    final known = ref.read(repertoireAlertsAvailableProvider);
+    if (known != null) return known;
+    final answer = await ref.read(repertoireAlertProbeProvider)(account);
+    if (!mounted) return false;
+    if (answer != null) {
+      ref.read(repertoireAlertsAvailableProvider.notifier).state = answer;
+    }
+    return answer ?? true;
+  }
 
   Future<void> _toggle() async {
     if (_busy) return;
@@ -37,17 +53,29 @@ class _RepertoireStarState extends ConsumerState<RepertoireStar> {
         return;
       }
       final enable = current.star == RepertoireStarChoice.off;
-      if (!mounted || ref.read(currentUserProvider)?.id != account) return;
-      final saved = await ref
-          .read(provider.notifier)
-          .setStar(
-            enable ? RepertoireStarChoice.quiet : RepertoireStarChoice.off,
+      final notify =
+          enable &&
+          await _alertsAvailable(account) &&
+          mounted &&
+          await askStarNotifications(
+            context,
+            subject: StarNotificationSubject.repertoire,
           );
+      if (!mounted || ref.read(currentUserProvider)?.id != account) return;
+      if (ref.read(provider).star != current.star) return;
+      final choice = !enable
+          ? RepertoireStarChoice.off
+          : notify
+          ? RepertoireStarChoice.notify
+          : RepertoireStarChoice.quiet;
+      final saved = await ref.read(provider.notifier).setStar(choice);
       if (!mounted || ref.read(currentUserProvider)?.id != account) return;
       if (!saved) {
         showAppSnack(
           context,
-          'Could not update your repertoire star. Try again.',
+          notify
+              ? 'Could not turn on repertoire notifications. Try again or choose Just star.'
+              : 'Could not update your repertoire star. Try again.',
           tone: AppSnackTone.danger,
         );
       }

@@ -11,6 +11,7 @@ import 'package:chessever2/repository/local_storage/local_storage_repository.dar
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart';
 import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart'
     show smartAggregateEventRepositoryProvider;
@@ -549,6 +550,84 @@ void main() {
   setUp(GameRepository.debugResetRepertoireRpcs);
   tearDown(GameRepository.debugResetRepertoireRpcs);
 
+  testWidgets(
+    'the fallback position list switches to boards and filters on the server',
+    (tester) async {
+      tester.view.physicalSize = const Size(786, 1704);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final scene = _Scene('repertoire-archive-toolbar', premium: false);
+      addTearDown(scene.clear);
+      final position = await scene.addPosition();
+      GameRepository.debugRejectRepertoireRpcs();
+      await scene.show(tester);
+      await tester.tap(find.byKey(ValueKey(position.id)));
+      await tester.pumpAndSettle();
+
+      final archive = find.byKey(_archiveList);
+      final boards = find.descendant(
+        of: archive,
+        matching: find.byType(GridChessBoardFromFENNew),
+      );
+      expect(archive, findsOneWidget);
+      expect(boards, findsNothing);
+      final layout = find.bySemanticsLabel('Change board view').hitTestable();
+      expect(layout, findsOneWidget);
+      await tester.tap(layout);
+      await tester.pumpAndSettle();
+      expect(boards, findsWidgets);
+      expect(
+        tester
+            .widget<GridChessBoardFromFENNew>(boards.first)
+            .gamesTourModel
+            .fen,
+        _kingPawn,
+      );
+
+      final before = scene.archive.requests.length;
+      await tester.tap(find.bySemanticsLabel('Filters').hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Avg Elo'));
+      await tester.tap(find.text('Blitz'));
+      await tester.ensureVisible(find.text('GM'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('GM'));
+      await tester.tap(find.text('Apply Filters'));
+      await tester.pumpAndSettle();
+
+      final newRequests = scene.archive.requests.skip(before).toList();
+      expect(newRequests, isNotEmpty);
+      expect(newRequests.first.queryParameters['pageNumber'].toString(), '0');
+      expect(
+        newRequests.every(
+          (r) =>
+              r.queryParameters['fen'] == _kingPawn &&
+              r.queryParameters['timeControl'] == 'BLITZ' &&
+              r.queryParameters['minRating'] == 2500 &&
+              r.queryParameters['sortBy'] == 'avgElo',
+        ),
+        isTrue,
+        reason: newRequests.map((r) => r.queryParameters).toString(),
+      );
+      await tester.tap(layout);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: archive,
+          matching: find.byType(ChessBoardFromFENNew),
+        ),
+        findsWidgets,
+      );
+      await tester.tap(layout);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: archive, matching: find.byType(LibraryGameCard)),
+        findsWidgets,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('one saved entry opens its own games; Games is the whole '
       'repertoire', (tester) async {
     tester.view.physicalSize = const Size(786, 1704);
@@ -729,8 +808,7 @@ void main() {
       isEmpty,
       reason: 'the cloud feed is not asked for a position it cannot answer',
     );
-    // A list with no layout or filters to change shows neither glyph.
-    expect(find.byTooltip('Filters').hitTestable(), findsNothing);
+    expect(find.byTooltip('Filters').hitTestable(), findsOneWidget);
 
     // The next page failed: the rows stay, and the last row asks again.
     expect(find.text('Second Page'), findsNothing);

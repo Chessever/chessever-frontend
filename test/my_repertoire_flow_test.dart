@@ -1101,65 +1101,179 @@ void main() {
     },
   );
 
-  testWidgets('Just star and unstar work without requesting a push', (
-    tester,
-  ) async {
-    final user = AppUser(
-      id: 'star-widget-fixture',
-      displayName: 'Vasif',
-      createdAt: DateTime(2026),
-    );
-    var writes = 0;
-    final scope = ProviderContainer(
-      overrides: [
-        currentUserProvider.overrideWithValue(user),
-        repertoireAlertWriterProvider.overrideWithValue((_, _) async {
-          writes++;
-        }),
-      ],
-    );
-    addTearDown(scope.dispose);
-    final store = scope.read(myRepertoireProvider(user.id).notifier);
-    await store.save(
-      OpeningSearchSelection.forFilter(GameEcoFilter.forCode('B97')),
-      premium: false,
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: scope,
-        child: MaterialApp(
-          theme: AppTheme.darkTheme,
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return const Scaffold(
-                body: Center(
-                  child: RepertoireStar(title: "Vasif's Repertoire"),
-                ),
-              );
-            },
+  testWidgets(
+    'Just star and unstar stay silent; Notify me opts in explicitly',
+    (tester) async {
+      final user = AppUser(
+        id: 'star-widget-fixture',
+        displayName: 'Vasif',
+        createdAt: DateTime(2026),
+      );
+      final writes = <GameFilter?>[];
+      var rejectAlerts = true;
+      final scope = ProviderContainer(
+        overrides: [
+          currentUserProvider.overrideWithValue(user),
+          repertoireAlertWriterProvider.overrideWithValue((_, filter) async {
+            writes.add(filter);
+            if (rejectAlerts) throw StateError('Alerts unavailable');
+          }),
+          repertoireAlertProbeProvider.overrideWithValue((_) async => true),
+        ],
+      );
+      addTearDown(scope.dispose);
+      final store = scope.read(myRepertoireProvider(user.id).notifier);
+      await store.save(
+        OpeningSearchSelection.forFilter(GameEcoFilter.forCode('B97')),
+        premium: false,
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const Scaffold(
+                  body: Center(
+                    child: RepertoireStar(title: "Vasif's Repertoire"),
+                  ),
+                );
+              },
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
-    await tester.pumpAndSettle();
-    expect(find.text('Get notifications for this repertoire?'), findsNothing);
-    expect(find.text('Notify me'), findsNothing);
-    await tester.pumpAndSettle();
-    expect(
-      scope.read(myRepertoireProvider(user.id)).star,
-      RepertoireStarChoice.quiet,
-    );
-    await tester.tap(find.bySemanticsLabel("Unstar Vasif's Repertoire"));
-    await tester.pumpAndSettle();
-    expect(
-      scope.read(myRepertoireProvider(user.id)).star,
-      RepertoireStarChoice.off,
-    );
-    expect(writes, 0);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Get notifications for this repertoire?'),
+        findsOneWidget,
+      );
+      expect(find.text('Notify me'), findsOneWidget);
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.off,
+      );
+      await tester.tap(find.text('Just star'));
+      await tester.pumpAndSettle();
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.quiet,
+      );
+      await tester.tap(find.bySemanticsLabel("Unstar Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.off,
+      );
+      expect(writes, isEmpty);
+
+      await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Notify me'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(writes.single?.eco.exactEcoCodes, ['B97']);
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.off,
+      );
+      expect(
+        find.textContaining('Could not turn on repertoire notifications'),
+        findsOneWidget,
+      );
+
+      rejectAlerts = false;
+      await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Notify me'));
+      await tester.pumpAndSettle();
+      expect(writes.last?.eco.exactEcoCodes, ['B97']);
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.notify,
+      );
+      await tester.tap(find.bySemanticsLabel("Unstar Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      expect(writes.length, 3);
+      expect(writes.last, isNull);
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.off,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a server without Repertoire alerts gets the plain star, asked once',
+    (tester) async {
+      final user = AppUser(
+        id: 'star-no-alerts-fixture',
+        displayName: 'Vasif',
+        createdAt: DateTime(2026),
+      );
+      final writes = <GameFilter?>[];
+      var probes = 0;
+      final scope = ProviderContainer(
+        overrides: [
+          currentUserProvider.overrideWithValue(user),
+          repertoireAlertWriterProvider.overrideWithValue((_, filter) async {
+            writes.add(filter);
+          }),
+          repertoireAlertProbeProvider.overrideWithValue((_) async {
+            probes++;
+            return false;
+          }),
+        ],
+      );
+      addTearDown(scope.dispose);
+      await scope
+          .read(myRepertoireProvider(user.id).notifier)
+          .save(
+            OpeningSearchSelection.forFilter(GameEcoFilter.forCode('B97')),
+            premium: false,
+          );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const Scaffold(
+                  body: Center(
+                    child: RepertoireStar(title: "Vasif's Repertoire"),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      for (var round = 0; round < 2; round++) {
+        await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
+        await tester.pumpAndSettle();
+        expect(find.text('Notify me'), findsNothing);
+        expect(
+          scope.read(myRepertoireProvider(user.id)).star,
+          RepertoireStarChoice.quiet,
+        );
+        await tester.tap(find.bySemanticsLabel("Unstar Vasif's Repertoire"));
+        await tester.pumpAndSettle();
+        expect(
+          scope.read(myRepertoireProvider(user.id)).star,
+          RepertoireStarChoice.off,
+        );
+      }
+      expect(probes, 1);
+      expect(writes, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('a free reader keeps four entries, and watches an ad or '
       'subscribes before opening games', (tester) async {
