@@ -3,6 +3,9 @@
  */
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  prepDownloadCopy,
+  prepDownloadPushFromPayload,
+  type PrepDownloadPush,
   prepGamesAddedCopy,
   type PrepGamesPush,
   prepGamesPushFromPayload,
@@ -159,6 +162,83 @@ Deno.test("the reader's later push gives the day's total", () => {
         "4 more on Lichess just landed in Prep. 2 of your players are at it too. Tap to see which lines held up and which keep costing you.",
     },
   );
+});
+
+function download(overrides: Partial<PrepDownloadPush>): PrepDownloadPush {
+  return {
+    profileName: "Magnus Carlsen",
+    profileTitle: "GM",
+    profileKind: null,
+    source: "lichess",
+    username: "DrNykterstein",
+    games: 3842,
+    errorCode: null,
+    failed: false,
+    ...overrides,
+  };
+}
+
+Deno.test("a finished download names the player, the account and the count", () => {
+  assertEquals(prepDownloadCopy(download({})), {
+    title: "GM Magnus Carlsen's games are ready",
+    body:
+      "3,842 games from DrNykterstein on Lichess are in Prep. Tap to open the profile.",
+  });
+  assertEquals(prepDownloadCopy(download({ games: 1 })).body,
+    "1 game from DrNykterstein on Lichess is in Prep. Tap to open the profile.");
+  // No count from the server: the words carry no invented number.
+  assertEquals(prepDownloadCopy(download({ games: 0 })).body,
+    "DrNykterstein on Lichess is ready in Prep. Tap to open the profile.");
+});
+
+Deno.test("the reader's own finished download speaks to them", () => {
+  assertEquals(
+    prepDownloadCopy(
+      download({ profileKind: "mine", profileTitle: null, games: 7 }),
+    ),
+    {
+      title: "Your games are ready",
+      body: "7 games from DrNykterstein on Lichess are in Prep. Tap to open your profile.",
+    },
+  );
+});
+
+Deno.test("a failed download says why, and what to do", () => {
+  assertEquals(
+    prepDownloadCopy(download({ failed: true, errorCode: "too_large" })),
+    {
+      title: "That download didn't finish",
+      body:
+        "That Lichess selection for DrNykterstein on Lichess is too large to prepare. Open Prep to choose fewer time controls or a shorter period.",
+    },
+  );
+  assertEquals(
+    prepDownloadCopy(download({ failed: true, errorCode: "not_found" })).body,
+    "We couldn't find DrNykterstein on Lichess anymore. Open Prep to check the account name.",
+  );
+  assertEquals(
+    prepDownloadCopy(download({ failed: true, errorCode: "timeout" })).body,
+    "Preparing GM Magnus Carlsen's games on Lichess is taking longer than expected. Open Prep and try again in a bit.",
+  );
+  assertEquals(
+    prepDownloadCopy(download({ failed: true, errorCode: null })).body,
+    "We couldn't finish downloading DrNykterstein on Lichess. Open Prep to try again.",
+  );
+});
+
+Deno.test("a download payload is read defensively", () => {
+  const read = prepDownloadPushFromPayload({
+    profile_name: "Magnus Carlsen",
+    profile_title: "GM",
+    source: "lichess",
+    username: "DrNykterstein",
+    games: "120",
+    error_code: 7,
+  }, false);
+  assertEquals(read.games, 120);
+  assertEquals(read.errorCode, null);
+  assertEquals(read.failed, false);
+  assertEquals(prepDownloadPushFromPayload({}, true).games, 0);
 });
 
 Deno.test("profile_kind is read from the payload", () => {

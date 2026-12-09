@@ -169,6 +169,94 @@ final prepWatchRemoteProvider = Provider<PrepWatchRemote>(
   (ref) => const PrepWatchRemote(),
 );
 
+/// Registers a download the reader asked for, so the server can say when it
+/// lands while the app is away. One row per account and selection in
+/// `prep_downloads` (`supabase/migrations/20261209120000_prep_downloads.sql`):
+/// the client registers when the download starts, finishes it when the
+/// games are on this device, and `prep-download-check` polls the server
+/// snapshot meanwhile and pushes on completion or terminal failure.
+///
+/// Every call is best-effort: signed out or offline it simply does not
+/// reach the server, and the device's own pending download (see
+/// `PrepAccount.pendingDownloadAtMs`) still resumes the work next launch.
+class PrepDownloadRemote {
+  const PrepDownloadRemote();
+
+  SupabaseClient? get _client {
+    try {
+      final client = Supabase.instance.client;
+      return client.auth.currentUser == null ? null : client;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<String, Object?> _key(PrepProfile profile, PrepAccount account) => {
+    'p_profile_id': profile.id,
+    'p_source': account.source.name,
+    'p_username': account.username,
+    'p_time_controls': [
+      for (final clock in PrepTimeControl.values)
+        if (account.preferences.timeControls.contains(clock)) clock.name,
+    ],
+    'p_date_from_ms': account.preferences.fromMs(DateTime.now()),
+    'p_until_ms': account.preferences.untilMs,
+  };
+
+  /// Tells the server [profile]'s [account] download is under way. True
+  /// when the row stood (or already stood) on the server.
+  Future<bool> register(PrepProfile profile, PrepAccount account) async {
+    final client = _client;
+    if (client == null || !account.source.online) return false;
+    try {
+      await client.rpc(
+        'register_prep_download',
+        params: {
+          ..._key(profile, account),
+          'p_profile_name': profile.name,
+          'p_profile_title': profile.title,
+          'p_profile_kind': profile.kind.name,
+        },
+      );
+      return true;
+    } catch (error) {
+      debugPrint('[MyPrep] download not registered: $error');
+      return false;
+    }
+  }
+
+  /// Closes [profile]'s [account] download row: `done` when its games are
+  /// on this device, `failed` when asking again cannot help, `cancelled`
+  /// when the reader stopped it. A missing row is a no-op server-side.
+  Future<bool> finish(
+    PrepProfile profile,
+    PrepAccount account, {
+    required String status,
+    int? gameCount,
+  }) async {
+    final client = _client;
+    if (client == null || !account.source.online) return false;
+    try {
+      await client.rpc(
+        'finish_prep_download',
+        params: {
+          ..._key(profile, account),
+          'p_status': status,
+          'p_game_count': gameCount,
+        },
+      );
+      return true;
+    } catch (error) {
+      debugPrint('[MyPrep] download not finished server-side: $error');
+      return false;
+    }
+  }
+}
+
+final prepDownloadRemoteProvider = Provider<PrepDownloadRemote>(
+  (ref) => const PrepDownloadRemote(),
+);
+
 /// The server's rows (one per watched account) as starred profiles.
 Map<String, PrepWatched> prepWatchedFromRows(List<dynamic> rows) {
   final watched = <String, PrepWatched>{};

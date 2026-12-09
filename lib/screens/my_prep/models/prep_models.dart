@@ -248,6 +248,8 @@ class PrepAccount {
     this.error,
     this.failedAttempts = 0,
     this.retryAtMs,
+    this.pendingDownloadAtMs,
+    this.pendingForceRefresh = false,
     this.externalId,
     this.fideId,
     this.playerAliases = const [],
@@ -300,6 +302,10 @@ class PrepAccount {
   /// source popup still names the failure.
   String? get downloadError => gameCount == 0 ? error : null;
 
+  /// Whether the reader asked for games this device does not hold yet and
+  /// the download has not landed: see [pendingDownloadAtMs].
+  bool get hasPendingDownload => pendingDownloadAtMs != null;
+
   /// Downloads that failed in a row since the last one that worked.
   final int failedAttempts;
 
@@ -307,6 +313,19 @@ class PrepAccount {
   /// [failedAttempts]. Kept with the account, so reopening the app does not
   /// start the wait over.
   final int? retryAtMs;
+
+  /// When the reader asked for games this device does not hold yet (a first
+  /// download, a reinstall or a changed scope). Kept with the account, so
+  /// leaving or killing the app does not abandon the download: on the next
+  /// launch the sync resumes it, whether or not anyone taps again. Cleared
+  /// when the download lands, when the reader stops it, or when asking again
+  /// cannot help (a missing account, a too-large selection). Device-local:
+  /// the cloud row and the My Space pin never carry it.
+  final int? pendingDownloadAtMs;
+
+  /// Whether the pending download was asked for with a forced server
+  /// refresh, so a resumed attempt asks the same way.
+  final bool pendingForceRefresh;
 
   /// The selection the stored games should hold this month. ChessEver's
   /// whole-player export keeps the scope it had before it could be narrowed.
@@ -347,6 +366,9 @@ class PrepAccount {
     int? failedAttempts,
     int? retryAtMs,
     bool clearRetry = false,
+    int? pendingDownloadAtMs,
+    bool? pendingForceRefresh,
+    bool clearPendingDownload = false,
     bool clearDownload = false,
     bool? downloadDeleted,
     List<String>? playerAliases,
@@ -373,6 +395,12 @@ class PrepAccount {
     retryAtMs: clearRetry || clearDownload
         ? null
         : (retryAtMs ?? this.retryAtMs),
+    pendingDownloadAtMs: clearPendingDownload || clearDownload
+        ? null
+        : (pendingDownloadAtMs ?? this.pendingDownloadAtMs),
+    pendingForceRefresh: clearPendingDownload || clearDownload
+        ? false
+        : (pendingForceRefresh ?? this.pendingForceRefresh),
   );
 
   Map<String, Object?> toJson() => {
@@ -394,6 +422,8 @@ class PrepAccount {
     'error': error,
     'failedAttempts': failedAttempts,
     'retryAtMs': retryAtMs,
+    'pendingDownloadAtMs': pendingDownloadAtMs,
+    if (pendingForceRefresh) 'pendingForceRefresh': true,
   };
 
   static PrepAccount? fromJson(Object? raw) {
@@ -437,6 +467,10 @@ class PrepAccount {
           ? raw['failedAttempts'] as int
           : 0,
       retryAtMs: raw['retryAtMs'] is int ? raw['retryAtMs'] as int : null,
+      pendingDownloadAtMs: raw['pendingDownloadAtMs'] is int
+          ? raw['pendingDownloadAtMs'] as int
+          : null,
+      pendingForceRefresh: raw['pendingForceRefresh'] == true,
     );
   }
 }

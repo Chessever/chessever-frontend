@@ -4741,7 +4741,7 @@ void main() {
     await profiles.debugDrainWrites();
   });
 
-  test('background refreshes download one account at a time', () async {
+  test('background refreshes download three accounts at a time', () async {
     final container = ProviderContainer(
       overrides: [prepRepositoryProvider.overrideWithValue(repo)],
     );
@@ -4752,7 +4752,7 @@ void main() {
       kind: PrepKind.mine,
       name: 'Me',
       accounts: [
-        for (final name in ['one', 'two', 'three'])
+        for (final name in ['one', 'two', 'three', 'four'])
           PrepAccount(
             source: PrepSource.lichess,
             username: name,
@@ -4762,21 +4762,20 @@ void main() {
       ],
     );
     final sync = container.read(prepSyncProvider.notifier);
-    // Each download holds the gate that was current when it started.
-    var gate = repo.syncGate = Completer<void>();
+    final gate = repo.syncGate = Completer<void>();
     sync.refreshStale([profiles.byId(mine.id)!]);
-    for (final (i, name) in ['one', 'two', 'three'].indexed) {
-      await Future<void>.delayed(Duration.zero);
-      expect(repo.synced, hasLength(i + 1));
-      expect(repo.synced.last, name);
-      expect(container.read(prepSyncProvider), hasLength(1));
-      final held = gate;
-      gate = repo.syncGate = Completer<void>();
-      held.complete();
-    }
     await Future<void>.delayed(Duration.zero);
-    expect(container.read(prepSyncProvider), isEmpty);
+    // Three workers take the first three at once, in queue order; the
+    // fourth waits for a worker to finish.
     expect(repo.synced, ['one', 'two', 'three']);
+    expect(container.read(prepSyncProvider), hasLength(3));
+
+    repo.syncGate = null;
+    gate.complete();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(repo.synced, ['one', 'two', 'three', 'four']);
+    expect(container.read(prepSyncProvider), isEmpty);
     await profiles.debugDrainWrites();
   });
 

@@ -45,7 +45,7 @@ import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart'
 import 'package:chessever2/screens/my_prep/prep_profile_screen.dart'
     show PrepProfileScreen, prepProfileGamesTab;
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart'
-    show prepProfilesProvider;
+    show prepProfilesProvider, prepSyncProvider;
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart'
     show kGamebaseShareSourceParam, kGamebaseShareSourceValue;
@@ -2215,6 +2215,36 @@ class DeepLinkService {
                 ? added.toInt()
                 : int.tryParse('${added ?? ''}'),
             profileName: _firstNonEmptyString([data['profile_name']]),
+          );
+        } else {
+          _navigateToHome(
+            navigatorKey,
+            reason: 'notification_missing_prep_profile_id',
+            extras: {'type': type, 'appReady': wasAppReady},
+          );
+        }
+        return;
+      case 'prep_download_finished':
+      case 'prep_download_failed':
+        if (prepProfileId != null) {
+          final games = data['games'];
+          _navigateToPrepProfile(
+            prepProfileId,
+            navigatorKey,
+            ref,
+            newGames: games is num
+                ? games.toInt()
+                : int.tryParse('${games ?? ''}'),
+            profileName: _firstNonEmptyString([data['profile_name']]),
+          );
+          // The snapshot is ready on the server; this device still fetches
+          // and stores it. Resume its pending download now rather than
+          // leaving the opened profile empty until the next tick.
+          unawaited(
+            Future.microtask(
+              () =>
+                  ref.read(prepSyncProvider.notifier).resumePendingDownloads(),
+            ),
           );
         } else {
           _navigateToHome(

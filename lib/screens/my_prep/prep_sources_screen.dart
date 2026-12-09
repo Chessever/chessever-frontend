@@ -296,6 +296,8 @@ class PrepAccountRow extends ConsumerWidget {
                     Text(
                       account.downloadError != null
                           ? 'Download failed · Tap for details'
+                          : account.hasPendingDownload
+                          ? 'Preparing on our server · Tap for details'
                           : account.source != PrepSource.manual &&
                                 account.lastSyncAtMs == null &&
                                 account.gameCount == 0
@@ -312,6 +314,7 @@ class PrepAccountRow extends ConsumerWidget {
             ),
             if (_showInlineDownload &&
                 !busy &&
+                !account.hasPendingDownload &&
                 account.source != PrepSource.manual &&
                 account.lastSyncAtMs == null &&
                 account.gameCount == 0)
@@ -360,6 +363,7 @@ class PrepAccountRow extends ConsumerWidget {
               if (live.source != PrepSource.manual &&
                   live.lastSyncAtMs == null &&
                   live.gameCount == 0 &&
+                  !live.hasPendingDownload &&
                   !busy)
                 ListTile(
                   contentPadding: EdgeInsets.zero,

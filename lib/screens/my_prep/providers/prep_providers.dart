@@ -617,9 +617,7 @@ class PrepProfilesNotifier
     _sourceMaintenance[account.key] = done;
     try {
       await sync.cancelAndWait(account);
-      await GameTreeService.cancel(
-        PrepIndex.accountScope(profileId, account),
-      );
+      await GameTreeService.cancel(PrepIndex.accountScope(profileId, account));
       await GameTreeService.cancel(profileId);
       // Keep ownership until the account file is no longer being touched.
       await PrepIndex.forget(profileId, accounts: [account], profileToo: false);
@@ -647,9 +645,123 @@ class PrepProfilesNotifier
 /// What one account's download is doing right now.
 @immutable
 class PrepSyncStatus {
-  const PrepSyncStatus({required this.message, this.cancel});
+  const PrepSyncStatus({
+    required this.message,
+    this.cancel,
+    this.stage,
+    this.preparedGames,
+    this.expectedGames,
+    this.fraction,
+  });
+
+  /// The one-line progress text, with the server's counts and an estimated
+  /// time left whenever the download itself measured a rate to estimate
+  /// from. Never a fabricated percentage.
   final String message;
   final CancelToken? cancel;
+  final PrepSyncStage? stage;
+  final int? preparedGames;
+  final int? expectedGames;
+
+  /// How far preparation has come, only while the server reported both
+  /// counts and prepared is still behind expected. Null when no honest
+  /// fraction exists yet (the bar hides rather than guesses).
+  final double? fraction;
+}
+
+/// [n] with thousands separators, for progress counts.
+String prepProgressCount(int n) {
+  final digits = n.abs().toString();
+  final out = StringBuffer(n < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) out.write(',');
+    out.write(digits[i]);
+  }
+  return out.toString();
+}
+
+/// Time left at [gamesPerSecond] measured from this download's own polls,
+/// or null when no rate has been measured yet or the total is unknown.
+Duration? prepEtaEstimate({
+  required int preparedGames,
+  required int? expectedGames,
+  required double? gamesPerSecond,
+}) {
+  if (expectedGames == null || preparedGames >= expectedGames) return null;
+  if (gamesPerSecond == null || gamesPerSecond <= 0) return null;
+  return Duration(
+    seconds: ((expectedGames - preparedGames) / gamesPerSecond).round(),
+  );
+}
+
+/// An estimate in the reader's units: "about 40 sec left", "about 2 min
+/// left", "about 1 hour left".
+String prepEtaText(Duration eta) {
+  final seconds = eta.inSeconds;
+  if (seconds < 90) {
+    final rounded = ((seconds + 4) ~/ 5) * 5;
+    return 'about ${rounded < 5 ? 5 : rounded} sec left';
+  }
+  if (seconds < 3600) {
+    final minutes = ((seconds + 30) ~/ 60).clamp(1, 59);
+    return 'about $minutes min left';
+  }
+  final hours = ((seconds + 1800) ~/ 3600).clamp(1, 8760);
+  return 'about $hours hour${hours == 1 ? '' : 's'} left';
+}
+
+/// The progress line for one repository report. [gamesPerSecond] is the
+/// rate this download measured itself, when it has one.
+String prepSyncProgressMessage({
+  required PrepSource source,
+  required PrepSyncProgress progress,
+  double? gamesPerSecond,
+}) {
+  switch (progress.stage) {
+    case PrepSyncStage.checking:
+      return 'Checking ${source.label}…';
+    case PrepSyncStage.downloading:
+      return source == PrepSource.chessever
+          ? 'Downloading ChessEver games…'
+          : 'Downloading games…';
+    case PrepSyncStage.saving:
+      return 'Saving games…';
+    case PrepSyncStage.preparing:
+      final prepared = progress.preparedGames;
+      if (prepared == null) return 'Preparing games on our server…';
+      final expected = progress.expectedGames;
+      if (expected == null || prepared >= expected) {
+        return 'Preparing games · ${prepProgressCount(prepared)} received';
+      }
+      final eta = prepEtaEstimate(
+        preparedGames: prepared,
+        expectedGames: expected,
+        gamesPerSecond: gamesPerSecond,
+      );
+      final head =
+          'Preparing games · ${prepProgressCount(prepared)} of about '
+          '${prepProgressCount(expected)}';
+      return eta == null ? head : '$head · ${prepEtaText(eta)}';
+  }
+}
+
+/// The line for a download the server is still preparing after the longest
+/// wait worth polling through. It keeps going on the server; the pending
+/// download on the account resumes it here.
+String prepSyncWaitingMessage({
+  required int? preparedGames,
+  required int? expectedGames,
+}) {
+  if (preparedGames == null) {
+    return 'Still preparing on our server · it keeps going while you are away';
+  }
+  if (expectedGames == null || preparedGames >= expectedGames) {
+    return 'Still preparing on our server · '
+        '${prepProgressCount(preparedGames)} so far';
+  }
+  return 'Still preparing on our server · '
+      '${prepProgressCount(preparedGames)} of about '
+      '${prepProgressCount(expectedGames)}';
 }
 
 /// Running downloads by account key.
@@ -730,8 +842,14 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
       return background ? null : 'This source is being updated. Try again.';
     }
     // Push refreshes can bypass the usual freshness cadence, but cannot
-    // download a source that never synced or that the reader deleted.
-    if (background && live.lastSyncAtMs == null) return null;
+    // download a source that never synced or that the reader deleted. A
+    // pending download the reader asked for is the exception: resuming it
+    // is exactly what a background attempt is for.
+    if (background &&
+        live.lastSyncAtMs == null &&
+        live.pendingDownloadAtMs == null) {
+      return null;
+    }
     if (live.downloadDeleted && (!force || !account.downloadDeleted)) {
       return null;
     }
@@ -740,10 +858,90 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     }
     if (isSyncing(account)) return null;
     account = live;
+    // A download of games this device does not hold yet (first download,
+    // reinstall, changed scope) is the reader's pending download: stamped
+    // on the account now, it survives the app being killed and resumes on
+    // the next launch. Routine refreshes of games already held need no
+    // stamp. Online accounts are also registered with the server, which
+    // pushes when the snapshot lands while the app is away.
+    final needsGames =
+        reinstall ||
+        account.syncedScope != account.downloadScope(DateTime.now());
+    final remote = _ref.read(prepDownloadRemoteProvider);
+    if (!background && needsGames) {
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      profiles.edit(profileId, (p) {
+        final current = p.accounts
+            .where((a) => a.key == account.key)
+            .firstOrNull;
+        if (current == null || current.hasPendingDownload) return p;
+        return p.replaceAccount(
+          current.copyWith(
+            pendingDownloadAtMs: stamp,
+            pendingForceRefresh: force,
+          ),
+        );
+      });
+      if (account.source.online) {
+        unawaited(remote.register(profile, account));
+      }
+    }
     final done = Completer<void>();
     _running[account.key] = done;
     final cancel = CancelToken();
-    void report(String message) {
+    // (when, prepared) polls of this download, for its own measured rate.
+    final samples = <(DateTime, int)>[];
+    double? measuredRate() {
+      if (samples.length < 2) return null;
+      final last = samples.last;
+      var base = samples.first;
+      for (final sample in samples) {
+        if (last.$1.difference(sample.$1) >= const Duration(seconds: 20)) {
+          base = sample;
+        } else {
+          break;
+        }
+      }
+      final spanMs = last.$1.difference(base.$1).inMilliseconds;
+      final gained = last.$2 - base.$2;
+      if (spanMs < 10000 || gained <= 0) return null;
+      return gained / (spanMs / 1000);
+    }
+
+    void report(PrepSyncProgress progress) {
+      if (!mounted) return;
+      if (progress.stage == PrepSyncStage.preparing &&
+          progress.preparedGames != null) {
+        samples.add((DateTime.now(), progress.preparedGames!));
+      } else if (progress.stage != PrepSyncStage.preparing) {
+        samples.clear();
+      }
+      final prepared = progress.preparedGames;
+      final expected = progress.expectedGames;
+      state = {
+        ...state,
+        account.key: PrepSyncStatus(
+          message: prepSyncProgressMessage(
+            source: account.source,
+            progress: progress,
+            gamesPerSecond: measuredRate(),
+          ),
+          cancel: cancel,
+          stage: progress.stage,
+          preparedGames: prepared,
+          expectedGames: expected,
+          fraction:
+              prepared != null &&
+                  expected != null &&
+                  expected > 0 &&
+                  prepared < expected
+              ? prepared / expected
+              : null,
+        ),
+      };
+    }
+
+    void reportMessage(String message) {
       if (!mounted) return;
       state = {
         ...state,
@@ -751,7 +949,7 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
       };
     }
 
-    report('Checking ${account.source.label}…');
+    reportMessage('Checking ${account.source.label}…');
     var refresh = force;
     try {
       while (true) {
@@ -784,10 +982,30 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
                 downloadDeleted: false,
                 clearError: true,
                 clearRetry: true,
+                clearPendingDownload: true,
               ),
             );
           });
+          if (needsGames && account.source.online) {
+            unawaited(
+              remote.finish(
+                profile,
+                account,
+                status: 'done',
+                gameCount: synced.gameCount,
+              ),
+            );
+          }
           return null;
+        } on PrepPreparingTimeoutException catch (waiting) {
+          if (cancel.isCancelled) return null;
+          // Not a failure: the server keeps preparing and the pending
+          // download resumes the wait shortly (see resumePendingDownloads).
+          _waitForServer(profileId, account);
+          return prepSyncWaitingMessage(
+            preparedGames: waiting.preparedGames,
+            expectedGames: waiting.expectedGames,
+          );
         } catch (error) {
           if (cancel.isCancelled ||
               (error is DioException && CancelToken.isCancel(error))) {
@@ -795,14 +1013,31 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           }
           final failure = _failureOf(error);
           if (_hides != hides && !failure.permanent && mounted) {
-            report('Paused · continues when you are back');
+            reportMessage('Paused · continues when you are back');
             if (!await _untilResumed(cancel)) return null;
             if (!_stillAttached(profileId, account)) return null;
             // The server kept preparing while the app was away; asking for
             // a fresh job again would only restart it.
             refresh = false;
-            report('Checking ${account.source.label}…');
+            reportMessage('Checking ${account.source.label}…');
             continue;
+          }
+          if (failure.permanent) {
+            // Asking again cannot help until the account or the scope
+            // changes: the pending download ends here, and so does its
+            // server row. A later explicit download stamps a fresh one.
+            profiles.edit(profileId, (p) {
+              final current = p.accounts
+                  .where((a) => a.key == account.key)
+                  .firstOrNull;
+              if (current == null || !current.hasPendingDownload) return p;
+              return p.replaceAccount(
+                current.copyWith(clearPendingDownload: true),
+              );
+            });
+            if (needsGames && account.source.online) {
+              unawaited(remote.finish(profile, account, status: 'failed'));
+            }
           }
           return _fail(
             profileId,
@@ -821,6 +1056,25 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     }
   }
 
+  /// Parks a download the server is still preparing: no error, no failed
+  /// attempt counted. Its next try waits one freshness tick, so a launch
+  /// with many waiting accounts polls the server gently instead of all at
+  /// once, and the reader tapping again bypasses the wait.
+  void _waitForServer(String profileId, PrepAccount account) {
+    final retryAt = DateTime.now()
+        .add(kPrepFreshnessTick)
+        .millisecondsSinceEpoch;
+    _parkPending(profileId, account, retryAt);
+  }
+
+  void _parkPending(String profileId, PrepAccount account, int retryAtMs) {
+    _ref.read(prepProfilesProvider.notifier).edit(profileId, (p) {
+      final live = p.accounts.where((a) => a.key == account.key).firstOrNull;
+      if (live == null) return p;
+      return p.replaceAccount(live.copyWith(retryAtMs: retryAtMs));
+    });
+  }
+
   /// What a failed download tells the reader, and whether it may pass.
   ({String message, bool permanent, Duration? retryAfter}) _failureOf(
     Object error,
@@ -829,7 +1083,11 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     if (error is DioException) {
       final code = error.response?.statusCode;
       return (
-        message: generic,
+        // No answer at all is the connection being gone: a pending
+        // download keeps trying on its own when the reader is back.
+        message: code == null
+            ? 'No connection. It keeps trying when you are back online.'
+            : generic,
         // A refused request stays refused; a timeout, a dropped connection
         // or a server error may pass.
         permanent:
@@ -904,25 +1162,69 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     return message;
   }
 
-  /// Syncs every account of a profile, one after another (the server
-  /// serializes provider downloads anyway). Returns the first error.
+  /// Syncs every account of a profile at once. The server serializes
+  /// provider preparation anyway, but starting them together queues each
+  /// job up front instead of discovering the queue one account at a time,
+  /// and each download reports and saves as its own snapshot lands.
+  /// Returns the first error, in account order.
   Future<String?> syncProfile(String profileId, {bool force = false}) async {
     final profile = _ref.read(prepProfilesProvider.notifier).byId(profileId);
     if (profile == null) return null;
-    String? firstError;
-    for (final account in profile.accounts) {
-      // A download the reader deleted comes back only from its own source
-      // (its dialog, its refresh); a whole-profile refresh leaves it.
-      if (account.downloadDeleted) continue;
-      final error = await syncAccount(profileId, account, force: force);
-      firstError ??= error;
+    // A download the reader deleted comes back only from its own source
+    // (its dialog, its refresh); a whole-profile refresh leaves it.
+    final accounts = [
+      for (final account in profile.accounts)
+        if (!account.downloadDeleted) account,
+    ];
+    final errors = await Future.wait([
+      for (final account in accounts)
+        syncAccount(profileId, account, force: force),
+    ]);
+    for (final error in errors) {
+      if (error != null) return error;
     }
-    return firstError;
+    return null;
+  }
+
+  /// Resumes downloads the reader asked for that this device does not hold
+  /// yet: a first download interrupted by leaving or killing the app, one
+  /// the server is still preparing, one that failed while offline. Runs at
+  /// launch, on returning to the app and on the freshness tick, quietly in
+  /// the background after each account's own retry wait. A stopped or
+  /// permanently refused download has no pending mark and is left alone.
+  void resumePendingDownloads() {
+    final profiles = _ref.read(prepProfilesProvider).valueOrNull;
+    if (profiles == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final maintenance = _ref
+        .read(prepProfilesProvider.notifier)
+        ._sourceMaintenance;
+    for (final profile in profiles) {
+      for (final account in profile.accounts) {
+        final retryAt = account.retryAtMs;
+        if (account.source == PrepSource.manual ||
+            !account.hasPendingDownload ||
+            account.downloadDeleted ||
+            isSyncing(account) ||
+            maintenance.containsKey(account.key) ||
+            (retryAt != null && now < retryAt)) {
+          continue;
+        }
+        unawaited(
+          syncAccount(
+            profile.id,
+            account,
+            force: account.pendingForceRefresh,
+            background: true,
+          ),
+        );
+      }
+    }
   }
 
   /// Brings stale profiles up to date in the background: the reader's own
   /// accounts every [kPrepMineRefreshEvery], the rest daily. They download
-  /// one at a time. A failed one waits out its [PrepAccount.retryAtMs]
+  /// [_backgroundSyncs] at a time. A failed one waits out its [PrepAccount.retryAtMs]
   /// first; an account still carrying an earlier failure is tried as well,
   /// so a success clears it.
   void refreshStale(Iterable<PrepProfile> profiles) {
@@ -957,34 +1259,67 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
         account.syncedScope != account.downloadScope(now);
   }
 
+  /// How many background refreshes run at once. The server prepares one
+  /// provider download at a time either way; three wide enough that a
+  /// launch with many stale accounts queues them all up front, without
+  /// three large PGN writes landing on the device in the same moment.
+  static const _backgroundSyncs = 3;
+
   Future<void> _drain() async {
     if (_draining) return;
     _draining = true;
     try {
-      while (mounted && _queue.isNotEmpty) {
-        final (profileId, key) = _queue.removeAt(0);
-        final profile = _ref
-            .read(prepProfilesProvider.notifier)
-            .byId(profileId);
-        final account = profile?.accounts
-            .where((a) => a.key == key)
-            .firstOrNull;
-        // Looked at again: since it was queued it may have been refreshed
-        // by the reader, detached, or failed.
-        if (profile == null ||
-            account == null ||
-            !_due(profile, account, DateTime.now())) {
-          continue;
-        }
-        await syncAccount(profileId, account, background: true);
-      }
+      await Future.wait([
+        for (var i = 0; i < _backgroundSyncs; i++) _drainWorker(),
+      ]);
     } finally {
       _draining = false;
     }
   }
 
+  Future<void> _drainWorker() async {
+    while (mounted && _queue.isNotEmpty) {
+      final (profileId, key) = _queue.removeAt(0);
+      final profile = _ref.read(prepProfilesProvider.notifier).byId(profileId);
+      final account = profile?.accounts.where((a) => a.key == key).firstOrNull;
+      // Looked at again: since it was queued it may have been refreshed
+      // by the reader, detached, or failed.
+      if (profile == null ||
+          account == null ||
+          !_due(profile, account, DateTime.now())) {
+        continue;
+      }
+      await syncAccount(profileId, account, background: true);
+    }
+  }
+
   void cancel(PrepAccount account) {
     state[account.key]?.cancel?.cancel('Canceled by the reader');
+    // Stopped means stopped: a pending download cleared here does not
+    // resume on the next launch, and its server row is closed so no
+    // "ready" push follows a download the reader called off. The server
+    // snapshot itself keeps preparing (there is no cancel there), so
+    // downloading again later starts from the warm cache.
+    final profiles = _ref.read(prepProfilesProvider).valueOrNull;
+    if (profiles == null) return;
+    final notifier = _ref.read(prepProfilesProvider.notifier);
+    for (final profile in profiles) {
+      final live = profile.accounts
+          .where((a) => a.key == account.key)
+          .firstOrNull;
+      if (live == null || !live.hasPendingDownload) continue;
+      notifier.edit(
+        profile.id,
+        (p) => p.replaceAccount(live.copyWith(clearPendingDownload: true)),
+      );
+      if (live.source.online) {
+        unawaited(
+          _ref
+              .read(prepDownloadRemoteProvider)
+              .finish(profile, live, status: 'cancelled'),
+        );
+      }
+    }
   }
 }
 
@@ -1005,9 +1340,11 @@ final prepKeepFreshProvider = Provider<void>((ref) {
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     final profiles = ref.read(prepProfilesProvider).valueOrNull;
     if (profiles == null || profiles.isEmpty) return;
-    ref
-        .read(prepSyncProvider.notifier)
-        .refreshStale(profiles.where((p) => p.kind != PrepKind.favorite));
+    final sync = ref.read(prepSyncProvider.notifier);
+    // Downloads the reader asked for and this device does not hold yet
+    // resume first, whatever kind of profile they belong to.
+    sync.resumePendingDownloads();
+    sync.refreshStale(profiles.where((p) => p.kind != PrepKind.favorite));
   }
 
   Timer? tick;

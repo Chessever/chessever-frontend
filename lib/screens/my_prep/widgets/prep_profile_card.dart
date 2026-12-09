@@ -65,20 +65,28 @@ class PrepProfileCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final syncing = ref.watch(
-      prepSyncProvider.select(
-        (s) => profile.accounts.any((a) => s.containsKey(a.key)),
-      ),
+    final syncMessage = ref.watch(
+      prepSyncProvider.select((s) {
+        for (final account in profile.accounts) {
+          final status = s[account.key];
+          if (status != null) return status.message;
+        }
+        return null;
+      }),
     );
+    final syncing = syncMessage != null;
+    final waiting = profile.accounts.any((a) => a.hasPendingDownload);
     final error = profile.accounts
         .map((a) => a.downloadError)
         .whereType<String>()
         .firstOrNull;
     final status =
         this.status ??
-        (syncing ? 'Downloading games…' : null) ??
+        syncMessage ??
         error ??
-        (profile.accounts.isEmpty
+        (waiting
+            ? 'Preparing on our server'
+            : profile.accounts.isEmpty
             ? 'No sources attached'
             : profile.lastSyncAtMs == null
             ? 'Ready to download'

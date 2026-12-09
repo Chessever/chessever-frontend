@@ -120,6 +120,105 @@ function toInt(value: unknown, fallback: number): number {
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
+/** One finished download the reader asked for, from its outbox payload. */
+export type PrepDownloadPush = {
+  profileName: string;
+  profileTitle: string | null;
+  profileKind: string | null;
+  source: string;
+  username: string;
+  /** Games in the finished snapshot; 0 when the server sent no count. */
+  games: number;
+  /** Why it failed, when it did. */
+  errorCode: string | null;
+  failed: boolean;
+};
+
+function gamesCount(n: number): string {
+  return n === 1 ? "1 game" : `${n.toLocaleString("en-US")} games`;
+}
+
+function who(push: PrepDownloadPush): string {
+  const name = push.profileName.trim() || "Your player";
+  const title = push.profileTitle?.trim();
+  return title && !name.startsWith(`${title} `) ? `${title} ${name}` : name;
+}
+
+/**
+ * The words of a download-finished push: the reader asked for these games
+ * themselves, so the push says whose they are, where they came from and
+ * how many landed. A failure names its reason in the reader's terms and
+ * what to do about it.
+ */
+export function prepDownloadCopy(push: PrepDownloadPush): PrepGamesCopy {
+  const site = SITES[push.source] ?? push.source;
+  const from = push.username.trim()
+    ? `${push.username} on ${site}`
+    : site;
+  const own = push.profileKind === "mine";
+
+  if (push.failed) {
+    const subject = own ? "your games" : `${who(push)}'s games`;
+    let body: string;
+    switch (push.errorCode) {
+      case "too_large":
+        body =
+          `That ${site} selection for ${from} is too large to prepare. ` +
+          "Open Prep to choose fewer time controls or a shorter period.";
+        break;
+      case "not_found":
+        body =
+          `We couldn't find ${from} anymore. ` +
+          "Open Prep to check the account name.";
+        break;
+      case "timeout":
+        body =
+          `Preparing ${subject} on ${site} is taking longer than expected. ` +
+          "Open Prep and try again in a bit.";
+        break;
+      default:
+        body =
+          `We couldn't finish downloading ${from}. Open Prep to try again.`;
+    }
+    return { title: "That download didn't finish", body };
+  }
+
+  const count = push.games > 0 ? `${gamesCount(push.games)} from ` : "";
+  const verb = push.games === 1 ? "is" : "are";
+  if (own) {
+    return {
+      title: push.games > 0 ? "Your games are ready" : "Your download is ready",
+      body: push.games > 0
+        ? `${count}${from} ${verb} in Prep. Tap to open your profile.`
+        : `${from} is ready in Prep. Tap to open your profile.`,
+    };
+  }
+  return {
+    title: `${who(push)}'s games are ready`,
+    body: push.games > 0
+      ? `${count}${from} ${verb} in Prep. Tap to open the profile.`
+      : `${from} is ready in Prep. Tap to open the profile.`,
+  };
+}
+
+/** The outbox payload a claim function writes, read safely. */
+export function prepDownloadPushFromPayload(
+  payload: Record<string, unknown> | null | undefined,
+  failed: boolean,
+): PrepDownloadPush {
+  const p = payload ?? {};
+  return {
+    profileName: typeof p.profile_name === "string" ? p.profile_name : "",
+    profileTitle: typeof p.profile_title === "string" ? p.profile_title : null,
+    profileKind: typeof p.profile_kind === "string" ? p.profile_kind : null,
+    source: typeof p.source === "string" ? p.source : "",
+    username: typeof p.username === "string" ? p.username : "",
+    games: Math.max(0, toInt(p.games, 0)),
+    errorCode: typeof p.error_code === "string" ? p.error_code : null,
+    failed,
+  };
+}
+
 /** The outbox payload `queue_prep_games_pushes` writes, read safely. */
 export function prepGamesPushFromPayload(
   payload: Record<string, unknown> | null | undefined,

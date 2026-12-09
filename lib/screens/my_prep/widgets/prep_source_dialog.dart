@@ -106,6 +106,19 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
     if (syncing) {
       HapticFeedbackService.buttonPress();
       ref.read(prepSyncProvider.notifier).cancel(account);
+    } else if (account.hasPendingDownload) {
+      // The server is still preparing (or the last try could not reach it):
+      // checking again polls the same job, it does not restart it.
+      HapticFeedbackService.buttonPress();
+      unawaited(
+        ref
+            .read(prepSyncProvider.notifier)
+            .syncAccount(
+              widget.profileId,
+              account,
+              force: account.pendingForceRefresh,
+            ),
+      );
     } else if (account.source.online && account.lastSyncAtMs == null) {
       // An online account's first download offers its scope before it starts.
       _openOptions(download: true);
@@ -152,7 +165,8 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
             account: account,
             download: _firstDownload,
             onBack: _back,
-            onDeleteDownload: () => prepDeleteDownload(ref, widget.profileId, account),
+            onDeleteDownload: () =>
+                prepDeleteDownload(ref, widget.profileId, account),
             onSave: (options) => _save(account, options),
           )
         : _DetailsPage(
@@ -340,13 +354,23 @@ class _DetailsPage extends StatelessWidget {
               if (status case final running?)
                 Semantics(
                   liveRegion: true,
-                  child: PrepShimmerText(
-                    running.message,
-                    key: const ValueKey('prep_source_progress'),
-                    semanticsLabel: 'Download progress: ${running.message}',
-                    style: AppTypography.textSmRegular.copyWith(
-                      color: colors.textSecondary,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PrepShimmerText(
+                        running.message,
+                        key: const ValueKey('prep_source_progress'),
+                        semanticsLabel: 'Download progress: ${running.message}',
+                        style: AppTypography.textSmRegular.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      if (running.fraction case final fraction?) ...[
+                        SizedBox(height: 8.h),
+                        _DownloadBar(fraction: fraction),
+                      ],
+                    ],
                   ),
                 )
               else
@@ -358,6 +382,18 @@ class _DetailsPage extends StatelessWidget {
             Text(
               account.error!,
               style: AppTypography.textSmRegular.copyWith(color: colors.danger),
+            ),
+          ],
+          if (!syncing &&
+              account.error == null &&
+              account.hasPendingDownload) ...[
+            SizedBox(height: 10.h),
+            Text(
+              'Preparing on our server. It keeps going while you are away, '
+              'and this device finishes the download when it is ready.',
+              style: AppTypography.textSmRegular.copyWith(
+                color: colors.textSecondary,
+              ),
             ),
           ],
           if (paged) ...[
@@ -378,6 +414,10 @@ class _DetailsPage extends StatelessWidget {
               primary: true,
               label: syncing
                   ? 'Stop download'
+                  : account.hasPendingDownload
+                  ? account.error != null
+                        ? 'Try again'
+                        : 'Check now'
                   : account.lastSyncAtMs == null
                   ? 'Download games'
                   : 'Refresh games',
@@ -387,9 +427,9 @@ class _DetailsPage extends StatelessWidget {
                       color: colors.textInverse,
                     )
                   : Icon(
-                      account.lastSyncAtMs == null
-                          ? Icons.download_rounded
-                          : Icons.refresh_rounded,
+                      account.hasPendingDownload || account.lastSyncAtMs != null
+                          ? Icons.refresh_rounded
+                          : Icons.download_rounded,
                     ),
               onPressed: onPrimary,
             ),
@@ -404,6 +444,48 @@ class _DetailsPage extends StatelessWidget {
             onPressed: onProfile,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// How far preparation has come, shown only when the server reported both
+/// counts. A plain ink fill on a faint track: no glow, no cap at 99%, and
+/// absent until the fraction is honestly known.
+class _DownloadBar extends StatelessWidget {
+  const _DownloadBar({required this.fraction});
+
+  final double fraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final still = MediaQuery.disableAnimationsOf(context);
+    return ExcludeSemantics(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: fraction.clamp(0.0, 1.0)),
+        duration: still ? Duration.zero : const Duration(milliseconds: 300),
+        curve: Curves.linear,
+        builder: (context, value, _) => ClipRRect(
+          borderRadius: BorderRadius.circular(1.5.br),
+          child: SizedBox(
+            height: 3.h,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: colors.textPrimary.withValues(alpha: 0.12),
+                  ),
+                ),
+                FractionallySizedBox(
+                  widthFactor: value.clamp(0.0, 1.0),
+                  alignment: Alignment.centerLeft,
+                  child: ColoredBox(color: colors.textPrimary),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

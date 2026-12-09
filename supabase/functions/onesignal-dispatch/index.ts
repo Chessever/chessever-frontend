@@ -22,7 +22,12 @@ import {
   collectionGamesAddedCopy,
   collectionGamesPushFromPayload,
 } from "./collection_copy.ts";
-import { prepGamesAddedCopy, prepGamesPushFromPayload } from "./prep_copy.ts";
+import {
+  prepDownloadCopy,
+  prepDownloadPushFromPayload,
+  prepGamesAddedCopy,
+  prepGamesPushFromPayload,
+} from "./prep_copy.ts";
 import {
   smartEventDigestCopy,
   smartEventDigestFromPayload,
@@ -971,6 +976,52 @@ async function processItem(item: OutboxItem) {
             : {}),
         },
         androidChannelId: channelForEvent("prep_games_added"),
+      });
+
+      await markSent(item.id);
+      return { id: item.id, status: "sent", recipients: eligible.length };
+    }
+
+    if (
+      item.event_type === "prep_download_finished" ||
+      item.event_type === "prep_download_failed"
+    ) {
+      const userId = optionalPayloadString(item.payload, "user_id");
+      const profileId = optionalPayloadString(item.payload, "profile_id");
+      if (!userId || !profileId) {
+        await markSkipped(item.id, "missing_prep_download");
+        return {
+          id: item.id,
+          status: "skipped",
+          reason: "missing_prep_download",
+        };
+      }
+
+      // The reader asked for this download themselves, so no star has to
+      // stand: only the master push switch gates it.
+      const eligible = await filterDownloadRecipients([userId]);
+      if (eligible.length === 0) {
+        await markSkipped(item.id, "no_recipients");
+        return { id: item.id, status: "skipped", reason: "no_recipients" };
+      }
+
+      const failed = item.event_type === "prep_download_failed";
+      const push = prepDownloadPushFromPayload(item.payload, failed);
+      const copy = prepDownloadCopy(push);
+      await sendOneSignal(eligible, {
+        title: copy.title,
+        body: copy.body,
+        url: null,
+        data: {
+          type: item.event_type,
+          prep_profile_id: profileId,
+          ...(push.profileName.trim()
+            ? { profile_name: push.profileName.trim() }
+            : {}),
+          ...(!failed && push.games > 0 ? { games: String(push.games) } : {}),
+          ...(push.errorCode ? { error_code: push.errorCode } : {}),
+        },
+        androidChannelId: channelForEvent(item.event_type),
       });
 
       await markSent(item.id);
@@ -2969,6 +3020,21 @@ async function isPrepProfileWatched(
   return (rows ?? []).length > 0;
 }
 
+/** A download the reader asked for: only the master push switch gates it. */
+async function filterDownloadRecipients(userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return [];
+
+  const prefsMap = await fetchPreferenceMap(userIds, "user_id,push_enabled");
+
+  const filtered: string[] = [];
+  for (const userId of userIds) {
+    const prefs = prefsMap.get(userId);
+    if (prefs && prefs.push_enabled === false) continue;
+    filtered.push(userId);
+  }
+  return filtered;
+}
+
 /** A starred Prep player is a favorite player to the settings: same switch. */
 async function filterPrepRecipients(userIds: string[]): Promise<string[]> {
   if (userIds.length === 0) return [];
@@ -3411,6 +3477,8 @@ function channelForEvent(eventType: string) {
     case "collection_games_added":
     case "collection_author_published":
     case "prep_games_added":
+    case "prep_download_finished":
+    case "prep_download_failed":
     case "smart_event_digest":
     case "smart_event_live":
     case "repertoire_digest":
@@ -3637,6 +3705,13 @@ function notificationCollapseId(
     : null;
   if (type === "prep_games_added" && prepProfileId) {
     return compactCollapseId(`prep:${prepProfileId}`);
+  }
+  // A finished download replaces its failure notice and vice versa.
+  if (
+    (type === "prep_download_finished" || type === "prep_download_failed") &&
+    prepProfileId
+  ) {
+    return compactCollapseId(`prep-download:${prepProfileId}`);
   }
 
   if (type === "round_started") {

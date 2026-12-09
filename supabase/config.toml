@@ -62,6 +62,9 @@ verify_jwt = false
 [functions.prep-games-check]
 verify_jwt = false
 
+[functions.prep-download-check]
+verify_jwt = false
+
 # Started every two minutes by pg_cron (kick_finish_live_saved_games) with the
 # dispatcher's x-stream-token, never a user JWT. Gateway verification would
 # 401 every run and games liked while live would stay frozen at the like.

@@ -37,8 +37,38 @@ class PrepException implements Exception {
   String toString() => message;
 }
 
+/// Where a sync is: asking the server, waiting while it prepares the
+/// snapshot, receiving the games, or writing them to the device.
+enum PrepSyncStage { checking, preparing, downloading, saving }
+
+/// One progress report from a sync. [preparedGames] and [expectedGames] are
+/// the server's own counts while it prepares an online account; either may
+/// be missing when the server has not reported it yet.
+@immutable
+class PrepSyncProgress {
+  const PrepSyncProgress(this.stage, {this.preparedGames, this.expectedGames});
+
+  final PrepSyncStage stage;
+  final int? preparedGames;
+  final int? expectedGames;
+}
+
 /// What a sync reports while it waits on the server.
-typedef PrepProgress = void Function(String message);
+typedef PrepProgress = void Function(PrepSyncProgress progress);
+
+/// The server is still preparing an online account after the longest wait
+/// worth polling through. Not a failure: the server keeps preparing, the
+/// account keeps its pending download, and the next attempt (on return to
+/// the app, or the next launch) picks the snapshot up.
+class PrepPreparingTimeoutException implements Exception {
+  const PrepPreparingTimeoutException({this.preparedGames, this.expectedGames});
+
+  final int? preparedGames;
+  final int? expectedGames;
+
+  @override
+  String toString() => 'Still being prepared on the server.';
+}
 
 /// The wait a `Retry-After` header asks for, in seconds; HTTP dates are
 /// rare enough here to fall back to the retry schedule.
@@ -84,8 +114,9 @@ class PrepRepository {
     return account;
   }
 
-  /// How long a cold account may take to prepare before we give up. The
-  /// server keeps preparing; a later sync picks the snapshot up.
+  /// How long a cold account may take to prepare before this attempt stops
+  /// polling: the server keeps preparing, and the account's pending
+  /// download resumes the wait on the next attempt.
   static const Duration _prepareTimeout = Duration(minutes: 20);
 
   // ------------------------------------------------------------ profiles
@@ -288,7 +319,7 @@ class PrepRepository {
         throw PrepException(error, permanent: true);
       }
       final rollingStart = prefs.range.fromDate(now);
-      onProgress?.call('Downloading ChessEver games…');
+      onProgress?.call(const PrepSyncProgress(PrepSyncStage.downloading));
       final export = await _gamebase.getPlayerGamesPgn(
         playerId: account.externalId!,
         fideId: account.fideId,
@@ -305,7 +336,7 @@ class PrepRepository {
         );
       }
       if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
-      onProgress?.call('Saving games…');
+      onProgress?.call(const PrepSyncProgress(PrepSyncStage.saving));
       final file = await gamesFile(account);
       final count = await compute(
         _writeGames,
@@ -338,7 +369,7 @@ class PrepRepository {
         !reinstall && account.syncedScope == scope && await file.exists();
     final since = sameScope ? account.lastSyncAtMs : null;
 
-    onProgress?.call('Checking ${account.source.label}…');
+    onProgress?.call(const PrepSyncProgress(PrepSyncStage.checking));
     var refresh = forceRefresh;
     final deadline = now.add(_prepareTimeout);
     GamebasePlayerPgnExport? export;
@@ -365,19 +396,17 @@ class PrepRepository {
         // restarting the job they are waiting on.
         refresh = false;
         if (DateTime.now().isAfter(deadline)) {
-          throw const PrepException(
-            'This account is still being prepared. It keeps going on our '
-            'server, so try again in a few minutes.',
+          throw PrepPreparingTimeoutException(
+            preparedGames: preparing.preparedGameCount,
+            expectedGames: preparing.expectedGameCount,
           );
         }
-        final got = preparing.preparedGameCount;
-        final expected = preparing.expectedGameCount;
         onProgress?.call(
-          got == null
-              ? 'Preparing games on ChessEver…'
-              : expected == null
-              ? 'Preparing games · $got received'
-              : 'Preparing games · $got of about $expected',
+          PrepSyncProgress(
+            PrepSyncStage.preparing,
+            preparedGames: preparing.preparedGameCount,
+            expectedGames: preparing.expectedGameCount,
+          ),
         );
         await _sleep(preparing.retryAfter, cancelToken);
       } on DioException catch (error) {
@@ -421,7 +450,7 @@ class PrepRepository {
       );
     }
 
-    onProgress?.call('Saving games…');
+    onProgress?.call(const PrepSyncProgress(PrepSyncStage.saving));
     if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
     // A delta, or a full snapshot of the same selection, only ever adds
     // games: they are appended so every stored game keeps its place in the
