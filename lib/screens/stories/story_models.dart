@@ -831,6 +831,27 @@ Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
     final until = DateTime(now.year, now.month, now.day);
     final repository = ref.watch(discoveryRepositoryProvider);
     final analyze = ref.read(storyAnalyzerProvider);
+    final seen = ref.read(storySeenProvider.notifier);
+    final missed = report == ReportStory.missedChances;
+    String? featured;
+    if (missed) {
+      // Keep the open viewer stable. Rotate the batch only after it closes,
+      // and only once its game was watched to the end: a story left part
+      // way stays, so its circle reopens where the reader left it.
+      ref.listen(storyViewerOpenProvider, (before, open) {
+        if (before == true &&
+            !open &&
+            seen.watchedGames(kMissedChancesSlug).contains(featured)) {
+          ref.invalidateSelf();
+        }
+      });
+      await seen.ready;
+    }
+    // Watched games (finished, or left for another game) are not replayed.
+    // The game the reader is part way through stays eligible to resume.
+    final watched = missed
+        ? seen.watchedGames(kMissedChancesSlug)
+        : const <String>{};
     final candidates = <String, GamesTourModel>{};
     final analysis = <String, StoryAnalysis>{};
     Future<AnalyzedGamesCursor?> readPage(
@@ -846,7 +867,11 @@ Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
       final jobs = <StoryAnalysisJob>[];
       for (final game in page.items) {
         final pgn = game.pgn;
-        if (pgn == null || candidates.containsKey(game.gameId)) continue;
+        if (pgn == null ||
+            watched.contains(game.gameId) ||
+            candidates.containsKey(game.gameId)) {
+          continue;
+        }
         candidates[game.gameId] = game;
         jobs.add(
           StoryAnalysisJob(
@@ -863,6 +888,20 @@ Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
 
     final brilliant = report == ReportStory.brilliant;
     final next = await readPage(brilliant ? 6 : 24);
+    if (missed) {
+      // Older games are eligible, but cap the search at four 24-game pages.
+      var cursor = next;
+      final cursors = <AnalyzedGamesCursor>{};
+      for (var page = 1; page < 4; page++) {
+        final after = cursor;
+        if (after == null ||
+            !cursors.add(after) ||
+            analysis.values.any((game) => game.segments.isNotEmpty)) {
+          break;
+        }
+        cursor = await readPage(24, after: after);
+      }
+    }
     if (brilliant &&
         next != null &&
         analysis.values.expand((game) => game.segments).length <
@@ -881,8 +920,9 @@ Future<StoryBatch> _dailyReportBatch(Ref ref, ReportStory report) async {
       analysis,
       day: day,
       report: report,
-      watched: ref.read(storySeenProvider.notifier).watchedGames(report.slug),
+      watched: missed ? watched : seen.watchedGames(report.slug),
     );
+    featured = games.firstOrNull?.id;
     return StoryBatch(
       games: games,
       ordered: List.unmodifiable([for (final g in games) g.game]),
@@ -907,7 +947,10 @@ List<StoryGame> chooseReportStories(
   int asks(StoryAnalysis a) => a.segments.where((s) => s.puzzle != null).length;
   final usable = [
     for (final g in games)
-      if ((analysis[g.gameId]?.segments ?? const []).isNotEmpty) g,
+      if ((report != ReportStory.missedChances ||
+              !watched.contains(g.gameId)) &&
+          (analysis[g.gameId]?.segments ?? const []).isNotEmpty)
+        g,
   ];
   usable.sort((a, b) {
     final left = analysis[a.gameId]!;
