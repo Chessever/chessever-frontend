@@ -49,6 +49,42 @@ String collectionCopyLevelLabel(CollectionCopyLevel level) => switch (level) {
   CollectionCopyLevel.none => 'Not copyable',
 };
 
+/// The PGN access choices (CONTRACT §12), as the author reads them.
+String collectionPgnAccessLabel(CollectionPgnAccess access) => switch (access) {
+  CollectionPgnAccess.restricted => 'Restricted',
+  CollectionPgnAccess.open => 'Open',
+};
+
+/// The line under each PGN access choice.
+String collectionPgnAccessDetail(CollectionPgnAccess access) =>
+    switch (access) {
+      CollectionPgnAccess.restricted =>
+        'Nobody can copy, share or save the PGN. Only you and ChessEver.',
+      CollectionPgnAccess.open =>
+        'Readers you choose can copy or save the PGN.',
+    };
+
+/// Who decides for an open collection's games (CONTRACT §12).
+String collectionCopyScopeLabel(CollectionCopyScope scope) => switch (scope) {
+  CollectionCopyScope.collection => 'Whole collection',
+  CollectionCopyScope.perGame => 'Each game',
+};
+
+/// The line under each scope choice.
+String collectionCopyScopeDetail(CollectionCopyScope scope) => switch (scope) {
+  CollectionCopyScope.collection =>
+    'The same copy and save rules apply to every game.',
+  CollectionCopyScope.perGame => 'Choose who may copy each game.',
+};
+
+/// Who may copy one game, as the author reads it (CONTRACT §12).
+String collectionGameAccessLabel(CollectionGameAccess access) =>
+    switch (access) {
+      CollectionGameAccess.restricted => 'Restricted',
+      CollectionGameAccess.buyers => 'Buyers',
+      CollectionGameAccess.everyone => 'Everyone',
+    };
+
 /// One game's Copy choice: the book default, or a level of its own.
 enum LibraryGameCopyChoice {
   bookDefault,
@@ -114,6 +150,8 @@ class _LibraryCopyRulesState extends ConsumerState<LibraryCopyRules> {
   final Set<String> _gameBusy = {};
   LibraryGameCopyChoice _bulk = LibraryGameCopyChoice.bookDefault;
   bool _bulkBusy = false;
+  CollectionGameAccess _bulkAccess = CollectionGameAccess.restricted;
+  bool _bulkAccessBusy = false;
   int _shown = 30;
 
   CollectionCopySettingsClient get _client =>
@@ -179,16 +217,31 @@ class _LibraryCopyRulesState extends ConsumerState<LibraryCopyRules> {
     CollectionGroupRule? copy,
     CollectionGroupRule? save,
     CollectionCopyLevel? analysis,
+    CollectionPgnAccess? access,
+    CollectionCopyScope? scope,
   }) => _update((draft) {
-    final rules = draft.copyRules;
+    // copyWith keeps every stored value the caller did not touch: closing
+    // PGN access keeps the groups, the scope and the analysis as they were.
     return draft.copyWith(
-      copyRules: CollectionCopyRules(
-        copy: copy ?? rules.copy,
-        save: save ?? rules.save,
-        analysis: analysis ?? rules.analysis,
+      copyRules: draft.copyRules.copyWith(
+        copy: copy,
+        save: save,
+        analysis: analysis,
+        access: access,
+        scope: scope,
       ),
     );
   });
+
+  void _pickAccess(CollectionPgnAccess? access) {
+    if (access == null) return;
+    _setRules(access: access);
+  }
+
+  void _pickScope(CollectionCopyScope? scope) {
+    if (scope == null) return;
+    _setRules(scope: scope);
+  }
 
   void _pickMode(CollectionMode? mode) {
     if (mode == null) return;
@@ -538,55 +591,117 @@ class _LibraryCopyRulesState extends ConsumerState<LibraryCopyRules> {
         style: _hint(context),
       ),
       SizedBox(height: 10.sp),
-      _groups(
-        context,
-        title: 'Copy games',
-        keyPrefix: 'book_copy_games',
-        rule: draft.copyRules.copy,
-        enabled: enabled,
-        onChanged: (rule) => _setRules(copy: rule),
-      ),
-      SizedBox(height: 10.sp),
-      _groups(
-        context,
-        title: 'Save to Library',
-        keyPrefix: 'book_save_games',
-        rule: draft.copyRules.save,
-        enabled: enabled,
-        onChanged: (rule) => _setRules(save: rule),
-      ),
-      SizedBox(height: 12.sp),
-      _label(context, 'A copy includes'),
-      SizedBox(height: 8.sp),
-      // The switcher has no disabled state of its own: an archived book or
-      // a save in flight must not show a choice that is not taken.
-      IgnorePointer(
-        ignoring: !enabled,
-        child: Opacity(
-          opacity: enabled ? 1 : 0.5,
-          child: SegmentedSwitcher(
-            key: const ValueKey('book_copy_analysis'),
-            options: [
-              collectionCopyLevelLabel(CollectionCopyLevel.full),
-              collectionCopyLevelLabel(CollectionCopyLevel.moves),
-            ],
-            currentSelection:
-                draft.copyRules.analysis == CollectionCopyLevel.moves ? 1 : 0,
-            onSelectionChanged: (i) => _setRules(
-              analysis: i == 1
-                  ? CollectionCopyLevel.moves
-                  : CollectionCopyLevel.full,
-            ),
-          ),
+      _label(context, 'PGN access'),
+      SizedBox(height: 4.sp),
+      RadioGroup<CollectionPgnAccess>(
+        groupValue: draft.copyRules.access,
+        onChanged: _pickAccess,
+        child: Column(
+          children: [
+            for (final access in CollectionPgnAccess.values)
+              RadioListTile<CollectionPgnAccess>(
+                key: ValueKey(
+                  'book_pgn_access_${access == CollectionPgnAccess.open ? 'open' : 'restricted'}',
+                ),
+                value: access,
+                enabled: enabled,
+                contentPadding: EdgeInsets.zero,
+                title: Text(collectionPgnAccessLabel(access)),
+                subtitle: Text(collectionPgnAccessDetail(access)),
+              ),
+          ],
         ),
       ),
-      SizedBox(height: 6.sp),
-      Text(
-        draft.copyRules.analysis == CollectionCopyLevel.moves
-            ? 'Headers and the main line. No comments, variations or marks.'
-            : 'Comments, variations and marks, as published.',
-        style: _hint(context),
-      ),
+      if (!draft.copyRules.isOpen) ...[
+        Text(
+          'Your copy, save and per-game choices are kept. They apply again '
+          'when you open PGN access.',
+          style: _hint(context),
+        ),
+      ] else ...[
+        SizedBox(height: 10.sp),
+        _label(context, 'Who decides'),
+        SizedBox(height: 4.sp),
+        RadioGroup<CollectionCopyScope>(
+          groupValue: draft.copyRules.scope,
+          onChanged: _pickScope,
+          child: Column(
+            children: [
+              for (final scope in CollectionCopyScope.values)
+                RadioListTile<CollectionCopyScope>(
+                  key: ValueKey(
+                    'book_copy_scope_${scope == CollectionCopyScope.perGame ? 'per_game' : 'collection'}',
+                  ),
+                  value: scope,
+                  enabled: enabled,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(collectionCopyScopeLabel(scope)),
+                  subtitle: Text(collectionCopyScopeDetail(scope)),
+                ),
+            ],
+          ),
+        ),
+        if (draft.copyRules.isPerGame) ...[
+          Text(
+            'Each game has its own rule below. Save first, then set each '
+            'game. The groups and levels you chose before are kept.',
+            style: _hint(context),
+          ),
+        ] else ...[
+          SizedBox(height: 10.sp),
+          _groups(
+            context,
+            title: 'Copy games',
+            keyPrefix: 'book_copy_games',
+            rule: draft.copyRules.copy,
+            enabled: enabled,
+            onChanged: (rule) => _setRules(copy: rule),
+          ),
+          SizedBox(height: 10.sp),
+          _groups(
+            context,
+            title: 'Save to Library',
+            keyPrefix: 'book_save_games',
+            rule: draft.copyRules.save,
+            enabled: enabled,
+            onChanged: (rule) => _setRules(save: rule),
+          ),
+          SizedBox(height: 12.sp),
+          _label(context, 'A copy includes'),
+          SizedBox(height: 8.sp),
+          // The switcher has no disabled state of its own: an archived book
+          // or a save in flight must not show a choice that is not taken.
+          IgnorePointer(
+            ignoring: !enabled,
+            child: Opacity(
+              opacity: enabled ? 1 : 0.5,
+              child: SegmentedSwitcher(
+                key: const ValueKey('book_copy_analysis'),
+                options: [
+                  collectionCopyLevelLabel(CollectionCopyLevel.full),
+                  collectionCopyLevelLabel(CollectionCopyLevel.moves),
+                ],
+                currentSelection:
+                    draft.copyRules.analysis == CollectionCopyLevel.moves
+                    ? 1
+                    : 0,
+                onSelectionChanged: (i) => _setRules(
+                  analysis: i == 1
+                      ? CollectionCopyLevel.moves
+                      : CollectionCopyLevel.full,
+                ),
+              ),
+            ),
+          ),
+          SizedBox(height: 6.sp),
+          Text(
+            draft.copyRules.analysis == CollectionCopyLevel.moves
+                ? 'Headers and the main line. No comments, variations or marks.'
+                : 'Comments, variations and marks, as published.',
+            style: _hint(context),
+          ),
+        ],
+      ],
       if (offerChanged && _published(saved)) ...[
         SizedBox(height: 12.sp),
         Text(
@@ -729,7 +844,263 @@ class _LibraryCopyRulesState extends ConsumerState<LibraryCopyRules> {
     );
   }
 
+  Future<void> _setGameAccess(
+    Set<String> ids,
+    CollectionGameAccess access, {
+    bool bulk = false,
+  }) async {
+    if (ids.isEmpty) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() {
+      _gameBusy.addAll(ids);
+      if (bulk) _bulkAccessBusy = true;
+    });
+    try {
+      await _client.setGameAccess(widget.bookId, ids, access);
+      if (!mounted) return;
+      setState(() {
+        _games = [
+          for (final game in _games ?? const <CollectionCopyGame>[])
+            ids.contains(game.id) ? game.withAccessOverride(access) : game,
+        ];
+      });
+      if (messenger != null && ids.length > 1) {
+        showAppSnackOn(
+          messenger,
+          '${ids.length} games: ${collectionGameAccessLabel(access)}.',
+          tone: AppSnackTone.success,
+        );
+      }
+    } on CollectionCopySettingsException catch (e) {
+      if (messenger != null) {
+        showAppSnackOn(messenger, e.message, tone: AppSnackTone.danger);
+      }
+      // A chunk may have gone through before one failed: read it back.
+      if (ids.length > kGameAccessMaxEntries && mounted) {
+        unawaited(_loadGames());
+      }
+    } catch (_) {
+      if (messenger != null) {
+        showAppSnackOn(
+          messenger,
+          "Couldn't save the game's access setting. Retry when connected.",
+          tone: AppSnackTone.danger,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _gameBusy.removeAll(ids);
+          _bulkAccessBusy = false;
+        });
+      }
+    }
+  }
+
+  /// The per-game section, by the saved scope (§12): restricted books have
+  /// no per-game controls, a whole-collection book keeps each game's copy
+  /// level, and an each-game book sets who may copy each game. The section
+  /// follows the saved rules because its writes go to the server at once.
   List<Widget> _perGame(BuildContext context, CollectionOfferSettings saved) {
+    if (!saved.copyRules.isOpen) {
+      return [
+        _label(context, 'Copy, game by game'),
+        SizedBox(height: 4.sp),
+        Text(
+          'PGN access is restricted, so no game can be copied, shared or '
+          'saved. Open PGN access above, save, then set each game here.',
+          style: _hint(context),
+        ),
+      ];
+    }
+    if (saved.copyRules.isPerGame) return _perGameAccess(context, saved);
+    return _perGameCopy(context, saved);
+  }
+
+  List<Widget> _perGameAccess(
+    BuildContext context,
+    CollectionOfferSettings saved,
+  ) {
+    final games = _games;
+    if (games == null) {
+      return [
+        _label(context, 'Who may copy each game'),
+        SizedBox(height: 4.sp),
+        Text(
+          'Restricted games cannot be copied, shared or saved. Buyers '
+          'games can be copied by readers who bought this collection. '
+          'Everyone games can be copied by every reader who can read it.',
+          style: _hint(context),
+        ),
+        if (_gamesLoading)
+          Padding(
+            padding: EdgeInsets.only(top: 8.sp),
+            child: const LinearProgressIndicator(),
+          )
+        else ...[
+          if (_gamesError != null)
+            Padding(
+              padding: EdgeInsets.only(top: 6.sp),
+              child: Text(_gamesError!, style: _hint(context)),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('book_copy_games_open'),
+              onPressed: widget.enabled ? () => unawaited(_loadGames()) : null,
+              child: Text(_gamesError == null ? 'Choose per game' : 'Retry'),
+            ),
+          ),
+        ],
+      ];
+    }
+    final enabled = widget.enabled && !_bulkAccessBusy;
+    final allSelected = games.isNotEmpty && _selected.length == games.length;
+    return [
+      _label(context, 'Who may copy each game'),
+      SizedBox(height: 4.sp),
+      if (games.isEmpty)
+        Text('This collection has no games yet.', style: _hint(context))
+      else ...[
+        Row(
+          children: [
+            TextButton(
+              onPressed: enabled
+                  ? () => setState(() {
+                      if (allSelected) {
+                        _selected.clear();
+                      } else {
+                        _selected.addAll(games.map((g) => g.id));
+                      }
+                    })
+                  : null,
+              child: Text(allSelected ? 'Clear selection' : 'Select all'),
+            ),
+            const Spacer(),
+            Text('${_selected.length} selected', style: _hint(context)),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _accessChoiceField(
+                key: const ValueKey('book_game_access_bulk_choice'),
+                value: _bulkAccess,
+                enabled: enabled,
+                onChanged: (access) => setState(() => _bulkAccess = access),
+              ),
+            ),
+            SizedBox(width: 8.sp),
+            TextButton(
+              key: const ValueKey('book_game_access_bulk_apply'),
+              onPressed: enabled && _selected.isNotEmpty
+                  ? () => unawaited(
+                      _setGameAccess({..._selected}, _bulkAccess, bulk: true),
+                    )
+                  : null,
+              child: Text(_bulkAccessBusy ? 'Applying…' : 'Apply to selected'),
+            ),
+          ],
+        ),
+        SizedBox(height: 8.sp),
+        for (final game in games.take(_shown))
+          _gameAccessRow(context, game, enabled),
+        if (games.length > _shown)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() => _shown += 30),
+              child: const Text('Show more games'),
+            ),
+          ),
+      ],
+    ];
+  }
+
+  Widget _gameAccessRow(
+    BuildContext context,
+    CollectionCopyGame game,
+    bool enabled,
+  ) {
+    final busy = _gameBusy.contains(game.id);
+    return Padding(
+      key: ValueKey('book_game_access_${game.id}'),
+      padding: EdgeInsets.only(bottom: 8.sp),
+      child: Row(
+        children: [
+          Checkbox(
+            value: _selected.contains(game.id),
+            onChanged: enabled
+                ? (on) => setState(() {
+                    if (on == true) {
+                      _selected.add(game.id);
+                    } else {
+                      _selected.remove(game.id);
+                    }
+                  })
+                : null,
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  game.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.textSmRegular.copyWith(
+                    color: context.colors.textPrimary,
+                  ),
+                ),
+                _accessChoiceField(
+                  key: ValueKey('book_game_access_choice_${game.id}'),
+                  value: game.access,
+                  enabled: enabled && !busy,
+                  onChanged: (access) {
+                    if (access != game.access) {
+                      unawaited(_setGameAccess({game.id}, access));
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _accessChoiceField({
+    required Key key,
+    required CollectionGameAccess value,
+    required bool enabled,
+    required ValueChanged<CollectionGameAccess> onChanged,
+  }) => DropdownButton<CollectionGameAccess>(
+    key: key,
+    value: value,
+    isExpanded: true,
+    underline: const SizedBox.shrink(),
+    items: [
+      for (final access in CollectionGameAccess.values)
+        DropdownMenuItem(
+          value: access,
+          child: Text(
+            collectionGameAccessLabel(access),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+    ],
+    onChanged: enabled
+        ? (access) {
+            if (access != null) onChanged(access);
+          }
+        : null,
+  );
+
+  List<Widget> _perGameCopy(
+    BuildContext context,
+    CollectionOfferSettings saved,
+  ) {
     final games = _games;
     final bookLevel = saved.copyRules.analysis;
     if (games == null) {

@@ -285,9 +285,11 @@ Future<CollectionCheckpoint?> _openCollection(
             disableGamebaseOverlayByDefault: true,
             allowGameExport: false,
             // The server's answers for this reader (copy rules, Trello
-            // #1457); a server that does not say leaves both off.
-            allowGameCopy: resolved?.canCopy ?? false,
-            allowGameSave: resolved?.canSave ?? false,
+            // #1457), through the §12 effective gate: a restricted PGN
+            // stays closed even when an older server answered canCopy
+            // true, and save never goes beyond copy.
+            allowGameCopy: resolved?.effectiveCanCopy ?? false,
+            allowGameSave: resolved?.effectiveCanSave ?? false,
             // What a copy of each game holds, read again on every swipe.
             gameCopyLevels: copyLevels,
             initialMoveIndexByGameId: checkpoint == null

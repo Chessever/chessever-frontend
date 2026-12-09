@@ -28,6 +28,8 @@ class _Console {
             'mode': 'free',
             'paidEnabled': false,
             'copyRules': {
+              'access': 'open',
+              'scope': 'collection',
               'copy': {'free': false, 'premium': false, 'buyers': true},
               'save': {'free': false, 'premium': false, 'buyers': true},
               'analysis': 'full',
@@ -81,6 +83,8 @@ Map<String, dynamic> _game(
   String id, {
   String? copy = 'full',
   String? override,
+  String? access,
+  String? accessOverride,
 }) => {
   'id': id,
   'white': {'name': 'Carlsen', 'key': 'name:carlsen'},
@@ -88,6 +92,8 @@ Map<String, dynamic> _game(
   'result': '1-0',
   'copy': ?copy,
   'copyOverride': override,
+  'access': ?access,
+  'accessOverride': ?accessOverride,
 };
 
 void main() {
@@ -102,10 +108,25 @@ void main() {
       );
       expect(body.keys, ['copyRules']);
       expect(body['copyRules'], {
+        // Always sent (§12): the default book is restricted, whole
+        // collection scope.
+        'access': 'restricted',
+        'scope': 'collection',
         'copy': {'free': true, 'premium': true, 'buyers': false},
         'save': {'free': false, 'premium': true, 'buyers': true},
         'analysis': 'moves',
       });
+    });
+
+    test('an open per-game book sends access and camelCase scope', () {
+      final body = collectionCopyRulesJson(
+        const CollectionCopyRules(
+          access: CollectionPgnAccess.open,
+          scope: CollectionCopyScope.perGame,
+        ),
+      );
+      expect(body['access'], 'open');
+      expect(body['scope'], 'perGame');
     });
 
     test('none is never sent as a collection level', () {
@@ -125,6 +146,25 @@ void main() {
       }
       final all = {for (final b in bodies) ...(b['gameCopy'] as Map).keys};
       expect(all.length, 1201);
+    });
+
+    test('gameAccess is chunked at 500 entries, like gameCopy', () {
+      final ids = [for (var i = 0; i < 1000; i++) 'g$i', 'g0', ''];
+      final bodies = collectionGameAccessBodies(
+        ids,
+        CollectionGameAccess.everyone,
+      );
+      expect(bodies.map((b) => (b['gameAccess'] as Map).length), [500, 500]);
+      for (final body in bodies) {
+        expect(body.keys, ['gameAccess']);
+        expect((body['gameAccess'] as Map).values.toSet(), {'everyone'});
+      }
+      expect(collectionGameAccessBodies(['a'], null), [
+        {
+          'gameAccess': {'a': null},
+        },
+      ]);
+      expect(collectionGameAccessBodies(const [], null), isEmpty);
     });
 
     test('Book default sends null, which removes the entry', () {
@@ -172,6 +212,18 @@ void main() {
       expect(console.patches, hasLength(1));
       expect(console.patches.single.path, '');
       expect(console.patches.single.body!.keys, ['copyRules']);
+    });
+
+    test('setGameAccess sends one PATCH per 500 games', () async {
+      final console = _Console();
+      await console.client.setGameAccess(_book, [
+        for (var i = 0; i < 501; i++) 'g$i',
+      ], CollectionGameAccess.buyers);
+      expect(console.patches, hasLength(2));
+      for (final call in console.patches) {
+        expect(call.body!.keys, ['gameAccess']);
+        expect((call.body!['gameAccess'] as Map).values.toSet(), {'buyers'});
+      }
     });
 
     test('setGameCopy sends one PATCH per 500 games', () async {
@@ -238,6 +290,8 @@ void main() {
         'premiumPriceTier': 2,
         'paidEnabled': true,
         'copyRules': {
+          'access': 'open',
+          'scope': 'perGame',
           'copy': {'free': true, 'premium': true, 'buyers': true},
           'save': {'free': false, 'premium': false, 'buyers': false},
           'analysis': 'moves',
@@ -250,6 +304,9 @@ void main() {
       expect(settings.copyRules.copy.free, isTrue);
       expect(settings.copyRules.save.buyers, isFalse);
       expect(settings.copyRules.analysis, CollectionCopyLevel.moves);
+      expect(settings.copyRules.access, CollectionPgnAccess.open);
+      expect(settings.copyRules.scope, CollectionCopyScope.perGame);
+      expect(settings.copyRules.isPerGame, isTrue);
       expect(settings.problem, isNull);
     });
 
@@ -261,6 +318,9 @@ void main() {
       expect(settings.mode, CollectionMode.free);
       expect(settings.priceTier, isNull);
       expect(settings.copyRules, const CollectionCopyRules());
+      // A book with no rules starts restricted (§12).
+      expect(settings.copyRules.access, CollectionPgnAccess.restricted);
+      expect(settings.copyRules.scope, CollectionCopyScope.collection);
     });
 
     test('offer problems mirror invalid_offer', () {
@@ -301,6 +361,36 @@ void main() {
       )!;
       expect(own.override, CollectionCopyLevel.none);
       expect(CollectionCopyGame.fromJson(_game('c', copy: null)), isNull);
+    });
+
+    test('a game row: per-game access, missing entry is restricted', () {
+      final own = CollectionCopyGame.fromJson(
+        _game('a', access: 'everyone', accessOverride: 'everyone'),
+      )!;
+      expect(own.access, CollectionGameAccess.everyone);
+      expect(own.accessOverride, CollectionGameAccess.everyone);
+      final open = CollectionCopyGame.fromJson(_game('b', access: 'buyers'))!;
+      expect(open.access, CollectionGameAccess.buyers);
+      expect(open.accessOverride, isNull);
+      final none = CollectionCopyGame.fromJson(_game('c'))!;
+      expect(none.access, CollectionGameAccess.restricted);
+      expect(none.accessOverride, isNull);
+      // Writing access keeps the copy level, and vice versa.
+      final leveled = none.withOverride(
+        CollectionCopyLevel.none,
+        CollectionCopyLevel.full,
+      );
+      expect(leveled.access, CollectionGameAccess.restricted);
+      final accessed = leveled.withAccessOverride(CollectionGameAccess.buyers);
+      expect(accessed.access, CollectionGameAccess.buyers);
+      expect(accessed.override, CollectionCopyLevel.none);
+      expect(accessed.copy, CollectionCopyLevel.none);
+      // A row with only access fields still shows.
+      final only = CollectionCopyGame.fromJson(
+        _game('d', copy: null, access: 'buyers'),
+      )!;
+      expect(only.access, CollectionGameAccess.buyers);
+      expect(only.copy, CollectionCopyLevel.full);
     });
 
     test('the ladder labels', () {
@@ -396,6 +486,8 @@ void main() {
       expect(console.patches, hasLength(1));
       expect(console.patches.single.body, {
         'copyRules': {
+          'access': 'open',
+          'scope': 'collection',
           'copy': {'free': true, 'premium': false, 'buyers': true},
           'save': {'free': false, 'premium': false, 'buyers': false},
           'analysis': 'moves',
@@ -446,6 +538,168 @@ void main() {
       });
     });
 
+    testWidgets('a book with no access is restricted until opened; the '
+        'stored groups ride along unchanged', (tester) async {
+      final console = _Console(
+        detail: {
+          'status': 'published',
+          'mode': 'free',
+          'paidEnabled': false,
+          // No access, no scope: an older server's rules.
+          'copyRules': {
+            'copy': {'free': true, 'premium': false, 'buyers': true},
+            'save': {'free': false, 'premium': true, 'buyers': false},
+            'analysis': 'moves',
+          },
+        },
+        games: [_game('g1')],
+      );
+      await pump(tester, console);
+      expect(
+        find.byKey(const ValueKey('book_pgn_access_restricted')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('book_pgn_access_open')),
+        findsOneWidget,
+      );
+      // Restricted: no scope, no groups, no per-game controls.
+      expect(
+        find.byKey(const ValueKey('book_copy_scope_collection')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('book_copy_games_free')), findsNothing);
+      expect(find.byKey(const ValueKey('book_copy_games_open')), findsNothing);
+      expect(find.byKey(const ValueKey('book_copy_analysis')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('book_pgn_access_open')));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('book_copy_scope_collection')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('book_copy_scope_per_game')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('book_copy_games_free')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('book_copy_scope_per_game')));
+      await tester.pump();
+      // Each-game scope hides the groups and the analysis switcher.
+      expect(find.byKey(const ValueKey('book_copy_games_free')), findsNothing);
+      expect(find.byKey(const ValueKey('book_copy_analysis')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('book_copy_rules_save')));
+      await tester.pumpAndSettle();
+      expect(console.patches.single.body, {
+        'copyRules': {
+          'access': 'open',
+          'scope': 'perGame',
+          'copy': {'free': true, 'premium': false, 'buyers': true},
+          'save': {'free': false, 'premium': true, 'buyers': false},
+          'analysis': 'moves',
+        },
+      });
+    });
+
+    testWidgets('closing PGN access sends the stored choices back '
+        'unchanged apart from access', (tester) async {
+      final console = _Console(
+        detail: {
+          'status': 'published',
+          'mode': 'free',
+          'paidEnabled': false,
+          'copyRules': {
+            'access': 'open',
+            'scope': 'collection',
+            'copy': {'free': true, 'premium': true, 'buyers': false},
+            'save': {'free': false, 'premium': false, 'buyers': true},
+            'analysis': 'moves',
+          },
+        },
+      );
+      await pump(tester, console);
+      await tester.tap(
+        find.byKey(const ValueKey('book_pgn_access_restricted')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('book_copy_rules_save')));
+      await tester.pumpAndSettle();
+      expect(console.patches.single.body, {
+        'copyRules': {
+          'access': 'restricted',
+          'scope': 'collection',
+          'copy': {'free': true, 'premium': true, 'buyers': false},
+          'save': {'free': false, 'premium': false, 'buyers': true},
+          'analysis': 'moves',
+        },
+      });
+    });
+
+    testWidgets('each-game scope: a game takes its own access, and bulk '
+        'applies to the selection', (tester) async {
+      final console = _Console(
+        detail: {
+          'status': 'published',
+          'mode': 'free',
+          'paidEnabled': false,
+          'copyRules': {
+            'access': 'open',
+            'scope': 'perGame',
+            'copy': {'free': false, 'premium': false, 'buyers': true},
+            'save': {'free': false, 'premium': false, 'buyers': true},
+            'analysis': 'full',
+          },
+        },
+        games: [
+          _game('g1'),
+          _game('g2', accessOverride: 'buyers'),
+        ],
+      );
+      await pump(tester, console);
+      expect(find.byKey(const ValueKey('book_copy_games_free')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('book_copy_games_open')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('book_game_access_choice_g1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('book_game_access_choice_g2')),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('book_game_access_choice_g1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Everyone').last);
+      await tester.pumpAndSettle();
+      expect(console.patches.last.body, {
+        'gameAccess': {'g1': 'everyone'},
+      });
+
+      await tester.tap(find.text('Select all'));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('book_game_access_bulk_choice')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Buyers').last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('book_game_access_bulk_apply')),
+      );
+      await tester.pumpAndSettle();
+      expect(console.patches.last.body, {
+        'gameAccess': {'g1': 'buyers', 'g2': 'buyers'},
+      });
+    });
+
     Map<String, dynamic> detailIn(String mode) => {
       'status': 'draft',
       'mode': mode,
@@ -453,6 +707,8 @@ void main() {
       'premiumPriceTier': 1,
       'paidEnabled': true,
       'copyRules': {
+        'access': 'open',
+        'scope': 'collection',
         'copy': {'free': false, 'premium': false, 'buyers': true},
         'save': {'free': false, 'premium': false, 'buyers': true},
         'analysis': 'full',
@@ -482,6 +738,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(console.patches.single.body, {
           'copyRules': {
+            'access': 'open',
+            'scope': 'collection',
             'copy': {'free': false, 'premium': false, 'buyers': false},
             'save': {'free': false, 'premium': true, 'buyers': true},
             'analysis': 'full',

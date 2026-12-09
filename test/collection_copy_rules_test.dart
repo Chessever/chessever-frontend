@@ -76,6 +76,7 @@ Collection _detail({
 );
 
 const _movesBook = {
+  'access': 'open',
   'copy': {'free': true, 'premium': true, 'buyers': true},
   'save': {'free': true, 'premium': true, 'buyers': true},
   'analysis': 'moves',
@@ -270,6 +271,164 @@ void main() {
       });
     });
 
+    test('missing, null or unknown access is restricted; only open opens '
+        '(CONTRACT §12)', () {
+      CollectionCopyRules rules(Object? raw) =>
+          CollectionCopyRules.fromJson({'access': raw})!;
+      expect(rules(null).access, CollectionPgnAccess.restricted);
+      expect(rules('open').access, CollectionPgnAccess.open);
+      expect(rules(' Open ').access, CollectionPgnAccess.open);
+      expect(rules('restricted').access, CollectionPgnAccess.restricted);
+      expect(rules('yes').access, CollectionPgnAccess.restricted);
+      expect(rules(true).access, CollectionPgnAccess.restricted);
+      expect(
+        CollectionCopyRules.fromJson({
+          'copy': {'free': true},
+        })!.access,
+        CollectionPgnAccess.restricted,
+      );
+      expect(rules(null).isOpen, isFalse);
+      expect(CollectionPgnAccess.open.apiValue, 'open');
+      expect(CollectionPgnAccess.restricted.apiValue, 'restricted');
+    });
+
+    test('scope: perGame in any case, collection otherwise; the wire '
+        'value is camelCase perGame', () {
+      CollectionCopyScope scope(Object? raw) =>
+          CollectionCopyRules.fromJson({'scope': raw})!.scope;
+      expect(scope('perGame'), CollectionCopyScope.perGame);
+      expect(scope('pergame'), CollectionCopyScope.perGame);
+      expect(scope('PERGAME'), CollectionCopyScope.perGame);
+      expect(scope('collection'), CollectionCopyScope.collection);
+      expect(scope('everything'), CollectionCopyScope.collection);
+      expect(scope(null), CollectionCopyScope.collection);
+      expect(CollectionCopyScope.perGame.apiValue, 'perGame');
+      expect(CollectionCopyScope.collection.apiValue, 'collection');
+      final perGame = CollectionCopyRules.fromJson({
+        'access': 'open',
+        'scope': 'perGame',
+      })!;
+      expect(perGame.isPerGame, isTrue);
+      // Scope alone never opens a restricted book.
+      final closed = CollectionCopyRules.fromJson({'scope': 'perGame'})!;
+      expect(closed.isPerGame, isFalse);
+      expect(
+        CollectionGameAccess.tryParse('buyers'),
+        CollectionGameAccess.buyers,
+      );
+      expect(
+        CollectionGameAccess.tryParse('Everyone'),
+        CollectionGameAccess.everyone,
+      );
+      expect(CollectionGameAccess.tryParse('members'), isNull);
+      expect(CollectionGameAccess.buyers.apiValue, 'buyers');
+    });
+
+    test('a restricted collection\'s games are all none, even when an '
+        'older server sends a card level and canCopy true', () {
+      final restricted = _detail(
+        canCopy: true,
+        canSave: true,
+        // No access field at all: an older server's rules.
+        copyRules: {
+          'copy': {'free': true, 'premium': true, 'buyers': true},
+          'save': {'free': true, 'premium': true, 'buyers': true},
+          'analysis': 'full',
+        },
+      );
+      expect(restricted.pgnRestricted, isTrue);
+      expect(restricted.effectiveCanCopy, isFalse);
+      expect(restricted.effectiveCanSave, isFalse);
+      expect(restricted.canSaveGames, isFalse);
+      expect(
+        collectionGameCopyLevel(
+          _card('a', CollectionCopyLevel.full),
+          restricted,
+        ),
+        CollectionCopyLevel.none,
+      );
+      expect(collectionGameCopyLevels(_cards, restricted), {
+        'g1': CollectionCopyLevel.none,
+        'g2': CollectionCopyLevel.none,
+        'g3': CollectionCopyLevel.none,
+      });
+    });
+
+    test('an open collection: the effective gate mirrors the server, and '
+        'save never exceeds copy', () {
+      final open = _detail(
+        canCopy: true,
+        canSave: true,
+        copyRules: {..._movesBook, 'access': 'open'},
+      );
+      expect(open.pgnRestricted, isFalse);
+      expect(open.effectiveCanCopy, isTrue);
+      expect(open.effectiveCanSave, isTrue);
+      expect(open.canSaveGames, isTrue);
+      final noCopy = _detail(
+        canCopy: false,
+        canSave: true,
+        copyRules: {..._movesBook, 'access': 'open'},
+      );
+      expect(noCopy.effectiveCanCopy, isFalse);
+      expect(noCopy.effectiveCanSave, isFalse);
+      expect(noCopy.canSaveGames, isFalse);
+      // No rules at all (a list row, a very old server): the gate keeps
+      // the server's answers as they were.
+      final legacy = _detail(canCopy: true, canSave: true);
+      expect(legacy.pgnRestricted, isFalse);
+      expect(legacy.effectiveCanCopy, isTrue);
+      expect(legacy.effectiveCanSave, isTrue);
+    });
+
+    test('per-game scope: a card copy of none blocks, a card with no '
+        'level of its own fails closed', () {
+      final perGame = _detail(
+        canCopy: true,
+        canSave: true,
+        copyRules: {
+          'access': 'open',
+          'scope': 'perGame',
+          'copy': {'free': true, 'premium': true, 'buyers': true},
+          'save': {'free': true, 'premium': true, 'buyers': true},
+          'analysis': 'full',
+        },
+      );
+      expect(perGame.copyRules!.isPerGame, isTrue);
+      expect(perGame.effectiveCanCopy, isTrue);
+      expect(
+        collectionGameCopyLevel(_card('a', CollectionCopyLevel.none), perGame),
+        CollectionCopyLevel.none,
+      );
+      expect(
+        collectionGameCopyLevel(_card('a', CollectionCopyLevel.full), perGame),
+        CollectionCopyLevel.full,
+      );
+      expect(
+        collectionGameCopyLevel(_card('a'), perGame),
+        CollectionCopyLevel.none,
+      );
+      final board = ChessBoardScreenNew(
+        currentIndex: 0,
+        games: const [],
+        viewSource: ChessboardView.tour,
+        allowGameExport: false,
+        allowGameCopy: perGame.effectiveCanCopy,
+        allowGameSave: perGame.effectiveCanSave,
+        gameCopyLevels: collectionGameCopyLevels(_cards, perGame),
+      );
+      // g1 is none on its card: nothing leaves for it.
+      expect(board.allowCopyFor('g1'), isFalse);
+      expect(board.allowShareFor('g1'), isFalse);
+      expect(board.allowSaveFor('g1'), isFalse);
+      expect(board.allowLikeFor('g1'), isFalse);
+      // g2 (moves on its card) still copies, moves only.
+      expect(board.allowCopyFor('g2'), isTrue);
+      expect(board.movesOnlyExportFor('g2'), isTrue);
+      // g3 has no card level of its own under a per-game scope: closed.
+      expect(board.allowCopyFor('g3'), isFalse);
+    });
+
     test('withVerdict keeps the answers, and replaces them when given', () {
       final open = _detail(canCopy: true, canSave: true);
       final locked = open.withVerdict(
@@ -457,7 +616,9 @@ void main() {
         expect(board, isNotNull);
         expect(board!.allowGameExport, isFalse);
         expect(board.allowGameCopy, copy);
-        expect(board.allowGameSave, save);
+        // Save never exceeds copy (§12), even on a legacy detail that
+        // answered canSave without canCopy.
+        expect(board.allowGameSave, copy && save);
         expect(board.games.map((g) => g.gameId), ['g1', 'g2', 'g3']);
         // A legacy detail has no analysis: g3 is full.
         expect(board.gameCopyLevels, {
@@ -497,6 +658,37 @@ void main() {
       expect(board.allowGameSave, isFalse);
       // No access was asked for, so the first detail is the answer.
       expect(server.detailReads, 1);
+    });
+
+    testWidgets('a restricted collection that an older server says may '
+        'copy still offers no copy, share, save or like', (tester) async {
+      final (board, _) = await openBook(
+        tester,
+        _detail(
+          locked: false,
+          canCopy: true,
+          canSave: true,
+          // Rules present, no access field: restricted (§12).
+          copyRules: {
+            'copy': {'free': true, 'premium': true, 'buyers': true},
+            'save': {'free': true, 'premium': true, 'buyers': true},
+            'analysis': 'full',
+          },
+        ),
+      );
+      expect(board!.allowGameCopy, isFalse);
+      expect(board.allowGameSave, isFalse);
+      expect(board.gameCopyLevels, {
+        'g1': CollectionCopyLevel.none,
+        'g2': CollectionCopyLevel.none,
+        'g3': CollectionCopyLevel.none,
+      });
+      for (final id in ['g1', 'g2', 'g3']) {
+        expect(board.allowCopyFor(id), isFalse, reason: id);
+        expect(board.allowShareFor(id), isFalse, reason: id);
+        expect(board.allowSaveFor(id), isFalse, reason: id);
+        expect(board.allowLikeFor(id), isFalse, reason: id);
+      }
     });
   });
 

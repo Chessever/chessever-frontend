@@ -297,10 +297,11 @@ Future<void> openStoryGame(
       games: navigation.games,
       index: navigation.index,
       moves: moves,
-      // The collection's answers for this reader; none from a server that
-      // does not say.
-      allowCopy: verdict?.canCopy ?? false,
-      allowSave: verdict?.canSave ?? false,
+      // The collection's answers for this reader, through the §12
+      // effective gate (a restricted PGN stays closed); none from a
+      // server that does not say.
+      allowCopy: verdict?.effectiveCanCopy ?? false,
+      allowSave: verdict?.effectiveCanSave ?? false,
       copyLevels: copyLevels,
     );
   } catch (error) {

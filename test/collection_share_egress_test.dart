@@ -112,6 +112,40 @@ void main() {
       expect(board.allowShareFor('c1'), isTrue);
     });
 
+    test('a restricted collection shares, copies, saves and likes '
+        'nothing, even with a full card level and canCopy true (§12)', () {
+      final restricted = Collection.fromJson({
+        'id': 'c1',
+        'slug': 'x',
+        'kind': 'book',
+        'title': 'X',
+        'access': 'premium',
+        'canCopy': true,
+        'canSave': true,
+        'copyRules': {
+          'copy': {'free': true, 'premium': true, 'buyers': true},
+          'save': {'free': true, 'premium': true, 'buyers': true},
+          'analysis': 'full',
+        },
+      });
+      final card = CollectionGameCard.fromJson({'id': 'c1', 'copy': 'full'});
+      final levels = collectionGameCopyLevels([card], restricted);
+      expect(levels, {'c1': CollectionCopyLevel.none});
+      final board = ChessBoardScreenNew(
+        currentIndex: 0,
+        viewSource: ChessboardView.tour,
+        games: [_game()],
+        allowGameExport: false,
+        allowGameCopy: restricted.effectiveCanCopy,
+        allowGameSave: restricted.effectiveCanSave,
+        gameCopyLevels: levels,
+      );
+      expect(board.allowShareFor('c1'), isFalse);
+      expect(board.allowCopyFor('c1'), isFalse);
+      expect(board.allowSaveFor('c1'), isFalse);
+      expect(board.allowLikeFor('c1'), isFalse);
+    });
+
     test('every other board shares as before', () {
       final board = ChessBoardScreenNew(
         currentIndex: 0,

@@ -266,16 +266,92 @@ enum CollectionCopyLevel {
       };
 }
 
+/// Whether a collection's PGN may leave the board at all (CONTRACT §12):
+/// `copyRules.access`. Every collection is [restricted] until its owner
+/// opens it; a value that is missing, null or one this build does not know
+/// reads as [restricted], so nothing ever opens by accident.
+enum CollectionPgnAccess {
+  /// Nobody but the owner and ChessEver copies, exports or saves the games.
+  restricted,
+
+  /// The copy groups (or each game's [CollectionGameAccess]) decide.
+  open;
+
+  String get apiValue => switch (this) {
+    CollectionPgnAccess.restricted => 'restricted',
+    CollectionPgnAccess.open => 'open',
+  };
+
+  static CollectionPgnAccess parse(Object? raw) =>
+      (raw is String ? raw.trim().toLowerCase() : null) == 'open'
+      ? CollectionPgnAccess.open
+      : CollectionPgnAccess.restricted;
+}
+
+/// What decides who may copy an open collection (`copyRules.scope`): its
+/// copy groups ([collection]) or each game's own [CollectionGameAccess]
+/// ([perGame]). Missing or unknown reads as [collection].
+enum CollectionCopyScope {
+  collection,
+  perGame;
+
+  /// The wire value. Writers must emit `"perGame"` (camelCase); readers
+  /// accept any case ([parse] lowercases).
+  String get apiValue => switch (this) {
+    CollectionCopyScope.collection => 'collection',
+    CollectionCopyScope.perGame => 'perGame',
+  };
+
+  static CollectionCopyScope parse(Object? raw) =>
+      (raw is String ? raw.trim().toLowerCase() : null) == 'pergame'
+      ? CollectionCopyScope.perGame
+      : CollectionCopyScope.collection;
+}
+
+/// Who may copy one game of a collection whose scope is
+/// [CollectionCopyScope.perGame] (`metadata.gameAccess`, CONTRACT §12). A
+/// game with no entry is [restricted].
+enum CollectionGameAccess {
+  /// Nobody but the owner and ChessEver.
+  restricted,
+
+  /// Readers who bought the collection.
+  buyers,
+
+  /// Every reader who can read the collection.
+  everyone;
+
+  String get apiValue => switch (this) {
+    CollectionGameAccess.restricted => 'restricted',
+    CollectionGameAccess.buyers => 'buyers',
+    CollectionGameAccess.everyone => 'everyone',
+  };
+
+  /// Null for anything that is not one of the three wire values.
+  static CollectionGameAccess? tryParse(Object? raw) =>
+      switch (raw is String ? raw.trim().toLowerCase() : null) {
+        'restricted' => CollectionGameAccess.restricted,
+        'buyers' => CollectionGameAccess.buyers,
+        'everyone' => CollectionGameAccess.everyone,
+        _ => null,
+      };
+}
+
 /// Who may copy a collection's games (Copy PGN, share or export the PGN)
 /// and who may save them (like, save to Library): `copyRules` on a detail,
 /// with the server's defaults filled in. The app shows it; what this reader
 /// may do is the server's answer ([Collection.canCopy], [Collection.canSave]).
+///
+/// [access] is the top switch (CONTRACT §12): while it is restricted the
+/// groups and [scope] are kept but nobody else copies or saves.
 @immutable
 class CollectionCopyRules {
   const CollectionCopyRules({
     this.copy = CollectionGroupRule.buyersOnly,
     this.save = CollectionGroupRule.buyersOnly,
     this.analysis = CollectionCopyLevel.full,
+    this.access = CollectionPgnAccess.restricted,
+    this.scope = CollectionCopyScope.collection,
   });
 
   final CollectionGroupRule copy;
@@ -284,6 +360,17 @@ class CollectionCopyRules {
   /// What a copy of a game with no level of its own holds: `full` or
   /// `moves` (`none` is not a collection level, and reads as `full`).
   final CollectionCopyLevel analysis;
+
+  /// Whether the PGN may leave the board at all. Restricted by default.
+  final CollectionPgnAccess access;
+
+  /// The copy groups or each game's access decide (only when [isOpen]).
+  final CollectionCopyScope scope;
+
+  bool get isOpen => access == CollectionPgnAccess.open;
+
+  /// Open, and each game says who may copy it.
+  bool get isPerGame => isOpen && scope == CollectionCopyScope.perGame;
 
   /// Null when the server sent no rules (an older gamebase, or a list row).
   static CollectionCopyRules? fromJson(Object? raw) {
@@ -296,27 +383,59 @@ class CollectionCopyRules {
               CollectionCopyLevel.moves
           ? CollectionCopyLevel.moves
           : CollectionCopyLevel.full,
+      access: CollectionPgnAccess.parse(raw['access']),
+      scope: CollectionCopyScope.parse(raw['scope']),
     );
   }
+
+  CollectionCopyRules copyWith({
+    CollectionGroupRule? copy,
+    CollectionGroupRule? save,
+    CollectionCopyLevel? analysis,
+    CollectionPgnAccess? access,
+    CollectionCopyScope? scope,
+  }) => CollectionCopyRules(
+    copy: copy ?? this.copy,
+    save: save ?? this.save,
+    analysis: analysis ?? this.analysis,
+    access: access ?? this.access,
+    scope: scope ?? this.scope,
+  );
 
   @override
   bool operator ==(Object other) =>
       other is CollectionCopyRules &&
       other.copy == copy &&
       other.save == save &&
-      other.analysis == analysis;
+      other.analysis == analysis &&
+      other.access == access &&
+      other.scope == scope;
 
   @override
-  int get hashCode => Object.hash(copy, save, analysis);
+  int get hashCode => Object.hash(copy, save, analysis, access, scope);
 }
 
-/// The copy level of [card] in [collection]: the card's own `copy` (the
-/// server's effective level), else the collection's `copyRules.analysis`,
-/// else `full` (an older server, which says neither).
+/// The copy level of [card] in [collection]: `none` while the collection's
+/// PGN is restricted (CONTRACT §12 — restricted wins over the card's own
+/// level, so an older server's `copy: "full"` cannot reopen it), else the
+/// card's own `copy` (the server's effective level for this viewer), else
+/// the collection's `copyRules.analysis`. Under a per-game scope a card
+/// with no level of its own fails closed to `none`: which readers may copy
+/// that game is the game's own answer, and a server that does not give it
+/// has not opened the game. A server that sends no rules at all keeps the
+/// old fallback, `full` (the reader's `canCopy`, false then, still decides).
 CollectionCopyLevel collectionGameCopyLevel(
   CollectionGameCard card, [
   Collection? collection,
-]) => card.copy ?? collection?.copyRules?.analysis ?? CollectionCopyLevel.full;
+]) {
+  final rules = collection?.copyRules;
+  if (rules != null && !rules.isOpen) return CollectionCopyLevel.none;
+  final own = card.copy;
+  if (own != null) return own;
+  if (rules == null) return CollectionCopyLevel.full;
+  if (rules.isPerGame) return CollectionCopyLevel.none;
+  return rules.analysis;
+}
 
 /// [collectionGameCopyLevel] for each of [cards], by game id: the map a
 /// collection's board resolves each game's copy level from.
@@ -610,6 +729,27 @@ class Collection {
   /// Whether this viewer may save a game to their Library (detail only).
   /// False when the server said no, could not tell, or did not say.
   final bool canSave;
+
+  /// The collection's PGN is restricted for every reader (CONTRACT §12):
+  /// rules were sent and their top switch is not open. A missing access
+  /// reads as restricted, so this also catches an older server that sends
+  /// the rules without `access` yet still answers `canCopy: true`.
+  bool get pgnRestricted => copyRules != null && !copyRules!.isOpen;
+
+  /// Whether this viewer may copy, as the board must honour it: the
+  /// server's [canCopy], closed locally while the PGN is restricted. The
+  /// one effective gate every board egress path (copy, share, export)
+  /// goes through; a server that sends no rules keeps [canCopy] as is.
+  bool get effectiveCanCopy => canCopy && !pgnRestricted;
+
+  /// Whether this viewer may save, as the board must honour it:
+  /// [effectiveCanSave] never goes beyond copy (a saved game becomes the
+  /// reader's own Library row, which they can copy and export), and never
+  /// past a restricted PGN, even when an older server says it may.
+  bool get effectiveCanSave => canSave && effectiveCanCopy;
+
+  /// Save to Library and like on this collection's board.
+  bool get canSaveGames => effectiveCanSave;
 
   /// Who may read it: the offer's mode, or the legacy [access] without one.
   CollectionMode get mode =>
