@@ -21,6 +21,7 @@ import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dar
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
+import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_entry_games.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
@@ -144,6 +145,10 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   /// kept, so leaving Games and coming back finds its rows and its place.
   late bool _unionOpened = _selectedTab == _games;
 
+  /// The segments as pages, as on every other tabbed page: a swipe turns
+  /// between them and a tap springs there ([_select]).
+  late final PageController _pages = PageController(initialPage: _selectedTab);
+
   bool _detailOpen = false;
   bool _asking = false;
   bool _editing = false;
@@ -220,6 +225,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   @override
   void dispose() {
     _disposed = true;
+    _pages.dispose();
     super.dispose();
   }
 
@@ -274,6 +280,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       switch (result) {
         case RepertoireSave.saved:
           setState(() => _selectedTab = _repertoire);
+          _jumpToTab(_repertoire);
           final id = RepertoireOpening(opening).id;
           final saved = ref
               .read(_provider)
@@ -328,6 +335,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       switch (result) {
         case PositionSave.saved:
           setState(() => _selectedTab = _repertoire);
+          _jumpToTab(_repertoire);
           showAppSnack(
             context,
             'Position added',
@@ -351,12 +359,22 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   }
 
   /// What the screen holds of an entry that is no longer saved.
-  void _forget() => setState(() {
-    if (!_hasEntries) {
-      _selectedTab = _repertoire;
-      _unionOpened = false;
-    }
-  });
+  void _forget() {
+    setState(() {
+      if (!_hasEntries) {
+        _selectedTab = _repertoire;
+        _unionOpened = false;
+      }
+    });
+    _jumpToTab(_selectedTab);
+  }
+
+  /// Lands the pages on [tab] without motion: a programmatic move (an
+  /// entry just saved, the landing settled), as Prep Home jumps for the
+  /// same.
+  void _jumpToTab(int tab) {
+    if (_pages.hasClients) _pages.jumpToPage(tab);
+  }
 
   /// Removal is at once and undone from its snack. Undo saves the entry
   /// again through the same path a new one takes, so it comes back as the
@@ -586,6 +604,8 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
         _unionOpened = true;
       }
     });
+    if (!mounted) return;
+    unawaited(_pages.springTo(tab, context: context));
   }
 
   @override
@@ -594,6 +614,8 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     final subscribed = ref.watch(
       subscriptionProvider.select((state) => state.isSubscribed),
     );
+    final gamesOpen =
+        repertoire.openings.isEmpty || ref.watch(premiumAccessProvider);
     final positions = ref.watch(_positionsProvider);
     final hasEntries = repertoire.openings.isNotEmpty || positions.isNotEmpty;
     final gamesSelected = _selectedTab == _games;
@@ -692,42 +714,54 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                     ),
                   ),
                 Expanded(
-                  child: !hasEntries
-                      ? const _EmptyRepertoire()
-                      // Each layer is kept once built: switching segments
-                      // or leaving an entry never reads a feed again or
-                      // loses its place. A hidden feed holds no live stream
-                      // and does not refresh ([RepertoireSmartEventGames
-                      // .active]).
-                      : Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (_unionOpened)
-                              _Layer(
-                                key: const ValueKey('repertoire_layer_union'),
-                                visible: gamesSelected,
-                                child: _union(
-                                  repertoire,
-                                  positions,
-                                  match: unionMatch,
-                                  unread: unionUnread,
-                                ),
-                              ),
-                            _Layer(
-                              key: const ValueKey('repertoire_layer_list'),
-                              visible: !gamesSelected,
-                              child: _RepertoireList(
-                                repertoire: repertoire,
-                                subscribed: subscribed,
-                                onOpenOpening: _showOpening,
-                                onRemoveOpening: _removeOpening,
-                                positions: positions,
-                                onOpenPosition: _showPosition,
-                                onRemovePosition: _removePosition,
-                              ),
-                            ),
-                          ],
+                  // The segments are pages, as on every other tabbed
+                  // page: a swipe turns between them, a tap springs
+                  // there ([_select]), and each page is kept once built.
+                  // Without access Games asks first ([_select]), so the
+                  // swipe is locked until it is open. A page off screen
+                  // holds no live stream and does not refresh
+                  // ([RepertoireSmartEventGames.active]).
+                  child: PageView(
+                    controller: _pages,
+                    physics: hasEntries && gamesOpen
+                        ? null
+                        : const NeverScrollableScrollPhysics(),
+                    onPageChanged: (index) {
+                      if (index == _selectedTab) return;
+                      _landed = false;
+                      setState(() {
+                        _selectedTab = index;
+                        if (index == _games) {
+                          _unionOpened = true;
+                        }
+                      });
+                    },
+                    children: [
+                      if (!hasEntries)
+                        const _EmptyRepertoire()
+                      else if (_unionOpened)
+                        _union(
+                          repertoire,
+                          positions,
+                          match: unionMatch,
+                          unread: unionUnread,
+                        )
+                      else
+                        const SizedBox.shrink(),
+                      if (!hasEntries)
+                        const _EmptyRepertoire()
+                      else
+                        _RepertoireList(
+                          repertoire: repertoire,
+                          subscribed: subscribed,
+                          onOpenOpening: _showOpening,
+                          onRemoveOpening: _removeOpening,
+                          positions: positions,
+                          onOpenPosition: _showPosition,
+                          onRemovePosition: _removePosition,
                         ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -756,6 +790,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
             match.fallbackEcoCodes.isEmpty;
         if (unread && _selectedTab == _games && !_detailOpen) {
           setState(() => _selectedTab = _repertoire);
+          _jumpToTab(_repertoire);
         }
       },
     );
@@ -804,23 +839,6 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
           : RepertoireUnionOlderGames(onOpenList: () => _select(_repertoire)),
     );
   }
-}
-
-/// One layer of the page's body: built once and kept, drawn and touched
-/// only while it is the one showing.
-class _Layer extends StatelessWidget {
-  const _Layer({
-    required super.key,
-    required this.visible,
-    required this.child,
-  });
-
-  final bool visible;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) =>
-      Visibility(visible: visible, maintainState: true, child: child);
 }
 
 /// A header glyph's place, held whether or not the glyph shows.

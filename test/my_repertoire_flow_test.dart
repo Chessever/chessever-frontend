@@ -1436,4 +1436,75 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Games and Saved swipe between pages like every tabbed page', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(786, 1704);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final repo = _Repository();
+    final asked = <(String, bool)>[];
+    final scope = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith(_ReaderAuthForGate.new),
+        subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+        premiumAccessProvider.overrideWithValue(true),
+        repertoirePremiumPromptProvider.overrideWithValue((
+          _,
+          feature, {
+          required rewarded,
+        }) async {
+          asked.add((feature, rewarded));
+          return true;
+        }),
+        gameRepositoryProvider.overrideWithValue(repo),
+        dateTimeProvider.overrideWith((_) => Stream.value(repo.today)),
+        boardSettingsProviderNew.overrideWith(_Settings.new),
+        engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+        eventNoSpoilersProvider.overrideWith(
+          (ref, tourId) => _NoSpoilers(ref: ref, tourId: tourId),
+        ),
+      ],
+    );
+    addTearDown(scope.dispose);
+    final openings = scope.read(myRepertoireProvider(_gateAccount).notifier);
+    await openings.save(
+      OpeningSearchSelection.forFilter(GameEcoFilter.forCode('B97')),
+      premium: false,
+    );
+    addTearDown(() async {
+      for (final item
+          in scope.read(myRepertoireProvider(_gateAccount)).openings) {
+        await openings.remove(item.id);
+      }
+    });
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const MyRepertoireScreen();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // With access in hand the screen opens on Games and a swipe turns to
+    // the saved list, then back: no tap and no prompt.
+    expect(find.text('Openings'), findsNothing);
+    await tester.drag(find.byType(PageView), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Openings'), findsOneWidget);
+    await tester.drag(find.byType(PageView), const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Openings'), findsNothing);
+    expect(asked, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 }
