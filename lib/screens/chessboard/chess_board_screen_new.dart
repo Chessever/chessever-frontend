@@ -5622,7 +5622,11 @@ class _AppBarState extends ConsumerState<_AppBar> {
           false,
       allowCopyPgn: widget.allowGameCopy,
       allowShareGame: widget.allowGameShare,
-      allowAttachVideo: gameVideoAddOfferedFor(widget.game),
+      // Sending a video sends this game's PGN with it (moves-only where the
+      // level says so), so it follows the copy verdict like every other way
+      // the PGN leaves the board (CONTRACT §12): no verdict, no attach.
+      allowAttachVideo:
+          gameVideoAddOfferedFor(widget.game) && widget.allowGameCopy,
     );
   }
 
@@ -5634,7 +5638,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
       return;
     }
     final game = widget.game;
-    if (!gameVideoAddOfferedFor(game)) return;
+    if (!gameVideoAddOfferedFor(game) || !widget.allowGameCopy) return;
     bool sameActiveGame() =>
         mounted && widget.isActivePage && widget.game.gameId == game.gameId;
 
@@ -5682,7 +5686,12 @@ class _AppBarState extends ConsumerState<_AppBar> {
 
   void _sendUnsentVideos(int unsent) {
     final game = widget.game;
-    if (unsent == 0 || !widget.isActivePage || !gameVideoSendsForReview(game)) {
+    // The PGN rides with the video: without the copy verdict nothing is
+    // sent, whatever was queued on this device (CONTRACT §12).
+    if (unsent == 0 ||
+        !widget.isActivePage ||
+        !widget.allowGameCopy ||
+        !gameVideoSendsForReview(game)) {
       return;
     }
     final user = ref.read(currentUserProvider);
