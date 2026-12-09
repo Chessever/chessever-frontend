@@ -121,6 +121,7 @@ class RepertoireEntryGames extends ConsumerWidget {
               ? RepertoirePositionGames(
                   key: const ValueKey('repertoire_entry_archive'),
                   fen: history!,
+                  filter: filter,
                   // A pull asks the position feed again: answered, this
                   // view goes back to it.
                   feedMatch: match,

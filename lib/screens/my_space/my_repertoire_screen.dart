@@ -393,12 +393,6 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
           builder: (pageContext) => Consumer(
             builder: (context, ref, _) {
               final repertoire = ref.watch(_provider);
-              final archive = repertoireEntryReadsArchive(
-                ref,
-                filter: repertoire.filters,
-                match: entry.match,
-                historyFen: entry.historyFen,
-              );
               final saved =
                   repertoire.openings.any(
                     (opening) => opening.id == entry.id,
@@ -422,14 +416,13 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                             trailing: [
                               if (repertoire.openings.isNotEmpty)
                                 const RepertoireStar(title: 'Repertoire'),
-                              if (!archive) const SmartEventGamesLayoutButton(),
-                              if (!archive)
-                                SearchModeFilterButton(
-                                  count:
-                                      repertoire.filters.activeFilterCount +
-                                      repertoire.filters.activeSortCount,
-                                  onTap: _setFilters,
-                                ),
+                              const SmartEventGamesLayoutButton(),
+                              SearchModeFilterButton(
+                                count:
+                                    repertoire.filters.activeFilterCount +
+                                    repertoire.filters.activeSortCount,
+                                onTap: _setFilters,
+                              ),
                             ],
                           ),
                           Expanded(

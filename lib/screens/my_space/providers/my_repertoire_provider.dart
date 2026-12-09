@@ -120,9 +120,39 @@ final repertoireAlertWriterProvider = Provider<RepertoireAlertWriter>((ref) {
         params: repertoireAlertParameters(filter),
       );
     } on PostgrestException catch (error) {
-      // A server without Repertoire alerts yet (PGRST202: no such function)
-      // has nothing to subscribe; the repertoire itself still saves.
-      if (error.code != 'PGRST202') rethrow;
+      // Older servers have no subscription to clear. Never report a new
+      // subscription as saved when the server cannot accept it.
+      if (error.code != 'PGRST202' || filter != null) rethrow;
+    }
+  };
+});
+
+/// Whether this server takes Repertoire alerts: true or false once
+/// [repertoireAlertProbeProvider] has answered this session, null before.
+final repertoireAlertsAvailableProvider = StateProvider<bool?>((ref) => null);
+
+/// Asks the server whether it has `set_repertoire_alerts`. Null when the
+/// answer is unknown (offline, an unexpected error).
+typedef RepertoireAlertProbe = Future<bool?> Function(String account);
+
+/// Sends "alerts off". Call it only while the star is off: there is no
+/// subscription then, so the probe changes nothing on a server that has the
+/// function, and a server without it answers PGRST202.
+final repertoireAlertProbeProvider = Provider<RepertoireAlertProbe>((ref) {
+  return (account) async {
+    try {
+      final supabase = ref.read(supabaseProvider);
+      final user = supabase.auth.currentUser;
+      if (user == null || user.isAnonymous || user.id != account) return null;
+      await supabase.rpc(
+        'set_repertoire_alerts',
+        params: repertoireAlertParameters(null),
+      );
+      return true;
+    } on PostgrestException catch (error) {
+      return error.code == 'PGRST202' ? false : null;
+    } catch (_) {
+      return null;
     }
   };
 });
