@@ -26,7 +26,13 @@ List<LibraryMenuAction> spacePrepProfileMenu(
   final space = spaceMenuAction(context: context, ref: ref, draft: pin);
   if (profile == null) return [space];
   return [
-    for (final action in prepProfileMenu(context, ref, profile))
+    // The card ends in its own star, so the menu holds none.
+    for (final action in prepProfileMenu(
+      context,
+      ref,
+      profile,
+      showStar: false,
+    ))
       if (isSpaceMenuAction(action)) space else if (!action.destructive) action,
   ];
 }

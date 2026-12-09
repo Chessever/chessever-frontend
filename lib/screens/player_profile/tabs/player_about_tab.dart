@@ -72,6 +72,7 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
     this.onOpenGames,
     this.sourcePicker,
     this.sourceAnalysis,
+    this.accountOnly = false,
     this.onlineAccount,
     this.downloadedDatabaseDetails,
     this.combinedSources = false,
@@ -88,6 +89,7 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
   final PlayerGamesOpenCallback? onOpenGames;
   final Widget? sourcePicker;
   final Widget? sourceAnalysis;
+  final bool accountOnly;
   final PrepAccount? onlineAccount;
   final Widget? downloadedDatabaseDetails;
   final bool combinedSources;
@@ -148,7 +150,9 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     super.build(context);
 
     // Watch filter state and trigger animation on change
-    final gamesState = ref.watch(playerProfileGamesKeyProvider(_playerKey));
+    final gamesState = widget.accountOnly
+        ? PlayerProfileGamesState(playerKey: _playerKey)
+        : ref.watch(playerProfileGamesKeyProvider(_playerKey));
     final currentFilter = gamesState.filter;
     final hasActiveFilter = currentFilter.hasActiveFilters;
 
@@ -160,55 +164,51 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     }
     _previousFilter = currentFilter;
 
-    final profileDataAsync = ref.watch(
-      playerProfileDataKeyProvider(_playerKey),
-    );
+    final profileData = widget.accountOnly
+        ? null
+        : ref.watch(playerProfileDataKeyProvider(_playerKey)).valueOrNull;
     final memorialIdentity = widget.memorialSourceIdentity?.trim();
-    final memorialOverviewAsync =
-        memorialIdentity?.isNotEmpty == true
-            ? ref.watch(memorialPlayerOverviewProvider(memorialIdentity!))
-            : null;
-    final databaseAnalysis = widget.sourceAnalysis == null;
-    final canUseTwicStats = databaseAnalysis &&
-        widget.dataSource == PlayerProfileDataSource.twic;
+    final memorialOverviewAsync = memorialIdentity?.isNotEmpty == true
+        ? ref.watch(memorialPlayerOverviewProvider(memorialIdentity!))
+        : null;
+    final databaseAnalysis =
+        !widget.accountOnly && widget.sourceAnalysis == null;
+    final canUseTwicStats =
+        databaseAnalysis && widget.dataSource == PlayerProfileDataSource.twic;
     // Supabase path still uses prefetched games for analytics; TWIC uses backend stats.
-    final gamesAsync =
-        canUseTwicStats || !databaseAnalysis
-            ? const AsyncValue<List<GamesTourModel>>.data([])
-            : ref.watch(playerGamesDataKeyProvider(_playerKey));
-    final twicBaseStatsAsync =
-        canUseTwicStats
-            ? ref.watch(
-              twicPlayerStatsProvider(
-                TwicPlayerStatsRequest(
-                  playerKey: _playerKey,
-                  scope: TwicStatsScope.allGames,
-                ),
+    final gamesAsync = canUseTwicStats || !databaseAnalysis
+        ? const AsyncValue<List<GamesTourModel>>.data([])
+        : ref.watch(playerGamesDataKeyProvider(_playerKey));
+    final twicBaseStatsAsync = canUseTwicStats
+        ? ref.watch(
+            twicPlayerStatsProvider(
+              TwicPlayerStatsRequest(
+                playerKey: _playerKey,
+                scope: TwicStatsScope.allGames,
               ),
-            )
-            : const AsyncValue<PlayerAnalytics?>.data(null);
-    final twicOpeningStatsAsync =
-        canUseTwicStats
-            ? ref.watch(
-              twicPlayerStatsProvider(
-                TwicPlayerStatsRequest(
-                  playerKey: _playerKey,
-                  scope: TwicStatsScope.filteredIgnoringEco,
-                ),
+            ),
+          )
+        : const AsyncValue<PlayerAnalytics?>.data(null);
+    final twicOpeningStatsAsync = canUseTwicStats
+        ? ref.watch(
+            twicPlayerStatsProvider(
+              TwicPlayerStatsRequest(
+                playerKey: _playerKey,
+                scope: TwicStatsScope.filteredIgnoringEco,
               ),
-            )
-            : const AsyncValue<PlayerAnalytics?>.data(null);
-    final twicFilteredStatsAsync =
-        canUseTwicStats
-            ? ref.watch(
-              twicPlayerStatsProvider(
-                TwicPlayerStatsRequest(
-                  playerKey: _playerKey,
-                  scope: TwicStatsScope.filtered,
-                ),
+            ),
+          )
+        : const AsyncValue<PlayerAnalytics?>.data(null);
+    final twicFilteredStatsAsync = canUseTwicStats
+        ? ref.watch(
+            twicPlayerStatsProvider(
+              TwicPlayerStatsRequest(
+                playerKey: _playerKey,
+                scope: TwicStatsScope.filtered,
               ),
-            )
-            : const AsyncValue<PlayerAnalytics?>.data(null);
+            ),
+          )
+        : const AsyncValue<PlayerAnalytics?>.data(null);
 
     // Keep caches fresh so filter changes never blank the screen.
     if (canUseTwicStats) {
@@ -227,6 +227,19 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
 
     Widget content = RefreshIndicator(
       onRefresh: () async {
+        if (widget.accountOnly) {
+          final account = widget.onlineAccount;
+          if (account?.source == PrepSource.chesscom) {
+            ref.invalidate(
+              playerChessComStatsProvider(account!.username.toLowerCase()),
+            );
+          } else if (account?.source == PrepSource.lichess) {
+            ref.invalidate(
+              playerLichessSummaryProvider(account!.username.toLowerCase()),
+            );
+          }
+          return;
+        }
         ref.invalidate(playerProfileDataKeyProvider(_playerKey));
         ref.invalidate(playerGamesDataKeyProvider(_playerKey));
         if (memorialIdentity?.isNotEmpty == true) {
@@ -279,7 +292,8 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
               playerName: widget.playerName,
               title: widget.title,
               federation: widget.federation,
-              profileData: profileDataAsync.valueOrNull,
+              profileData: profileData,
+              accountOnly: widget.accountOnly,
               fallbackRating: widget.fallbackRating,
               dataSource: widget.dataSource,
               gamebasePlayerId: widget.gamebasePlayerId,
@@ -633,10 +647,9 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
           Icon(
             Icons.filter_alt_outlined,
             size: 48.ic,
-            color:
-                context.isLightTheme
-                    ? context.colors.danger
-                    : filterRedColor.withValues(alpha: 0.6),
+            color: context.isLightTheme
+                ? context.colors.danger
+                : filterRedColor.withValues(alpha: 0.6),
           ),
           SizedBox(height: 12.h),
           Text(
@@ -1035,6 +1048,7 @@ class _PlayerHeaderSection extends ConsumerStatefulWidget {
     this.memorialSourceIdentity,
     this.onOpenGames,
     this.onlineAccount,
+    this.accountOnly = false,
     this.combinedSources = false,
   });
 
@@ -1044,6 +1058,7 @@ class _PlayerHeaderSection extends ConsumerStatefulWidget {
   final String? federation;
   final PlayerProfileData? profileData;
   final PrepAccount? onlineAccount;
+  final bool accountOnly;
   final bool combinedSources;
   final int? fallbackRating;
   final PlayerProfileDataSource dataSource;
@@ -1085,12 +1100,11 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
       return;
     }
     final fideId = widget.fideId;
-    _photoFuture =
-        fideId == null
-            ? Future<String?>.value(memorialUrl)
-            : (() async =>
-                await FidePhotoService.getPhotoUrlOrNull(fideId.toString()) ??
-                memorialUrl)();
+    _photoFuture = fideId == null
+        ? Future<String?>.value(memorialUrl)
+        : (() async =>
+              await FidePhotoService.getPhotoUrlOrNull(fideId.toString()) ??
+              memorialUrl)();
   }
 
   @override
@@ -1098,12 +1112,12 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
     final initials = getPlayerInitials(widget.playerName);
     final effectiveFederation =
         (widget.profileData?.federation?.trim().isNotEmpty ?? false)
-            ? widget.profileData!.federation!.trim()
-            : (widget.federation?.trim() ?? '');
+        ? widget.profileData!.federation!.trim()
+        : (widget.federation?.trim() ?? '');
     final effectiveTitle =
         (widget.profileData?.title?.trim().isNotEmpty ?? false)
-            ? widget.profileData!.title!.trim()
-            : (widget.title?.trim() ?? '');
+        ? widget.profileData!.title!.trim()
+        : (widget.title?.trim() ?? '');
 
     // Use profile data ratings, fallback to the rating passed from search/navigation
     final classicalRating =
@@ -1111,10 +1125,9 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
     final rapidRating = widget.profileData?.rapidRating;
     final blitzRating = widget.profileData?.blitzRating;
     final isMemorial = widget.memorialSourceIdentity?.trim().isNotEmpty == true;
-    final displayFideId =
-        (widget.profileData?.fideId ?? 0) > 0
-            ? widget.profileData!.fideId
-            : widget.fideId;
+    final displayFideId = (widget.profileData?.fideId ?? 0) > 0
+        ? widget.profileData!.fideId
+        : widget.fideId;
 
     // Get current time control filter to show selected state
     final playerKey = PlayerProfileKey(
@@ -1124,8 +1137,12 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
       gamebasePlayerId: widget.gamebasePlayerId,
       memorialSourceIdentity: widget.memorialSourceIdentity,
     );
-    final gamesState = ref.watch(playerProfileGamesKeyProvider(playerKey));
-    final currentTimeControl = gamesState.filter.timeControl;
+    final currentTimeControl = widget.accountOnly
+        ? GameTimeControlFilter.all
+        : ref
+              .watch(playerProfileGamesKeyProvider(playerKey))
+              .filter
+              .timeControl;
     final account = widget.onlineAccount;
     final online = account?.source.online == true;
     final handle = account?.username.toLowerCase();
@@ -1278,15 +1295,19 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
           ],
         ),
 
-        SizedBox(height: 16.h),
+        if (!widget.accountOnly) SizedBox(height: 16.h),
 
-        if (widget.combinedSources)
-          Text('FIDE ratings · not combined', style: AppTypography.textXsRegular),
-        PlayerProfileInfoRow(
-          fideId: displayFideId,
-          federation: effectiveFederation,
-          isMemorial: isMemorial,
-        ),
+        if (widget.combinedSources && !widget.accountOnly)
+          Text(
+            'FIDE ratings · not combined',
+            style: AppTypography.textXsRegular,
+          ),
+        if (!widget.accountOnly)
+          PlayerProfileInfoRow(
+            fideId: displayFideId,
+            federation: effectiveFederation,
+            isMemorial: isMemorial,
+          ),
       ],
     );
   }
@@ -1298,7 +1319,9 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
     return FutureBuilder<String?>(
       future: _photoFuture,
       builder: (context, snapshot) {
-        final photoUrl = snapshot.data;
+        final photoUrl = widget.accountOnly
+            ? widget.onlineAccount?.avatarUrl ?? snapshot.data
+            : snapshot.data;
 
         return GestureDetector(
           onTap: () {
@@ -1555,14 +1578,13 @@ class _OverallStatsSection extends StatelessWidget {
                       // Toggle: if already selected, clear filter; otherwise apply
                       final newFilter =
                           currentResultFilter == PlayerResultFilter.win
-                              ? PlayerResultFilter.all
-                              : PlayerResultFilter.win;
+                          ? PlayerResultFilter.all
+                          : PlayerResultFilter.win;
                       onOpenGames?.call(
                         playerResultFilter: newFilter,
-                        gamesTabCueCount:
-                            newFilter == PlayerResultFilter.win
-                                ? resultStats.wins
-                                : 0,
+                        gamesTabCueCount: newFilter == PlayerResultFilter.win
+                            ? resultStats.wins
+                            : 0,
                       );
                     },
                   ),
@@ -1577,14 +1599,13 @@ class _OverallStatsSection extends StatelessWidget {
                       // Toggle: if already selected, clear filter; otherwise apply
                       final newFilter =
                           currentResultFilter == PlayerResultFilter.draw
-                              ? PlayerResultFilter.all
-                              : PlayerResultFilter.draw;
+                          ? PlayerResultFilter.all
+                          : PlayerResultFilter.draw;
                       onOpenGames?.call(
                         playerResultFilter: newFilter,
-                        gamesTabCueCount:
-                            newFilter == PlayerResultFilter.draw
-                                ? resultStats.draws
-                                : 0,
+                        gamesTabCueCount: newFilter == PlayerResultFilter.draw
+                            ? resultStats.draws
+                            : 0,
                       );
                     },
                   ),
@@ -1599,14 +1620,13 @@ class _OverallStatsSection extends StatelessWidget {
                       // Toggle: if already selected, clear filter; otherwise apply
                       final newFilter =
                           currentResultFilter == PlayerResultFilter.loss
-                              ? PlayerResultFilter.all
-                              : PlayerResultFilter.loss;
+                          ? PlayerResultFilter.all
+                          : PlayerResultFilter.loss;
                       onOpenGames?.call(
                         playerResultFilter: newFilter,
-                        gamesTabCueCount:
-                            newFilter == PlayerResultFilter.loss
-                                ? resultStats.losses
-                                : 0,
+                        gamesTabCueCount: newFilter == PlayerResultFilter.loss
+                            ? resultStats.losses
+                            : 0,
                       );
                     },
                   ),
@@ -1828,18 +1848,16 @@ class _StatBoxState extends State<_StatBox> {
               value: widget.isSelected ? 1.0 : 0.0,
               builder: (context, selectProgress, _) {
                 // Interpolate colors based on selection
-                final bgColor =
-                    Color.lerp(
-                      widget.color.withValues(alpha: 0.15),
-                      widget.color.withValues(alpha: 0.25),
-                      selectProgress,
-                    )!;
-                final borderColor =
-                    Color.lerp(
-                      Colors.transparent,
-                      widget.color,
-                      selectProgress,
-                    )!;
+                final bgColor = Color.lerp(
+                  widget.color.withValues(alpha: 0.15),
+                  widget.color.withValues(alpha: 0.25),
+                  selectProgress,
+                )!;
+                final borderColor = Color.lerp(
+                  Colors.transparent,
+                  widget.color,
+                  selectProgress,
+                )!;
 
                 // Subtle scale bump when selected
                 final selectScale = 1.0 + (selectProgress * 0.02);
@@ -1855,26 +1873,21 @@ class _StatBoxState extends State<_StatBox> {
                     decoration: BoxDecoration(
                       color: bgColor,
                       borderRadius: BorderRadius.circular(8.br),
-                      border:
-                          borderWidth > 0
-                              ? Border.all(
-                                color: borderColor,
-                                width: borderWidth,
-                              )
-                              : null,
+                      border: borderWidth > 0
+                          ? Border.all(color: borderColor, width: borderWidth)
+                          : null,
                       // Subtle glow when selected; paper gets no bloom.
-                      boxShadow:
-                          selectProgress > 0.5 && !context.isLightTheme
-                              ? [
-                                BoxShadow(
-                                  color: widget.color.withValues(
-                                    alpha: 0.2 * selectProgress,
-                                  ),
-                                  blurRadius: 8 * selectProgress,
-                                  spreadRadius: 0,
+                      boxShadow: selectProgress > 0.5 && !context.isLightTheme
+                          ? [
+                              BoxShadow(
+                                color: widget.color.withValues(
+                                  alpha: 0.2 * selectProgress,
                                 ),
-                              ]
-                              : null,
+                                blurRadius: 8 * selectProgress,
+                                spreadRadius: 0,
+                              ),
+                            ]
+                          : null,
                     ),
                     child: Column(
                       children: [
@@ -1943,20 +1956,18 @@ class _ColorPerformanceSection extends StatelessWidget {
                 isSelected: currentColorFilter == GameColorFilter.white,
                 onTap: () {
                   // Toggle: if already selected, clear filter; otherwise apply
-                  final newFilter =
-                      currentColorFilter == GameColorFilter.white
-                          ? GameColorFilter.all
-                          : GameColorFilter.white;
+                  final newFilter = currentColorFilter == GameColorFilter.white
+                      ? GameColorFilter.all
+                      : GameColorFilter.white;
                   // Clear opening filter when switching colors to avoid incompatible openings
                   // (e.g., can't have Black openings when filtering for White games)
                   final shouldClearOpening = newFilter != GameColorFilter.all;
                   onOpenGames?.call(
                     color: newFilter,
                     eco: shouldClearOpening ? GameEcoFilter.all : null,
-                    gamesTabCueCount:
-                        newFilter == GameColorFilter.white
-                            ? colorStats.whiteGames
-                            : 0,
+                    gamesTabCueCount: newFilter == GameColorFilter.white
+                        ? colorStats.whiteGames
+                        : 0,
                   );
                 },
               ),
@@ -1975,19 +1986,17 @@ class _ColorPerformanceSection extends StatelessWidget {
                 isSelected: currentColorFilter == GameColorFilter.black,
                 onTap: () {
                   // Toggle: if already selected, clear filter; otherwise apply
-                  final newFilter =
-                      currentColorFilter == GameColorFilter.black
-                          ? GameColorFilter.all
-                          : GameColorFilter.black;
+                  final newFilter = currentColorFilter == GameColorFilter.black
+                      ? GameColorFilter.all
+                      : GameColorFilter.black;
                   // Clear opening filter when switching colors to avoid incompatible openings
                   final shouldClearOpening = newFilter != GameColorFilter.all;
                   onOpenGames?.call(
                     color: newFilter,
                     eco: shouldClearOpening ? GameEcoFilter.all : null,
-                    gamesTabCueCount:
-                        newFilter == GameColorFilter.black
-                            ? colorStats.blackGames
-                            : 0,
+                    gamesTabCueCount: newFilter == GameColorFilter.black
+                        ? colorStats.blackGames
+                        : 0,
                   );
                 },
               ),
@@ -2063,23 +2072,21 @@ class _ColorStatCardState extends State<_ColorStatCard> {
             value: widget.isSelected ? 1.0 : 0.0,
             builder: (context, selectProgress, _) {
               // Interpolate colors based on selection
-              final bgColor =
-                  Color.lerp(
-                    context.colors.surface,
-                    accentColor.withValues(alpha: 0.12),
-                    selectProgress,
-                  )!;
+              final bgColor = Color.lerp(
+                context.colors.surface,
+                accentColor.withValues(alpha: 0.12),
+                selectProgress,
+              )!;
 
               final defaultBorderColor = context.colors.textPrimary.withValues(
                 alpha: 0.08,
               );
               final selectedBorderColor = accentColor;
-              final borderColor =
-                  Color.lerp(
-                    defaultBorderColor,
-                    selectedBorderColor,
-                    selectProgress,
-                  )!;
+              final borderColor = Color.lerp(
+                defaultBorderColor,
+                selectedBorderColor,
+                selectProgress,
+              )!;
 
               // Keep layout stable in two-column row while still animating press.
               final combinedScale = pressScale;
@@ -2096,18 +2103,17 @@ class _ColorStatCardState extends State<_ColorStatCard> {
                     borderRadius: BorderRadius.circular(12.br),
                     border: Border.all(color: borderColor, width: borderWidth),
                     // Subtle glow when selected; paper gets no bloom.
-                    boxShadow:
-                        selectProgress > 0.5 && !context.isLightTheme
-                            ? [
-                              BoxShadow(
-                                color: accentColor.withValues(
-                                  alpha: 0.15 * selectProgress,
-                                ),
-                                blurRadius: 10 * selectProgress,
-                                spreadRadius: 0,
+                    boxShadow: selectProgress > 0.5 && !context.isLightTheme
+                        ? [
+                            BoxShadow(
+                              color: accentColor.withValues(
+                                alpha: 0.15 * selectProgress,
                               ),
-                            ]
-                            : null,
+                              blurRadius: 10 * selectProgress,
+                              spreadRadius: 0,
+                            ),
+                          ]
+                        : null,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2121,14 +2127,13 @@ class _ColorStatCardState extends State<_ColorStatCard> {
                               color: widget.color,
                               borderRadius: BorderRadius.circular(4.br),
                               border: Border.all(
-                                color:
-                                    Color.lerp(
-                                      context.colors.textPrimary.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                      accentColor,
-                                      selectProgress,
-                                    )!,
+                                color: Color.lerp(
+                                  context.colors.textPrimary.withValues(
+                                    alpha: 0.3,
+                                  ),
+                                  accentColor,
+                                  selectProgress,
+                                )!,
                                 width: 1 + selectProgress,
                               ),
                             ),
@@ -2249,22 +2254,22 @@ class _RecentFormSectionState extends State<_RecentFormSection> {
     // Get the selected game if any
     final selectedGame =
         _selectedIndex != null && _selectedIndex! < widget.recentGames.length
-            ? widget.recentGames[_selectedIndex!]
-            : null;
+        ? widget.recentGames[_selectedIndex!]
+        : null;
 
     // Get event name for the selected game
-    final eventName =
-        selectedGame?.tourSlug != null
-            ? StringUtils.slugToTitle(selectedGame!.tourSlug!)
-            : null;
+    final eventName = selectedGame?.tourSlug != null
+        ? StringUtils.slugToTitle(selectedGame!.tourSlug!)
+        : null;
 
     final edgePadding = 16.sp;
     final chipSize = 28.w;
     // The chip row owns the card's top and bottom padding, so every chip's
     // tap slot runs the full row height (never under 44dp) while the chips
     // sit exactly where the padded layout put them.
-    final rowPadding =
-        ((44.0 - chipSize) / 2).clamp(edgePadding, double.infinity).toDouble();
+    final rowPadding = ((44.0 - chipSize) / 2)
+        .clamp(edgePadding, double.infinity)
+        .toDouble();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2400,13 +2405,15 @@ class _AnimatedFormChipState extends State<_AnimatedFormChip> {
     // stays white for contrast. Draw chips sit on a translucent surface and
     // read better in solid black. In light mode the draw fill is the deep
     // secondary ink, so its label flips to white.
-    final ink =
-        widget.isDraw && !context.isLightTheme ? Colors.black : Colors.white;
+    final ink = widget.isDraw && !context.isLightTheme
+        ? Colors.black
+        : Colors.white;
     // The selection ring reuses the label ink: it clears every fill by >=3:1
     // in both themes, where the page ink on the light-mode fills does not.
     final outerRadius = 6.br;
-    final innerRadius =
-        outerRadius - _ringInset > 2.0 ? outerRadius - _ringInset : 2.0;
+    final innerRadius = outerRadius - _ringInset > 2.0
+        ? outerRadius - _ringInset
+        : 2.0;
 
     return Semantics(
       button: true,
@@ -2422,10 +2429,9 @@ class _AnimatedFormChipState extends State<_AnimatedFormChip> {
           padding: EdgeInsets.symmetric(vertical: widget.hitPadding),
           child: Center(
             child: SingleMotionBuilder(
-              motion:
-                  reduceMotion
-                      ? const Motion.none()
-                      : const CupertinoMotion.snappy(),
+              motion: reduceMotion
+                  ? const Motion.none()
+                  : const CupertinoMotion.snappy(),
               value: _pressScale,
               builder: (context, pressScale, child) {
                 return Transform.scale(scale: pressScale, child: child);
@@ -2439,23 +2445,21 @@ class _AnimatedFormChipState extends State<_AnimatedFormChip> {
                   borderRadius: BorderRadius.circular(outerRadius),
                 ),
                 child: SingleMotionBuilder(
-                  motion:
-                      reduceMotion
-                          ? const Motion.none()
-                          : const CupertinoMotion.snappy(),
+                  motion: reduceMotion
+                      ? const Motion.none()
+                      : const CupertinoMotion.snappy(),
                   value: widget.isSelected ? 1.0 : 0.0,
                   builder: (context, selectProgress, _) {
                     final ringAlpha = selectProgress.clamp(0.0, 1.0);
                     return DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(innerRadius),
-                        border:
-                            ringAlpha > 0.01
-                                ? Border.all(
-                                  color: ink.withValues(alpha: ringAlpha),
-                                  width: _ringWidth,
-                                )
-                                : null,
+                        border: ringAlpha > 0.01
+                            ? Border.all(
+                                color: ink.withValues(alpha: ringAlpha),
+                                width: _ringWidth,
+                              )
+                            : null,
                       ),
                       child: Center(
                         child: Text(
@@ -2544,15 +2548,14 @@ class _ExpandableGameCard extends ConsumerWidget {
               child: Transform.scale(
                 scale: scale,
                 alignment: Alignment.topCenter,
-                child:
-                    selectedGame != null
-                        ? _buildTappableGameCard(
-                          context,
-                          ref,
-                          selectedGame!,
-                          eventName,
-                        )
-                        : const SizedBox.shrink(),
+                child: selectedGame != null
+                    ? _buildTappableGameCard(
+                        context,
+                        ref,
+                        selectedGame!,
+                        eventName,
+                      )
+                    : const SizedBox.shrink(),
               ),
             ),
 
@@ -2618,43 +2621,42 @@ class _ExpandableGameCard extends ConsumerWidget {
       onTap: openGame,
       // Long-press: the same focus menu the Games tab cards open.
       child: Builder(
-        builder:
-            (cardContext) => GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onLongPress: () {
-                final spaceDraft = gameSpaceShortcutDraft(game);
-                showLibraryContextMenu(
-                  context: cardContext,
-                  previewBuilder: (_) => card(preview: true),
-                  onPreviewTap: openGame,
-                  actions: [
-                    LibraryMenuAction(
-                      icon: Icons.open_in_new_rounded,
-                      label: 'Open game',
-                      onSelected: () {
-                        if (cardContext.mounted) openGame();
-                      },
-                    ),
-                    LibraryMenuAction(
-                      icon: Icons.ios_share_rounded,
-                      label: 'Share',
-                      onSelected: () {
-                        if (cardContext.mounted) {
-                          return showGameShareOverlay(cardContext, ref, game);
-                        }
-                      },
-                    ),
-                    if (spaceDraft != null)
-                      spaceMenuAction(
-                        context: cardContext,
-                        ref: ref,
-                        draft: spaceDraft,
-                      ),
-                  ],
-                );
-              },
-              child: card(),
-            ),
+        builder: (cardContext) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onLongPress: () {
+            final spaceDraft = gameSpaceShortcutDraft(game);
+            showLibraryContextMenu(
+              context: cardContext,
+              previewBuilder: (_) => card(preview: true),
+              onPreviewTap: openGame,
+              actions: [
+                LibraryMenuAction(
+                  icon: Icons.open_in_new_rounded,
+                  label: 'Open game',
+                  onSelected: () {
+                    if (cardContext.mounted) openGame();
+                  },
+                ),
+                LibraryMenuAction(
+                  icon: Icons.ios_share_rounded,
+                  label: 'Share',
+                  onSelected: () {
+                    if (cardContext.mounted) {
+                      return showGameShareOverlay(cardContext, ref, game);
+                    }
+                  },
+                ),
+                if (spaceDraft != null)
+                  spaceMenuAction(
+                    context: cardContext,
+                    ref: ref,
+                    draft: spaceDraft,
+                  ),
+              ],
+            );
+          },
+          child: card(),
+        ),
       ),
     );
   }
@@ -2829,10 +2831,9 @@ class _OpeningRepertoireSectionState
     required bool isActive,
   }) {
     final eco = opening.eco.trim().toUpperCase();
-    final name =
-        (opening.openingName?.trim().isNotEmpty ?? false)
-            ? opening.openingName!.trim()
-            : EcoOpenings.getOpeningName(eco) ?? eco;
+    final name = (opening.openingName?.trim().isNotEmpty ?? false)
+        ? opening.openingName!.trim()
+        : EcoOpenings.getOpeningName(eco) ?? eco;
     final color = switch (_effectiveFilter) {
       _OpeningRepertoireFilter.white => 'white',
       _OpeningRepertoireFilter.black => 'black',
@@ -2842,12 +2843,11 @@ class _OpeningRepertoireSectionState
 
     showLibraryContextMenu(
       context: rowContext,
-      previewBuilder:
-          (_) => _OpeningRow(
-            opening: opening,
-            isSelected: isSelected,
-            isActive: isActive,
-          ),
+      previewBuilder: (_) => _OpeningRow(
+        opening: opening,
+        isSelected: isSelected,
+        isActive: isActive,
+      ),
       actions: [
         labeledSpaceMenuAction(
           context: rowContext,
@@ -2920,17 +2920,18 @@ class _OpeningRepertoireSectionState
     widget.onOpenGames?.call(
       color: newColorFilter,
       eco: shouldClearOpening ? GameEcoFilter.all : null,
-      gamesTabCueCount:
-          newFilter == _OpeningRepertoireFilter.all
-              ? 0
-              : _openingCountForFilter(newFilter),
+      gamesTabCueCount: newFilter == _OpeningRepertoireFilter.all
+          ? 0
+          : _openingCountForFilter(newFilter),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     // Use base openings for stable list (never disappears)
-    final topOpenings = _expanded ? _baseOpenings.take(10).toList() : const <OpeningStatistic>[];
+    final topOpenings = _expanded
+        ? _baseOpenings.take(10).toList()
+        : const <OpeningStatistic>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2945,7 +2946,14 @@ class _OpeningRepertoireSectionState
               padding: EdgeInsets.symmetric(vertical: 10.h),
               child: Row(
                 children: [
-                  Expanded(child: Text('Opening Repertoire', style: AppTypography.textSmBold.copyWith(color: context.colors.textPrimary))),
+                  Expanded(
+                    child: Text(
+                      'Opening Repertoire',
+                      style: AppTypography.textSmBold.copyWith(
+                        color: context.colors.textPrimary,
+                      ),
+                    ),
+                  ),
                   Icon(_expanded ? Icons.expand_less : Icons.expand_more),
                 ],
               ),
@@ -2953,100 +2961,100 @@ class _OpeningRepertoireSectionState
           ),
         ),
         if (_expanded)
-        Container(
-          decoration: BoxDecoration(
-            color: context.colors.surface,
-            borderRadius: BorderRadius.circular(12.br),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Filter chips inside the container
-              Padding(
-                padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 8.h),
-                child: Row(
-                  children: [
-                    _buildFilterChip(_OpeningRepertoireFilter.all, 'All'),
-                    SizedBox(width: 8.w),
-                    _buildFilterChip(_OpeningRepertoireFilter.white, 'White'),
-                    SizedBox(width: 8.w),
-                    _buildFilterChip(_OpeningRepertoireFilter.black, 'Black'),
-                  ],
-                ),
-              ),
-              // Divider between chips and list
-              Divider(
-                color: context.colors.divider,
-                height: 1,
-                indent: 16.w,
-                endIndent: 16.w,
-              ),
-              // Repertoire list - always stable, inactive cards dimmed
-              if (topOpenings.isEmpty)
+          Container(
+            decoration: BoxDecoration(
+              color: context.colors.surface,
+              borderRadius: BorderRadius.circular(12.br),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Filter chips inside the container
                 Padding(
-                  padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 20.h),
-                  child: Text(
-                    _effectiveFilter == _OpeningRepertoireFilter.all
-                        ? 'No openings found yet'
-                        : 'No openings found for this color',
-                    style: AppTypography.textSmRegular.copyWith(
-                      color: context.textInk(0.6),
-                    ),
+                  padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 8.h),
+                  child: Row(
+                    children: [
+                      _buildFilterChip(_OpeningRepertoireFilter.all, 'All'),
+                      SizedBox(width: 8.w),
+                      _buildFilterChip(_OpeningRepertoireFilter.white, 'White'),
+                      SizedBox(width: 8.w),
+                      _buildFilterChip(_OpeningRepertoireFilter.black, 'Black'),
+                    ],
                   ),
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  padding: EdgeInsets.zero,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: topOpenings.length,
-                  separatorBuilder:
-                      (_, __) => Divider(
-                        color: context.colors.divider,
-                        height: 1,
-                        indent: 16.w,
-                        endIndent: 16.w,
+                ),
+                // Divider between chips and list
+                Divider(
+                  color: context.colors.divider,
+                  height: 1,
+                  indent: 16.w,
+                  endIndent: 16.w,
+                ),
+                // Repertoire list - always stable, inactive cards dimmed
+                if (topOpenings.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 20.h),
+                    child: Text(
+                      _effectiveFilter == _OpeningRepertoireFilter.all
+                          ? 'No openings found yet'
+                          : 'No openings found for this color',
+                      style: AppTypography.textSmRegular.copyWith(
+                        color: context.textInk(0.6),
                       ),
-                  itemBuilder: (context, index) {
-                    final opening = topOpenings[index];
-                    final isActive = _isOpeningActive(opening);
-                    final isSelected = isActive && _isOpeningSelected(opening);
-                    return _OpeningRow(
-                      opening: opening,
-                      isSelected: isSelected,
-                      isActive: isActive,
-                      onTap: isActive ? () => _onOpeningTapped(opening) : null,
-                      onLongPress:
-                          opening.hasRealEcoCode
-                              ? (rowContext) => _showOpeningMenu(
+                    ),
+                  )
+                else
+                  ListView.separated(
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: topOpenings.length,
+                    separatorBuilder: (_, __) => Divider(
+                      color: context.colors.divider,
+                      height: 1,
+                      indent: 16.w,
+                      endIndent: 16.w,
+                    ),
+                    itemBuilder: (context, index) {
+                      final opening = topOpenings[index];
+                      final isActive = _isOpeningActive(opening);
+                      final isSelected =
+                          isActive && _isOpeningSelected(opening);
+                      return _OpeningRow(
+                        opening: opening,
+                        isSelected: isSelected,
+                        isActive: isActive,
+                        onTap: isActive
+                            ? () => _onOpeningTapped(opening)
+                            : null,
+                        onLongPress: opening.hasRealEcoCode
+                            ? (rowContext) => _showOpeningMenu(
                                 rowContext,
                                 opening,
                                 isSelected: isSelected,
                                 isActive: isActive,
                               )
-                              : null,
-                    );
-                  },
-                ),
-            ],
+                            : null,
+                      );
+                    },
+                  ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
 
   Widget _buildFilterChip(_OpeningRepertoireFilter filter, String label) {
     final isSelected = _effectiveFilter == filter;
-    final background =
-        isSelected
-            ? context.colors.textPrimary.withValues(alpha: 0.12)
-            : context.colors.surface;
-    final borderColor =
-        isSelected
-            ? context.colors.textPrimary.withValues(alpha: 0.6)
-            : context.colors.divider.withValues(alpha: 0.6);
-    final textColor =
-        isSelected ? context.colors.textPrimary : context.textInk(0.6);
+    final background = isSelected
+        ? context.colors.textPrimary.withValues(alpha: 0.12)
+        : context.colors.surface;
+    final borderColor = isSelected
+        ? context.colors.textPrimary.withValues(alpha: 0.6)
+        : context.colors.divider.withValues(alpha: 0.6);
+    final textColor = isSelected
+        ? context.colors.textPrimary
+        : context.textInk(0.6);
 
     return GestureDetector(
       onTap: () => _onLocalFilterChanged(filter),
@@ -3136,10 +3144,9 @@ class _OpeningRowState extends State<_OpeningRow> {
       onTapUp: widget.onTap != null ? _onTapUp : null,
       onTapCancel: widget.onTap != null ? _onTapCancel : null,
       onTap: widget.onTap,
-      onLongPress:
-          widget.onLongPress == null
-              ? null
-              : () => widget.onLongPress!(context),
+      onLongPress: widget.onLongPress == null
+          ? null
+          : () => widget.onLongPress!(context),
       behavior: HitTestBehavior.opaque,
       child: SingleMotionBuilder(
         motion: const CupertinoMotion.snappy(),
@@ -3160,59 +3167,52 @@ class _OpeningRowState extends State<_OpeningRow> {
                   final inactiveAmount = 1.0 - activeProgress;
 
                   // Interpolate colors based on selection + active state
-                  final bgColor =
-                      Color.lerp(
-                        Colors.transparent,
-                        kPrimaryColor.withValues(alpha: 0.12),
-                        selectProgress * activeProgress,
-                      )!;
+                  final bgColor = Color.lerp(
+                    Colors.transparent,
+                    kPrimaryColor.withValues(alpha: 0.12),
+                    selectProgress * activeProgress,
+                  )!;
 
                   // Name color: white when active, dimmed when inactive
-                  final activeNameColor =
-                      Color.lerp(
-                        context.colors.textPrimary,
-                        context.colors.accentText,
-                        selectProgress * 0.6,
-                      )!;
-                  final nameColor =
-                      Color.lerp(
-                        activeNameColor,
-                        context.textInk(0.22),
-                        inactiveAmount,
-                      )!;
+                  final activeNameColor = Color.lerp(
+                    context.colors.textPrimary,
+                    context.colors.accentText,
+                    selectProgress * 0.6,
+                  )!;
+                  final nameColor = Color.lerp(
+                    activeNameColor,
+                    context.textInk(0.22),
+                    inactiveAmount,
+                  )!;
 
                   // ECO badge border for selection
-                  final ecoBorderColor =
-                      Color.lerp(
-                        Colors.transparent,
-                        context.colors.accentText,
-                        selectProgress * activeProgress,
-                      )!;
+                  final ecoBorderColor = Color.lerp(
+                    Colors.transparent,
+                    context.colors.accentText,
+                    selectProgress * activeProgress,
+                  )!;
                   final ecoBorderWidth = selectProgress * activeProgress * 2.0;
 
                   // ECO badge color desaturates when inactive
                   final baseEcoColor = _getEcoColor(widget.opening.eco);
-                  final ecoColor =
-                      Color.lerp(
-                        baseEcoColor,
-                        context.colors.surfaceRecessed.withValues(alpha: 0.5),
-                        inactiveAmount * 0.7,
-                      )!;
+                  final ecoColor = Color.lerp(
+                    baseEcoColor,
+                    context.colors.surfaceRecessed.withValues(alpha: 0.5),
+                    inactiveAmount * 0.7,
+                  )!;
 
                   // Score color dims when inactive
                   final baseScoreColor = _getScoreColor(widget.opening.score);
-                  final activeScoreColor =
-                      Color.lerp(
-                        baseScoreColor,
-                        context.colors.accentText,
-                        selectProgress * 0.4,
-                      )!;
-                  final scoreColor =
-                      Color.lerp(
-                        activeScoreColor,
-                        context.textInk(0.18),
-                        inactiveAmount,
-                      )!;
+                  final activeScoreColor = Color.lerp(
+                    baseScoreColor,
+                    context.colors.accentText,
+                    selectProgress * 0.4,
+                  )!;
+                  final scoreColor = Color.lerp(
+                    activeScoreColor,
+                    context.textInk(0.18),
+                    inactiveAmount,
+                  )!;
 
                   // Subtle text color for secondary elements
                   final secondaryTextAlpha =
@@ -3229,20 +3229,20 @@ class _OpeningRowState extends State<_OpeningRow> {
                       decoration: BoxDecoration(
                         color: bgColor,
                         // Left border accent when selected
-                        border:
-                            selectProgress > 0.1 && activeProgress > 0.5
-                                ? Border(
-                                  left: BorderSide(
-                                    color: (context.isLightTheme
-                                            ? context.colors.accentText
-                                            : kPrimaryColor)
-                                        .withValues(
-                                          alpha: selectProgress * 0.8,
-                                        ),
-                                    width: 3 * selectProgress,
-                                  ),
-                                )
-                                : null,
+                        border: selectProgress > 0.1 && activeProgress > 0.5
+                            ? Border(
+                                left: BorderSide(
+                                  color:
+                                      (context.isLightTheme
+                                              ? context.colors.accentText
+                                              : kPrimaryColor)
+                                          .withValues(
+                                            alpha: selectProgress * 0.8,
+                                          ),
+                                  width: 3 * selectProgress,
+                                ),
+                              )
+                            : null,
                       ),
                       child: Padding(
                         padding: EdgeInsets.symmetric(
@@ -3258,27 +3258,26 @@ class _OpeningRowState extends State<_OpeningRow> {
                               decoration: BoxDecoration(
                                 color: ecoColor,
                                 borderRadius: BorderRadius.circular(6.br),
-                                border:
-                                    ecoBorderWidth > 0
-                                        ? Border.all(
-                                          color: ecoBorderColor,
-                                          width: ecoBorderWidth,
-                                        )
-                                        : null,
+                                border: ecoBorderWidth > 0
+                                    ? Border.all(
+                                        color: ecoBorderColor,
+                                        width: ecoBorderWidth,
+                                      )
+                                    : null,
                                 boxShadow:
                                     selectProgress > 0.5 &&
-                                            activeProgress > 0.5 &&
-                                            !context.isLightTheme
-                                        ? [
-                                          BoxShadow(
-                                            color: kPrimaryColor.withValues(
-                                              alpha: 0.3 * selectProgress,
-                                            ),
-                                            blurRadius: 8 * selectProgress,
-                                            spreadRadius: 0,
+                                        activeProgress > 0.5 &&
+                                        !context.isLightTheme
+                                    ? [
+                                        BoxShadow(
+                                          color: kPrimaryColor.withValues(
+                                            alpha: 0.3 * selectProgress,
                                           ),
-                                        ]
-                                        : null,
+                                          blurRadius: 8 * selectProgress,
+                                          spreadRadius: 0,
+                                        ),
+                                      ]
+                                    : null,
                               ),
                               child: Text(
                                 widget.opening.displayEcoBadge,
@@ -3288,19 +3287,19 @@ class _OpeningRowState extends State<_OpeningRow> {
                                   // Paper: the saturated ECO fills (saddle,
                                   // plum) sink ink to ~2.5:1, so the label
                                   // takes whichever of ink/white reads.
-                                  color:
-                                      context.isLightTheme
-                                          ? Color.lerp(
-                                            labelOnFill(context, ecoColor),
-                                            context.textInk(0.35),
-                                            inactiveAmount,
-                                          )
-                                          : Color.lerp(
-                                            context.colors.textPrimary,
-                                            context.colors.textPrimary
-                                                .withValues(alpha: 0.35),
-                                            inactiveAmount,
+                                  color: context.isLightTheme
+                                      ? Color.lerp(
+                                          labelOnFill(context, ecoColor),
+                                          context.textInk(0.35),
+                                          inactiveAmount,
+                                        )
+                                      : Color.lerp(
+                                          context.colors.textPrimary,
+                                          context.colors.textPrimary.withValues(
+                                            alpha: 0.35,
                                           ),
+                                          inactiveAmount,
+                                        ),
                                   fontFamily: 'monospace',
                                 ),
                               ),
@@ -3422,8 +3421,9 @@ class _WLDIndicator extends StatelessWidget {
     // 8.1 / 9.0 / 4.8:1 (W / D / L).
     switch (type) {
       case 'W':
-        baseTextColor =
-            isLight ? context.colors.successStrong : context.colors.success;
+        baseTextColor = isLight
+            ? context.colors.successStrong
+            : context.colors.success;
         resultName = value == 1 ? 'win' : 'wins';
         break;
       case 'L':
@@ -3432,17 +3432,19 @@ class _WLDIndicator extends StatelessWidget {
         break;
       case 'D':
       default:
-        baseTextColor =
-            isLight
-                ? context.colors.textSecondary
-                : context.colors.textPrimary.withValues(alpha: 0.7);
+        baseTextColor = isLight
+            ? context.colors.textSecondary
+            : context.colors.textPrimary.withValues(alpha: 0.7);
         resultName = value == 1 ? 'draw' : 'draws';
         break;
     }
 
     // Dim when inactive
-    final textColor =
-        Color.lerp(baseTextColor, context.textInk(0.2), dimAmount)!;
+    final textColor = Color.lerp(
+      baseTextColor,
+      context.textInk(0.2),
+      dimAmount,
+    )!;
 
     return Semantics(
       label: '$value $resultName',

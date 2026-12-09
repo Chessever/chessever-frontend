@@ -607,7 +607,9 @@ void main() {
                   return PrepProfileScreen(profileId: profiles.first.id);
                 },
               ),
-              seed: seedOpponent,
+              // One online source opens the shared player profile; two keep
+              // Prep's own screen, whose failed state this checks.
+              seed: (p) => seedOpponent(p, two: true),
               analysis: (_) async => throw StateError('fixture failure'),
             );
             expect(tester.takeException(), isNull);
@@ -618,6 +620,41 @@ void main() {
             expect(tester.takeException(), isNull);
             expect(find.text('Could not read games'), findsOneWidget);
             await expectHittable(tester, find.text('Retry'));
+          },
+        );
+
+        testWidgets(
+          'one online source fails its read with Retry in ${window.name} at '
+          '${scale}x',
+          (tester) async {
+            await pump(
+              tester,
+              window,
+              scale,
+              Consumer(
+                builder: (context, ref, _) {
+                  final profiles = ref.watch(
+                    prepProfilesOfKindProvider(PrepKind.opponent),
+                  );
+                  if (profiles == null || profiles.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return PrepProfileScreen(profileId: profiles.first.id);
+                },
+              ),
+              seed: seedOpponent,
+              analysis: (_) async => throw StateError('fixture failure'),
+            );
+            expect(tester.takeException(), isNull);
+            final failed = find.textContaining(
+              'Could not read downloaded games',
+            );
+            expect(failed, findsOneWidget);
+            await expectHittable(tester, failed);
+            // The shared profile keeps its reads alive for up to 15 minutes
+            // after it closes (keepAlive links on timers).
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump(const Duration(minutes: 16));
           },
         );
       }
@@ -804,7 +841,7 @@ void main() {
               return PrepProfileScreen(profileId: profiles.first.id);
             },
           ),
-          seed: seedOpponent,
+          seed: (p) => seedOpponent(p, two: true),
         );
         // A choice on About narrows the games; then open Games. The source
         // tabs under the page tabs can push it below a short window's fold.

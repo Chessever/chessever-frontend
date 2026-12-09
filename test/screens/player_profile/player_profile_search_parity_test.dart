@@ -92,14 +92,19 @@ void main() {
     FakeAsync().run((_) => playerNameShareCoachmarkTracker.claim());
   });
 
-  testWidgets('profile Sources lists known handles before download', (tester) async {
+  testWidgets('profile Sources lists known handles before download', (
+    tester,
+  ) async {
     final harness = await _pumpProfile(
       tester,
       _Pages(rows: _wesleyDatabase),
-      playerEntry: const PlayerProfileScreen(fideId: 5202213, playerName: 'So, Wesley'),
+      playerEntry: const PlayerProfileScreen(
+        fideId: 5202213,
+        playerName: 'So, Wesley',
+      ),
     );
     final before = harness.container.read(_savedPlayer);
-    final manage = find.byTooltip('Add source').hitTestable().first;
+    final manage = find.byTooltip('Manage sources').hitTestable().first;
     await tester.ensureVisible(manage);
     await tester.tap(manage);
     await tester.pumpAndSettle();
@@ -107,7 +112,10 @@ void main() {
     expect(find.text('Wesley So'), findsNWidgets(2));
     final known = find.byKey(const ValueKey('known-source-lichess:gmwso'));
     expect(known, findsOneWidget);
-    final download = find.descendant(of: known, matching: find.text('Download'));
+    final download = find.descendant(
+      of: known,
+      matching: find.text('Download'),
+    );
     await tester.ensureVisible(download);
     await tester.tap(download);
     await tester.pumpAndSettle();
@@ -139,18 +147,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('ChessEver database'), findsOneWidget);
     expect(find.text('100 games'), findsOneWidget);
-    expect(find.byTooltip('Build tree from ChessEver database'), findsOneWidget);
-    expect(find.text('Download games from the sources below to include them in the combined tree.'), findsOneWidget);
+    expect(
+      find.byTooltip('Build tree from ChessEver database'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Download games from the sources below to include them in the combined tree.',
+      ),
+      findsOneWidget,
+    );
     final lichessDownload = find.byKey(
       const ValueKey('combined-download-lichess:gmwso'),
     );
     expect(find.text('Not downloaded'), findsNWidgets(3));
     final dbAction = find.byTooltip('Build tree from ChessEver database');
-    expect(find.descendant(of: dbAction, matching: find.text('Build Tree')), findsOneWidget);
-    final pendingDownload = find.descendant(of: lichessDownload, matching: find.text('Download'));
+    expect(
+      find.descendant(of: dbAction, matching: find.text('Build Tree')),
+      findsOneWidget,
+    );
+    final pendingDownload = find.descendant(
+      of: lichessDownload,
+      matching: find.text('Download'),
+    );
     expect(pendingDownload, findsOneWidget);
-    expect(tester.getCenter(pendingDownload).dx,
-        greaterThan(tester.getCenter(find.text('Not downloaded').last).dx));
+    expect(
+      tester.getCenter(pendingDownload).dx,
+      greaterThan(tester.getCenter(find.text('Not downloaded').last).dx),
+    );
     expect(lichessDownload, findsOneWidget);
     await tester.ensureVisible(lichessDownload);
     await tester.tap(lichessDownload);
@@ -240,7 +264,9 @@ void main() {
           'bullet': 'phpn1qmvqpr2fucfKecPRp.png',
         };
         for (final entry in officialArt.entries) {
-          final glyph = tester.widget<Image>(find.byKey(ValueKey('rating_glyph_chesscom_${entry.key}')));
+          final glyph = tester.widget<Image>(
+            find.byKey(ValueKey('rating_glyph_chesscom_${entry.key}')),
+          );
           final url = Uri.parse((glyph.image as NetworkImage).url);
           expect(url.host, 'images.chesscomfiles.com');
           expect(url.pathSegments.last, entry.value);
@@ -280,15 +306,17 @@ void main() {
             );
         await tester.pumpAndSettle();
         expect(find.byType(PrepGamesTab), findsOneWidget);
-        expect(
-          find.text('Games from all dates · Blitz'),
-          findsOneWidget,
-        );
+        expect(find.text('Games from all dates · Blitz'), findsOneWidget);
         expect(find.text('Download').hitTestable(), findsNothing);
         await tester.tap(find.text('Edit').hitTestable());
         await tester.pumpAndSettle();
         expect(find.text('Download options'), findsOneWidget);
-        expect(find.text('Changing the scope replaces the saved download once the new games are ready.'), findsOneWidget);
+        expect(
+          find.text(
+            'Changing the scope replaces the saved download once the new games are ready.',
+          ),
+          findsOneWidget,
+        );
         final cancelEdit = find.text('Cancel');
         await tester.ensureVisible(cancelEdit);
         await tester.tap(cancelEdit);
@@ -315,8 +343,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('2921'), findsOneWidget);
         for (final speed in ['rapid', 'blitz', 'bullet']) {
-          final glyph = tester.widget<SvgPicture>(find.byKey(ValueKey('rating_glyph_lichess_$speed')));
-          expect((glyph.bytesLoader as SvgAssetLoader).assetName, 'assets/svgs/rating_lichess_$speed.svg');
+          final glyph = tester.widget<SvgPicture>(
+            find.byKey(ValueKey('rating_glyph_lichess_$speed')),
+          );
+          expect(
+            (glyph.bytesLoader as SvgAssetLoader).assetName,
+            'assets/svgs/rating_lichess_$speed.svg',
+          );
         }
         expect(find.text('2800'), findsNothing);
         expect(find.text('2757'), findsNothing);
@@ -343,7 +376,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Download'), findsNothing);
         expect(find.text('Edit').hitTestable(), findsOneWidget);
-        expect(find.text('Games from all dates · All time controls'), findsOneWidget);
+        expect(
+          find.text('Games from all dates · All time controls'),
+          findsOneWidget,
+        );
         expect(find.text('Overall Performance'), findsOneWidget);
         final history = find.text('Rating history · ChessEver · Classical');
         await tester.ensureVisible(history);

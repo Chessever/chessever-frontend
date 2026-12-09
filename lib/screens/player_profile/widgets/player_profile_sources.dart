@@ -36,6 +36,15 @@ import 'package:url_launcher/url_launcher.dart';
 
 const profileCombinedSource = '@prep-combined';
 
+PlayerOnlineSources savedOnlinePrepSources(PrepProfile? profile) => (
+  profile: profile,
+  accounts: [
+    for (final account in profile?.accounts ?? const <PrepAccount>[])
+      if (account.source.online || account.source == PrepSource.chessever)
+        account,
+  ],
+);
+
 final playerUnifiedSourcesProvider = Provider.autoDispose
     .family<PlayerOnlineSources, int>((ref, fideId) {
       final saved = ref.watch(prepProfilesProvider).valueOrNull ?? const [];
@@ -106,7 +115,7 @@ class PlayerPrepPool {
 
   AutoDisposeFutureProvider<PrepAnalysis>? get analysis => !hasIndex
       ? null
-      : combined
+      : combined || profile!.accounts.length == 1
       ? prepAnalysisProvider(profile!.id)
       : prepSourceAnalysisProvider((
           profileId: profile!.id,
@@ -127,7 +136,10 @@ List<PlayerPrepPool> playerPrepPools(PlayerOnlineSources sources) {
         profile: saved.containsKey(a.key) ? profile : null,
       ),
     if (profile != null) ...[
-      if (profile.accounts.where((a) => a.gameCount > 0).length > 1)
+      if ((profile.kind == PrepKind.mine
+              ? profile.accounts.length
+              : profile.accounts.where((a) => a.gameCount > 0).length) >
+          1)
         PlayerPrepPool(id: profileCombinedSource, profile: profile),
       for (final a in profile.accounts.where(
         (a) => a.source == PrepSource.manual,
@@ -208,66 +220,39 @@ Future<void> managePlayerProfileSources(
                   ),
             ];
           },
-          onSetUpSources: () => _setUpPlayerSources(
-            context,
-            ref,
-            fideId,
-            displayName,
-            playerName,
-          ),
+          ensureProfileForSource: () =>
+              _setUpPlayerSources(context, ref, fideId, playerName),
         );
       },
     ),
   ),
 );
 
-Future<void> _setUpPlayerSources(
+Future<PrepProfile?> _setUpPlayerSources(
   BuildContext context,
   WidgetRef ref,
   int fideId,
-  String displayName,
   String playerName,
 ) async {
   final provider = playerUnifiedSourcesProvider(fideId);
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialog) => AlertDialog(
-      title: const Text('Manage sources'),
-      content: Text(
-        'Save $displayName to My Prep to add more sources. No games will be downloaded.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialog),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialog, true),
-          child: const Text('Set up sources'),
-        ),
-      ],
-    ),
-  );
-  if (confirmed != true ||
-      !context.mounted ||
-      ref.read(provider).profile != null) {
-    return;
-  }
-  if (!await prepMayAttach(context, null) || !context.mounted) return;
+  final existing = ref.read(provider).profile;
+  if (existing != null) return existing;
+  if (!await prepMayAttach(context, null) || !context.mounted) return null;
   try {
-    if (ref.read(provider).profile != null) return;
-    ref
-        .read(prepProfilesProvider.notifier)
-        .create(
-          kind: PrepKind.opponent,
-          name: playerName,
-          fideIdentity: '$fideId',
-          accounts: const [],
-        );
+    return ref.read(provider).profile ??
+        ref
+            .read(prepProfilesProvider.notifier)
+            .create(
+              kind: PrepKind.opponent,
+              name: playerName,
+              fideIdentity: '$fideId',
+              accounts: const [],
+            );
   } on PrepException catch (error) {
     if (context.mounted) {
       showAppSnack(context, error.message, tone: AppSnackTone.danger);
     }
+    return null;
   }
 }
 
@@ -354,8 +339,12 @@ class PlayerProfileSourcePicker extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.onAdd,
+    this.includeDatabase = true,
+    this.addLabel = 'Add source',
   });
 
+  final bool includeDatabase;
+  final String addLabel;
   final List<PlayerPrepPool> pools;
   final PlayerPrepPool? selected;
   final ValueChanged<PlayerPrepPool?> onSelect;
@@ -368,17 +357,23 @@ class PlayerProfileSourcePicker extends StatelessWidget {
       for (final source in [
         PrepSource.chesscom,
         PrepSource.lichess,
+        PrepSource.chessever,
         PrepSource.manual,
       ])
         ...pools.where((p) => p.account?.source == source),
     ];
     // All (once two sources can be combined), ChessEver, then each attached
     // account.
-    final entries = <PlayerPrepPool?>[?all, null, ...sources];
+    final entries = <PlayerPrepPool?>[
+      ?all,
+      if (includeDatabase) null,
+      ...sources,
+    ];
     String label(PlayerPrepPool? pool) {
       if (pool == null) return 'ChessEver';
       if (pool.combined) return 'All sources';
       final source = pool.account!.source;
+      if (source == PrepSource.manual) return pool.label;
       return sources.where((p) => p.account?.source == source).length > 1
           ? pool.label
           : source.label;
@@ -402,6 +397,7 @@ class PlayerProfileSourcePicker extends StatelessWidget {
       current: found < 0 ? 0 : found,
       onSelect: (index) => onSelect(entries[index]),
       onAdd: onAdd,
+      addLabel: addLabel,
     );
   }
 }
@@ -676,6 +672,7 @@ class PlayerPrepPoolBody extends ConsumerWidget {
     required this.playerName,
     required this.games,
     this.gamesController,
+    this.selectionInHeader = false,
     this.search,
     this.onClearSearch,
     this.databaseDetailsOnly = false,
@@ -683,10 +680,11 @@ class PlayerPrepPoolBody extends ConsumerWidget {
   final PlayerPrepPool pool;
   final PrepFilter filter;
   final ValueChanged<PrepFilter> onFilterChanged;
-  final int fideId;
+  final int? fideId;
   final String playerName;
   final bool games;
   final PrepGamesController? gamesController;
+  final bool selectionInHeader;
 
   /// Games' query, typed in the profile's search header (opened from its
   /// floating button): the list has no search row of its own.
@@ -724,7 +722,11 @@ class PlayerPrepPoolBody extends ConsumerWidget {
           ),
       ],
     );
-    final overview = !games && account?.source.online == true
+    final statsLocked =
+        !games &&
+        profile?.kind == PrepKind.mine &&
+        !ref.watch(premiumAccessProvider);
+    final overview = !games && !statsLocked && account?.source.online == true
         ? ref.watch(
             _publicOverviewProvider((
               account!.source,
@@ -747,7 +749,9 @@ class PlayerPrepPoolBody extends ConsumerWidget {
         ),
       );
     }
-    final analysis = provider == null ? null : ref.watch(provider);
+    final analysis = provider == null || statsLocked
+        ? null
+        : ref.watch(provider);
     if (analysis?.valueOrNull case final data?
         when games && data.games.isNotEmpty) {
       return Column(
@@ -765,6 +769,7 @@ class PlayerPrepPoolBody extends ConsumerWidget {
               games: data.games.where(filter.matches).toList(),
               filter: filter,
               controller: gamesController,
+              selectionInHeader: selectionInHeader,
               search: search,
               onClearSearch: onClearSearch,
               onFilterChanged: onFilterChanged,
@@ -778,6 +783,13 @@ class PlayerPrepPoolBody extends ConsumerWidget {
     final contents = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (statsLocked)
+          TextButton.icon(
+            icon: const Icon(Icons.lock_outline_rounded),
+            label: const Text('Stats · Premium'),
+            onPressed: () =>
+                ensurePrepAccess(context, feature: 'prep_statistics'),
+          ),
         if (accountStats != null) ...[accountStats, const SizedBox(height: 16)],
         if (analysis?.isLoading == true || progress != null) ...[
           Text(progress?.message ?? 'Reading downloaded games…'),
@@ -827,15 +839,25 @@ class PlayerPrepPoolBody extends ConsumerWidget {
                       PrepOutcome.draw,
                       PrepOutcome.loss,
                     ].indexOf(filter.outcome),
-                    onResult: (i) => onFilterChanged(
-                      filter.toggleOutcome(
-                        const [
-                          PrepOutcome.win,
-                          PrepOutcome.draw,
-                          PrepOutcome.loss,
-                        ][i],
-                      ),
-                    ),
+                    onResult: (i) async {
+                      if (!access &&
+                          !await ensurePrepAccess(
+                            context,
+                            feature: 'prep_statistics',
+                          )) {
+                        return;
+                      }
+                      if (!context.mounted) return;
+                      onFilterChanged(
+                        filter.toggleOutcome(
+                          const [
+                            PrepOutcome.win,
+                            PrepOutcome.draw,
+                            PrepOutcome.loss,
+                          ][i],
+                        ),
+                      );
+                    },
                   ),
             onUnlock: access
                 ? null
@@ -861,7 +883,7 @@ class PlayerPoolDownload extends ConsumerStatefulWidget {
   });
   final String label;
   final bool inline;
-  final int fideId;
+  final int? fideId;
   final String name;
   final PlayerPrepPool pool;
 
@@ -891,6 +913,9 @@ class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
         }
         return;
       }
+      // An account-only Prep profile already owns every displayed source.
+      final fideId = widget.fideId;
+      if (fideId == null) return;
       // A first download is opt-in. Cancellation here creates no profile,
       // starts no index, and never loses an existing source or its games.
       final prefs = await showPrepDownloadOptionsDialog(
@@ -900,13 +925,11 @@ class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
         initial: PrepDownloadPreferences.initialFor(expected.source),
       );
       if (prefs == null || !mounted) return;
-      final current = ref
-          .read(playerUnifiedSourcesProvider(widget.fideId))
-          .profile;
+      final current = ref.read(playerUnifiedSourcesProvider(fideId)).profile;
       if (!await prepMayAttach(context, current) || !mounted) return;
       final store = ref.read(prepProfilesProvider.notifier);
       final destination = ref
-          .read(playerUnifiedSourcesProvider(widget.fideId))
+          .read(playerUnifiedSourcesProvider(fideId))
           .profile;
       if (destination?.id != current?.id) {
         throw const PrepException('Your saved sources changed. Try again.');
@@ -937,7 +960,7 @@ class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
               kind: PrepKind.opponent,
               name: widget.name,
               accounts: [account],
-              fideIdentity: '${widget.fideId}',
+              fideIdentity: '$fideId',
             )
             .id;
       }
@@ -972,7 +995,8 @@ class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
 
 Future<void> openPlayerProfileTrees(
   BuildContext context, {
-  required int fideId,
+  required int? fideId,
+  String? onlinePrepProfileId,
   required String playerName,
   required String? gamebaseId,
   int? databaseGameCount,
@@ -1002,12 +1026,15 @@ Future<void> openPlayerProfileTrees(
             Expanded(
               child: Consumer(
                 builder: (context, ref, _) {
-                  final sources = ref.watch(
-                    playerUnifiedSourcesProvider(fideId),
-                  );
+                  final sources = onlinePrepProfileId != null
+                      ? savedOnlinePrepSources(
+                          ref.watch(prepProfileProvider(onlinePrepProfileId)),
+                        )
+                      : ref.watch(playerUnifiedSourcesProvider(fideId!));
                   final pools = [
-                    if (onDatabase != null ||
-                        sources.profile?.databaseAccount != null)
+                    if (fideId != null &&
+                        (onDatabase != null ||
+                            sources.profile?.databaseAccount != null))
                       playerDatabaseDownloadPool(
                         fideId: fideId,
                         playerName: playerName,

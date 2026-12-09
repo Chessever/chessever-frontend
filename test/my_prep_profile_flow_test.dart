@@ -36,7 +36,7 @@ import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_account_switch.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_accounts_menu.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart'
-    show PrepSourceTabs;
+    show PrepSourceTabs, managePlayerProfileSources;
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_profile_card.dart';
@@ -55,6 +55,8 @@ import 'package:chessever2/screens/my_prep/widgets/prep_filter_popup.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_source_picker.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_games_toolbar.dart';
+import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
+import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
@@ -550,6 +552,7 @@ void main() {
   }) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final rewardedAccess = StateProvider<bool>((ref) => false);
     final container = ProviderContainer(
       overrides: [
         prepRepositoryProvider.overrideWithValue(repo),
@@ -557,16 +560,24 @@ void main() {
         if (subscription != null)
           subscriptionProvider.overrideWith((ref) => subscription())
         else ...[
-          premiumAccessProvider.overrideWithValue(premium),
+          premiumAccessProvider.overrideWith(
+            (ref) => premium || ref.watch(rewardedAccess),
+          ),
           // A Premium fixture is a subscriber: no limit applies either.
           prepUnlimitedProvider.overrideWithValue(premium),
         ],
         prepPremiumPromptProvider.overrideWithValue((
-          _,
+          context,
           feature, {
           required rewarded,
         }) async {
           asked.add((feature, rewarded));
+          if (grant && rewarded) {
+            ProviderScope.containerOf(
+              context,
+              listen: false,
+            ).read(rewardedAccess.notifier).state = true;
+          }
           return grant;
         }),
         favoritePlayersProviderNew.overrideWith(() => _Follows(follows)),
@@ -596,6 +607,160 @@ void main() {
     );
     await tester.pump();
     return container;
+  }
+
+  testWidgets('Chess.com-only Prep opens the shared account profile', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const profile = PrepProfile(
+      id: 'chesscom-only',
+      kind: PrepKind.opponent,
+      name: 'Online Player',
+      createdAtMs: 1,
+      accounts: [
+        PrepAccount(source: PrepSource.chesscom, username: 'OnlinePlayer'),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          prepProfileProvider.overrideWith((ref, id) => profile),
+          premiumAccessProvider.overrideWithValue(true),
+          playerChessComStatsProvider.overrideWith(
+            (ref, username) async => {
+              'rapid': (
+                rating: 1832,
+                peak: null,
+                record: (wins: 16, draws: 3, losses: 8),
+              ),
+            },
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          builder: (context, child) => AdaptiveWindowScope(child: child!),
+          home: const PrepProfileScreen(
+            profileId: 'chesscom-only',
+            refreshOnOpen: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(PlayerProfileScreen), findsOneWidget);
+    expect(find.text('Events'), findsNothing);
+    expect(find.text('FIDE ID'), findsNothing);
+    expect(find.text('@OnlinePlayer'), findsOneWidget);
+    expect(find.text('1832'), findsOneWidget);
+    expect(find.text('Account games'), findsOneWidget);
+    expect(find.text('Build Tree'), findsOneWidget);
+    expect(find.byTooltip('ChessEver'), findsNothing);
+    await tester.tap(find.text('Build Tree'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepTreesTab), findsOneWidget);
+    expect(find.text('Download'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Games'));
+    await tester.pumpAndSettle();
+    expect(find.text('Download'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Lichess-only Prep opens the shared account profile', (
+    tester,
+  ) async {
+    const profile = PrepProfile(
+      id: 'lichess-only',
+      kind: PrepKind.opponent,
+      name: 'Lichess Player',
+      createdAtMs: 1,
+      accounts: [
+        PrepAccount(source: PrepSource.lichess, username: 'LichessPlayer'),
+      ],
+    );
+    await pump(
+      tester,
+      const PrepProfileScreen(profileId: 'lichess-only', refreshOnOpen: false),
+      premium: true,
+      overrides: [prepProfileProvider.overrideWith((ref, id) => profile)],
+    );
+    expect(find.byType(PlayerProfileScreen), findsOneWidget);
+    expect(find.text('@LichessPlayer'), findsOneWidget);
+    expect(find.text('Events'), findsNothing);
+    await tester.tap(find.byTooltip('Manage sources'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepSourcesScreen), findsOneWidget);
+    expect(find.text('LichessPlayer'), findsOneWidget);
+    expect(find.byKey(const ValueKey('prep_add_source')), findsOneWidget);
+  });
+
+  for (final withOnline in [false, true]) {
+    testWidgets('PGN Prep uses shared profile (online: $withOnline)', (
+      tester,
+    ) async {
+      const pgn = PrepAccount(
+        source: PrepSource.manual,
+        username: 'New Database.pgn',
+        gameCount: 1,
+      );
+      final profile = PrepProfile(
+        id: 'pgn-profile',
+        kind: PrepKind.opponent,
+        name: 'PGN Player',
+        createdAtMs: 1,
+        accounts: [
+          if (withOnline)
+            const PrepAccount(source: PrepSource.lichess, username: 'Other'),
+          pgn,
+        ],
+      );
+      final fixture = _LocalGameActionFixture(
+        profileId: profile.id,
+        games: const [
+          PrepGame(
+            index: 0,
+            rowId: 1,
+            source: PrepSource.manual,
+            white: 'PGN Player',
+            black: 'Opponent',
+            result: '1-0',
+            plies: 2,
+            playerIsWhite: true,
+          ),
+        ],
+      );
+      await pump(
+        tester,
+        PrepProfileScreen(
+          profileId: profile.id,
+          accountKey: pgn.key,
+          initialTab: prepProfileGamesTab,
+          refreshOnOpen: false,
+        ),
+        premium: true,
+        overrides: [
+          prepProfileProvider.overrideWith((ref, id) => profile),
+          prepAnalysisProvider.overrideWith((ref, id) async => fixture),
+          prepSourceAnalysisProvider.overrideWith(
+            (ref, scope) async => fixture,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerProfileScreen), findsOneWidget);
+      expect(
+        tester
+            .widget<PrepGamesTab>(find.byType(PrepGamesTab))
+            .games
+            .single
+            .source,
+        PrepSource.manual,
+      );
+      expect(find.text('Build Tree'), findsOneWidget);
+    });
   }
 
   for (final kind in [PrepKind.mine, PrepKind.opponent]) {
@@ -1028,6 +1193,8 @@ void main() {
             .added,
         isEmpty,
       );
+      expect(find.byType(PlayerProfileScreen), findsOneWidget);
+      expect(find.text('My Games'), findsOneWidget);
       expect(find.byType(PrepProfileScreen), findsOneWidget);
       expect(find.text('About'), findsOneWidget);
       expect(find.text('Games'), findsOneWidget);
@@ -1042,7 +1209,7 @@ void main() {
           .widget<SegmentedSwitcher>(find.byType(SegmentedSwitcher).first)
           .currentSelection;
       expect(selectedTab(), 0);
-      expect(find.byTooltip('Add account'), findsOneWidget);
+      expect(find.byTooltip('Manage sources'), findsOneWidget);
       expect(find.byType(PrepWatchStar), findsNothing);
       nav.currentState!.pop();
       await tester.pumpAndSettle();
@@ -1416,6 +1583,74 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(container.read(prepProfilesProvider).requireValue, hasLength(1));
     expect(add('Unknown, Handle'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unsaved player opens source options on first tap', (
+    tester,
+  ) async {
+    final container = await pump(
+      tester,
+      Consumer(
+        builder: (context, ref, _) => Scaffold(
+          body: TextButton(
+            onPressed: () => managePlayerProfileSources(
+              context,
+              ref,
+              fideId: 1503014,
+              playerName: 'Magnus Carlsen',
+            ),
+            child: const Text('Open source list'),
+          ),
+        ),
+      ),
+      premium: true,
+    );
+    await tester.tap(find.text('Open source list'));
+    await tester.pumpAndSettle();
+    expect(container.read(prepProfilesProvider).requireValue, isEmpty);
+    await tester.ensureVisible(find.text('Add source'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add source'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set up sources'), findsNothing);
+    for (final source in [...PrepSource.playerSources, PrepSource.manual]) {
+      expect(
+        find.byKey(ValueKey('prep_attach_${source.name}')),
+        findsOneWidget,
+      );
+    }
+    expect(container.read(prepProfilesProvider).requireValue, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('prep_attach_manual')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepImportDialog), findsOneWidget);
+    final profile = container.read(prepProfilesProvider).requireValue.single;
+    expect(profile.fideId, '1503014');
+    expect(profile.accounts, isEmpty);
+    expect(repo.syncCalls, 0);
+
+    // Cancelled, the profile made to hold the file goes again: nothing is
+    // left to sync or to take an opponent's place.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepImportDialog), findsNothing);
+    expect(container.read(prepProfilesProvider).requireValue, isEmpty);
+
+    // So does one made for an online account the reader never picks.
+    await tester.ensureVisible(find.text('Add source'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add source'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('prep_attach_lichess')));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(prepProfilesProvider).requireValue.single.accounts,
+      isEmpty,
+    );
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(container.read(prepProfilesProvider).requireValue, isEmpty);
+    expect(repo.syncCalls, 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -1884,6 +2119,76 @@ void main() {
   );
 
   testWidgets(
+    'Import PGN is visible on each provider tab for an existing profile',
+    (tester) async {
+      late PrepProfile profile;
+      final container = await pump(
+        tester,
+        Scaffold(
+          body: Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () => prepAddAccountTo(context, ref, profile),
+              child: const Text('Start'),
+            ),
+          ),
+        ),
+        premium: true,
+      );
+      final profiles = container.read(prepProfilesProvider.notifier);
+      profile = (await tester.runAsync(() async {
+        final created = profiles.create(
+          kind: PrepKind.opponent,
+          name: 'Club Player',
+          accounts: [PrepAccount.fromPlayer(databasePlayer)],
+        );
+        await profiles.debugDrainWrites();
+        return created;
+      }))!;
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      final import = find.byKey(const ValueKey('prep_source_import_pgn'));
+      for (final source in PrepSource.playerSources) {
+        await tester.tap(find.text(source.label));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(import);
+        expect(import.hitTestable(), findsOneWidget);
+      }
+      expect(find.text('Known accounts'), findsNothing);
+      await tester.tap(import);
+      await tester.pumpAndSettle();
+      expect(find.byType(PrepImportDialog), findsOneWidget);
+      expect(find.text('Add a source'), findsNothing);
+      expect(
+        container.read(prepProfilesProvider).requireValue.single.id,
+        profile.id,
+      );
+      expect(profiles.byId(profile.id)!.accounts, hasLength(1));
+      final dialog = tester.widget<PrepImportDialog>(
+        find.byType(PrepImportDialog),
+      );
+      final reading = await tester.runAsync(() async {
+        final result = await dialog.onImport([
+          (
+            label: 'shortcut.pgn',
+            pgn:
+                '[Event "Fixture"]\n[White "Club Player"]\n[Black "Other Player"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n',
+          ),
+        ], player: 'Club Player');
+        await profiles.debugDrainWrites();
+        return result;
+      });
+      expect(reading?.resolved, isTrue);
+      final saved = container.read(prepProfilesProvider).requireValue.single;
+      expect(saved.id, profile.id);
+      expect(saved.accounts.map((a) => a.source), [
+        PrepSource.chessever,
+        PrepSource.manual,
+      ]);
+      expect(saved.accounts.last.gameCount, 1);
+    },
+  );
+
+  testWidgets(
     'several usernames from both platforms attach together and persist',
     (tester) async {
       late PrepProfile profile;
@@ -2340,13 +2645,42 @@ void main() {
     await tester.pumpAndSettle();
     final fab = find.byKey(const ValueKey('prep_add_floating'));
 
-    // A fourth source of your own asks for the subscription, not an ad.
-    await tester.tap(find.byTooltip('Add account'));
+    final sources = find.byType(PrepSourceTabs);
+    PrepSourceTabs sourceTabs() => tester.widget<PrepSourceTabs>(sources);
+    expect(find.byType(PlayerProfileScreen), findsOneWidget);
+    expect(sourceTabs().tabs[sourceTabs().current].source, isNull);
+    for (final label in ['Chess.com', 'Lichess · mine-two', 'All sources']) {
+      await tester.tap(
+        find.descendant(of: sources, matching: find.byTooltip(label)),
+      );
+      await tester.pumpAndSettle();
+      expect(sourceTabs().tabs[sourceTabs().current].label, label);
+    }
+    expect(find.text('Stats · Premium'), findsOneWidget);
+
+    // The profile plus opens the existing list even at the source limit.
+    await tester.tap(
+      find.descendant(of: sources, matching: find.byTooltip('Manage sources')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepSourcesScreen), findsOneWidget);
+    expect(find.text('mine-one'), findsOneWidget);
+    expect(find.text('mine-two'), findsOneWidget);
+    expect(find.text('mine-three'), findsOneWidget);
+    expect(find.text('Add a source'), findsNothing);
+    expect(asked, isEmpty);
+
+    // Only trying to add a fourth source asks for the subscription, not an ad.
+    await tester.tap(find.byKey(const ValueKey('prep_add_source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('prep_attach_lichess')));
     await tester.pumpAndSettle();
     expect(asked, [('prep_own_sources', false)]);
     expect(find.text('Add your accounts'), findsNothing);
 
     // So does a fourth opponent.
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
     nav.currentState!.pop();
     await tester.pumpAndSettle();
     expect(find.text('Rival'), findsOneWidget);
@@ -2422,6 +2756,7 @@ void main() {
     const account = PrepAccount(
       source: PrepSource.lichess,
       username: 'ClubPlayer',
+      gameCount: 3,
     );
     const profile = PrepProfile(
       id: 'p',
@@ -2447,6 +2782,7 @@ void main() {
     await pump(
       tester,
       const PrepProfileScreen(profileId: 'p'),
+      size: const Size(390, 980),
       overrides: [
         prepProfileProvider.overrideWith((ref, id) => profile),
         prepAnalysisProvider.overrideWith(
@@ -2455,8 +2791,8 @@ void main() {
       ],
     );
     await tester.pumpAndSettle();
-    // The bar holds Add source; the opponent's star is in its menu.
-    expect(find.byTooltip('Add source'), findsOneWidget);
+    // The bar opens Sources; the opponent's star is in its menu.
+    expect(find.byTooltip('Manage sources'), findsOneWidget);
     await tester.tap(find.byType(CardMoreButton).first);
     await tester.pumpAndSettle();
     expect(find.text('Star'), findsOneWidget);
@@ -2497,11 +2833,13 @@ void main() {
     expect(find.text('As White'), findsOneWidget);
     await tester.tap(find.text('Wins'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('prep_filter_banner')), findsOneWidget);
     // The tab names the two wins the choice leaves.
-    await tester.tap(find.text('Games 2'));
+    await tester.tap(find.text('Games'));
     await tester.pumpAndSettle();
-    expect(find.byType(PrepGamesTab), findsOneWidget);
+    expect(
+      tester.widget<PrepGamesTab>(find.byType(PrepGamesTab)).games,
+      hasLength(2),
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -2510,6 +2848,7 @@ void main() {
     const account = PrepAccount(
       source: PrepSource.lichess,
       username: 'ClubPlayer',
+      gameCount: 3,
     );
     const profile = PrepProfile(
       id: 'p',
@@ -2538,6 +2877,7 @@ void main() {
     final container = await pump(
       tester,
       const PrepProfileScreen(profileId: 'p'),
+      size: const Size(390, 980),
       subscription: () => SubscriptionNotifier(
         revenueCat: OfflineRevenueCat(() async => null),
         offlineCache: MemoryPremiumCache({
@@ -2563,13 +2903,15 @@ void main() {
     expect(find.text('As White'), findsOneWidget);
     await tester.tap(find.text('Wins'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('prep_filter_banner')), findsOneWidget);
-    await tester.tap(find.text('Games 2'));
+    await tester.tap(find.text('Games'));
     await tester.pumpAndSettle();
-    expect(find.byType(PrepGamesTab), findsOneWidget);
+    expect(
+      tester.widget<PrepGamesTab>(find.byType(PrepGamesTab)).games,
+      hasLength(2),
+    );
     await tester.tap(find.text('Build Tree'));
     await tester.pumpAndSettle();
-    expect(find.text('Opening trees'), findsOneWidget);
+    expect(find.byType(PrepTreesTab), findsOneWidget);
     expect(asked, isEmpty);
     expect(tester.takeException(), isNull);
     // The notifier's hourly sync timer goes with the container.
@@ -2580,6 +2922,7 @@ void main() {
     const account = PrepAccount(
       source: PrepSource.lichess,
       username: 'durarbayli',
+      gameCount: 2,
     );
     const profile = PrepProfile(
       id: 'p',
@@ -2668,6 +3011,7 @@ void main() {
     const account = PrepAccount(
       source: PrepSource.lichess,
       username: 'durarbayli',
+      gameCount: 2,
     );
     const player = PrepProfile(
       id: 'vasif',
@@ -3373,18 +3717,24 @@ void main() {
           source: PrepSource.lichess,
           username: 'ClubPlayer',
           ratings: {'rapid': 1900},
+          gameCount: 1,
         );
         // Two sources of one kind: their marks alone would be alike.
         const other = PrepAccount(
           source: PrepSource.chesscom,
           username: 'ClubPlayer',
           ratings: {'rapid': 2100},
+          gameCount: 2,
         );
         const empty = PrepAccount(
           source: PrepSource.chesscom,
           username: 'NoGames',
         );
-        const slow = PrepAccount(source: PrepSource.manual, username: 'Slow');
+        const slow = PrepAccount(
+          source: PrepSource.manual,
+          username: 'Slow',
+          gameCount: 4,
+        );
         const profile = PrepProfile(
           id: 'p',
           kind: PrepKind.opponent,
@@ -3442,154 +3792,38 @@ void main() {
         );
         await tester.binding.setSurfaceSize(const Size(500, 900));
         await tester.pumpAndSettle();
-        // About's heading says which sources its statistics are of.
-        String caption() => tester
-            .widget<Text>(find.byKey(const ValueKey('prep_switch_caption')))
-            .data!;
-        // Reads [key] alone, or every source for null, from the source tabs
-        // under the page tabs, as a player's profile picks them.
-        Future<void> pick(String? key, {bool settle = true}) async {
-          final label = switch (key) {
-            null => 'All sources',
-            _ when key == online.key => 'Lichess',
-            _ when key == other.key => 'Chess.com · ClubPlayer',
-            _ when key == empty.key => 'Chess.com · NoGames',
-            _ => slow.source.label,
-          };
+        expect(find.byType(PlayerProfileScreen), findsOneWidget);
+        final sources = find.byType(PrepSourceTabs);
+        PrepSourceTabs tabs() => tester.widget<PrepSourceTabs>(sources);
+        expect(tabs().tabs[tabs().current].label, 'Chess.com · ClubPlayer');
+        Future<void> pick(String label, {bool settle = true}) async {
           await tester.tap(
-            find.descendant(
-              of: find.byType(PrepSourceTabs),
-              matching: find.byTooltip(label),
-            ),
+            find.descendant(of: sources, matching: find.byTooltip(label)),
           );
           if (settle) {
             await tester.pumpAndSettle();
           } else {
             await tester.pump();
-            await tester.pump(const Duration(milliseconds: 600));
           }
+          expect(tabs().tabs[tabs().current].label, label);
         }
 
-        String analyzed() => tester
-            .widget<Text>(
-              find
-                  .descendant(
-                    of: find.ancestor(
-                      of: find.text('Games analyzed'),
-                      matching: find.byType(Column),
-                    ),
-                    matching: find.byType(Text),
-                  )
-                  .at(1),
-            )
-            .data!;
-        // Everything that must hold still while sources change.
-        List<Rect> placed() => [
-          tester.getRect(find.byType(PrepIdentity)),
-          tester.getRect(find.text('Overall Performance')),
-        ];
-
-        expect(caption(), 'ClubPlayer · Chess.com');
-        expect(analyzed(), '2');
-        // About holds no source switch: the source tabs pick.
-        expect(find.byType(PrepAccountSwitch), findsNothing);
-        expect(find.byTooltip('Add source'), findsOneWidget);
-        // The rating columns are that source's own.
-        expect(find.text('2100'), findsOneWidget);
-        expect(find.text('1900'), findsNothing);
-        final at = placed();
-        final summaryAt = tester.getRect(find.text('Games analyzed'));
-
-        await pick(online.key);
-        expect(caption(), 'ClubPlayer · Lichess');
-        expect(analyzed(), '1');
-        expect(find.text('1900'), findsOneWidget);
-        // Choosing a source moves nothing: not the identity, the heading or
-        // the switch, nor the statistics that follow them.
-        expect(placed(), at);
-        expect(tester.getRect(find.text('Games analyzed')), summaryAt);
-
-        // A source with nothing downloaded can still be left again.
-        await pick(empty.key);
-        expect(caption(), 'NoGames · Chess.com');
-        expect(find.text('No games yet'), findsOneWidget);
-        expect(placed(), at);
-
-        await pick(null);
-        expect(caption(), 'All 4 sources');
-        expect(analyzed(), '7');
-        expect(placed(), at);
-        expect(tester.getRect(find.text('Games analyzed')), summaryAt);
-
-        // While a source's games are read, the statistics on screen wait
-        // where they are, out of reach, under a heading that says so.
-        await pick(slow.key, settle: false);
-        expect(
-          find.byKey(const ValueKey('prep_switch_progress')),
-          findsOneWidget,
-        );
-        expect(find.text('Reading games…'), findsOneWidget);
-        expect(find.byKey(const ValueKey('prep_switch_caption')), findsNothing);
-        // The last statistics read stay: every source's, read together.
-        expect(analyzed(), '7');
-        expect(placed(), at);
-        expect(tester.getRect(find.text('Games analyzed')), summaryAt);
-        const banner = ValueKey('prep_filter_banner');
-        await tester.tap(find.text('Wins'), warnIfMissed: false);
-        await tester.pumpAndSettle();
-        expect(find.byKey(banner), findsNothing);
+        await pick('Chess.com · NoGames');
+        expect(find.text('Download'), findsOneWidget);
+        await pick('Slow', settle: false);
+        expect(find.text('Reading downloaded games…'), findsOneWidget);
         read.complete();
         await tester.pumpAndSettle();
-        expect(caption(), 'Slow · PGN');
-        expect(analyzed(), '4');
-        expect(placed(), at);
-        expect(tester.getRect(find.text('Games analyzed')), summaryAt);
-
-        // Games follows the source About reads, and what About narrows to
-        // stays within it.
-        await pick(online.key);
         await tester.tap(find.text('Games'));
         await tester.pumpAndSettle();
-        var tab = tester.widget<PrepGamesTab>(find.byType(PrepGamesTab));
-        expect(tab.filter.accountKey, online.key);
-        expect(tab.games, hasLength(1));
-        await tester.tap(find.text('About'));
-        await tester.pumpAndSettle();
-        // A result is taken on About itself: the page stays, says what it
-        // is narrowed to, and the Games tab counts what that leaves.
-        final identityAt = tester.getRect(find.byType(PrepIdentity));
-        await tester.tap(find.text('Wins'));
-        await tester.pumpAndSettle();
-        expect(find.byType(PrepGamesTab), findsNothing);
-        expect(find.byKey(banner), findsOneWidget);
-        expect(tester.getRect(find.byType(PrepIdentity)), identityAt);
-        expect(find.text('Games 1'), findsOneWidget);
-        await tester.tap(find.text('Games 1'));
-        await tester.pumpAndSettle();
-        tab = tester.widget<PrepGamesTab>(find.byType(PrepGamesTab));
-        expect(tab.filter.accountKey, online.key);
-        expect(tab.filter.outcome, PrepOutcome.win);
-        await tester.tap(find.text('About'));
-        await tester.pumpAndSettle();
-        // The second tap gives the result up again. The banner names it
-        // too, above the count that is tapped.
-        await tester.tap(find.text('Wins').last);
-        await tester.pumpAndSettle();
-        expect(find.byKey(banner), findsNothing);
-        await pick(null);
-        await tester.tap(find.text('Games'));
-        await tester.pumpAndSettle();
-        tab = tester.widget<PrepGamesTab>(find.byType(PrepGamesTab));
-        expect(tab.filter.accountKey, isNull);
-        expect(tab.filter.source, isNull);
-        expect(tab.filter.outcome, isNull);
-
-        // The overflow menu opens the sources screen.
-        await tester.tap(find.byTooltip('More actions'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Manage sources'));
-        await tester.pumpAndSettle();
-        expect(find.byType(PrepSourcesScreen), findsOneWidget);
+        List<PrepGame> games() =>
+            tester.widget<PrepGamesTab>(find.byType(PrepGamesTab)).games;
+        expect(games().map((g) => g.source), everyElement(PrepSource.manual));
+        expect(games(), hasLength(4));
+        await pick('All sources');
+        expect(games(), hasLength(7));
+        await pick('Lichess');
+        expect(games().single.source, PrepSource.lichess);
         expect(tester.takeException(), isNull);
       },
     );
@@ -3703,13 +3937,20 @@ void main() {
         of: find.text(name),
         matching: find.byType(PrepProfileCard),
       );
-      // What ends a row: its star, or the more button when it has none.
-      Finder more(Finder within) => find.descendant(
-        of: within,
-        matching: find.byWidgetPredicate(
-          (w) => w is CardMoreButton || w is PrepWatchStar,
-        ),
-      );
+      Finder more(Finder within) =>
+          find.descendant(of: within, matching: find.byType(CardMoreButton));
+      await tester.tap(more(card('Club Player')));
+      await tester.pumpAndSettle();
+      expect(find.text('Show in Library'), findsOneWidget);
+      expect(find.text('Export combined PGN'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Club Player'));
+      await tester.pumpAndSettle();
+      expect(find.text('Show in Library'), findsOneWidget);
+      expect(find.text('Export combined PGN'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
       const lichess = ValueKey('prep_account_lichess:clubplayer');
       const chesscom = ValueKey('prep_account_chesscom:secondaccount');
       final attach = find.text('Add source');
@@ -3842,6 +4083,68 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('a FIDE-linked opponent stars and unstars from its Prep row '
+      'menu, which asks before it notifies', (tester) async {
+    final container = await pump(tester, const MyPrepHomeScreen());
+    final profiles = container.read(prepProfilesProvider.notifier);
+    late String id;
+    await tester.runAsync(() async {
+      id = profiles
+          .create(
+            kind: PrepKind.opponent,
+            name: 'Fide Player',
+            fideIdentity: '1503014',
+            accounts: const [
+              PrepAccount(
+                source: PrepSource.lichess,
+                username: 'FidePlayer',
+                gameCount: 4,
+                lastSyncAtMs: 1,
+              ),
+            ],
+          )
+          .id;
+      await profiles.debugDrainWrites();
+    });
+    await tester.pumpAndSettle();
+    expect(profiles.byId(id)!.fideId, '1503014');
+    final row = find.ancestor(
+      of: find.text('Fide Player'),
+      matching: find.byType(PrepProfileCard),
+    );
+    // The row holds no star of its own: its menu carries the Prep star.
+    expect(find.byType(PrepWatchStar), findsNothing);
+    Future<void> openMenu() async {
+      await tester.tap(
+        find.descendant(of: row, matching: find.byType(CardMoreButton)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openMenu();
+    expect(find.text('Unstar'), findsNothing);
+    await tester.tap(find.text('Star'));
+    await tester.pumpAndSettle();
+    expect(find.text('Get notifications for this player?'), findsOneWidget);
+    await tester.tap(find.text('Just star'));
+    await tester.pumpAndSettle();
+    var saved = profiles.byId(id)!;
+    expect(saved.isStarred, isTrue);
+    expect(saved.watching, isFalse);
+
+    // A long press opens the same menu, now offering the unstar.
+    await tester.longPress(find.text('Fide Player'));
+    await tester.pumpAndSettle();
+    expect(find.text('Star'), findsNothing);
+    await tester.tap(find.text('Unstar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Get notifications for this player?'), findsNothing);
+    saved = profiles.byId(id)!;
+    expect(saved.isStarred, isFalse);
+    expect(saved.fideId, '1503014');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'profile filters stay in a popup and apply only on confirmation',

@@ -36,6 +36,7 @@ Future<PrepAddResult?> showPrepSourcePicker(
   PrepSource? only,
   Set<String> existingKeys = const {},
   bool attaching = false,
+  bool allowPgnImport = false,
   bool multiple = false,
   bool askScope = true,
   String? lockedFideId,
@@ -57,6 +58,7 @@ Future<PrepAddResult?> showPrepSourcePicker(
         only: only,
         existingKeys: existingKeys,
         attaching: attaching,
+        allowPgnImport: allowPgnImport,
         multiple: multiple,
         askScope: askScope,
         lockedFideId: lockedFideId,
@@ -238,6 +240,7 @@ class _SourcePicker extends ConsumerStatefulWidget {
     required this.kind,
     required this.existingKeys,
     required this.attaching,
+    required this.allowPgnImport,
     required this.multiple,
     required this.askScope,
     this.only,
@@ -250,6 +253,7 @@ class _SourcePicker extends ConsumerStatefulWidget {
   final PrepSource? only;
   final Set<String> existingKeys;
   final bool attaching;
+  final bool allowPgnImport;
   final bool multiple;
   final bool askScope;
   final String? lockedFideId;
@@ -739,6 +743,29 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
             ],
           ),
         ),
+        if (widget.allowPgnImport)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20.sp),
+            child: ListTile(
+              key: const ValueKey('prep_source_import_pgn'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                Icons.description_outlined,
+                color: colors.iconSecondary,
+              ),
+              title: Text(
+                'Import PGN',
+                style: AppTypography.textSmMedium.copyWith(
+                  color: colors.textPrimary,
+                ),
+              ),
+              trailing: Icon(Icons.add_rounded, color: colors.iconPrimary),
+              onTap: () {
+                FocusManager.instance.primaryFocus?.unfocus();
+                widget.flow.finish(const PrepAddResult.importPgn());
+              },
+            ),
+          ),
       ],
       actions: Row(
         children: [
