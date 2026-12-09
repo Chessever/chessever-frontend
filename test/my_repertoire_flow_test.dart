@@ -1178,7 +1178,15 @@ void main() {
         scope.read(myRepertoireProvider(user.id)).star,
         RepertoireStarChoice.quiet,
       );
+      // A quiet star's tap offers the notifications choice it never got;
+      // turning the star off is the dialog's other button.
       await tester.tap(find.bySemanticsLabel("Unstar Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Get notifications for this repertoire?'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Turn off star'));
       await tester.pumpAndSettle();
       expect(
         scope.read(myRepertoireProvider(user.id)).star,
@@ -1224,7 +1232,7 @@ void main() {
   );
 
   testWidgets(
-    'a server without Repertoire alerts gets the plain star, asked once',
+    'a server without Repertoire alerts gets the plain star',
     (tester) async {
       final user = AppUser(
         id: 'star-no-alerts-fixture',
@@ -1289,7 +1297,9 @@ void main() {
           RepertoireStarChoice.off,
         );
       }
-      expect(probes, 1);
+      // A false answer is not cached for the session: each star-on tap
+      // probes again, so a server that gains alerts mid-session is found.
+      expect(probes, 4);
       expect(writes, isEmpty);
       expect(tester.takeException(), isNull);
     },

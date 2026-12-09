@@ -411,7 +411,11 @@ class NotificationPreferencesNotifier
           'daily_digest': updated.dailyDigest,
           'call_to_action_alerts': updated.callToActionAlerts,
           'book_update_alerts': updated.bookUpdateAlerts,
-          'repertoire_alerts': updated.repertoireAlerts,
+          // Same guard as News below: an unrelated save must not undo a
+          // repertoire switch another device (or the star) just wrote.
+          if (includeNews ||
+              updated.repertoireAlerts != current.repertoireAlerts)
+            'repertoire_alerts': updated.repertoireAlerts,
           'fp_classical': updated.fpClassical,
           'fp_rapid': updated.fpRapid,
           'fp_blitz': updated.fpBlitz,

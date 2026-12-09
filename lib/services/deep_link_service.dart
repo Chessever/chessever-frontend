@@ -2165,7 +2165,19 @@ class DeepLinkService {
       case 'repertoire_game_added':
         final repertoireAccount = ref.read(currentUserProvider);
         final repertoireContext = navigatorKey.currentContext;
-        if (repertoireAccount != null &&
+        final repertoirePositionKey = _firstNonEmptyString([
+          data['position_key'],
+        ]);
+        if (gameId != null && gameId.isNotEmpty) {
+          // The push is about this exact game: open it, landed on the
+          // saved position it matched when the push names one.
+          _navigateToGame(
+            gameId,
+            navigatorKey,
+            ref,
+            initialFen: repertoirePositionKey,
+          );
+        } else if (repertoireAccount != null &&
             !repertoireAccount.isAnonymous &&
             repertoireContext != null &&
             (ref
@@ -2178,12 +2190,10 @@ class DeepLinkService {
           unawaited(
             MyRepertoireScreen.open(
               repertoireContext,
-              positionKey: _firstNonEmptyString([data['position_key']]),
+              positionKey: repertoirePositionKey,
               ecoCode: _firstNonEmptyString([data['eco_code']]),
             ),
           );
-        } else if (gameId != null && gameId.isNotEmpty) {
-          _navigateToGame(gameId, navigatorKey, ref);
         } else {
           _navigateToHome(
             navigatorKey,

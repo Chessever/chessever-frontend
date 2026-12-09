@@ -147,27 +147,25 @@ final repertoireAlertWriterProvider = Provider<RepertoireAlertWriter>((ref) {
   };
 });
 
-/// Whether this server takes Repertoire alerts: true or false once
-/// [repertoireAlertProbeProvider] has answered this session, null before.
+/// Whether this server takes Repertoire alerts. Only a true answer is
+/// cached for the session: a false from before the server gained the
+/// function must not hide Notify me until the app restarts.
 final repertoireAlertsAvailableProvider = StateProvider<bool?>((ref) => null);
 
-/// Asks the server whether it has `set_repertoire_alerts`. Null when the
+/// Asks the server whether it takes `set_repertoire_alerts`. Null when the
 /// answer is unknown (offline, an unexpected error).
 typedef RepertoireAlertProbe = Future<bool?> Function(String account);
 
-/// Sends "alerts off". Call it only while the star is off: there is no
-/// subscription then, so the probe changes nothing on a server that has the
-/// function, and a server without it answers PGRST202.
+/// Read-only: asks `repertoire_alerts_supported` and writes nothing. The
+/// probe this replaces sent alerts-off through the subscription write,
+/// which could cancel a subscription another session had set up.
 final repertoireAlertProbeProvider = Provider<RepertoireAlertProbe>((ref) {
   return (account) async {
     try {
       final supabase = ref.read(supabaseProvider);
       final user = supabase.auth.currentUser;
       if (user == null || user.isAnonymous || user.id != account) return null;
-      await supabase.rpc(
-        'set_repertoire_alerts',
-        params: repertoireAlertParameters(null, null),
-      );
+      await supabase.rpc('repertoire_alerts_supported');
       return true;
     } on PostgrestException catch (error) {
       return error.code == 'PGRST202' ? false : null;

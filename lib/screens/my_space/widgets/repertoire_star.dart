@@ -2,6 +2,7 @@ import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/event_card/smart_event_star.dart';
@@ -24,16 +25,30 @@ class _RepertoireStarState extends ConsumerState<RepertoireStar> {
   /// Notify me is offered only where the server can keep the promise. A
   /// server without Repertoire alerts gets the plain star, as before the
   /// question existed. An unknown answer still asks: a failed Notify me
-  /// says so and leaves the star off.
+  /// says so and leaves the star off. Only a true answer is cached, so a
+  /// session that probed before the server gained alerts asks again on
+  /// the next tap instead of never offering Notify me.
   Future<bool> _alertsAvailable(String account) async {
-    final known = ref.read(repertoireAlertsAvailableProvider);
-    if (known != null) return known;
+    if (ref.read(repertoireAlertsAvailableProvider) == true) return true;
     final answer = await ref.read(repertoireAlertProbeProvider)(account);
     if (!mounted) return false;
-    if (answer != null) {
-      ref.read(repertoireAlertsAvailableProvider.notifier).state = answer;
+    if (answer == true) {
+      ref.read(repertoireAlertsAvailableProvider.notifier).state = true;
     }
     return answer ?? true;
+  }
+
+  /// A quiet star predates the server asking: its tap offers the choice
+  /// it never got. Notify me upgrades it; the other button takes the
+  /// star off, as a tap on a starred repertoire always did.
+  Future<bool> _askUpgradeNotifications() async {
+    return await showSmoothConfirmDialog(
+          context: context,
+          title: 'Get notifications for this repertoire?',
+          confirmText: 'Notify me',
+          cancelText: 'Turn off star',
+        ) ==
+        true;
   }
 
   Future<void> _toggle() async {
@@ -55,21 +70,26 @@ class _RepertoireStarState extends ConsumerState<RepertoireStar> {
         return;
       }
       final enable = current.star == RepertoireStarChoice.off;
+      final upgrade = current.star == RepertoireStarChoice.quiet;
       final notify =
-          enable &&
-          await _alertsAvailable(account) &&
-          mounted &&
-          await askStarNotifications(
-            context,
-            subject: StarNotificationSubject.repertoire,
-          );
+          (enable &&
+              await _alertsAvailable(account) &&
+              mounted &&
+              await askStarNotifications(
+                context,
+                subject: StarNotificationSubject.repertoire,
+              )) ||
+          (upgrade &&
+              await _alertsAvailable(account) &&
+              mounted &&
+              await _askUpgradeNotifications());
       if (!mounted || ref.read(currentUserProvider)?.id != account) return;
       if (ref.read(provider).star != current.star) return;
-      final choice = !enable
-          ? RepertoireStarChoice.off
-          : notify
+      final choice = notify
           ? RepertoireStarChoice.notify
-          : RepertoireStarChoice.quiet;
+          : enable
+          ? RepertoireStarChoice.quiet
+          : RepertoireStarChoice.off;
       final saved = await ref.read(provider.notifier).setStar(choice);
       if (!mounted || ref.read(currentUserProvider)?.id != account) return;
       if (!saved) {

@@ -2392,3 +2392,221 @@ $$;
 rollback;
 
 \echo game_position_index.sql: all checks passed
+
+-- =====================================================================
+-- Repertoire alerts (20261209130000 + 20261209210000): subscriptions
+-- merge across sessions, the support probe writes nothing, and the
+-- queue counts the standout game's own entry. Stand-ins for auth, the
+-- device registry and the outbox (the fixture above has the games and
+-- index machinery), then the migrations, then checks in
+-- begin...rollback.
+create schema if not exists auth;
+create table if not exists auth.users (id uuid primary key);
+create or replace function auth.uid() returns uuid
+language sql stable as $$
+  select nullif(current_setting('test.uid', true), '')::uuid;
+$$;
+create schema if not exists admin_portal;
+create table if not exists admin_portal.devices (
+  user_id uuid, app_version text, timezone text, last_seen_at timestamptz
+);
+create table if not exists public.user_timezones (
+  user_id uuid primary key, timezone text, checked_at timestamptz
+);
+create table if not exists public.prep_profile_watches (
+  user_id uuid, utc_offset_minutes smallint
+);
+create table if not exists public.notification_outbox (
+  id uuid primary key default gen_random_uuid(),
+  event_type text not null,
+  payload jsonb not null default '{}'::jsonb,
+  dedupe_key text not null unique,
+  status text not null default 'pending',
+  created_at timestamptz not null default now()
+);
+create table if not exists public.user_notification_preferences (
+  user_id uuid primary key
+);
+create or replace function public.reader_timezones(
+    p_user_ids uuid[] default null)
+returns table (user_id uuid, timezone text)
+language sql stable set search_path = '' as $$
+  select distinct on (d.user_id) d.user_id, d.timezone
+  from admin_portal.devices d
+  where d.timezone is not null
+    and (p_user_ids is null or d.user_id = any (p_user_ids))
+  order by d.user_id, d.last_seen_at desc nulls last;
+$$;
+
+\ir ../migrations/20261209130000_repertoire_alerts.sql
+\ir ../migrations/20261209210000_repertoire_alerts_finalize.sql
+\ir ../migrations/20261209220000_repertoire_entry_counts.sql
+
+begin;
+
+do $$
+declare
+  v_user constant uuid := '11111111-1111-1111-1111-111111111111';
+  v_king constant text :=
+    'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -';
+  v_queen constant text :=
+    'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -';
+  r record;
+begin
+  insert into auth.users values (v_user);
+  perform set_config('test.uid', v_user::text, true);
+
+  -- Two sessions, two criteria sets: the second write must not wipe the
+  -- first session's keys or codes.
+  perform public.set_repertoire_alerts(true, array['C50'], 'all', 0, 3500,
+    array[v_king], '{}');
+  perform public.set_repertoire_alerts(true, array['B90'], 'rapid', 2500, 3500,
+    array[v_queen], '{}');
+  select * into r from public.repertoire_alerts where user_id = v_user;
+  assert r.enabled, 'first subscription must be on';
+  assert cardinality(r.eco_codes) = 2
+    and 'B90' = any (r.eco_codes) and 'C50' = any (r.eco_codes),
+    'eco codes from both sessions must merge: ' || r.eco_codes::text;
+  assert cardinality(r.position_keys) = 2
+    and v_king = any (r.position_keys) and v_queen = any (r.position_keys),
+    'position keys from both sessions must merge';
+  assert r.pace = 'rapid' and r.min_rating = 2500,
+    'scalar preferences come from the latest write';
+
+  -- An alerts-off write (the shape the old probe sent) stops the pushes
+  -- but keeps the criteria for the next Notify me anywhere.
+  perform public.set_repertoire_alerts(false, '{}', 'all', 0, 3500, '{}', '{}');
+  select * into r from public.repertoire_alerts where user_id = v_user;
+  assert not r.enabled, 'alerts off must store off';
+  assert cardinality(r.position_keys) = 2,
+    'alerts off must not erase stored criteria';
+
+  -- The support probe answers true and writes nothing.
+  assert public.repertoire_alerts_supported(), 'supported probe must answer';
+  select * into r from public.repertoire_alerts where user_id = v_user;
+  assert not r.enabled and cardinality(r.position_keys) = 2,
+    'the probe must not change the row';
+
+  -- Turning back on with one key re-enables with the union kept.
+  perform public.set_repertoire_alerts(true, '{}', 'all', 0, 3500,
+    array[v_king], '{}');
+  select * into r from public.repertoire_alerts where user_id = v_user;
+  assert r.enabled and cardinality(r.position_keys) = 2,
+    're-enabling must keep the merged criteria';
+
+  -- A subscription with no criteria at all is stored off.
+  perform set_config('test.uid', '22222222-2222-2222-2222-222222222222', true);
+  insert into auth.users values ('22222222-2222-2222-2222-222222222222');
+  perform public.set_repertoire_alerts(true, '{}', 'all', 0, 3500, '{}', '{}');
+  select * into r from public.repertoire_alerts
+    where user_id = '22222222-2222-2222-2222-222222222222';
+  assert not r.enabled, 'no criteria must store off';
+end;
+$$;
+
+do $$
+declare
+  v_user constant uuid := '33333333-3333-3333-3333-333333333333';
+  v_sozin constant text :=
+    'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -';
+  v_zone text;
+  v_today date := (now() at time zone 'utc')::date;
+  v_queued integer;
+  p jsonb;
+  g record;
+begin
+  -- A zone where it is evening right now, whatever the test clock says.
+  select name into v_zone from pg_catalog.pg_timezone_names
+  where extract(hour from now() at time zone name) between 19 and 22
+  order by name limit 1;
+  assert v_zone is not null, 'an evening zone must exist';
+
+  insert into auth.users values (v_user);
+  insert into admin_portal.devices values
+    (v_user, '40.1.0+4131', v_zone, now());
+  insert into public.group_broadcasts (id, name, time_control)
+    values ('gb-alerts', 'Alerts Open', 'rapid');
+  insert into public.tours (id, name, group_broadcast_id)
+    values ('tour-alerts', 'Alerts Open', 'gb-alerts');
+  insert into public.rounds (id, tour_id, name, starts_at)
+    values ('round-alerts', 'tour-alerts', 'Round 1', now() - interval '2 hours');
+
+  perform set_config('test.uid', v_user::text, true);
+  perform public.set_repertoire_alerts(true, array['C50'], 'all', 0, 3500,
+    array[v_sozin], '{}');
+
+  -- Three games reach the Sozin position (the top-rated and the upset
+  -- among them); five weaker Italian games reach the subscription by
+  -- ECO only. The repertoire total is 8; the standout's entry is 3.
+  for g in
+    select * from (values
+      ('soz-win', '1-0', 'B87', 'Sozin Attack', 2400, 2600, 30),
+      ('soz-draw', '1/2-1/2', 'B87', 'Sozin Attack', 2500, 2500, 20),
+      ('soz-loss', '0-1', 'B87', 'Sozin Attack', 2300, 2350, 10),
+      ('ita-1', '1-0', 'C50', 'Italian Game', 2400, 2500, 40),
+      ('ita-2', '1/2-1/2', 'C50', 'Italian Game', 2400, 2500, 35),
+      ('ita-3', '0-1', 'C50', 'Italian Game', 2400, 2500, 25),
+      ('ita-4', '1/2-1/2', 'C50', 'Italian Game', 2400, 2500, 15),
+      ('ita-5', '1-0', 'C50', 'Italian Game', 2400, 2500, 5)
+    ) v(id, status, eco, opening, wr, br, minutes_ago)
+  loop
+    insert into public.games (
+      id, round_id, round_slug, tour_id, tour_slug, name, players,
+      player_white, player_black, last_move, status, eco, opening_name,
+      game_day, last_move_time, live_ply_count)
+    values (
+      g.id, 'round-alerts', 'round-alerts', 'tour-alerts', 'tour-alerts',
+      g.id,
+      jsonb_build_array(
+        jsonb_build_object('title', 'GM', 'rating', g.wr),
+        jsonb_build_object('title', 'GM', 'rating', g.br)),
+      'White ' || g.id, 'Black ' || g.id, 'e4', g.status, g.eco, g.opening,
+      v_today, now() - make_interval(mins => g.minutes_ago), 80);
+    insert into public.game_position_index (
+      game_id, game_day, eco, ply_count, position_keys, live_keys,
+      is_live, source_stamp, parse_status, index_version, indexed_at)
+    values (
+      g.id, v_today, g.eco, 40,
+      case when g.eco = 'B87'
+        then array[public.repertoire_position_key_hash(
+             'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -'),
+           public.repertoire_position_key_hash(v_sozin)]
+        else '{}'::bigint[] end,
+      null, false, 'test', 'ok',
+      public.game_position_index_version(), now());
+  end loop;
+
+  v_queued := public.queue_repertoire_pushes();
+  assert v_queued = 1, 'the evening run must queue one digest, got ' || v_queued;
+  select payload into p from public.notification_outbox
+    where event_type = 'repertoire_digest'
+      and payload->>'user_id' = v_user::text;
+  assert p is not null, 'a repertoire_digest row must exist';
+  assert (p->>'games')::int = 8,
+    'the repertoire total counts every entry: ' || (p->>'games');
+  assert (p->>'top_games')::int = 3,
+    'the standout entry count must be 3, got ' || coalesce(p->>'top_games', 'null');
+  assert p->>'top_opening' = 'Sozin Attack',
+    'the standout opening must be the Sozin game''s: ' || coalesce(p->>'top_opening', 'null');
+  assert p->>'upset_game_id' = 'soz-win',
+    'the upset must be the 2400-over-2600 Sozin game';
+  assert p->>'upset_opening' = 'Sozin Attack',
+    'the upset scope must be its own game''s opening';
+  assert (p->>'upset_games')::int = 3,
+    'the upset entry count must be 3, got ' || coalesce(p->>'upset_games', 'null');
+  assert p->>'top_position_key' = v_sozin or p->>'upset_position_key' = v_sozin,
+    'the featured tap key must be the Sozin position';
+
+  -- A second run in the same evening queues nothing more.
+  v_queued := public.queue_repertoire_pushes();
+  assert v_queued = 0, 'the four-hour guard must hold, got ' || v_queued;
+  assert (select count(*) from public.notification_outbox
+    where event_type = 'repertoire_digest'
+      and payload->>'user_id' = v_user::text) = 1,
+    'exactly one digest may be queued';
+end;
+$$;
+
+rollback;
+
+\echo repertoire alerts checks passed

@@ -37,6 +37,7 @@ import {
 import {
   repertoireDigestCopy,
   repertoireDigestFromPayload,
+  repertoireFeaturedFromPayload,
   repertoireLiveCopy,
   repertoireLiveFromPayload,
 } from "./repertoire_copy.ts";
@@ -2776,11 +2777,10 @@ async function sendRepertoireDigest(
   }
 
   const copy = repertoireDigestCopy(digest);
-  const topGameId = optionalPayloadString(item.payload, "top_game_id");
-  const positionKey = optionalPayloadString(
-    item.payload,
-    "top_position_key",
-  );
+  // The tap data names the game the copy is about: the upset when it
+  // leads, else the strongest game. The app opens that exact game and
+  // lands it on the matched position.
+  const featured = repertoireFeaturedFromPayload(item.payload, digest);
   await send(eligible, {
     title: copy.title,
     body: copy.body,
@@ -2789,12 +2789,13 @@ async function sendRepertoireDigest(
     data: {
       type: "repertoire_game_added",
       repertoire_kind: copy.kind,
-      games: String(digest.games),
-      ...(positionKey ? { position_key: positionKey } : {}),
-      ...(digest.ecoCode ? { eco_code: digest.ecoCode } : {}),
-      ...(digest.opening ? { opening: digest.opening } : {}),
-      // Builds without the entry route open this game instead.
-      ...(topGameId ? { game_id: topGameId } : {}),
+      games: String(featured.games),
+      ...(featured.positionKey
+        ? { position_key: featured.positionKey }
+        : {}),
+      ...(featured.ecoCode ? { eco_code: featured.ecoCode } : {}),
+      ...(featured.opening ? { opening: featured.opening } : {}),
+      ...(featured.gameId ? { game_id: featured.gameId } : {}),
     },
     androidChannelId: channelForEvent("repertoire_digest"),
   });
@@ -2849,7 +2850,7 @@ async function sendRepertoireLive(
     data: {
       type: "repertoire_game_added",
       repertoire_kind: copy.kind,
-      games: String(live.games),
+      games: String(live.entryGames),
       ...(positionKey ? { position_key: positionKey } : {}),
       ...(live.ecoCode ? { eco_code: live.ecoCode } : {}),
       ...(live.opening ? { opening: live.opening } : {}),

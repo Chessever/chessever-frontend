@@ -326,6 +326,41 @@ void main() {
   });
 
   // ---------------------------------------------------------------------------
+  group('a repertoire push opens the exact game it names', () {
+    for (final data in [
+      {
+        'type': 'repertoire_game_added',
+        'game_id': 'XBnzfSW7',
+        'position_key':
+            'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -',
+        'eco_code': 'B90',
+      },
+      {
+        'type': 'repertoire_game_added',
+        'game_id': 'XBnzfSW7',
+        'eco_code': 'B90',
+      },
+    ]) {
+      testWidgets('with $data', (tester) async {
+        final games = _Games({'XBnzfSW7'});
+        await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            roundRepositoryProvider.overrideWithValue(_Rounds()),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.ingestNotificationData(data);
+        await settle(tester);
+        expect(find.text('board XBnzfSW7'), findsOneWidget);
+        expect(games.byId, ['XBnzfSW7']);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   group('player profile links with a view (issue 21)', () {
     test('identity and view parse as the web parses them', () {
       final cases = <List<String>, (String, PlayerProfileTab?)?>{
