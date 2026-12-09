@@ -119,9 +119,10 @@ final storySeenProvider =
 
 class StorySeenNotifier extends StateNotifier<Map<String, StorySeen>?> {
   StorySeenNotifier(this._storage) : super(null) {
-    unawaited(_load());
+    ready = _load();
   }
 
+  late final Future<void> ready;
   final StorySeenStorage _storage;
 
   /// The page each circle was last on ([StoryFrame.id]), by slug: a circle
@@ -182,6 +183,17 @@ class StorySeenNotifier extends StateNotifier<Map<String, StorySeen>?> {
 
   Set<String> watchedGames(String slug) => {...?state?[slug]?.ids};
 
+  String? _openedGame(String slug) {
+    final frame = _at[slug];
+    final separator = frame?.lastIndexOf('#') ?? -1;
+    return separator > 0 ? frame!.substring(0, separator) : null;
+  }
+
+  Set<String> openedMissedChanceGames() => {
+    ...watchedGames(kMissedChancesSlug),
+    ?_openedGame(kMissedChancesSlug),
+  };
+
   /// Resume an unfinished game in a stable collection when it is still in
   /// the candidate pool. New content gets the first chance after an update.
   String? unfinishedGame(Collection collection) {
@@ -232,6 +244,9 @@ class StorySeenNotifier extends StateNotifier<Map<String, StorySeen>?> {
   /// reopened before that story is seen, the circle opens here.
   void markAt(Collection collection, String frameId) {
     if (_at[collection.slug] == frameId) return;
+    final previous = collection.slug == kMissedChancesSlug
+        ? _openedGame(collection.slug)
+        : null;
     // Most recently touched last, so the cap drops the oldest.
     _at
       ..remove(collection.slug)
@@ -242,7 +257,23 @@ class StorySeenNotifier extends StateNotifier<Map<String, StorySeen>?> {
     // Before the device's record is read, a write would drop it: the place
     // is kept here and saved with the next change after the read.
     final records = state;
-    if (records != null) unawaited(_save(records));
+    if (records == null) return;
+    if (previous != null && previous != _openedGame(collection.slug)) {
+      final record = records[collection.slug];
+      final ids = {...?record?.ids, previous};
+      final retained = ids.skip(
+        ids.length > gamesPerCollection ? ids.length - gamesPerCollection : 0,
+      );
+      state = {
+        ...records,
+        collection.slug: StorySeen(
+          ids: List.unmodifiable(retained),
+          signature: record?.signature ?? storySignature(collection),
+          caught: record?.caught ?? false,
+        ),
+      };
+    }
+    unawaited(_save(state!));
   }
 
   /// The reader saw story [gameId] of [collection].

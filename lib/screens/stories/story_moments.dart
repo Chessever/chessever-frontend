@@ -963,51 +963,71 @@ List<StorySegment> pickBrilliantSegments(StoryPgn story, {int? hint}) {
 /// Missed chances in [story]: the moves where the side that did not win
 /// let a winning position go (a report's Missed win, or an evaluation of +3
 /// or more falling to +0.5 or less, the Missed Chance topic's own rule),
-/// and [hint] (the topic's chosen ply) when given. Up to [max], spread,
-/// each asking the reader for the win when the PGN gives it.
+/// and [hint] (the topic's chosen ply) when given. Stories additionally
+/// require a check or capture as the answer, at least 300 centipawns better
+/// than the move played, measured from the mover's side. Up to [max], spread.
 List<StorySegment> pickMissedChanceSegments(
   StoryPgn story, {
   int? hint,
   int max = kStoryMaxSegments,
 }) {
+  const minGapCp = 300;
   final game = story.game;
   final moves = game.moves;
-  if (moves.isEmpty) return const [];
   final winner = game.winner;
   final candidates = <_Candidate>[];
-  int? score(FeedPgnMove m) {
-    if (m.mate != null) return m.mate! > 0 ? 100000 : -100000;
-    return m.cp;
+  // A forced mate outranks centipawn scores, but two mates for the same
+  // side do not count as dropping a win just because the mate took longer.
+  int? score(StoryEval eval) {
+    final mate = eval.mate;
+    if (mate != null && mate != 0) return mate > 0 ? 100000 : -100000;
+    return eval.cp;
   }
 
   for (var i = 1; i < moves.length; i++) {
     final move = moves[i];
+    final alternate = story.alternatives[i];
+    if (alternate == null || alternate.move == move.move) continue;
+    // The variation's SAN is generated from the legal move, not copied from
+    // the PGN. It marks captures (including en passant), checks and mates.
+    final san = alternate.san;
+    if (!san.contains('x') && !san.endsWith('+') && !san.endsWith('#')) {
+      continue;
+    }
     final mover = move.mover;
     final reportMiss = move.classification == GameMoveClassification.missedWin;
     final sign = mover == Side.white ? 1 : -1;
-    final before = score(moves[i - 1]);
-    final after = score(move);
+    final previous = moves[i - 1];
+    final beforeEval = (cp: previous.cp, mate: previous.mate);
+    final before = score(beforeEval);
+    final after = score((cp: move.cp, mate: move.mate));
+    if (after == null) continue;
     final ruleMiss =
         mover != winner &&
         before != null &&
-        after != null &&
         before * sign >= 300 &&
         after * sign <= 50;
     final hinted = hint != null && move.ply == hint;
     if (!reportMiss && !ruleMiss && !hinted) continue;
-    final known = story.alternatives[i] != null;
+
+    // Report PGNs often omit the eval on their best-move variation. Use the
+    // engine score on the immediately preceding position in that case, not
+    // a stale eval carried forward by the display bar.
+    final best = san.endsWith('#')
+        ? 100000 * sign
+        : score(alternate.eval ?? beforeEval);
+    if (best == null || best * sign <= 0 || (best - after) * sign < minGapCp) {
+      continue;
+    }
     candidates.add(
       _Candidate(
         index: i,
-        tier: known ? 0 : 1,
-        weight: (hinted ? 0.5 : 0) + (reportMiss ? 0.3 : 0) + (known ? 0.2 : 0),
+        tier: 0,
+        weight: (hinted ? 0.5 : 0) + (reportMiss ? 0.3 : 0),
         verdict: _missedWin,
       ),
     );
   }
   final picked = _spread(candidates, moves.length, max);
-  return [
-    for (final c in picked)
-      _segmentOf(story, c, puzzle: story.alternatives[c.index] != null),
-  ];
+  return [for (final c in picked) _segmentOf(story, c, puzzle: true)];
 }

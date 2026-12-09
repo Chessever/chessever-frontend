@@ -351,6 +351,7 @@ Future<_Harness> _pumpRow(
   bool light = false,
   bool subscribed = true,
   Completer<void>? openHold,
+  DateTime Function()? clock,
   List<Override> overrides = const [],
   Widget? below,
 }) async {
@@ -372,7 +373,7 @@ Future<_Harness> _pumpRow(
       ...overrides,
       storySeenStorageProvider.overrideWithValue(storage),
       storyRowPrefsStoreProvider.overrideWithValue(store),
-      storyClockProvider.overrideWithValue(() => _now),
+      storyClockProvider.overrideWithValue(clock ?? () => _now),
       storyCollectionPageProvider.overrideWithValue(_CollectionPage.new),
       storyGameOpenerProvider.overrideWithValue((
         context,
@@ -627,6 +628,66 @@ void main() {
       expect(still.segments.single.isStill, isTrue);
       expect(still.segments.single.label, isNull);
       expect(still.segments.single.evalAfter, isNull);
+    });
+
+    test('a quiet winning answer is not a Missed Chances puzzle', () {
+      final pgn = _blackMissPgn.replaceFirst(
+        '( 5... Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# )',
+        '( 5... Qh4 { [%eval -4.0] } )',
+      );
+      final story = parseStoryPgn(pgn)!;
+      expect(story.alternatives[9]!.san, 'Qh4');
+      expect(pickMissedChanceSegments(story, hint: 10), isEmpty);
+    });
+
+    test('a non-capturing check can still be a Missed Chances puzzle', () {
+      const pgn =
+          '[Result "1/2-1/2"]\n\n'
+          '1. f3 e5 2. g4 { [%eval #-1] } '
+          '2... Nc6 \$243 { [%eval 0.1] } (2... Qh4#) 1/2-1/2';
+      final segments = pickMissedChanceSegments(parseStoryPgn(pgn)!);
+      expect(segments.single.puzzle!.answerSan, 'Qh4#');
+    });
+
+    test('a missed win needs a 300 cp gap even when Reports marked it', () {
+      List<StorySegment> segments(String playedEval) {
+        final pgn = _blackMissPgn.replaceFirst(
+          'd6 { [%eval 6.0] }',
+          'd6 \$243 { [%eval $playedEval] }',
+        );
+        return pickMissedChanceSegments(parseStoryPgn(pgn)!, hint: 10);
+      }
+
+      expect(segments('-0.31'), isEmpty);
+      expect(segments('-0.30').single.puzzle!.answerSan, 'Qxg2');
+    });
+
+    test('uses the White solution score, not the position before the miss', () {
+      List<StorySegment> segments(String answerEval) {
+        final pgn = _blackMissPgn
+            .replaceFirst('[Result "1-0"]', '[Result "1/2-1/2"]')
+            .replaceFirst(
+              '5. Nxf7 { [%eval -3.3] }',
+              '5. Nxf7 \$243 { [%eval 0.1] } (5. Bxf7+ { [%eval $answerEval] })',
+            )
+            .replaceFirst(
+              '4... Qg5 { [%eval -1.0] }',
+              '4... Qg5 { [%eval 4.0] }',
+            )
+            .replaceFirst(
+              '6. Nxg5 { [%eval 6.2] } 1-0',
+              '6. Nxg5 { [%eval 6.2] } 1/2-1/2',
+            );
+        return pickMissedChanceSegments(parseStoryPgn(pgn)!, hint: 9);
+      }
+
+      expect(segments('3.09').map((s) => s.san), isNot(contains('Nxf7')));
+      expect(segments('3.10').map((s) => s.san), contains('Nxf7'));
+    });
+
+    test('does not accept a hint with no current played-move eval', () {
+      final pgn = _blackMissPgn.replaceFirst('d6 { [%eval 6.0] }', 'd6 \$243');
+      expect(pickMissedChanceSegments(parseStoryPgn(pgn)!, hint: 10), isEmpty);
     });
 
     test('a missed win asks for the win the PGN gives beside it; the '
@@ -930,6 +991,79 @@ void main() {
       },
     );
 
+    test('Missed Chances backfills past a watched game, and rotates on close '
+        'only once the featured game is finished', () async {
+      const cursor = (lastMoveTime: '2026-11-20T12:00:00Z', gameId: 'old');
+      final old = _game('old').game.copyWith(pgn: _missedPgn);
+      final fresh = _game('fresh').game.copyWith(pgn: _missedPgn);
+      final reports = _DailyReports([
+        AnalyzedGamesPage(items: [old], nextCursor: cursor),
+        AnalyzedGamesPage(items: [old, fresh]),
+        AnalyzedGamesPage(items: [old, fresh]),
+      ]);
+      final collection = ReportStory.missedChances.collection(_now);
+      final container = ProviderContainer(
+        overrides: [
+          discoveryRepositoryProvider.overrideWithValue(reports),
+          storyAnalyzerProvider.overrideWithValue(
+            (jobs) async => analyzeStoryJobs(jobs),
+          ),
+          storyClockProvider.overrideWithValue(() => _now),
+          storySeenStorageProvider.overrideWithValue(
+            _MemoryStorage(
+              jsonEncode({
+                'v': 3,
+                'c': {
+                  collection.slug: StorySeen(
+                    ids: const ['old'],
+                    signature: storySignature(collection),
+                    caught: false,
+                  ).toJson(),
+                },
+              }),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final seen = container.read(storySeenProvider.notifier);
+      final provider = storyBatchProvider(collection.slug);
+      final subscription = container.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      final batch = await container.read(provider.future);
+      expect(reports.cursors, [null, cursor]);
+      expect(batch.storyIds, ['fresh']);
+
+      // Left before its end: the close keeps the game, which reopens where
+      // the reader left it.
+      final viewer = container.read(storyViewerOpenProvider.notifier);
+      viewer.state = true;
+      seen.markAt(collection, batch.frames.first.id);
+      expect(seen.openedMissedChanceGames(), {'old', 'fresh'});
+      viewer.state = false;
+      final kept = await container.read(provider.future);
+      expect(kept.storyIds, ['fresh']);
+      expect(reports.cursors, [null, cursor]);
+      expect(seen.resumeIndex(collection, kept), 0);
+
+      // Finished: the close rotates past it.
+      viewer.state = true;
+      seen.markSeen(collection, kept, 'fresh');
+      expect((await container.read(provider.future)).storyIds, ['fresh']);
+      viewer.state = false;
+      expect((await container.read(provider.future)).storyIds, isEmpty);
+      expect(reports.cursors, [null, cursor, null]);
+      expect(
+        chooseReportStories(
+          [fresh],
+          {'fresh': StoryAnalysis(segments: batch.games.single.segments)},
+          day: '2026-11-21',
+          watched: seen.watchedGames(collection.slug),
+        ),
+        isEmpty,
+      );
+    });
+
     test('Missed Chances features one game with a win to find', () {
       final analysis = <String, StoryAnalysis>{};
       final games = <GamesTourModel>[];
@@ -1155,12 +1289,7 @@ void main() {
       final batches = {
         for (final c in [missed, ...catalog]) c.slug: _batch(c.slug, 1),
       };
-      await _pumpRow(
-        tester,
-        collections: catalog,
-        batches: batches,
-        seen: _caughtUp({missed.slug: (missed, batches[missed.slug]!)}),
-      );
+      await _pumpRow(tester, collections: catalog, batches: batches);
       expect(tester.getTopLeft(_circle(missed.slug)).dx, closeTo(16, 0.01));
       await _open(tester, missed.slug);
       final viewer = tester.widget<CollectionStoryViewer>(
@@ -1353,6 +1482,166 @@ void main() {
       expect(find.byKey(const ValueKey('story_puzzle_board')), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('watched circles move behind unread only after closing', (
+      tester,
+    ) async {
+      final a = _collection('a', updated: DateTime(2026, 11, 21, 8));
+      final b = _collection('b', updated: DateTime(2026, 11, 21, 7));
+      final batches = {'a': _batch('a', 1), 'b': _batch('b', 1)};
+      final harness = await _pumpRow(
+        tester,
+        collections: [a, b],
+        batches: batches,
+      );
+      double x(String slug) => tester.getTopLeft(_circle(slug)).dx;
+      final viewer = harness.container.read(storyViewerOpenProvider.notifier);
+      final seen = harness.container.read(storySeenProvider.notifier);
+      expect(x('a'), lessThan(x('b')));
+      viewer.state = true;
+      seen.markSeen(a, batches['a']!, batches['a']!.storyIds.single);
+      await tester.pump();
+      expect(x('a'), lessThan(x('b')));
+      viewer.state = false;
+      await tester.pumpAndSettle();
+      expect(x('b'), lessThan(x('a')));
+    });
+
+    testWidgets('exhausted Missed Chances stays at the back, dimmed', (
+      tester,
+    ) async {
+      final a = _collection('a');
+      final missed = ReportStory.missedChances.collection(_now);
+      final watched = _batch('missed', 1);
+      await _pumpRow(
+        tester,
+        collections: [a],
+        batches: {
+          'a': _batch('a', 1),
+          kMissedChancesSlug: StoryBatch(games: const [], ordered: const []),
+        },
+        seen: _caughtUp({kMissedChancesSlug: (missed, watched)}),
+      );
+      expect(_circle(kMissedChancesSlug), findsOneWidget);
+      expect(
+        tester.getTopLeft(_circle('a')).dx,
+        lessThan(tester.getTopLeft(_circle(kMissedChancesSlug)).dx),
+      );
+      expect(
+        _ringColor(tester, kMissedChancesSlug),
+        AppColors.dark.dividerStrong,
+      );
+    });
+
+    testWidgets('Missed Chances replacement waits until the next Today visit', (
+      tester,
+    ) async {
+      var now = _now;
+      final slug = kMissedChancesSlug;
+      final old = _batch('old', 1);
+      final batches = {'a': _batch('a', 1), slug: old};
+      final harness = await _pumpRow(
+        tester,
+        collections: [_collection('a')],
+        batches: batches,
+        clock: () => now,
+      );
+      final container = harness.container;
+      final visible = container.read(forYouSurfaceVisibleProvider.notifier);
+      visible.state = true;
+      await tester.pumpAndSettle();
+      bool leads() =>
+          tester.getTopLeft(_circle(slug)).dx <
+          tester.getTopLeft(_circle('a')).dx;
+      expect(leads(), isTrue);
+      final viewer = container.read(storyViewerOpenProvider.notifier);
+      viewer.state = true;
+      container
+          .read(storySeenProvider.notifier)
+          .markAt(ReportStory.missedChances.collection(_now), 'old0#0');
+      await tester.pump();
+      expect(leads(), isTrue);
+      viewer.state = false;
+      batches[slug] = _batch('next', 1);
+      container.invalidate(storyBatchProvider(slug));
+      await tester.pumpAndSettle();
+      expect(leads(), isFalse, reason: 'A replacement must not jump forward');
+      expect(_ringColor(tester, slug), AppColors.dark.dividerStrong);
+
+      visible.state = false;
+      now = now.add(storyReturnPause);
+      visible.state = true;
+      await tester.pumpAndSettle();
+      expect(leads(), isTrue);
+      expect(
+        _ringColor(tester, slug),
+        StoryRowMetrics.unseenRing(tester.element(_circle(slug))),
+      );
+    });
+
+    testWidgets('a Missed Chances story left after its first page keeps '
+        'its circle and reopens there', (tester) async {
+      const slug = kMissedChancesSlug;
+      final missed = ReportStory.missedChances.collection(_now);
+      final batches = {
+        'a': _batch('a', 1),
+        slug: _batch('m', 1, pgn: _missedPgn),
+      };
+      final harness = await _pumpRow(
+        tester,
+        collections: [_collection('a')],
+        batches: batches,
+      );
+      final container = harness.container;
+      container.read(forYouSurfaceVisibleProvider.notifier).state = true;
+      await tester.pumpAndSettle();
+      await _open(tester, slug);
+      expect(_story('m0'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('story_close')));
+      await _settleClose(tester);
+      await tester.pumpAndSettle();
+      expect(find.byType(CollectionStoryViewer), findsNothing);
+      expect(harness.seen.watchedGames(slug), isEmpty);
+      expect(harness.seen.isSeen(missed), isFalse);
+      // Opened this visit: grey and behind the unopened circle, still there.
+      expect(_circle(slug), findsOneWidget);
+      expect(_ringColor(tester, slug), AppColors.dark.dividerStrong);
+
+      // Its game is still the one it shows, so it opens where it was left.
+      await _open(tester, slug);
+      expect(_story('m0'), findsOneWidget);
+      expect(harness.seen.resumeIndex(missed, batches[slug]!), 0);
+      await tester.tap(find.byKey(const ValueKey('story_close')));
+      await _settleClose(tester);
+      await tester.pumpAndSettle();
+
+      // A later read with no game to show leaves the grey circle in place.
+      batches[slug] = StoryBatch(games: const [], ordered: const []);
+      container.invalidate(storyBatchProvider(slug));
+      await tester.pumpAndSettle();
+      expect(_circle(slug), findsOneWidget);
+      expect(_ringColor(tester, slug), AppColors.dark.dividerStrong);
+    });
+
+    testWidgets('fresh Missed Chances leads again after a previous game', (
+      tester,
+    ) async {
+      final missed = ReportStory.missedChances.collection(_now);
+      await _pumpRow(
+        tester,
+        collections: [_collection('a')],
+        batches: {'a': _batch('a', 1), kMissedChancesSlug: _batch('next', 1)},
+        seen: _caughtUp({kMissedChancesSlug: (missed, _batch('old', 1))}),
+      );
+      expect(
+        tester.getTopLeft(_circle(kMissedChancesSlug)).dx,
+        lessThan(tester.getTopLeft(_circle('a')).dx),
+      );
+      expect(
+        _ringColor(tester, kMissedChancesSlug),
+        StoryRowMetrics.unseenRing(tester.element(_circle(kMissedChancesSlug))),
+      );
     });
 
     testWidgets('with no missed chance that day the circle is not there', (

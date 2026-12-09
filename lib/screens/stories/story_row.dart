@@ -26,7 +26,6 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/press_spring.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_svg/flutter_svg.dart';
@@ -315,11 +314,11 @@ void refreshStoryCatalog(WidgetRef ref) {
 }
 
 /// The stories at the top of Today: daily Reports, recent collections and
-/// rotating archive picks. Watched circles quieten in place. A skeleton of
+/// rotating archive picks. Watched circles follow unopened ones. A skeleton of
 /// the same geometry while the catalog loads.
 ///
 /// The row stays while it is On, everything seen or not: watched circles
-/// go grey, and the row is never empty of what the reader can come back to.
+/// go grey instead of disappearing.
 /// Pulled past its first or last circle it turns Off: the same choice as
 /// Settings › Customization › Collection stories, which shows it at once,
 /// with an Undo. Today's first frame already knows whether it is there
@@ -346,11 +345,12 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
   final Map<String, BuildContext> _anchors = {};
   final GlobalKey _viewport = GlobalKey(debugLabel: 'story_row_viewport');
 
-  /// The row's order, fixed while the row is on screen: a circle the reader
-  /// just watched turns quiet where it is and moves behind the unseen ones
-  /// the next time the row is built, never under the reader's eyes.
+  /// Keep the row stable while the viewer is open. On close, watched
+  /// circles move behind the unopened ones.
   List<Collection> _order = const [];
-  List<String>? _orderedFrom;
+  (String, int)? _missedVisit;
+  Set<String> _missedOpenedAtVisitStart = const {};
+  bool _missedOpenedThisVisit = false;
 
   /// A failed catalog read is asked again on its own (an offline cold
   /// start), waiting longer each time, so the row comes back once the
@@ -482,37 +482,56 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
     StorySeenNotifier seen, {
     required Collection? brilliant,
     required Collection? missed,
-    required StoryVisit visit,
     required bool viewerOpen,
     List<Collection>? published,
   }) {
     if (viewerOpen && _order.isNotEmpty) return _order;
-    // The order is fixed while the row is on screen; a circle watched just
-    // now goes quiet where it stands. A circle that gets something new (a
-    // game, an update: its signature changes) orders the row again, so it
-    // lands leftmost the moment the catalog says so.
     final all =
-        published ?? [?brilliant, ?missed, ...lineup.recent, ...lineup.archive];
-    final slugs = [
-      '${visit.rotation}|${published == null ? lineup.recent.length : 'published'}',
-      for (final c in all) '${c.slug}|${storySignature(c)}',
-    ];
-    if (!listEquals(slugs, _orderedFrom)) {
-      _orderedFrom = slugs;
-      _order =
-          published ??
-          [
-            ?brilliant,
-            ?missed,
-            ...orderStoryCollections(lineup.recent, seen.isSeen),
-            ...lineup.archive,
-          ];
-    } else {
-      // Same collections: keep the order, take the fresh rows.
-      final bySlug = {for (final c in all) c.slug: c};
-      _order = [for (final c in _order) bySlug[c.slug] ?? c];
+        published ??
+        [
+          ?brilliant,
+          ?missed,
+          ...orderStoryCollections(lineup.recent, (_) => false),
+          ...lineup.archive,
+        ];
+    final unopened = <Collection>[];
+    final watched = <Collection>[];
+    for (final circle in all) {
+      (_isWatched(circle, seen) ? watched : unopened).add(circle);
     }
-    return _order;
+    return _order = [...unopened, ...watched];
+  }
+
+  /// Whether the reader opened a Missed Chances game on this Today visit,
+  /// known once the viewer closes. Read before the report circles are
+  /// chosen, so a read that comes back empty right after the close keeps
+  /// the circle.
+  void _trackMissedVisit(
+    StorySeenNotifier seen,
+    StoryVisit visit, {
+    required bool viewerOpen,
+  }) {
+    final visitKey = (visit.day, visit.rotation);
+    final missedOpened = seen.openedMissedChanceGames();
+    if (_missedVisit != visitKey) {
+      _missedVisit = visitKey;
+      _missedOpenedAtVisitStart = missedOpened;
+      _missedOpenedThisVisit = false;
+    } else if (!viewerOpen &&
+        missedOpened.any((id) => !_missedOpenedAtVisitStart.contains(id))) {
+      // Match backfill: it can replace an opened game before the last
+      // frame was counted as watched.
+      _missedOpenedThisVisit = true;
+    }
+  }
+
+  bool _isWatched(Collection circle, StorySeenNotifier seen) {
+    if (circle.slug != kMissedChancesSlug) return seen.isSeen(circle);
+    if (_missedOpenedThisVisit) return true;
+    final batch = ref.read(storyBatchProvider(circle.slug)).valueOrNull;
+    if (batch == null || batch.games.isEmpty) return seen.isSeen(circle);
+    final watched = seen.watchedGames(circle.slug);
+    return batch.storyIds.every(watched.contains);
   }
 
   @override
@@ -845,7 +864,15 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       final read = ref.watch(storyBatchProvider(report.slug));
       final batch = read.valueOrNull;
       if (batch != null) {
-        return batch.games.isEmpty ? null : report.collection(now);
+        final collection = report.collection(now);
+        // A Missed Chances circle the reader caught up with, or opened on
+        // this visit, stays (grey) when its next read finds no new game:
+        // it never vanishes under the close flight that just landed on it.
+        final finished =
+            report == ReportStory.missedChances &&
+            (_missedOpenedThisVisit ||
+                ref.read(storySeenProvider.notifier).isSeen(collection));
+        return batch.games.isNotEmpty || finished ? collection : null;
       }
       if (!read.hasError) pending = true;
       return null;
@@ -881,6 +908,13 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       final visit = ref.watch(storyVisitProvider);
       final viewerOpen = ref.watch(storyViewerOpenProvider);
       final catalog = collections.valueOrNull;
+      if (seenRecord != null) {
+        _trackMissedVisit(
+          ref.read(storySeenProvider.notifier),
+          visit,
+          viewerOpen: viewerOpen,
+        );
+      }
       final reports = _reportCircles(now);
       if (catalog == null && collections.hasError) {
         _scheduleRetry();
@@ -920,13 +954,11 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
               )),
             )
             .valueOrNull;
-        if (_shown == false) _orderedFrom = null;
         final circles = _ordered(
           lineup,
           seen,
           missed: reports.missed,
           brilliant: reports.brilliant,
-          visit: visit,
           viewerOpen: viewerOpen,
           published: published,
         );
@@ -980,7 +1012,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
                     itemCount: order.length,
                     itemBuilder: (context, index) {
                       final c = order[index];
-                      final isSeen = seen.isSeen(c);
+                      final isSeen = _isWatched(c, seen);
                       return Align(
                         alignment: AlignmentDirectional.topStart,
                         child: _StoryCircle(
