@@ -226,6 +226,26 @@ class NotificationSettingsBody extends ConsumerWidget {
 
         SizedBox(height: 24.h),
 
+        const NotifSectionHeader(title: 'Repertoire'),
+
+        NotifToggleTile(
+          title: 'New games in your repertoire',
+          subtitle:
+              'When games reach your saved openings and positions. '
+              'Applies to all devices on your account.',
+          value: prefs.repertoireAlerts,
+          // Account opt-out stays available even when this device denies push.
+          onChanged: prefsLoading || ref.watch(currentUserProvider) == null
+              ? null
+              : (value) => trackPersist(
+                  ref
+                      .read(notificationPreferencesProvider.notifier)
+                      .setRepertoireAlerts(value),
+                ),
+        ),
+
+        SizedBox(height: 24.h),
+
         const NotifSectionHeader(title: 'Updates'),
 
         NotifToggleTile(

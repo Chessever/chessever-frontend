@@ -29,6 +29,12 @@ import {
   smartEventLiveCopy,
   smartEventLiveFromPayload,
 } from "./smart_event_copy.ts";
+import {
+  repertoireDigestCopy,
+  repertoireDigestFromPayload,
+  repertoireLiveCopy,
+  repertoireLiveFromPayload,
+} from "./repertoire_copy.ts";
 import { timezoneFromOneSignalUser } from "./user_timezone.ts";
 import { collectFavoriteMatches } from "./favorite_match.ts";
 import {
@@ -353,6 +359,12 @@ async function processItem(item: OutboxItem) {
     }
     if (item.event_type === "smart_event_live") {
       return await sendSmartEventLive(item, sendOneSignal);
+    }
+    if (item.event_type === "repertoire_digest") {
+      return await sendRepertoireDigest(item, sendOneSignal);
+    }
+    if (item.event_type === "repertoire_live") {
+      return await sendRepertoireLive(item, sendOneSignal);
     }
     // Sends nothing: caches readers' timezones for the evening push above.
     if (item.event_type === "user_timezone_refresh") {
@@ -2677,6 +2689,165 @@ async function sendSmartEventLive(
   return { id: item.id, status: "sent", recipients: eligible.length };
 }
 
+/**
+ * One starred Repertoire's evening push, queued by
+ * `public.queue_repertoire_pushes` with the games its saved openings and
+ * positions caught today. Tapping it opens the entry the strongest game
+ * matched (`position_key` / `eco_code`); builds without that route open
+ * the repertoire itself (`type: repertoire_game_added` since 39.31.7).
+ */
+async function sendRepertoireDigest(
+  item: OutboxItem,
+  send: (userIds: string[], notification: NotificationPayload) => Promise<void>,
+) {
+  const userId = optionalPayloadString(item.payload, "user_id");
+  if (!userId) {
+    await markSkipped(item.id, "missing_repertoire");
+    return { id: item.id, status: "skipped", reason: "missing_repertoire" };
+  }
+
+  const digest = repertoireDigestFromPayload(item.payload);
+  if (digest.games <= 0) {
+    await markSkipped(item.id, "no_games");
+    return { id: item.id, status: "skipped", reason: "no_games" };
+  }
+
+  // Recheck the subscription: it may have been turned off since queueing.
+  if (!await isRepertoireAlertsOn(userId)) {
+    await markSkipped(item.id, "not_subscribed");
+    return { id: item.id, status: "skipped", reason: "not_subscribed" };
+  }
+
+  const eligible = await filterRepertoireRecipients([userId]);
+  if (eligible.length === 0) {
+    await markSkipped(item.id, "no_recipients");
+    return { id: item.id, status: "skipped", reason: "no_recipients" };
+  }
+
+  const copy = repertoireDigestCopy(digest);
+  const topGameId = optionalPayloadString(item.payload, "top_game_id");
+  const positionKey = optionalPayloadString(
+    item.payload,
+    "top_position_key",
+  );
+  await send(eligible, {
+    title: copy.title,
+    body: copy.body,
+    url: null,
+    // Strings only, like every other push.
+    data: {
+      type: "repertoire_game_added",
+      repertoire_kind: copy.kind,
+      games: String(digest.games),
+      ...(positionKey ? { position_key: positionKey } : {}),
+      ...(digest.ecoCode ? { eco_code: digest.ecoCode } : {}),
+      ...(digest.opening ? { opening: digest.opening } : {}),
+      // Builds without the entry route open this game instead.
+      ...(topGameId ? { game_id: topGameId } : {}),
+    },
+    androidChannelId: channelForEvent("repertoire_digest"),
+  });
+
+  await markSent(item.id);
+  return { id: item.id, status: "sent", recipients: eligible.length };
+}
+
+/**
+ * One starred Repertoire's afternoon push, queued by
+ * `public.queue_repertoire_pushes` when a matched board is in play: the
+ * strongest of them. Tapping opens the entry it matched, as the evening
+ * push does (same data, `type: repertoire_game_added`).
+ */
+async function sendRepertoireLive(
+  item: OutboxItem,
+  send: (userIds: string[], notification: NotificationPayload) => Promise<void>,
+) {
+  const userId = optionalPayloadString(item.payload, "user_id");
+  if (!userId) {
+    await markSkipped(item.id, "missing_repertoire");
+    return { id: item.id, status: "skipped", reason: "missing_repertoire" };
+  }
+
+  const live = repertoireLiveFromPayload(item.payload);
+  if (live.liveGames <= 0 || !live.white || !live.black) {
+    await markSkipped(item.id, "no_live_board");
+    return { id: item.id, status: "skipped", reason: "no_live_board" };
+  }
+
+  if (!await isRepertoireAlertsOn(userId)) {
+    await markSkipped(item.id, "not_subscribed");
+    return { id: item.id, status: "skipped", reason: "not_subscribed" };
+  }
+
+  const eligible = await filterRepertoireRecipients([userId]);
+  if (eligible.length === 0) {
+    await markSkipped(item.id, "no_recipients");
+    return { id: item.id, status: "skipped", reason: "no_recipients" };
+  }
+
+  const copy = repertoireLiveCopy(live);
+  const liveGameId = optionalPayloadString(item.payload, "live_game_id");
+  const positionKey = optionalPayloadString(
+    item.payload,
+    "live_position_key",
+  );
+  await send(eligible, {
+    title: copy.title,
+    body: copy.body,
+    url: null,
+    data: {
+      type: "repertoire_game_added",
+      repertoire_kind: copy.kind,
+      games: String(live.games),
+      ...(positionKey ? { position_key: positionKey } : {}),
+      ...(live.ecoCode ? { eco_code: live.ecoCode } : {}),
+      ...(live.opening ? { opening: live.opening } : {}),
+      ...(liveGameId ? { game_id: liveGameId } : {}),
+    },
+    androidChannelId: channelForEvent("repertoire_live"),
+  });
+
+  await markSent(item.id);
+  return { id: item.id, status: "sent", recipients: eligible.length };
+}
+
+/** Whether [userId]'s repertoire subscription is still on. */
+async function isRepertoireAlertsOn(userId: string): Promise<boolean> {
+  const rows = await runQuery<Array<{ user_id: string }>>(
+    "Repertoire alerts lookup",
+    () =>
+      supabase
+        .from("repertoire_alerts")
+        .select("user_id")
+        .eq("user_id", userId)
+        .eq("enabled", true)
+        .limit(1),
+  );
+  return (rows ?? []).length > 0;
+}
+
+/** The repertoire switch is its own preference column; a missing row or
+ * column value allows, as the other categories do. */
+async function filterRepertoireRecipients(
+  userIds: string[],
+): Promise<string[]> {
+  if (userIds.length === 0) return [];
+
+  const prefsMap = await fetchPreferenceMap(
+    userIds,
+    "user_id,push_enabled,repertoire_alerts",
+  );
+
+  const filtered: string[] = [];
+  for (const userId of userIds) {
+    const prefs = prefsMap.get(userId);
+    if (prefs && prefs.push_enabled === false) continue;
+    if (prefs && prefs.repertoire_alerts === false) continue;
+    filtered.push(userId);
+  }
+  return filtered;
+}
+
 /** Whether [userId] still stars [smartEventId]. */
 async function isSmartEventStarred(
   userId: string,
@@ -3242,6 +3413,8 @@ function channelForEvent(eventType: string) {
     case "prep_games_added":
     case "smart_event_digest":
     case "smart_event_live":
+    case "repertoire_digest":
+    case "repertoire_live":
       return ANDROID_CHANNELS.favorites;
     case "book_game_added":
     case "book_game_updated":

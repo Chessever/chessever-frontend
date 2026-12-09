@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/repository/supabase/supabase.dart';
+
 import 'dart:convert';
 
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
@@ -91,24 +92,43 @@ class RepertoireOpening {
 
 enum RepertoireStarChoice { off, quiet, notify }
 
-/// The push subscription receives the feed's exact union, never its sort or
-/// the floating Live First preference. No code set means alerts are off.
-Map<String, dynamic> repertoireAlertParameters(GameFilter? filter) {
-  final codes = filter?.eco.exactEcoCodes ?? const <String>[];
+/// The push subscription receives the feed's exact union -- the saved
+/// openings' ECO codes, the saved positions' keys, and the named lines'
+/// codes for games the index cannot answer for -- never its sort or the
+/// floating Live First preference. A null [match] is alerts off; a match
+/// of nothing is too. [filter] carries only the pace and rating band.
+/// The first five parameters are the shape builds before positions
+/// travelled already send; the position keys ride as two more, which an
+/// older server without the function answers PGRST202 to either way.
+Map<String, dynamic> repertoireAlertParameters(
+  RepertoireMatch? match,
+  GameFilter? filter,
+) {
+  final keys = match?.positionKeys ?? const <String>[];
+  final codes = match?.ecoCodes ?? const <String>[];
+  final unindexed = match?.unindexedEcoCodes ?? const <String>[];
   return {
-    'p_on': codes.isNotEmpty,
+    'p_on': keys.isNotEmpty || codes.isNotEmpty || unindexed.isNotEmpty,
     'p_eco_codes': codes,
     'p_pace': filter?.timeControl.name ?? GameTimeControlFilter.all.name,
     'p_min_rating': filter?.minRating ?? GameFilter.defaultMinRating,
     'p_max_rating': filter?.maxRating ?? GameFilter.absoluteMaxRating,
+    'p_position_keys': keys,
+    'p_unindexed_eco_codes': unindexed,
   };
 }
 
+/// Writes one repertoire subscription: the union [match] (null when the
+/// star is off or just quiet) with the feed filters' pace and band.
 typedef RepertoireAlertWriter =
-    Future<void> Function(String account, GameFilter? filter);
+    Future<void> Function(
+      String account,
+      RepertoireMatch? match,
+      GameFilter? filter,
+    );
 
 final repertoireAlertWriterProvider = Provider<RepertoireAlertWriter>((ref) {
-  return (account, filter) async {
+  return (account, match, filter) async {
     final supabase = ref.read(supabaseProvider);
     final user = supabase.auth.currentUser;
     if (user == null || user.isAnonymous || user.id != account) {
@@ -117,12 +137,12 @@ final repertoireAlertWriterProvider = Provider<RepertoireAlertWriter>((ref) {
     try {
       await supabase.rpc(
         'set_repertoire_alerts',
-        params: repertoireAlertParameters(filter),
+        params: repertoireAlertParameters(match, filter),
       );
     } on PostgrestException catch (error) {
       // Older servers have no subscription to clear. Never report a new
       // subscription as saved when the server cannot accept it.
-      if (error.code != 'PGRST202' || filter != null) rethrow;
+      if (error.code != 'PGRST202' || match != null) rethrow;
     }
   };
 });
@@ -146,7 +166,7 @@ final repertoireAlertProbeProvider = Provider<RepertoireAlertProbe>((ref) {
       if (user == null || user.isAnonymous || user.id != account) return null;
       await supabase.rpc(
         'set_repertoire_alerts',
-        params: repertoireAlertParameters(null),
+        params: repertoireAlertParameters(null, null),
       );
       return true;
     } on PostgrestException catch (error) {
@@ -161,9 +181,8 @@ class RepertoireState {
   RepertoireState({
     List<RepertoireOpening> openings = const [],
     GameFilter? filters,
-    RepertoireStarChoice star = RepertoireStarChoice.off,
+    this.star = RepertoireStarChoice.off,
   }) : openings = List.unmodifiable(openings),
-       star = openings.isEmpty ? RepertoireStarChoice.off : star,
        filters = GameFilter().copyWith(
          eco: GameEcoFilter.all,
          timeControl: filters?.timeControl,
@@ -357,7 +376,12 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
   );
 
   Future<bool> setStar(RepertoireStarChoice choice) {
-    if (arg == null || state.openings.isEmpty) return Future.value(false);
+    if (arg == null ||
+        (choice != RepertoireStarChoice.off &&
+            state.openings.isEmpty &&
+            ref.read(repertoirePositionsProvider(arg)).isEmpty)) {
+      return Future.value(false);
+    }
     return _write(
       RepertoireState(
         openings: state.openings,
@@ -372,27 +396,51 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
     if (prefs == null || _writing) return false;
     _writing = true;
     final previous = state;
-    final before = previous.star == RepertoireStarChoice.notify
-        ? previous.gamesFilter
+    final positions = ref.read(repertoirePositionsProvider(arg));
+    // A repertoire with nothing saved in it cannot stay starred: the star
+    // comes off with the last entry, as it did when openings were all
+    // there was.
+    final effective =
+        next.openings.isEmpty &&
+            positions.isEmpty &&
+            next.star != RepertoireStarChoice.off
+        ? RepertoireState(
+            openings: next.openings,
+            filters: next.filters,
+            star: RepertoireStarChoice.off,
+          )
+        : next;
+    RepertoireMatch? unionOf(RepertoireState value) =>
+        value.star == RepertoireStarChoice.notify
+        ? repertoireMatchOf(openings: value.openings, positions: positions)
         : null;
-    final after = next.star == RepertoireStarChoice.notify
-        ? next.gamesFilter
+    final beforeMatch = unionOf(previous);
+    final afterMatch = unionOf(effective);
+    final beforeFilter = previous.star == RepertoireStarChoice.notify
+        ? previous.filters
+        : null;
+    final afterFilter = effective.star == RepertoireStarChoice.notify
+        ? effective.filters
         : null;
     final updateAlerts =
-        before?.eco != after?.eco ||
-        before?.timeControl != after?.timeControl ||
-        before?.minRating != after?.minRating ||
-        before?.maxRating != after?.maxRating;
+        beforeMatch != afterMatch ||
+        beforeFilter?.timeControl != afterFilter?.timeControl ||
+        beforeFilter?.minRating != afterFilter?.minRating ||
+        beforeFilter?.maxRating != afterFilter?.maxRating;
     var savedLocally = false;
     try {
-      savedLocally = await prefs.setString(_storageKey, next.encode());
+      savedLocally = await prefs.setString(_storageKey, effective.encode());
       if (!savedLocally) return false;
       if (updateAlerts) {
         final account = arg;
         if (account == null) throw StateError('No repertoire account');
-        await ref.read(repertoireAlertWriterProvider)(account, after);
+        await ref.read(repertoireAlertWriterProvider)(
+          account,
+          afterMatch,
+          afterFilter,
+        );
       }
-      state = next;
+      state = effective;
       return true;
     } catch (_) {
       if (savedLocally) {

@@ -164,9 +164,13 @@ void main() {
       final writes = <Map<String, dynamic>>[];
       final container = ProviderContainer(
         overrides: [
-          repertoireAlertWriterProvider.overrideWithValue((id, filter) async {
+          repertoireAlertWriterProvider.overrideWithValue((
+            id,
+            match,
+            filter,
+          ) async {
             expect(id, 'alerts-owner');
-            writes.add(repertoireAlertParameters(filter));
+            writes.add(repertoireAlertParameters(match, filter));
           }),
         ],
       );
@@ -211,7 +215,7 @@ void main() {
       var available = false;
       final container = ProviderContainer(
         overrides: [
-          repertoireAlertWriterProvider.overrideWithValue((_, _) async {
+          repertoireAlertWriterProvider.overrideWithValue((_, _, _) async {
             if (!available) throw StateError('Unavailable');
           }),
         ],
@@ -235,4 +239,123 @@ void main() {
       expect(reopened.read(provider).openings.single.id, id);
     },
   );
+
+  test(
+    'the subscription carries saved positions and follows their edits',
+    () async {
+      final writes = <Map<String, dynamic>>[];
+      final container = ProviderContainer(
+        overrides: [
+          repertoireAlertWriterProvider.overrideWithValue((
+            id,
+            match,
+            filter,
+          ) async {
+            writes.add(repertoireAlertParameters(match, filter));
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final account = 'alerts-positions';
+      final provider = myRepertoireProvider(account);
+      final store = container.read(provider.notifier);
+      final positions = container.read(
+        repertoirePositionsProvider(account).notifier,
+      );
+      await store.save(opening('C50'), premium: false);
+      expect(await store.setStar(RepertoireStarChoice.notify), true);
+      expect(writes.single['p_eco_codes'], ['C50']);
+      expect(writes.single['p_position_keys'], isEmpty);
+
+      final position = RepertoirePosition(
+        fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+        title: 'King pawn',
+        moves: const [],
+      );
+      expect(
+        await positions.save(position, premium: false),
+        PositionSave.saved,
+      );
+      expect(writes.last['p_eco_codes'], ['C50']);
+      expect(writes.last['p_position_keys'], [
+        'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -',
+      ]);
+
+      expect(await positions.remove(position.id), true);
+      expect(writes.last['p_position_keys'], isEmpty);
+      expect(writes.last['p_on'], isTrue);
+    },
+  );
+
+  test(
+    'a named line subscribes by its end position, its code unindexed',
+    () async {
+      final writes = <Map<String, dynamic>>[];
+      final container = ProviderContainer(
+        overrides: [
+          repertoireAlertWriterProvider.overrideWithValue((
+            id,
+            match,
+            filter,
+          ) async {
+            writes.add(repertoireAlertParameters(match, filter));
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final provider = myRepertoireProvider('alerts-named-line');
+      final store = container.read(provider.notifier);
+      await store.save(
+        opening('B97', label: 'Najdorf, classical'),
+        premium: false,
+      );
+      expect(await store.setStar(RepertoireStarChoice.notify), true);
+      // e4 c5 ends on the Sicilian position the line names.
+      expect(writes.single['p_position_keys'], [
+        'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -',
+      ]);
+      expect(writes.single['p_eco_codes'], isEmpty);
+      expect(writes.single['p_unindexed_eco_codes'], ['B97']);
+      expect(writes.single['p_on'], isTrue);
+    },
+  );
+
+  test('a repertoire of positions alone can star for notifications', () async {
+    final writes = <Map<String, dynamic>>[];
+    final container = ProviderContainer(
+      overrides: [
+        repertoireAlertWriterProvider.overrideWithValue((
+          id,
+          match,
+          filter,
+        ) async {
+          writes.add(repertoireAlertParameters(match, filter));
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final account = 'alerts-positions-only';
+    final provider = myRepertoireProvider(account);
+    final store = container.read(provider.notifier);
+    final positions = container.read(
+      repertoirePositionsProvider(account).notifier,
+    );
+    expect(await store.setStar(RepertoireStarChoice.notify), false);
+    final position = RepertoirePosition(
+      fen: 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1',
+      title: 'Queen pawn',
+      moves: const [],
+    );
+    expect(await positions.save(position, premium: false), PositionSave.saved);
+    expect(writes, isEmpty);
+    expect(await store.setStar(RepertoireStarChoice.notify), true);
+    expect(writes.single['p_on'], isTrue);
+    expect(writes.single['p_position_keys'], [
+      'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq -',
+    ]);
+    // Removing the last entry takes the star off with it.
+    expect(await positions.remove(position.id), true);
+    expect(writes.last['p_on'], isFalse);
+    expect(container.read(provider).star, RepertoireStarChoice.off);
+  });
 }

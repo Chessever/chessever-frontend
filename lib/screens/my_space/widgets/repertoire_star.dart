@@ -1,5 +1,6 @@
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
@@ -45,10 +46,11 @@ class _RepertoireStarState extends ConsumerState<RepertoireStar> {
       if (account == null) return;
       final provider = myRepertoireProvider(account);
       final current = ref.read(provider);
-      if (current.openings.isEmpty) {
+      if (current.openings.isEmpty &&
+          ref.read(repertoirePositionsProvider(account)).isEmpty) {
         showAppSnack(
           context,
-          'Add an opening before starring your repertoire.',
+          'Save an opening or a position before starring your repertoire.',
         );
         return;
       }
@@ -77,6 +79,16 @@ class _RepertoireStarState extends ConsumerState<RepertoireStar> {
               ? 'Could not turn on repertoire notifications. Try again or choose Just star.'
               : 'Could not update your repertoire star. Try again.',
           tone: AppSnackTone.danger,
+        );
+        return;
+      }
+      // A yes only reaches the reader if the account switch and this
+      // device's permission allow it; that path shows its own hint when
+      // the device refuses.
+      if (notify) {
+        await makeRepertoireStarReachable(
+          container: ProviderScope.containerOf(context, listen: false),
+          messenger: ScaffoldMessenger.maybeOf(context),
         );
       }
     } finally {

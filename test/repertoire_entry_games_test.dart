@@ -411,7 +411,7 @@ class _Scene {
         asked.add((feature, rewarded));
         return false;
       }),
-      repertoireAlertWriterProvider.overrideWithValue((_, _) async {
+      repertoireAlertWriterProvider.overrideWithValue((_, _, _) async {
         alertWrites++;
       }),
       gameRepositoryProvider.overrideWithValue(feed),
@@ -482,6 +482,33 @@ class _Scene {
             builder: (context) {
               ResponsiveHelper.init(context);
               return const MyRepertoireScreen();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Opens the repertoire as a repertoire push tap does, naming the entry
+  /// its standout game matched.
+  Future<void> showPushed(
+    WidgetTester tester, {
+    String? positionKey,
+    String? ecoCode,
+  }) async {
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return MyRepertoireScreen(
+                positionKey: positionKey,
+                ecoCode: ecoCode,
+              );
             },
           ),
         ),
@@ -756,12 +783,12 @@ void main() {
 
     await _remove(tester, ValueKey(opening.id), 'Remove opening');
     expect(scene.repertoire.openings, isEmpty);
-    expect(scene.repertoire.star, RepertoireStarChoice.off);
+    // A saved position keeps the repertoire starrable, so the star stays.
+    expect(scene.repertoire.star, RepertoireStarChoice.quiet);
     expect(find.text('Opening removed'), findsOneWidget);
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(scene.repertoire.openings.single.id, opening.id);
-    // The star went with the last opening and comes back with it.
     expect(scene.repertoire.star, RepertoireStarChoice.quiet);
     expect(find.byKey(ValueKey(opening.id)), findsOneWidget);
 
@@ -775,6 +802,18 @@ void main() {
     expect(find.byKey(ValueKey(position.id)), findsOneWidget);
     expect(scene.asked, isEmpty);
     expect(scene.alertWrites, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a repertoire push opens the entry its game matched', (
+    tester,
+  ) async {
+    final scene = _Scene('repertoire-push-entry', premium: false);
+    addTearDown(scene.clear);
+    final position = await scene.addPosition();
+    await scene.showPushed(tester, positionKey: position.id);
+    expect(find.byKey(_strip), findsOneWidget);
+    expect(find.text('King pawn'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

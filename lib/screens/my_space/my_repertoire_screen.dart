@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart'
     show GameRepository;
@@ -67,23 +69,47 @@ final repertoirePremiumPromptProvider = Provider<RepertoirePremiumPrompt>(
 );
 
 class MyRepertoireScreen extends ConsumerWidget {
-  const MyRepertoireScreen({super.key});
+  const MyRepertoireScreen({super.key, this.positionKey, this.ecoCode});
 
-  static Future<void> open(BuildContext context) => Navigator.of(
-    context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const MyRepertoireScreen()));
+  /// A push tap names the entry its game matched: the saved position's
+  /// four-field key, or the ECO code of the opening it matched by.
+  final String? positionKey;
+  final String? ecoCode;
+
+  static Future<void> open(
+    BuildContext context, {
+    String? positionKey,
+    String? ecoCode,
+  }) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          MyRepertoireScreen(positionKey: positionKey, ecoCode: ecoCode),
+    ),
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(currentUserProvider.select((user) => user?.id));
-    return _PrivateRepertoire(key: ValueKey(account), account: account);
+    return _PrivateRepertoire(
+      key: ValueKey(account),
+      account: account,
+      positionKey: positionKey,
+      ecoCode: ecoCode,
+    );
   }
 }
 
 class _PrivateRepertoire extends ConsumerStatefulWidget {
-  const _PrivateRepertoire({required super.key, required this.account});
+  const _PrivateRepertoire({
+    required super.key,
+    required this.account,
+    this.positionKey,
+    this.ecoCode,
+  });
 
   final String? account;
+  final String? positionKey;
+  final String? ecoCode;
 
   @override
   ConsumerState<_PrivateRepertoire> createState() => _PrivateRepertoireState();
@@ -149,6 +175,47 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   /// saved positions only.
   bool get _gamesAreOpen =>
       ref.read(_provider).openings.isEmpty || ref.read(premiumAccessProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPushedEntry());
+  }
+
+  /// A repertoire push named the entry its standout game matched: open
+  /// that entry's games. An entry no longer saved just leaves the
+  /// repertoire where it opened.
+  void _openPushedEntry() {
+    if (!_sameAccount) return;
+    final key = widget.positionKey?.trim();
+    final eco = widget.ecoCode?.trim().toUpperCase();
+    if ((key == null || key.isEmpty) && (eco == null || eco.isEmpty)) {
+      return;
+    }
+    if (key != null && key.isNotEmpty) {
+      for (final position in ref.read(_positionsProvider)) {
+        if (position.id == key) {
+          _showPosition(position);
+          return;
+        }
+      }
+      for (final opening in ref.read(_provider).openings) {
+        if (opening.match.positionKeys.contains(key)) {
+          unawaited(_showOpening(opening));
+          return;
+        }
+      }
+    }
+    if (eco != null && eco.isNotEmpty) {
+      for (final opening in ref.read(_provider).openings) {
+        if (opening.match.ecoCodes.contains(eco) ||
+            opening.match.fallbackEcoCodes.contains(eco)) {
+          unawaited(_showOpening(opening));
+          return;
+        }
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -393,13 +460,12 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
           builder: (pageContext) => Consumer(
             builder: (context, ref, _) {
               final repertoire = ref.watch(_provider);
+              final positions = ref.watch(_positionsProvider);
               final saved =
                   repertoire.openings.any(
                     (opening) => opening.id == entry.id,
                   ) ||
-                  ref
-                      .watch(_positionsProvider)
-                      .any((position) => position.id == entry.id);
+                  positions.any((position) => position.id == entry.id);
               return Scaffold(
                 backgroundColor: context.colors.background,
                 body: SafeArea(
@@ -414,7 +480,8 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                           PageHeaderRow(
                             title: 'Repertoire',
                             trailing: [
-                              if (repertoire.openings.isNotEmpty)
+                              if (repertoire.openings.isNotEmpty ||
+                                  positions.isNotEmpty)
                                 const RepertoireStar(title: 'Repertoire'),
                               const SmartEventGamesLayoutButton(),
                               SearchModeFilterButton(
@@ -595,7 +662,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                   // the star never moves as the segments and entries change.
                   trailing: [
                     _HeaderSlot(
-                      visible: repertoire.openings.isNotEmpty,
+                      visible: hasEntries,
                       child: const RepertoireStar(title: 'Repertoire'),
                     ),
                     _HeaderSlot(

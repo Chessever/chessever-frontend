@@ -7,6 +7,7 @@ import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
@@ -105,6 +106,14 @@ class _FreeSubscription extends SubscriptionNotifier {
   _FreeSubscription() {
     state = SubscriptionState(isLoading: false);
   }
+}
+
+/// The repertoire star's Notify-me path reads the account preference to
+/// make the push reachable; defaults answer without a session.
+class _RepertoireStarPrefs extends NotificationPreferencesNotifier {
+  @override
+  Future<NotificationPreferences> build() async =>
+      NotificationPreferences.defaults;
 }
 
 /// Fixture transport: observe the real query sent to the Smart Event repository
@@ -1109,16 +1118,23 @@ void main() {
         displayName: 'Vasif',
         createdAt: DateTime(2026),
       );
-      final writes = <GameFilter?>[];
+      final writes = <RepertoireMatch?>[];
       var rejectAlerts = true;
       final scope = ProviderContainer(
         overrides: [
           currentUserProvider.overrideWithValue(user),
-          repertoireAlertWriterProvider.overrideWithValue((_, filter) async {
-            writes.add(filter);
+          repertoireAlertWriterProvider.overrideWithValue((
+            _,
+            match,
+            filter,
+          ) async {
+            writes.add(match);
             if (rejectAlerts) throw StateError('Alerts unavailable');
           }),
           repertoireAlertProbeProvider.overrideWithValue((_) async => true),
+          notificationPreferencesProvider.overrideWith(
+            () => _RepertoireStarPrefs(),
+          ),
         ],
       );
       addTearDown(scope.dispose);
@@ -1175,7 +1191,7 @@ void main() {
       await tester.tap(find.text('Notify me'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(writes.single?.eco.exactEcoCodes, ['B97']);
+      expect(writes.single?.ecoCodes, ['B97']);
       expect(
         scope.read(myRepertoireProvider(user.id)).star,
         RepertoireStarChoice.off,
@@ -1190,7 +1206,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Notify me'));
       await tester.pumpAndSettle();
-      expect(writes.last?.eco.exactEcoCodes, ['B97']);
+      expect(writes.last?.ecoCodes, ['B97']);
       expect(
         scope.read(myRepertoireProvider(user.id)).star,
         RepertoireStarChoice.notify,
@@ -1215,13 +1231,17 @@ void main() {
         displayName: 'Vasif',
         createdAt: DateTime(2026),
       );
-      final writes = <GameFilter?>[];
+      final writes = <RepertoireMatch?>[];
       var probes = 0;
       final scope = ProviderContainer(
         overrides: [
           currentUserProvider.overrideWithValue(user),
-          repertoireAlertWriterProvider.overrideWithValue((_, filter) async {
-            writes.add(filter);
+          repertoireAlertWriterProvider.overrideWithValue((
+            _,
+            match,
+            filter,
+          ) async {
+            writes.add(match);
           }),
           repertoireAlertProbeProvider.overrideWithValue((_) async {
             probes++;

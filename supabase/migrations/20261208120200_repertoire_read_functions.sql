@@ -121,7 +121,13 @@ declare
   -- The days of a window of up to three months; empty for a longer one.
   v_days date[] := '{}';
   v_long boolean := coalesce(p_day_to - p_day_from > 92, false);
+  -- Which branches can match at all.
+  v_has_keys boolean;
+  v_has_codes boolean := coalesce(pg_catalog.cardinality(p_eco_codes), 0) > 0;
+  v_has_unindexed boolean :=
+    coalesce(pg_catalog.cardinality(p_unindexed_eco_codes), 0) > 0;
 begin
+  v_has_keys := pg_catalog.cardinality(v_hashes) > 0;
   if p_day_to - p_day_from between 0 and 92 then
     v_days := array(
       select d::date
@@ -131,75 +137,89 @@ begin
     );
   end if;
 
+  -- The matching ids are found once (materialized), then their rows are
+  -- read by primary key. Written as `games where id in (...)` the planner
+  -- may run the whole union again for every game of the day (a nested-loop
+  -- semi join), and a branch whose list is empty still runs: measured on
+  -- production on 2026-12-09, one key on the live day took 1.3 to 1.9 s
+  -- that way, for 244 games. Each branch is guarded by its own list, so an
+  -- empty list is a constant false the plan drops.
   return query
+  with hit as materialized (
+    -- By position, settled, up to three months: one probe per day.
+    select h.game_id
+    from pg_catalog.unnest(v_days) span(game_day)
+    cross join lateral (
+      select i.game_id
+      from public.game_position_index i
+      where i.game_day = span.game_day
+        and i.position_keys operator(pg_catalog.&&) v_hashes
+    ) h
+    where v_has_keys
+    union all
+    -- By position, settled, a longer window: from the keys alone, each
+    -- row's day read from the row. (`+ 0` keeps the day out of the index
+    -- condition: a range there would read every day's entries.)
+    select i.game_id
+    from public.game_position_index i
+    where v_long
+      and v_has_keys
+      and i.position_keys operator(pg_catalog.&&) v_hashes
+      and i.game_day + 0 >= p_day_from
+      and i.game_day + 0 <= p_day_to
+    union all
+    -- By position, in play: the rows in play of the window.
+    select i.game_id
+    from public.game_position_index i
+    where v_has_keys
+      and i.is_live
+      and i.game_day >= p_day_from
+      and i.game_day <= p_day_to
+      and i.live_keys operator(pg_catalog.&&) v_hashes
+    union all
+    -- By ECO code, from the index.
+    select i.game_id
+    from public.game_position_index i
+    where v_has_codes
+      and i.eco = any (p_eco_codes)
+      and i.game_day >= p_day_from
+      and i.game_day <= p_day_to
+    union all
+    -- By ECO code, for a game whose index row has no code or does not
+    -- exist yet.
+    select u.id
+    from public.games u
+    where v_has_codes
+      and u.eco = any (p_eco_codes)
+      and u.game_day >= p_day_from
+      and u.game_day <= p_day_to
+      and not exists (
+        select 1
+        from public.game_position_index i
+        where i.game_id = u.id
+          and i.eco is not null
+      )
+    union all
+    -- By games.eco, for a game the index cannot answer for: no row, or a
+    -- row that is not 'ok'.
+    select u.id
+    from public.games u
+    where v_has_unindexed
+      and u.eco = any (p_unindexed_eco_codes)
+      and u.game_day >= p_day_from
+      and u.game_day <= p_day_to
+      and not exists (
+        select 1
+        from public.game_position_index i
+        where i.game_id = u.id
+          and i.parse_status = 'ok'
+      )
+  )
   select g.*
   from public.games g
-  where g.game_day >= p_day_from
-    and g.game_day <= p_day_to
-    and g.id in (
-      -- By position, settled, up to three months: one probe per day.
-      select hit.game_id
-      from pg_catalog.unnest(v_days) span(game_day)
-      cross join lateral (
-        select i.game_id
-        from public.game_position_index i
-        where i.game_day = span.game_day
-          and i.position_keys operator(pg_catalog.&&) v_hashes
-      ) hit
-      union all
-      -- By position, settled, a longer window: from the keys alone, each
-      -- row's day read from the row. (`+ 0` keeps the day out of the index
-      -- condition: a range there would read every day's entries.)
-      select i.game_id
-      from public.game_position_index i
-      where v_long
-        and i.position_keys operator(pg_catalog.&&) v_hashes
-        and i.game_day + 0 >= p_day_from
-        and i.game_day + 0 <= p_day_to
-      union all
-      -- By position, in play: the rows in play of the window.
-      select i.game_id
-      from public.game_position_index i
-      where i.is_live
-        and i.game_day >= p_day_from
-        and i.game_day <= p_day_to
-        and i.live_keys operator(pg_catalog.&&) v_hashes
-      union all
-      -- By ECO code, from the index.
-      select i.game_id
-      from public.game_position_index i
-      where i.eco = any (p_eco_codes)
-        and i.game_day >= p_day_from
-        and i.game_day <= p_day_to
-      union all
-      -- By ECO code, for a game whose index row has no code or does not
-      -- exist yet.
-      select u.id
-      from public.games u
-      where u.eco = any (p_eco_codes)
-        and u.game_day >= p_day_from
-        and u.game_day <= p_day_to
-        and not exists (
-          select 1
-          from public.game_position_index i
-          where i.game_id = u.id
-            and i.eco is not null
-        )
-      union all
-      -- By games.eco, for a game the index cannot answer for: no row, or a
-      -- row that is not 'ok'.
-      select u.id
-      from public.games u
-      where u.eco = any (p_unindexed_eco_codes)
-        and u.game_day >= p_day_from
-        and u.game_day <= p_day_to
-        and not exists (
-          select 1
-          from public.game_position_index i
-          where i.game_id = u.id
-            and i.parse_status = 'ok'
-        )
-    );
+  where g.id in (select hit.game_id from hit)
+    and g.game_day >= p_day_from
+    and g.game_day <= p_day_to;
 end;
 $$;
 

@@ -17,6 +17,7 @@ class NotificationPreferences {
   final bool dailyDigest;
   final bool callToActionAlerts;
   final bool bookUpdateAlerts;
+  final bool repertoireAlerts;
   // Favourite Players time-control filters (opt-out — default true)
   final bool fpClassical;
   final bool fpRapid;
@@ -36,6 +37,7 @@ class NotificationPreferences {
     required this.dailyDigest,
     required this.callToActionAlerts,
     required this.bookUpdateAlerts,
+    this.repertoireAlerts = true,
     required this.fpClassical,
     required this.fpRapid,
     required this.fpBlitz,
@@ -53,6 +55,7 @@ class NotificationPreferences {
     bool? dailyDigest,
     bool? callToActionAlerts,
     bool? bookUpdateAlerts,
+    bool? repertoireAlerts,
     bool? fpClassical,
     bool? fpRapid,
     bool? fpBlitz,
@@ -70,6 +73,7 @@ class NotificationPreferences {
       dailyDigest: dailyDigest ?? this.dailyDigest,
       callToActionAlerts: callToActionAlerts ?? this.callToActionAlerts,
       bookUpdateAlerts: bookUpdateAlerts ?? this.bookUpdateAlerts,
+      repertoireAlerts: repertoireAlerts ?? this.repertoireAlerts,
       fpClassical: fpClassical ?? this.fpClassical,
       fpRapid: fpRapid ?? this.fpRapid,
       fpBlitz: fpBlitz ?? this.fpBlitz,
@@ -88,6 +92,7 @@ class NotificationPreferences {
     dailyDigest: false,
     callToActionAlerts: true,
     bookUpdateAlerts: true,
+    repertoireAlerts: true,
     fpClassical: true,
     fpRapid: true,
     // Blitz notifications are OFF by default — users opt in manually.
@@ -146,7 +151,7 @@ class NotificationPreferencesNotifier
           .select(
             'favorite_event_alerts,favorite_player_alerts,favorite_player_news_alerts,heads_up_alerts,'
             'daily_digest,call_to_action_alerts,'
-            'book_update_alerts,'
+            'book_update_alerts,repertoire_alerts,'
             'fp_classical,fp_rapid,fp_blitz,'
             'se_classical,se_rapid,se_blitz,'
             'heads_up_lead_minutes',
@@ -180,6 +185,9 @@ class NotificationPreferencesNotifier
         bookUpdateAlerts:
             response['book_update_alerts'] as bool? ??
             NotificationPreferences.defaults.bookUpdateAlerts,
+        repertoireAlerts:
+            response['repertoire_alerts'] as bool? ??
+            NotificationPreferences.defaults.repertoireAlerts,
         fpClassical:
             response['fp_classical'] as bool? ??
             NotificationPreferences.defaults.fpClassical,
@@ -289,6 +297,16 @@ class NotificationPreferencesNotifier
     );
   }
 
+  /// One account setting shared by every registered device. Only this
+  /// column is written, so the repertoire star writing it cannot
+  /// overwrite game or event choices made elsewhere.
+  Future<void> setRepertoireAlerts(bool value) async {
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(repertoireAlerts: value),
+      repertoireOnly: true,
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // Setters — Favourite Players time-control sub-filters
   // ---------------------------------------------------------------------------
@@ -343,6 +361,7 @@ class NotificationPreferencesNotifier
         dailyDigest: false,
         callToActionAlerts: false,
         bookUpdateAlerts: false,
+        repertoireAlerts: false,
         // Time-control filters remain as-is — disableAll only silences alerts,
         // not the user's personal filter preferences.
         fpClassical: current.fpClassical,
@@ -364,6 +383,7 @@ class NotificationPreferencesNotifier
   Future<void> _updatePreferences(
     NotificationPreferences Function(NotificationPreferences) update, {
     bool newsOnly = false,
+    bool repertoireOnly = false,
     bool includeNews = false,
   }) async {
     final current = state.valueOrNull ?? NotificationPreferences.defaults;
@@ -374,20 +394,24 @@ class NotificationPreferencesNotifier
     if (userId == null) return;
     // Preserve existing game/event offline caching. News is cached only after
     // a successful account save, so a failed toggle is never shown as synced.
-    if (!newsOnly) unawaited(_cachePreferences(updated, userId));
+    if (!newsOnly && !repertoireOnly) {
+      unawaited(_cachePreferences(updated, userId));
+    }
 
     try {
       await _supabase.from('user_notification_preferences').upsert({
         'user_id': userId,
         if (newsOnly)
           'favorite_player_news_alerts': updated.favoritePlayerNewsAlerts,
-        if (!newsOnly) ...{
+        if (repertoireOnly) 'repertoire_alerts': updated.repertoireAlerts,
+        if (!newsOnly && !repertoireOnly) ...{
           'favorite_event_alerts': updated.favoriteEventAlerts,
           'favorite_player_alerts': updated.favoritePlayerAlerts,
           'heads_up_alerts': updated.headsUpAlerts,
           'daily_digest': updated.dailyDigest,
           'call_to_action_alerts': updated.callToActionAlerts,
           'book_update_alerts': updated.bookUpdateAlerts,
+          'repertoire_alerts': updated.repertoireAlerts,
           'fp_classical': updated.fpClassical,
           'fp_rapid': updated.fpRapid,
           'fp_blitz': updated.fpBlitz,
@@ -411,14 +435,17 @@ class NotificationPreferencesNotifier
       if (_currentUserId() == userId) {
         unawaited(_cachePreferences(state.valueOrNull ?? updated, userId));
       }
-      if (!newsOnly) WatchCompanionService.instance.scheduleSync();
+      if (!newsOnly && !repertoireOnly) {
+        WatchCompanionService.instance.scheduleSync();
+      }
     } catch (e, st) {
-      if (newsOnly) {
+      if (newsOnly || repertoireOnly) {
         if (_currentUserId() == userId) {
           final latest = state.valueOrNull ?? current;
           state = AsyncData(
             latest.copyWith(
               favoritePlayerNewsAlerts: current.favoritePlayerNewsAlerts,
+              repertoireAlerts: current.repertoireAlerts,
             ),
           );
         }
@@ -443,6 +470,7 @@ class NotificationPreferencesNotifier
         'dailyDigest': prefs.dailyDigest,
         'callToActionAlerts': prefs.callToActionAlerts,
         'bookUpdateAlerts': prefs.bookUpdateAlerts,
+        'repertoireAlerts': prefs.repertoireAlerts,
         'fpClassical': prefs.fpClassical,
         'fpRapid': prefs.fpRapid,
         'fpBlitz': prefs.fpBlitz,
@@ -488,6 +516,9 @@ class NotificationPreferencesNotifier
         bookUpdateAlerts:
             map['bookUpdateAlerts'] as bool? ??
             NotificationPreferences.defaults.bookUpdateAlerts,
+        repertoireAlerts:
+            map['repertoireAlerts'] as bool? ??
+            NotificationPreferences.defaults.repertoireAlerts,
         // New category-specific filters — fall back to legacy shared keys if
         // the cache was written by an older build that used notifyClassical etc.
         fpClassical:

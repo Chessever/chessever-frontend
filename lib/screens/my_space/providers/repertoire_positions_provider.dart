@@ -116,16 +116,49 @@ class RepertoirePositionsNotifier
     final prefs = _prefs;
     if (prefs == null || _writing) return false;
     _writing = true;
+    var savedLocally = false;
     try {
-      if (!await prefs.setString(
+      savedLocally = await prefs.setString(
         _key,
         jsonEncode([for (final item in next) item.toJson()]),
-      )) {
-        return false;
+      );
+      if (!savedLocally) return false;
+      // A repertoire starred for notifications carries its positions in
+      // the subscription too: saving or removing one updates the same
+      // rows, and a failed update leaves the saved position where it was.
+      final repertoire = ref.read(myRepertoireProvider(arg));
+      if (repertoire.star == RepertoireStarChoice.notify) {
+        final account = arg;
+        if (account == null) throw StateError('No repertoire account');
+        await ref.read(repertoireAlertWriterProvider)(
+          account,
+          repertoireMatchOf(openings: repertoire.openings, positions: next),
+          repertoire.filters,
+        );
       }
       state = List.unmodifiable(next);
+      // The star comes off with the last entry, as it does for openings:
+      // the subscription above is already off, and this lands the choice.
+      if (repertoire.star == RepertoireStarChoice.notify &&
+          repertoire.openings.isEmpty &&
+          next.isEmpty) {
+        await ref
+            .read(myRepertoireProvider(arg).notifier)
+            .setStar(RepertoireStarChoice.off);
+      }
       return true;
     } catch (_) {
+      if (savedLocally) {
+        try {
+          await prefs.setString(
+            _key,
+            jsonEncode([for (final item in state) item.toJson()]),
+          );
+        } catch (_) {
+          // Keep the previous visible state rather than claiming the
+          // alert change succeeded.
+        }
+      }
       return false;
     } finally {
       _writing = false;

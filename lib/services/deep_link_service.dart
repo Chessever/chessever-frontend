@@ -11,6 +11,7 @@ import 'dart:io' show Platform;
 import 'package:app_links/app_links.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
@@ -2167,11 +2168,20 @@ class DeepLinkService {
         if (repertoireAccount != null &&
             !repertoireAccount.isAnonymous &&
             repertoireContext != null &&
-            ref
-                .read(myRepertoireProvider(repertoireAccount.id))
-                .openings
-                .isNotEmpty) {
-          unawaited(MyRepertoireScreen.open(repertoireContext));
+            (ref
+                    .read(myRepertoireProvider(repertoireAccount.id))
+                    .openings
+                    .isNotEmpty ||
+                ref
+                    .read(repertoirePositionsProvider(repertoireAccount.id))
+                    .isNotEmpty)) {
+          unawaited(
+            MyRepertoireScreen.open(
+              repertoireContext,
+              positionKey: _firstNonEmptyString([data['position_key']]),
+              ecoCode: _firstNonEmptyString([data['eco_code']]),
+            ),
+          );
         } else if (gameId != null && gameId.isNotEmpty) {
           _navigateToGame(gameId, navigatorKey, ref);
         } else {

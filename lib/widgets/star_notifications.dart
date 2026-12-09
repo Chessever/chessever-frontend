@@ -166,20 +166,33 @@ Future<bool> makePlayerStarReachable({
   required ScaffoldMessengerState? messenger,
 }) => _makeReachable(container, messenger, playerAlerts: true);
 
+/// Makes a starred Repertoire's pushes reachable, as a yes does for a
+/// starred event. The dispatcher sends them under the repertoire switch.
+Future<bool> makeRepertoireStarReachable({
+  required ProviderContainer container,
+  required ScaffoldMessengerState? messenger,
+}) => _makeReachable(container, messenger, repertoireAlerts: true);
+
 /// A yes means nothing if starred alerts are switched off for the account or
 /// the device refuses ChessEver's notifications: turn the first back on, and
 /// for the second show the system prompt, or point at Settings when the
 /// system will not ask again. False when it ended on that Settings hint.
-/// [playerAlerts] picks the favorite-player switch over the event one.
+/// [playerAlerts] picks the favorite-player switch over the event one;
+/// [repertoireAlerts] picks the repertoire switch instead.
 Future<bool> _makeReachable(
   ProviderContainer container,
   ScaffoldMessengerState? messenger, {
   bool playerAlerts = false,
+  bool repertoireAlerts = false,
 }) async {
   try {
     final prefs = await container.read(notificationPreferencesProvider.future);
     final settings = container.read(notificationPreferencesProvider.notifier);
-    if (playerAlerts) {
+    if (repertoireAlerts) {
+      if (!prefs.repertoireAlerts) {
+        await settings.setRepertoireAlerts(true);
+      }
+    } else if (playerAlerts) {
       if (!prefs.favoritePlayerAlerts) {
         await settings.setFavoritePlayerAlerts(true);
       }
