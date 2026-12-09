@@ -811,3 +811,52 @@ in the app's accent, Get Premium as the second plate, Restore and Not now as
 quiet links, the copy rule in one line ("You can copy the PGN" / "Moves only"
 / "PGN stays in ChessEver"), and the USD note. Same dark surfaces, radii and
 type as the rest of the desktop shell.
+
+## 12. PGN restricted by default: the collection switch over per-game access (addendum, 2026-12-09)
+
+Every collection now starts restricted: no reader copies, exports, shares or
+saves its PGN until the owner (or a ChessEver superadmin) opens it. Price and
+PGN access are independent axes: every combination (paid with no PGN even for
+buyers, paid with some games for buyers, free with everything open, and so
+on) is configurable and honoured.
+
+- **Top switch, `copyRules.access`:** `"restricted"` or `"open"`. Missing,
+  null or unknown reads as `"restricted"` everywhere (server and clients), so
+  nothing fails open. While restricted, every game's effective level is
+  `none` and `canCopy`/`canSave` are false for everyone but proof readers
+  (primary-project superadmin, owning publisher). Per-game settings stay
+  stored and come back when the owner reopens the collection.
+- **Who decides when open, `copyRules.scope`:** `"collection"` (the §8 copy
+  and save groups decide, for the whole book) or `"perGame"` (each game's own
+  access decides). Missing or unknown reads as `"collection"`.
+- **Per game, `metadata.gameAccess`:** a map from `collection_game.id` to
+  `"restricted"`, `"buyers"` or `"everyone"`, used only under
+  `scope: "perGame"`; a game with no entry is `"restricted"`. `"buyers"`
+  means readers who own the collection; `"everyone"` means any signed-in
+  reader who can read it. What a copy holds still comes from §10
+  (`metadata.gameCopy`, else `copyRules.analysis`).
+- **Save never exceeds copy.** A reader saves (like, Library) only when the
+  server allows saving and allows copying that game. The server enforces it
+  in `canSave`; clients clamp likewise.
+- **Wire.** Detail `canCopy`/`canSave` stay the collection-level verdicts (in
+  per-game scope, over the games the viewer may copy). Every game card gains
+  `pgnAccess` (effective who: `"restricted" | "buyers" | "everyone"`, with the
+  alias `access`) and admin rows `pgnAccessOverride` (alias
+  `accessOverride`); a card's `copy` is `"none"` whenever this viewer may not
+  copy that game (always, under a restricted collection), so clients on
+  older builds stay restricted too. The PGN route's `X-Collection-Copy`
+  follows the same rule. The board still receives the full PGN to render
+  (§10.4); these rules govern leaving the board.
+- **Who sets it.** The owning publisher on their own book, or a superadmin on
+  any book, through `PATCH /api/superadmin/collections/:id` (`copyRules`
+  whole, `gameAccess` as a merged map like `gameCopy`, at most 500 entries).
+  Omitting `access` or `scope` keeps the stored value, so older consoles
+  never flip a book by accident. A copy-only edit (now including
+  `gameAccess`) keeps a published book published. Every surface (console,
+  partner dashboard, phone and desktop Library) writes these same fields.
+- **Republish** carries `gameAccess` through the `game_key` remap beside
+  `gameCopy` (gamebase 1.26.1). Library publication never writes any of §12.
+- **Existing books.** Production collections were set restricted on
+  2026-12-09 (copy and save groups all false, analysis and per-game levels
+  preserved; backup `collection-metadata-before-restricted-20261209.txt`).
+  The fail-closed server default ships with gamebase 1.26.1.
