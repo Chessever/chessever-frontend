@@ -354,22 +354,29 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      final expected = [
+      // The card ends in its own star, so only the Prep page's menu holds
+      // one.
+      bool star(LibraryMenuAction row) =>
+          row.label == 'Star' || row.label == 'Star My Games';
+      expect(prepRows.where(star), hasLength(1));
+      expect(spaceRows.where(star), isEmpty);
+      final kept = [
         for (final row in prepRows)
+          if (!star(row) && !row.destructive) row,
+      ];
+      final expected = [
+        for (final row in kept)
           if (row.label == 'Add to My Space' ||
               row.label == 'Remove from My Space')
             'Remove from My Space'
-          else if (!row.destructive)
+          else
             row.label,
       ];
       expect([for (final row in spaceRows) row.label], expected);
       expect(spaceRows.where((row) => row.destructive), isEmpty);
       expect(
         [for (final row in spaceRows) row.prominent],
-        [
-          for (final row in prepRows)
-            if (!row.destructive) row.prominent,
-        ],
+        [for (final row in kept) row.prominent],
       );
 
       await tester.longPress(find.byType(SpaceSavedRow));

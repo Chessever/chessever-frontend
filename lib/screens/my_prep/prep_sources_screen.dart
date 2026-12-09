@@ -29,12 +29,12 @@ class PrepSourcesScreen extends ConsumerWidget {
     this.profileId,
     this.playerDisplayName,
     this.knownSourceRows,
-    this.onSetUpSources,
+    this.ensureProfileForSource,
   });
   final String? profileId;
   final String? playerDisplayName;
   final List<Widget> Function(WidgetRef ref)? knownSourceRows;
-  final VoidCallback? onSetUpSources;
+  final Future<PrepProfile?> Function()? ensureProfileForSource;
 
   static Future<void> open(BuildContext context, String profileId) =>
       Navigator.of(context).push(
@@ -127,14 +127,9 @@ class PrepSourcesScreen extends ConsumerWidget {
                                     if (knownRows.isNotEmpty ||
                                         profile?.accounts.isNotEmpty == true)
                                       const Divider(height: 1),
-                                    if (profile != null)
-                                      _addSource(context, ref, profile)
-                                    else
-                                      ListTile(
-                                        title: const Text('Add source'),
-                                        trailing: const Icon(Icons.add_rounded),
-                                        onTap: onSetUpSources,
-                                      ),
+                                    if (profile != null ||
+                                        ensureProfileForSource != null)
+                                      _addSource(context, ref, profile),
                                   ],
                                 ),
                               ),
@@ -153,14 +148,39 @@ class PrepSourcesScreen extends ConsumerWidget {
   Widget _addSource(
     BuildContext context,
     WidgetRef ref,
-    PrepProfile profile,
+    PrepProfile? profile,
   ) => GlassPopupMenuButton<PrepSource>(
     key: const ValueKey('prep_add_source'),
     tooltip: 'Add source',
     color: context.colors.surfaceElevated,
-    onSelected: (source) => source == PrepSource.manual
-        ? prepImportSource(context, ref, profile)
-        : prepAddAccountTo(context, ref, profile, source: source),
+    onSelected: (source) async {
+      final profiles = ref.read(prepProfilesProvider.notifier);
+      var created = false;
+      var target = profile;
+      if (target == null) {
+        final held = {
+          for (final p in ref.read(prepProfilesProvider).valueOrNull ?? [])
+            p.id,
+        };
+        target = await ensureProfileForSource?.call();
+        created = target != null && !held.contains(target.id);
+      }
+      if (target == null) return;
+      try {
+        if (!context.mounted) return;
+        if (source == PrepSource.manual) {
+          await prepImportSource(context, ref, target);
+        } else {
+          await prepAddAccountTo(context, ref, target, source: source);
+        }
+      } finally {
+        // A profile made only to hold this source goes again when the
+        // reader cancels: it would sync and take an opponent slot empty.
+        if (created && profiles.byId(target.id)?.accounts.isEmpty == true) {
+          await profiles.delete(target.id);
+        }
+      }
+    },
     child: ConstrainedBox(
       constraints: const BoxConstraints(minHeight: kMinInteractiveDimension),
       child: Padding(
@@ -186,7 +206,8 @@ class PrepSourcesScreen extends ConsumerWidget {
           key: ValueKey('prep_attach_${source.name}'),
           value: source,
           enabled:
-              source != PrepSource.chessever || profile.databaseAccount == null,
+              source != PrepSource.chessever ||
+              profile?.databaseAccount == null,
           child: Row(
             children: [
               PrepSourceMark(source: source, size: 22.sp),

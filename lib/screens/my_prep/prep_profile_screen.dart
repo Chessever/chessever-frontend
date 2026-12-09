@@ -4,13 +4,9 @@ import 'dart:math' as math;
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/my_prep/data/prep_favorites.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
-import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_actions.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
-import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
-    show LibraryMenuAction;
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
@@ -377,8 +373,8 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     if (wanted == 0) return;
     // A FIDE profile opens as the player's own profile, whose Games tab
     // asks for access itself; this hidden one must not ask too.
-    if (_handOffFideId(ref.read(prepProfileProvider(widget.profileId))) !=
-        null) {
+    final profile = ref.read(prepProfileProvider(widget.profileId));
+    if (_handOffFideId(profile) != null || _usesSharedAccountProfile(profile)) {
       return;
     }
     if (_tabFeatures[wanted] == null || hasPrepAccess(ref)) {
@@ -389,6 +385,24 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_select(wanted));
     });
+  }
+
+  /// Whether this route shows the profile as the shared player profile,
+  /// decided the first time the profile is read and kept for the route's
+  /// life: adding or removing a source while it is open must not swap the
+  /// screen (and lose its tab, pool and snack) under the reader.
+  bool? _sharedAccountProfile;
+
+  bool _usesSharedAccountProfile(PrepProfile? profile) {
+    if (profile == null) return _sharedAccountProfile ?? false;
+    return _sharedAccountProfile ??=
+        widget.inMyGames ||
+        ((int.tryParse(profile.fideId ?? '') ?? 0) <= 0 &&
+            (profile.accounts.any(
+                  (source) => source.source == PrepSource.manual,
+                ) ||
+                (profile.accounts.length == 1 &&
+                    profile.accounts.single.source.online)));
   }
 
   /// The FIDE id under which [profile] opens as the player's own profile,
@@ -621,6 +635,21 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
       return Scaffold(backgroundColor: context.colors.background);
     }
     final fideId = _handOffFideId(profile);
+    if (_usesSharedAccountProfile(profile)) {
+      _checkFreshness(profile);
+      return PlayerProfileScreen(
+        key: ValueKey('online-prep-${profile.id}'),
+        playerName: profile.name,
+        title: profile.title,
+        federation: profile.country,
+        onlinePrepProfileId: profile.id,
+        initialTab: widget.initialTab == prepProfileGamesTab
+            ? PlayerProfileTab.games
+            : PlayerProfileTab.about,
+        initialGamePool: widget.accountKey,
+        openPrepTreeInitially: widget.initialTab == 2,
+      );
+    }
     if (fideId != null) {
       // Ratings, photos and stale games as opening a Prep profile always
       // brought them; the unified profile reads this profile's sources.
@@ -1162,20 +1191,7 @@ class _TopBar extends ConsumerWidget {
               games: games,
               onSources: onSources,
               // The bar holds no star, so the profile's star is here.
-              star: prepCanStar(profile)
-                  ? LibraryMenuAction(
-                      icon: profile.isStarred
-                          ? Icons.star_rounded
-                          : Icons.star_outline_rounded,
-                      label: switch ((profile.kind, profile.isStarred)) {
-                        (PrepKind.mine, true) => 'Unstar My Games',
-                        (PrepKind.mine, false) => 'Star My Games',
-                        (_, true) => 'Unstar',
-                        (_, false) => 'Star',
-                      },
-                      onSelected: () => togglePrepWatch(context, profile),
-                    )
-                  : null,
+              star: prepStarMenuAction(context, profile),
             ),
           ),
         ],

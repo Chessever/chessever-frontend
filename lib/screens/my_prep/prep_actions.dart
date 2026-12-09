@@ -12,7 +12,7 @@ import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_prep/prep_source_actions.dart'
-    show prepExportProfile, prepStartDownloads;
+    show prepExportProfile, prepImportSource, prepStartDownloads;
 import 'package:chessever2/screens/my_prep/providers/prep_known_accounts_provider.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
@@ -20,6 +20,10 @@ import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart'
     show PrepGamesController;
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_source_picker.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart'
+    show togglePrepWatch;
+import 'package:chessever2/screens/my_prep/services/prep_watch.dart'
+    show prepCanStar;
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -159,6 +163,7 @@ Future<void> prepAddAccountTo(
     kind: profile.kind,
     only: source,
     attaching: true,
+    allowPgnImport: true,
     multiple: true,
     lockedFideId: profile.fideId,
     existingKeys: {for (final a in profile.accounts) a.key},
@@ -167,6 +172,11 @@ Future<void> prepAddAccountTo(
         : null,
   );
   if (result == null || !context.mounted) return;
+  if (result.importPgn) {
+    final target = ref.read(prepProfilesProvider.notifier).byId(profile.id);
+    if (target != null) await prepImportSource(context, ref, target);
+    return;
+  }
   await _releaseFromFavorites(ref, result.accounts);
   if (!context.mounted) return;
   try {
@@ -628,14 +638,37 @@ LibraryMenuAction _refreshProfileMenuAction(
   );
 }
 
+/// The profile's Prep star as a menu row, or null when [profile] cannot be
+/// starred. It goes through [togglePrepWatch], so a new star asks before it
+/// notifies.
+LibraryMenuAction? prepStarMenuAction(
+  BuildContext context,
+  PrepProfile profile,
+) => !prepCanStar(profile)
+    ? null
+    : LibraryMenuAction(
+        icon: profile.isStarred
+            ? Icons.star_rounded
+            : Icons.star_outline_rounded,
+        label: switch ((profile.kind, profile.isStarred)) {
+          (PrepKind.mine, true) => 'Unstar My Games',
+          (PrepKind.mine, false) => 'Star My Games',
+          (_, true) => 'Unstar',
+          (_, false) => 'Star',
+        },
+        onSelected: () => togglePrepWatch(context, profile),
+      );
+
 /// The long-press and ••• menu for a profile card. [fromLibrary] leaves out
-/// "Show in Library" where the reader already is there.
+/// "Show in Library" where the reader already is there. [showStar] leaves
+/// out the Prep star where the card already ends in it (My Space).
 List<LibraryMenuAction> prepProfileMenu(
   BuildContext context,
   WidgetRef ref,
   PrepProfile profile, {
   bool fromLibrary = false,
   bool showAttach = true,
+  bool showStar = true,
 }) {
   final sync = ref.read(prepSyncProvider.notifier);
   final profiles = ref.read(prepProfilesProvider.notifier);
@@ -661,6 +694,8 @@ List<LibraryMenuAction> prepProfileMenu(
       enabled: profile.gameCount > 0 && !profile.accounts.any(sync.isSyncing),
       onSelected: () => prepExportProfile(context, ref, profile),
     ),
+    // Prep rows hold no star of their own: the profile's star is here.
+    if (showStar) ?prepStarMenuAction(context, profile),
     if (profile.kind == PrepKind.favorite)
       LibraryMenuAction(
         icon: Icons.person_add_alt_1_rounded,

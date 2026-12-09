@@ -10,7 +10,14 @@ import 'package:flutter/material.dart';
 /// What the add sheet hands back: a display name and the accounts the
 /// reader typed, each already confirmed to exist.
 class PrepAddResult {
-  const PrepAddResult(this.name, this.accounts);
+  const PrepAddResult(this.name, this.accounts) : importPgn = false;
+
+  const PrepAddResult.importPgn()
+    : name = '',
+      accounts = const [],
+      importPgn = true;
+
+  final bool importPgn;
 
   /// A profile is named after its ChessEver player when it has one.
   factory PrepAddResult.named(List<PrepAccount> accounts) {
