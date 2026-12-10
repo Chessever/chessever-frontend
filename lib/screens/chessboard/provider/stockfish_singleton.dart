@@ -97,7 +97,11 @@ Future<void> _rawStockfishStdin(String command) async {
   }
 }
 
-@visibleForTesting
+/// Rewrites raw side-to-move engine lines in White's perspective: the score
+/// flips when Black is to move, and the lines then carry
+/// `whitePerspective: true` like every settled/cache/server result. The
+/// board provider stores its streamed bursts through this so continuity
+/// seeding and deepest-wins compare White-perspective scores throughout.
 List<Pv> normalizeStockfishPvsToWhitePerspective(List<Pv> pvs, String fen) {
   if (pvs.isEmpty) return pvs;
 
@@ -1852,12 +1856,20 @@ class StockfishSingleton {
         // The bundled engine starts with one thread. Even re-setting Threads
         // to one in SF19 destroys/recreates the workers and resizes the hash.
         // Configure only the one non-default mobile memory limit.
-        _engine!.stdin = 'setoption name Hash value 32';
+        //
+        // 64 MB, not 32: measured on the shipped SF19 binary (1 thread,
+        // MultiPV 3), after a deep search of the parent position plus one
+        // intervening 5 s sibling search, the child position read -0.12 at
+        // depth 24 with 32 MB and +0.00 with 64 MB — the deep entries that
+        // answer the child from the parent's search survive the extra
+        // search at 64 MB and are evicted at 32 MB. The hash is kept across
+        // positions (no ucinewgame / Clear Hash anywhere in this file).
+        _engine!.stdin = 'setoption name Hash value 64';
       }
       _configuredEngine = _engine;
       debugPrint(
         '✅ Stockfish configured for progressive analysis'
-        '${_isMobile ? " (1 thread, 32 MB hash)" : ""}',
+        '${_isMobile ? " (1 thread, 64 MB hash)" : ""}',
       );
     } catch (e) {
       debugPrint('⚠️ Could not configure Stockfish tablebases: $e');

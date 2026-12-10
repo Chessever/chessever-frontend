@@ -52,13 +52,23 @@ class EvalRepository extends BaseRepository {
           'pvs': eval.pvs,
           if (eval.multiPv != null) 'multi_pv': eval.multiPv,
         };
-        final updated =
-            await supabase
-                .from('evals')
-                .update(updatePayload)
-                .eq('id', id)
-                .select()
-                .single();
+        // maybeSingle, not single: the evals deepest-wins guard trigger can
+        // silently drop an update (a server row, or a shallower write than
+        // a row already stored). A dropped update returns no row — hand
+        // back the stored record instead of throwing on the empty result.
+        final updated = await supabase
+            .from('evals')
+            .update(updatePayload)
+            .eq('id', id)
+            .select()
+            .maybeSingle();
+        if (updated == null) {
+          print(
+            'Eval update dropped by deepest-wins guard for position '
+            '${eval.positionId} (id=$id); keeping stored row',
+          );
+          return Evals.fromJson(existingRecord);
+        }
         print('Eval record updated for position ${eval.positionId} (id=$id)');
         return Evals.fromJson(updated);
       }
@@ -69,14 +79,45 @@ class EvalRepository extends BaseRepository {
     }
 
     final payload = eval.toJson();
-    final newData =
-        await supabase.from('evals').insert(payload).select().single();
+    // maybeSingle, not single: the evals deepest-wins guard trigger can
+    // silently drop an insert that is no deeper than a stored row. A dropped
+    // insert returns no row — fall back to the deepest stored eval for the
+    // position so the caller (PersistCloudEval) reuses it instead of
+    // throwing, and never tries to attach PV rows to a phantom id.
+    final newData = await supabase
+        .from('evals')
+        .insert(payload)
+        .select()
+        .maybeSingle();
+    if (newData == null) {
+      final stored = await getByPositionId(eval.positionId);
+      if (stored.isNotEmpty) {
+        stored.sort((a, b) {
+          if (b.depth != a.depth) return b.depth.compareTo(a.depth);
+          return (b.multiPv ?? b.pvs.length).compareTo(
+            a.multiPv ?? a.pvs.length,
+          );
+        });
+        print(
+          'Eval insert dropped by deepest-wins guard for position '
+          '${eval.positionId}; reusing stored depth-${stored.first.depth} row',
+        );
+        return stored.first;
+      }
+      throw StateError(
+        'Eval insert dropped by deepest-wins guard and no stored row exists '
+        'for position ${eval.positionId}',
+      );
+    }
     return Evals.fromJson(newData);
   });
 
   Future<Evals?> getById(int id) => handleApiCall(() async {
-    final data =
-        await supabase.from('evals').select().eq('id', id).maybeSingle();
+    final data = await supabase
+        .from('evals')
+        .select()
+        .eq('id', id)
+        .maybeSingle();
     return data != null ? Evals.fromJson(data) : null;
   });
 
@@ -126,27 +167,26 @@ class EvalRepository extends BaseRepository {
     final pos = await posRepo.getByFen(fen);
     if (pos == null) return null;
 
-    final evals =
-        (await getByPositionId(pos.id))
-            .where((e) => e.depth >= minDepth)
-            .where((e) => _isEvalLegalForFen(fen, e))
-            .toList();
+    final evals = (await getByPositionId(pos.id))
+        .where((e) => e.depth >= minDepth)
+        .where((e) => _isEvalLegalForFen(fen, e))
+        .toList();
     if (evals.isEmpty) return null;
 
     Evals? selectBestMatch(Iterable<Evals> candidates) {
       if (candidates.isEmpty) return null;
-      final sorted =
-          candidates.toList()..sort((a, b) {
-            final multiA = (a.multiPv ?? a.pvs.length);
-            final multiB = (b.multiPv ?? b.pvs.length);
-            if (b.depth != a.depth) {
-              return b.depth.compareTo(a.depth); // prefer deeper depth
-            }
-            if (multiB != multiA) {
-              return multiB.compareTo(multiA); // then prefer higher PV count
-            }
-            return 0;
-          });
+      final sorted = candidates.toList()
+        ..sort((a, b) {
+          final multiA = (a.multiPv ?? a.pvs.length);
+          final multiB = (b.multiPv ?? b.pvs.length);
+          if (b.depth != a.depth) {
+            return b.depth.compareTo(a.depth); // prefer deeper depth
+          }
+          if (multiB != multiA) {
+            return multiB.compareTo(multiA); // then prefer higher PV count
+          }
+          return 0;
+        });
       return sorted.first;
     }
 

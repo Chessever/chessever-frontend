@@ -18,10 +18,9 @@ class CloudEval {
       fen: json['fen'] as String,
       knodes: json['knodes'] as int,
       depth: json['depth'] as int,
-      pvs:
-          (json['pvs'] as List)
-              .map((e) => Pv.fromJson(e as Map<String, dynamic>))
-              .toList(),
+      pvs: (json['pvs'] as List)
+          .map((e) => Pv.fromJson(e as Map<String, dynamic>))
+          .toList(),
       requestedMultiPv: json['requestedMultiPv'] as int?,
     );
   }
@@ -111,10 +110,9 @@ class Pv {
 
 int _countHalfMoves(String moves) {
   if (moves.isEmpty) return 0;
-  final tokens =
-      moves.trim().isEmpty
-          ? const <String>[]
-          : moves.trim().split(RegExp(r'\s+'));
+  final tokens = moves.trim().isEmpty
+      ? const <String>[]
+      : moves.trim().split(RegExp(r'\s+'));
   return tokens.length;
 }
 
@@ -156,4 +154,78 @@ extension CloudEvalQuality on CloudEval {
     if (pvsRepeatARootMove(pvs)) return false;
     return pvs.first.hasMinFullMoves(minFullMoves);
   }
+}
+
+/// Lines that carry a move the board can show. A mate recorded with no moves
+/// (the PGN `[%eval]` shape) still counts as the one line it is.
+int cloudEvalUsableLineCount(CloudEval eval) =>
+    eval.pvs.where((pv) => pv.moves.trim().isNotEmpty || pv.isMate).length;
+
+/// The live-eval contract's deepest-wins rule (section 4.1): [candidate]
+/// replaces [incumbent] only when it is strictly deeper, or equally deep with
+/// more usable lines. A shallower result never replaces a deeper one for the
+/// same position, whatever source produced it.
+bool cloudEvalReplaces(CloudEval candidate, CloudEval incumbent) {
+  if (candidate.pvs.isEmpty) return false;
+  if (incumbent.pvs.isEmpty) return true;
+  if (candidate.depth != incumbent.depth) {
+    return candidate.depth > incumbent.depth;
+  }
+  return cloudEvalUsableLineCount(candidate) >
+      cloudEvalUsableLineCount(incumbent);
+}
+
+/// The deeper of two evaluations for one position (see [cloudEvalReplaces]).
+/// Either may be null; on a tie the first argument stands.
+CloudEval? deepestCloudEval(CloudEval? a, CloudEval? b) {
+  if (a == null) return b;
+  if (b == null) return a;
+  return cloudEvalReplaces(b, a) ? b : a;
+}
+
+/// [incumbent]'s lines at [incumbent]'s depth, plus any filler lines whose
+/// first move the incumbent does not already show. Contract rule 3: a result
+/// with fewer lines than wanted is shown, and another source fills in extra
+/// lines only — it never replaces line 1 at a lower depth.
+CloudEval mergeCloudEvalExtraLines({
+  required CloudEval incumbent,
+  required CloudEval filler,
+}) {
+  if (filler.pvs.isEmpty || incumbent.pvs.isEmpty) return incumbent;
+  final roots = <String>{
+    for (final pv in incumbent.pvs)
+      if (pv.rootMove != null) pv.rootMove!,
+  };
+  final extras = <Pv>[
+    for (final pv in filler.pvs)
+      if (pv.rootMove == null || roots.add(pv.rootMove!)) pv,
+  ];
+  if (extras.isEmpty) return incumbent;
+  return CloudEval(
+    fen: incumbent.fen,
+    knodes: incumbent.knodes,
+    depth: incumbent.depth,
+    pvs: [...incumbent.pvs, ...extras],
+    requestedMultiPv: incumbent.pvs.length + extras.length,
+  );
+}
+
+/// [pv] rewritten in White's perspective. A `whitePerspective: false` line is
+/// a raw engine line speaking for the side to move in [fen] (the shape
+/// `StockfishSearchInfo` produces), so its score flips when Black is to move.
+/// Every settled, cached and server line already carries `true` and passes
+/// through unchanged.
+Pv pvInWhitePerspective(Pv pv, String fen) {
+  if (pv.whitePerspective) return pv;
+  final parts = fen.trim().split(RegExp(r'\s+'));
+  final whiteToMove = parts.length < 2 || parts[1] != 'b';
+  if (whiteToMove) {
+    return Pv(moves: pv.moves, cp: pv.cp, isMate: pv.isMate, mate: pv.mate);
+  }
+  return Pv(
+    moves: pv.moves,
+    cp: -pv.cp,
+    isMate: pv.isMate,
+    mate: pv.mate == null ? null : -pv.mate!,
+  );
 }

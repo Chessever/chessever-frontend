@@ -35,12 +35,14 @@ class MiniEvalBar extends ConsumerWidget {
         final isMate = normalized.isMate;
         final mate = normalized.mate;
 
-        final effectiveEval =
-            (isMate && mate != 0) ? (mate > 0 ? 10.0 : -10.0) : eval;
+        final effectiveEval = (isMate && mate != 0)
+            ? (mate > 0 ? 10.0 : -10.0)
+            : eval;
         final whiteRatio = _normalizedEvalToRatio(effectiveEval);
 
-        final evalText =
-            isMate && mate != 0 ? '#$mate' : _formatSignedEval(eval);
+        final evalText = isMate && mate != 0
+            ? '#$mate'
+            : _formatSignedEval(eval);
 
         return SizedBox(
           height: 16.h,
@@ -52,10 +54,9 @@ class MiniEvalBar extends ConsumerWidget {
                 child: Text(
                   evalText,
                   style: TextStyle(
-                    color:
-                        effectiveEval >= 0
-                            ? context.colors.textPrimary
-                            : context.textInk(0.6),
+                    color: effectiveEval >= 0
+                        ? context.colors.textPrimary
+                        : context.textInk(0.6),
                     fontSize: 9.f,
                     fontWeight: FontWeight.w600,
                   ),
@@ -108,10 +109,11 @@ double _normalizedEvalToRatio(double eval) {
 }
 
 ({double eval, bool isMate, int mate}) _normalizePvToWhitePerspective(Pv pv) {
-  final sign = pv.whitePerspective ? 1 : -1;
+  // Card sources already speak White's perspective (see the progress bar);
+  // per the live-eval contract, never flip on whitePerspective:false.
   final isMate = pv.isMate && pv.mate != null;
-  final normalizedMate = ((pv.mate ?? 0) * sign);
-  final normalizedEval = (pv.cp * sign) / 100.0;
+  final normalizedMate = pv.mate ?? 0;
+  final normalizedEval = pv.cp / 100.0;
   return (eval: normalizedEval, isMate: isMate, mate: normalizedMate);
 }
 

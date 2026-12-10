@@ -112,8 +112,9 @@ bool cloudEvalSkipsBoardStockfish(CloudEval eval, {int requestedMultiPv = 1}) {
   // A stored result that shows one move on two lines is searched again.
   if (pvsRepeatARootMove(eval.pvs)) return false;
   if (_isMatePv(eval.pvs.first)) return true;
-  final usablePvCount =
-      eval.pvs.where((pv) => pv.moves.trim().isNotEmpty).length;
+  final usablePvCount = eval.pvs
+      .where((pv) => pv.moves.trim().isNotEmpty)
+      .length;
   if (usablePvCount == 0) return false;
   // A deep eval carrying fewer lines than the board is configured to show must
   // not silence the engine — it would pin the panel below the user's MultiPV.
@@ -127,6 +128,7 @@ Future<CloudEval?> _readGamebaseEvalFast({
   required PersistCloudEval persist,
   required String fen,
   required String sourceTag,
+  CloudEval? incumbent,
 }) async {
   try {
     final gamebaseEval = await gamebase
@@ -141,9 +143,11 @@ Future<CloudEval?> _readGamebaseEvalFast({
         "💎 EVAL SOURCE ($sourceTag): GAMEBASE - fen=$fen, side=$sideToMove, cp=$cp, depth=${gamebaseEval.depth}",
       );
 
-      if (_shouldPersistCloudEval(gamebaseEval)) {
-        // OPTIMIZATION: Save to local cache in background
-        // Supabase persistence disabled as per user request
+      // Cache the server row only when it is the deepest known result for
+      // this position (live-eval contract rule 5): a shallow server reply
+      // must never be stored ahead of a deeper local one. LocalEvalCache
+      // applies the same guard on save; this avoids the write entirely.
+      if (incumbent == null || cloudEvalReplaces(gamebaseEval, incumbent)) {
         unawaited(
           local
               .save(
@@ -158,18 +162,6 @@ Future<CloudEval?> _readGamebaseEvalFast({
                 );
               }),
         );
-      } else {
-        // Just local cache
-        unawaited(
-          local
-              .save(
-                fen,
-                gamebaseEval,
-                multiPV:
-                    gamebaseEval.requestedMultiPv ?? gamebaseEval.pvs.length,
-              )
-              .catchError((_) => null),
-        );
       }
       return gamebaseEval;
     }
@@ -183,10 +175,10 @@ Future<CloudEval?> _readGamebaseEvalFast({
 
 /// 1. local → 2. Gamebase → 3. Supabase → 4. Stockfish
 /// Uses autoDispose to cancel evaluations when switching games
-final cascadeEvalProvider = FutureProvider.family.autoDispose<
-  CloudEval,
-  CascadeEvalParams
->((ref, params) async {
+final cascadeEvalProvider = FutureProvider.family.autoDispose<CloudEval, CascadeEvalParams>((
+  ref,
+  params,
+) async {
   final fen = params.fen;
   final multiPV = params.multiPV;
   final local = ref.watch(localEvalCacheProvider);
@@ -198,14 +190,20 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
     return _emptyCloudEval(fen, multiPV: multiPV);
   }
 
-  // 1️⃣  Local cache (with multiPV in key)
+  // 1️⃣  Local cache (with multiPV in key). A result deep and wide enough
+  // to silence the engine (see cloudEvalSkipsBoardStockfish) stands at
+  // once; anything shallower still checks the server, and the deeper of
+  // the two wins (live-eval contract rule 5). The board additionally
+  // re-queries live positions on a 1/2/4/8 s ladder, so a server row
+  // published a moment later replaces this one there.
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
     multiPV: multiPV,
     sourceTag: 'cascadeEval',
   );
-  if (cachedLocal != null) {
+  if (cachedLocal != null &&
+      cloudEvalSkipsBoardStockfish(cachedLocal, requestedMultiPv: multiPV)) {
     return cachedLocal;
   }
   final gamebaseEval = await _readGamebaseEvalFast(
@@ -214,9 +212,23 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
     persist: persist,
     fen: fen,
     sourceTag: 'cascadeEval',
+    incumbent: cachedLocal,
   );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
+  final bestAvailable = deepestCloudEval(cachedLocal, gamebaseEval);
+  if (bestAvailable != null) {
+    // A server/cache result that cannot silence the engine is still shown
+    // by the board path's own cascade; this provider's Stockfish leg below
+    // exists for consumers with no such path, and its result must still
+    // beat the incumbent before it replaces it.
+    if (cloudEvalSkipsBoardStockfish(
+      bestAvailable,
+      requestedMultiPv: multiPV,
+    )) {
+      return bestAvailable;
+  }
+    if (params.isCurrentPosition) {
+      return bestAvailable;
+    }
   }
 
   // 2️⃣  Supabase (DISABLED - using Gamebase + Stockfish only)
@@ -260,8 +272,9 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
 
   // Clamp stockfish MultiPV to user preference and request (1-5)
   final settingsMultiPv = resolvedSettings.multiPvForStockfish();
-  final resolvedMultiPv =
-      multiPV <= settingsMultiPv ? multiPV : settingsMultiPv;
+  final resolvedMultiPv = multiPV <= settingsMultiPv
+      ? multiPV
+      : settingsMultiPv;
 
   final searchDuration = resolvedSettings.searchDurationFor(
     EngineComponent.cascadeEval,
@@ -310,6 +323,13 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<
     debugPrint(
       "🟢 EVAL SOURCE (cascadeEval): STOCKFISH (depth=${cloudFromSf.depth}) - fen=$fen, side=$sideToMove, cp=$cp",
     );
+
+    // Deepest wins: a local search that ends shallower than the cache or
+    // server result already in hand never replaces it.
+    if (bestAvailable != null &&
+        !cloudEvalReplaces(cloudFromSf, bestAvailable)) {
+      return bestAvailable;
+    }
 
     if (_shouldPersistCloudEval(cloudFromSf)) {
       // Persist Stockfish result asynchronously for future reuse
@@ -361,10 +381,8 @@ bool _isValidEvaluation(CloudEval cloud) {
 /// SEQUENTIAL cache-only cascade: local → Gamebase → Supabase.
 /// Used for board evaluation - Stockfish is managed by the board notifier.
 /// Uses autoDispose to cancel evaluations when switching games
-final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
-  CloudEval,
-  CascadeEvalParams
->((ref, params) async {
+final cascadeEvalProviderForBoard = FutureProvider.family
+    .autoDispose<CloudEval, CascadeEvalParams>((ref, params) async {
   final fen = params.fen;
   final multiPV = params.multiPV;
   final local = ref.watch(localEvalCacheProvider);
@@ -376,14 +394,23 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
     return _emptyCloudEval(fen, multiPV: multiPV);
   }
 
-  // 1️⃣ Check local cache first (instant, with multiPV in key)
+      // 1️⃣ Local cache first (instant, with multiPV in key). A cached result
+      // deep and wide enough to silence the engine stands at once — the board
+      // re-queries live positions on a 1/2/4/8 s ladder, so a deeper server
+      // row published later still replaces it there. Anything shallower checks
+      // the server before the board spends time on its own engine, and the
+      // deeper of cache/server wins (contract rules 2 and 5).
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
     multiPV: multiPV,
     sourceTag: 'board',
   );
-  if (cachedLocal != null) {
+      if (cachedLocal != null &&
+          cloudEvalSkipsBoardStockfish(
+            cachedLocal,
+            requestedMultiPv: multiPV,
+          )) {
     return cachedLocal;
   }
   final gamebaseEval = await _readGamebaseEvalFast(
@@ -392,9 +419,11 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
     persist: persist,
     fen: fen,
     sourceTag: 'board',
+        incumbent: cachedLocal,
   );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
+      final bestAvailable = deepestCloudEval(cachedLocal, gamebaseEval);
+      if (bestAvailable != null) {
+        return bestAvailable;
   }
 
   // 2️⃣ Query Supabase (DISABLED - using Gamebase + Stockfish only)
@@ -461,7 +490,8 @@ final cascadeEvalProviderForBoard = FutureProvider.family.autoDispose<
 /// Uses local cache → Gamebase → Supabase first and falls back to low-priority
 /// local Stockfish only when no cached/remote eval exists. Any available depth
 /// is accepted for the remote/cache sources on these non-board surfaces.
-final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDispose<
+final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family
+    .autoDispose<
   CloudEval,
   String // FEN string
 >((ref, fen) async {
@@ -477,13 +507,19 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
 
   const multiPV = 1;
 
+      // Deepest wins, with a scroll-friendly gate: a cached depth-20+ result
+      // stands without a server round-trip; a shallower one still checks the
+      // server and keeps the deeper of the two. Cards accept any depth, as
+      // before — this only stops a shallow cache entry from hiding a deeper
+      // server row for good.
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
     multiPV: multiPV,
     sourceTag: 'gameCard',
   );
-  if (cachedLocal != null) {
+      if (cachedLocal != null &&
+          cachedLocal.depth >= boardEvalSufficientDepth) {
     return cachedLocal;
   }
   final gamebaseEval = await _readGamebaseEvalFast(
@@ -492,9 +528,11 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     persist: persist,
     fen: fen,
     sourceTag: 'gameCard',
+        incumbent: cachedLocal,
   );
-  if (gamebaseEval != null) {
-    return gamebaseEval;
+      final bestAvailable = deepestCloudEval(cachedLocal, gamebaseEval);
+      if (bestAvailable != null) {
+        return bestAvailable;
   }
 
   // Supabase lookup (DISABLED - using Gamebase + Stockfish only)
@@ -539,7 +577,9 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
     );
 
     if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
-      debugPrint('⚠️ gameCardEval: Stockfish returned empty result for $fen');
+          debugPrint(
+            '⚠️ gameCardEval: Stockfish returned empty result for $fen',
+          );
       return _emptyCloudEval(fen, multiPV: multiPV);
     }
 
@@ -565,7 +605,8 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family.autoDisp
             .save(
               fen,
               cloudFromSf,
-              multiPV: cloudFromSf.requestedMultiPv ?? cloudFromSf.pvs.length,
+                  multiPV:
+                      cloudFromSf.requestedMultiPv ?? cloudFromSf.pvs.length,
             )
             .catchError((error) {
               debugPrint(
@@ -654,21 +695,25 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
   final persist = ref.watch(persistCloudEvalProvider);
   final gamebase = ref.read(gamebaseRepositoryProvider);
 
+  // Same gate as the fallback card provider: depth-20+ cached stands,
+  // shallower checks the server and the deeper wins.
   final cachedLocal = await _readLocalEvalFast(
     local: local,
     fen: fen,
     multiPV: multiPV,
     sourceTag: sourceTag,
   );
-  if (cachedLocal != null) {
+  if (cachedLocal != null && cachedLocal.depth >= boardEvalSufficientDepth) {
     return cachedLocal;
   }
 
-  return _readGamebaseEvalFast(
+  final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
     local: local,
     persist: persist,
     fen: fen,
     sourceTag: sourceTag,
+    incumbent: cachedLocal,
   );
+  return deepestCloudEval(cachedLocal, gamebaseEval);
 }

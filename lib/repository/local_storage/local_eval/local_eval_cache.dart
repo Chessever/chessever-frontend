@@ -20,6 +20,7 @@ class LocalEvalCache {
   // entry that shows one engine move on two lines (39.17.4 to 39.30) is
   // skipped where it is read instead, see [pvsRepeatARootMove].
   static const _currentVersion = 14;
+
   /// Prevents concurrent version check/clear operations
   static Completer<void>? _versionCheckCompleter;
   static bool _versionVerified = false;
@@ -71,8 +72,31 @@ class LocalEvalCache {
       // eval satisfy a 3-line request and silence the engine.
       final claimedMultiPv =
           (multiPV ?? eval.requestedMultiPv ?? eval.pvs.length).clamp(0, 5);
-      final effectiveMultiPv =
-          claimedMultiPv > eval.pvs.length ? eval.pvs.length : claimedMultiPv;
+      final effectiveMultiPv = claimedMultiPv > eval.pvs.length
+          ? eval.pvs.length
+          : claimedMultiPv;
+      // Deepest-wins across sources (live-eval contract rule 5): a shallower
+      // result must never be stored ahead of a deeper one already cached for
+      // this position. fetch() picks the deepest entry, so a shallow save
+      // would not hide it there — but it would poison batchFetch-style
+      // readers and waste the write. Equal depth needs at least as many
+      // stored lines to replace the entry.
+      final existingEntries = await db.getCacheByPrefixes(
+        prefixes: [_buildPrefix(fen)],
+      );
+      for (final entry in existingEntries.values) {
+        try {
+          final existing = CloudEval.fromJson(jsonDecode(entry.value));
+          if (existing.depth > eval.depth) return;
+          if (existing.depth == eval.depth &&
+              existing.pvs.length >= eval.pvs.length) {
+            return;
+          }
+        } catch (_) {
+          // corrupted entry - not a reason to block the save
+        }
+      }
+
       final cacheKey = _buildKey(fen, effectiveMultiPv, eval.depth);
       await db.setCacheBatch({cacheKey: jsonEncode(eval.toJson())});
     } catch (e) {
@@ -138,12 +162,12 @@ class LocalEvalCache {
 
       return bestEval.requestedMultiPv == null
           ? CloudEval(
-            fen: bestEval.fen,
-            knodes: bestEval.knodes,
-            depth: bestEval.depth,
-            pvs: bestEval.pvs,
-            requestedMultiPv: bestEval.pvs.length,
-          )
+              fen: bestEval.fen,
+              knodes: bestEval.knodes,
+              depth: bestEval.depth,
+              pvs: bestEval.pvs,
+              requestedMultiPv: bestEval.pvs.length,
+            )
           : bestEval;
     } catch (e) {
       return null;

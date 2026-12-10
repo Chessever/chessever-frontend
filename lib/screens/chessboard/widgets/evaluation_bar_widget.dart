@@ -722,10 +722,13 @@ class _Bars extends StatelessWidget {
 }
 
 ({double eval, bool isMate, int mate}) _normalizePvToWhitePerspective(Pv pv) {
-  final sign = pv.whitePerspective ? 1 : -1;
+  // Card sources already speak White's perspective (local cache, Gamebase,
+  // settled Stockfish, recorded PGN evals). Per the live-eval contract,
+  // cards read White's point of view always and never flip on
+  // whitePerspective:false.
   final isMate = pv.isMate && pv.mate != null;
-  final normalizedMate = (pv.mate ?? 0) * sign;
-  final normalizedEval = (pv.cp * sign) / 100.0;
+  final normalizedMate = pv.mate ?? 0;
+  final normalizedEval = pv.cp / 100.0;
   return (eval: normalizedEval, isMate: isMate, mate: normalizedMate);
 }
 

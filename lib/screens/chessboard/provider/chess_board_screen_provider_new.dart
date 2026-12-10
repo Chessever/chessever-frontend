@@ -19,6 +19,7 @@ import 'package:chessever2/screens/chessboard/classification_fx/classification_f
 import 'package:chessever2/screens/chessboard/provider/board_eval_restart_policy.dart';
 import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/eval_continuity.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart'
     show savedAnalysisWrite;
@@ -259,8 +260,7 @@ class ChessBoardScreenNotifierNew
       'last_move_time': incoming.lastMoveTime?.toIso8601String(),
       'last_clock_white': incoming.whiteClockSeconds,
       'last_clock_black': incoming.blackClockSeconds,
-      'status':
-          incoming.gameStatus.displayText.isEmpty
+      'status': incoming.gameStatus.displayText.isEmpty
               ? null
               : incoming.gameStatus.displayText,
     }, source: 'navigation');
@@ -320,6 +320,34 @@ class ChessBoardScreenNotifierNew
   int? _activeEvalRequestId;
   String? _activeEvalKey;
   DateTime? _activeEvalStartTime; // Track when active eval started
+
+  /// The deepest evaluation this board has shown, with the position it
+  /// belongs to. Continuity seeding reads it when the next move lands: if
+  /// the played move started one of its lines, the new position inherits
+  /// that line's score at depth - 1 instead of restarting from depth 0
+  /// (live-eval contract section 4.2; see `eval_continuity.dart`).
+  CloudEval? _lastShownBoardEval;
+  String? _lastShownBoardEvalFen;
+
+  /// Live re-query ladder for the position being evaluated (contract rule
+  /// 2): after the first server lookup, a live position re-asks at
+  /// 1/2/4/8 s so a row the server publishes just after the move replaces
+  /// the local result instead of the miss being final.
+  final List<Timer> _liveEvalRequeryTimers = [];
+
+  void _cancelLiveEvalRequeries() {
+    for (final timer in _liveEvalRequeryTimers) {
+      timer.cancel();
+    }
+    _liveEvalRequeryTimers.clear();
+  }
+
+  void _rememberShownBoardEval(String fen, CloudEval eval) {
+    if (eval.pvs.isEmpty || eval.depth <= 0) return;
+    _lastShownBoardEval = eval;
+    _lastShownBoardEvalFen = fen;
+  }
+
   int _consecutiveWatchdogTimeouts =
       0; // Track consecutive watchdog timeouts for force recovery
   ChessGame? _analysisGame;
@@ -358,6 +386,7 @@ class ChessBoardScreenNotifierNew
     _activeEvalKey = null;
     _activeEvalRequestId = null;
     _activeEvalStartTime = null;
+    _cancelLiveEvalRequeries();
     _stopToby();
   }
 
@@ -428,7 +457,6 @@ class ChessBoardScreenNotifierNew
       }
     });
 
-
     if (savedAnalysisData != null) {
       debugPrint(
         '🎯 ChessBoard[$index]: Restoring from saved analysis ${savedAnalysisData!.analysisId}',
@@ -469,8 +497,7 @@ class ChessBoardScreenNotifierNew
             entry.key: List<int>.from(entry.value),
         }, // Restore user-applied NAGs
         position: liveFenPosition,
-        analysisState:
-            liveFenPosition != null
+        analysisState: liveFenPosition != null
                 ? AnalysisBoardState(position: liveFenPosition)
                 : const AnalysisBoardState(),
       ),
@@ -486,7 +513,8 @@ class ChessBoardScreenNotifierNew
       scheduleMicrotask(() {
         if (!mounted || ref.read(tobyReaderHasPremiumProvider) != next) return;
         final settings = ref.read(engineSettingsProviderNew).valueOrNull;
-        if (_usesToby(settings, previous ?? false) != _usesToby(settings, next)) {
+        if (_usesToby(settings, previous ?? false) !=
+            _usesToby(settings, next)) {
           _onPrimaryEngineChanged();
         }
       });
@@ -506,14 +534,17 @@ class ChessBoardScreenNotifierNew
 
       if (prevValue != nextValue && nextValue != null) {
         final entitled = ref.read(tobyReaderHasPremiumProvider);
-        final engineChanged = _usesToby(prevValue, entitled) != _usesToby(nextValue, entitled);
+        final engineChanged =
+            _usesToby(prevValue, entitled) != _usesToby(nextValue, entitled);
         if (engineChanged) {
           _onPrimaryEngineChanged();
           return;
         }
-        final searchChanged = prevValue == null ||
+        final searchChanged =
+            prevValue == null ||
             prevValue.searchTimeIndex != nextValue.searchTimeIndex ||
-            prevValue.principalVariationIndex != nextValue.principalVariationIndex ||
+            prevValue.principalVariationIndex !=
+                nextValue.principalVariationIndex ||
             prevValue.maxArrowsOnBoard != nextValue.maxArrowsOnBoard;
         if (!searchChanged) return;
         _releaseLog('');
@@ -545,14 +576,17 @@ class ChessBoardScreenNotifierNew
         _releaseLog('');
 
         final currentState = state.valueOrNull;
-        if (currentState != null && currentState.principalVariations.isNotEmpty) {
-          state = AsyncData(currentState.copyWith(
+        if (currentState != null &&
+            currentState.principalVariations.isNotEmpty) {
+          state = AsyncData(
+            currentState.copyWith(
             principalVariations: const [],
             principalVariationsBaseFen: null,
             selectedVariantIndex: null,
             variantBaseFen: null,
             variantMovePointer: const [],
-          ));
+            ),
+          );
         }
 
         // Check if PV setting specifically changed (not just search time)
@@ -592,8 +626,7 @@ class ChessBoardScreenNotifierNew
     if (currentState == null) {
       return null;
     }
-    final position =
-        currentState.isAnalysisMode
+    final position = currentState.isAnalysisMode
             ? currentState.analysisState.position
             : currentState.position;
     return position?.fen;
@@ -679,8 +712,7 @@ class ChessBoardScreenNotifierNew
         _activeEvalRequestId != null && _activeEvalKey == targetKey;
 
     // Check how long the evaluation has been running
-    final evalDuration =
-        _activeEvalStartTime != null
+    final evalDuration = _activeEvalStartTime != null
             ? DateTime.now().difference(_activeEvalStartTime!)
             : Duration.zero;
 
@@ -908,8 +940,7 @@ class ChessBoardScreenNotifierNew
 
   String _fenCacheKey(String fen, {int? multiPV}) {
     final parts = fen.split(' ');
-    final baseFen =
-        parts.length < 4
+    final baseFen = parts.length < 4
             ? fen
             : '${parts[0]} ${parts[1]} ${parts[2]} ${parts[3]}';
 
@@ -975,14 +1006,12 @@ class ChessBoardScreenNotifierNew
       pgn: newPgn ?? game.pgn,
       fen: resolvedLiveFen,
       lastMove: liveLastMove,
-      lastMoveTime:
-          gameData['last_move_time'] != null
+      lastMoveTime: gameData['last_move_time'] != null
               ? DateTime.tryParse(gameData['last_move_time'] as String)
               : game.lastMoveTime,
       whiteClockSeconds: (gameData['last_clock_white'] as num?)?.round(),
       blackClockSeconds: (gameData['last_clock_black'] as num?)?.round(),
-      gameStatus:
-          streamStatus != null
+      gameStatus: streamStatus != null
               ? _parseGameStatus(streamStatus)
               : game.gameStatus,
     );
@@ -1051,12 +1080,10 @@ class ChessBoardScreenNotifierNew
                   currentState.analysisState.currentMoveIndex;
               final wasViewingLastMove =
                   displayedMoveIndex == currentState.allMoves.length - 1;
-              final isFollowing =
-                  game.gameStatus.isOngoing
+              final isFollowing = game.gameStatus.isOngoing
                       ? _isFollowingLive || currentState.allMoves.isEmpty
                       : wasViewingLastMove;
-              final newMoveIndex =
-                  isFollowing
+              final newMoveIndex = isFollowing
                       ? newAllMoves.length - 1
                       : displayedMoveIndex
                           .clamp(-1, newAllMoves.length - 1)
@@ -1174,8 +1201,7 @@ class ChessBoardScreenNotifierNew
       fen: nextPosition.fen,
       san: san,
       uci: move.uci,
-      turn:
-          previousFinalPosition.turn == Side.white
+      turn: previousFinalPosition.turn == Side.white
               ? ChessColor.white
               : ChessColor.black,
       clockTime: clock.isEmpty ? null : clock,
@@ -1213,8 +1239,9 @@ class ChessBoardScreenNotifierNew
       // game, Riverpod may hand us the cached latest row without triggering the
       // listener immediately. Seed from that cached value so reopening the
       // board does not wait for yet another move to catch up.
-      final seededGameData =
-          ref.read(gameUpdatesStreamProvider(game.gameId)).valueOrNull;
+      final seededGameData = ref
+          .read(gameUpdatesStreamProvider(game.gameId))
+          .valueOrNull;
       if (seededGameData != null) {
         Future.microtask(() {
           if (!mounted) return;
@@ -1459,10 +1486,10 @@ class ChessBoardScreenNotifierNew
 
       // Update game model with metadata from PGN headers if available
       if (gameData.headers.isNotEmpty) {
-        final whiteName =
-            (gameData.headers['White'] ?? game.whitePlayer.name).trim();
-        final blackName =
-            (gameData.headers['Black'] ?? game.blackPlayer.name).trim();
+        final whiteName = (gameData.headers['White'] ?? game.whitePlayer.name)
+            .trim();
+        final blackName = (gameData.headers['Black'] ?? game.blackPlayer.name)
+            .trim();
         final whiteElo =
             int.tryParse(gameData.headers['WhiteElo']?.toString() ?? '') ??
             game.whitePlayer.rating;
@@ -1488,8 +1515,7 @@ class ChessBoardScreenNotifierNew
         // only the fallback when the PGN carries no titles at all. Broadcasts
         // keep the stored player title for the relay placeholder reason above.
         final titlesAsPlayed = game.source != GameSource.supabase;
-        final whiteTitle =
-            titlesAsPlayed
+        final whiteTitle = titlesAsPlayed
                 ? ChessTitleUtils.gameTimeTitle(
                   gameData.headers,
                   isWhite: true,
@@ -1499,8 +1525,7 @@ class ChessBoardScreenNotifierNew
                   gameData.headers['WhiteTitle'],
                   fallback: game.whitePlayer.title,
                 );
-        final blackTitle =
-            titlesAsPlayed
+        final blackTitle = titlesAsPlayed
                 ? ChessTitleUtils.gameTimeTitle(
                   gameData.headers,
                   isWhite: false,
@@ -1549,8 +1574,7 @@ class ChessBoardScreenNotifierNew
       // until the relay credits it, so correct the whole series up front. Any
       // move appended below comes from the game snapshot, which the model has
       // already corrected — keeping the list consistently adjusted.
-      final moveTimes =
-          applySecondaryBonusToMoveClocks(
+      final moveTimes = applySecondaryBonusToMoveClocks(
             _parseMoveTimesFromPgn(resolvedPgn),
             game.secondaryTimePeriod,
           ).toList();
@@ -1646,8 +1670,9 @@ class ChessBoardScreenNotifierNew
       // For live games, use the explicit _isFollowingLive flag to avoid race
       // conditions where _syncAnalysisFromNavigator temporarily corrupts
       // analysisState.currentMoveIndex between updateWithLatestGame and goToTail.
-      final isFollowing =
-          game.gameStatus.isOngoing ? _isFollowingLive : baseWasViewingLastMove;
+      final isFollowing = game.gameStatus.isOngoing
+          ? _isFollowingLive
+          : baseWasViewingLastMove;
       // Downstream bookkeeping (e.g. lastSeenMoveCount) historically keyed off
       // "wasViewingLastMove". Use isFollowing so auto-follow advances the count.
       final wasViewingLastMove = isFollowing;
@@ -1716,8 +1741,7 @@ class ChessBoardScreenNotifierNew
           currentState != null &&
           listEquals(currentState.moveSans, moveSans) &&
           currentState.analysisState.currentMoveIndex == newMoveIndex;
-      final newState =
-          currentState != null
+      final newState = currentState != null
               ? currentState.copyWith(
                 position: finalPos, // Always track the actual final position
                 startingPosition: startingPos,
@@ -1741,8 +1765,7 @@ class ChessBoardScreenNotifierNew
                       allMoves, // Must include all moves for proper navigation
                 ),
                 moveTimes: moveTimes,
-                hasUnseenMoves:
-                    isPreviewActive
+              hasUnseenMoves: isPreviewActive
                         ? currentState.hasUnseenMoves
                         : shouldMarkAsUnseen,
               )
@@ -1760,7 +1783,8 @@ class ChessBoardScreenNotifierNew
                 isEvaluating: true,
                 isAnalysisMode: true,
                 showEngineAnalysis: currentState?.showEngineAnalysis ?? true,
-                showPrincipalVariations: currentState?.showPrincipalVariations ?? true,
+              showPrincipalVariations:
+                  currentState?.showPrincipalVariations ?? true,
                 analysisState: AnalysisBoardState(
                   startingPosition: startingPos,
                   currentMoveIndex: newMoveIndex,
@@ -1770,8 +1794,7 @@ class ChessBoardScreenNotifierNew
                   allMoves: allMoves,
                 ),
                 moveTimes: moveTimes,
-                hasUnseenMoves:
-                    isPreviewActive
+              hasUnseenMoves: isPreviewActive
                         ? (currentState?.hasUnseenMoves ?? false)
                         : shouldMarkAsUnseen,
               );
@@ -1873,20 +1896,23 @@ class ChessBoardScreenNotifierNew
     GamesTourModel game, {
     required bool isWhiteMove,
   }) {
-    final clockSeconds =
-        isWhiteMove ? game.whiteClockSeconds : game.blackClockSeconds;
+    final clockSeconds = isWhiteMove
+        ? game.whiteClockSeconds
+        : game.blackClockSeconds;
     if (clockSeconds != null) {
       return formatClockDisplayFromSeconds(clockSeconds);
     }
 
-    final clockCentiseconds =
-        isWhiteMove ? game.whiteClockCentiseconds : game.blackClockCentiseconds;
+    final clockCentiseconds = isWhiteMove
+        ? game.whiteClockCentiseconds
+        : game.blackClockCentiseconds;
     if (clockCentiseconds > 0) {
       return formatClockDisplayFromSeconds((clockCentiseconds / 100).floor());
     }
 
-    final fallbackDisplay =
-        isWhiteMove ? game.whiteTimeDisplay : game.blackTimeDisplay;
+    final fallbackDisplay = isWhiteMove
+        ? game.whiteTimeDisplay
+        : game.blackTimeDisplay;
     return hasUsableClockDisplay(fallbackDisplay) ? fallbackDisplay : '';
   }
 
@@ -1978,8 +2004,9 @@ class ChessBoardScreenNotifierNew
           variantBaseMoveIndex: null,
           shapes: const ISet.empty(),
           // Clear unseen indicator if navigating to the last move
-          hasUnseenMoves:
-              isNavigatingToLastMove ? false : currentState.hasUnseenMoves,
+          hasUnseenMoves: isNavigatingToLastMove
+              ? false
+              : currentState.hasUnseenMoves,
         ),
       );
 
@@ -2178,11 +2205,14 @@ class ChessBoardScreenNotifierNew
 
     final pointer = target.movePointer;
     final prefix = pointer.sublist(0, pointer.length - 1);
-    final variationParent = prefix.isEmpty ? prefix : prefix.sublist(0, prefix.length - 1);
+    final variationParent = prefix.isEmpty
+        ? prefix
+        : prefix.sublist(0, prefix.length - 1);
     final first = pointer.last;
     String? rebase(String id) {
       final path = NotationPointer.decode(id);
-      bool startsWith(ChessMovePointer parent) => path.length >= parent.length &&
+      bool startsWith(ChessMovePointer parent) =>
+          path.length >= parent.length &&
           listEquals(path.sublist(0, parent.length), parent);
       switch (scope) {
         case NotationDeleteScope.variation:
@@ -2192,21 +2222,30 @@ class ChessBoardScreenNotifierNew
           final sibling = path[variationParent.length];
           if (sibling == prefix.last) return null;
           if (sibling < prefix.last) return id;
-          return NotationPointer.encode([...variationParent, sibling - 1,
-              ...path.skip(prefix.length)]);
+          return NotationPointer.encode([
+            ...variationParent,
+            sibling - 1,
+            ...path.skip(prefix.length),
+          ]);
         case NotationDeleteScope.remaining:
-          return startsWith(prefix) && path.length > prefix.length &&
-                  path[prefix.length] > first ? null : id;
+          return startsWith(prefix) &&
+                  path.length > prefix.length &&
+                  path[prefix.length] > first
+              ? null
+              : id;
         case NotationDeleteScope.previous:
           if (!startsWith(prefix) ||
               path.length <= prefix.length ||
               path[prefix.length] < first) {
             return null;
           }
-          return NotationPointer.encode([path[prefix.length] - first,
-            ...path.skip(prefix.length + 1)]);
+          return NotationPointer.encode([
+            path[prefix.length] - first,
+            ...path.skip(prefix.length + 1),
+          ]);
       }
     }
+
     Map<String, T> rebaseMap<T>(Map<String, T> entries) => {
       for (final entry in entries.entries)
         if (rebase(entry.key) case final key?) key: entry.value,
@@ -2214,10 +2253,11 @@ class ChessBoardScreenNotifierNew
 
     final comments = rebaseMap(current.variationComments);
     final nags = rebaseMap(current.moveNags);
-    state = AsyncValue.data(_clearVariantSelection(current).copyWith(
-      variationComments: comments,
-      moveNags: nags,
-    ));
+    state = AsyncValue.data(
+      _clearVariantSelection(
+        current,
+      ).copyWith(variationComments: comments, moveNags: nags),
+    );
     switch (scope) {
       case NotationDeleteScope.variation:
         navigator.deleteVariationAtPointer([...prefix, 0]);
@@ -2246,10 +2286,12 @@ class ChessBoardScreenNotifierNew
           !mapEquals(active.moveNags, nags)) {
         return;
       }
-      state = AsyncValue.data(_clearVariantSelection(active).copyWith(
+      state = AsyncValue.data(
+        _clearVariantSelection(active).copyWith(
         variationComments: current.variationComments,
         moveNags: current.moveNags,
-      ));
+        ),
+      );
       navigator.replaceState(before);
       _syncAnalysisFromNavigator(navigator.state);
       final sourceUpdate = _notationCutSourceUpdate;
@@ -2323,8 +2365,7 @@ class ChessBoardScreenNotifierNew
     // always a mainline index, so clamping to it survives deleting the branch
     // the pointer was pointing into.
     final pointer = navigatorState.movePointer;
-    final restoredPointer =
-        pointer.isEmpty || strippedMainline.isEmpty
+    final restoredPointer = pointer.isEmpty || strippedMainline.isEmpty
             ? const <Number>[]
             : <Number>[pointer.first.clamp(0, strippedMainline.length - 1)];
 
@@ -2370,8 +2411,7 @@ class ChessBoardScreenNotifierNew
     );
     restored.dispose();
     final pointer = navigator.state.movePointer;
-    final mainlinePointer =
-        pointer.isEmpty || restoredGame.mainline.isEmpty
+    final mainlinePointer = pointer.isEmpty || restoredGame.mainline.isEmpty
             ? const <int>[]
             : <int>[pointer.first.clamp(0, restoredGame.mainline.length - 1)];
     state = AsyncValue.data(
@@ -2512,8 +2552,7 @@ class ChessBoardScreenNotifierNew
       return;
     }
     final trimmed = comment.trim();
-    final limited =
-        trimmed.length > kVariationCommentMaxChars
+    final limited = trimmed.length > kVariationCommentMaxChars
             ? trimmed.substring(0, kVariationCommentMaxChars)
             : trimmed;
     final nextComments = Map<String, String>.from(
@@ -2715,8 +2754,7 @@ class ChessBoardScreenNotifierNew
               ? navigatorState.movePointer
               : baseState.analysisState.movePointer;
 
-      final historySnapshot =
-          sourceGame == null
+      final historySnapshot = sourceGame == null
               ? null
               : _collectBranchHistory(sourceGame, effectivePointer);
 
@@ -2730,12 +2768,10 @@ class ChessBoardScreenNotifierNew
         final allSans = currentState.analysisState.moveSans;
         final allMoves = currentState.analysisState.allMoves;
         final endIndex = currentMoveIndex + 1;
-        pgnHistory =
-            endIndex > 0 && endIndex <= allSans.length
+        pgnHistory = endIndex > 0 && endIndex <= allSans.length
                 ? allSans.sublist(0, endIndex)
                 : <String>[];
-        final movesSlice =
-            endIndex > 0 && endIndex <= allMoves.length
+        final movesSlice = endIndex > 0 && endIndex <= allMoves.length
                 ? allMoves.sublist(0, endIndex)
                 : <Move>[];
         baseMoveObjects = List<Move?>.of(movesSlice);
@@ -2795,8 +2831,7 @@ class ChessBoardScreenNotifierNew
       }
     }
 
-    var positionCursor =
-        basePositionHistory.isNotEmpty
+    var positionCursor = basePositionHistory.isNotEmpty
             ? basePositionHistory.last
             : baseAnalysis.position;
     final newPositions = <Position>[];
@@ -2918,8 +2953,7 @@ class ChessBoardScreenNotifierNew
         break;
       }
 
-      final rawMoveIndex =
-          pointerIndex < pointer.length
+      final rawMoveIndex = pointerIndex < pointer.length
               ? pointer[pointerIndex].toInt()
               : currentLine.length - 1;
       if (rawMoveIndex < 0) {
@@ -3074,11 +3108,9 @@ class ChessBoardScreenNotifierNew
       return;
     }
 
-    final startingPosition =
-        lockedPositions.isNotEmpty
+    final startingPosition = lockedPositions.isNotEmpty
             ? lockedPositions.first
-            : currentState.analysisState.startingPosition ??
-                currentState.position;
+        : currentState.analysisState.startingPosition ?? currentState.position;
     if (startingPosition == null) {
       _releaseLog('🎯 PROMOTE PREVIEW: Unable to determine starting position');
       return;
@@ -3103,8 +3135,7 @@ class ChessBoardScreenNotifierNew
         fen: resultPosition.fen,
         san: san,
         uci: move?.uci ?? '0000',
-        turn:
-            resultPosition.turn == Side.black
+        turn: resultPosition.turn == Side.black
                 ? ChessColor.black
                 : ChessColor.white,
       );
@@ -3127,8 +3158,7 @@ class ChessBoardScreenNotifierNew
           : const [],
     );
 
-    final movePointer =
-        newMainline.isEmpty
+    final movePointer = newMainline.isEmpty
             ? const <Number>[]
             : <Number>[newMainline.length - 1];
 
@@ -3324,8 +3354,7 @@ class ChessBoardScreenNotifierNew
     );
 
     // When preserving preview mode, explicitly maintain all preview-related state
-    final updatedState =
-        preservePreview
+    final updatedState = preservePreview
             ? currentState.copyWith(
               selectedVariantIndex: variantIndex,
               variantMovePointer: const [],
@@ -3497,8 +3526,7 @@ class ChessBoardScreenNotifierNew
         _analysisNavigator!.makeOrGoToMove(nextMove.uci);
         _playSoundForSan(san);
 
-        final navigatorSnapshot =
-            _analysisGame == null
+        final navigatorSnapshot = _analysisGame == null
                 ? null
                 : ref.read(chessGameNavigatorProvider(_analysisGame!));
         if (navigatorSnapshot != null) {
@@ -3507,8 +3535,7 @@ class ChessBoardScreenNotifierNew
             state = AsyncValue.data(
               latestState.copyWith(
                 variantBaseMovePointer: navigatorSnapshot.movePointer,
-                variantBaseMoveIndex:
-                    navigatorSnapshot.movePointer.isEmpty
+                variantBaseMoveIndex: navigatorSnapshot.movePointer.isEmpty
                         ? null
                         : navigatorSnapshot.movePointer.last.toInt(),
               ),
@@ -3602,8 +3629,7 @@ class ChessBoardScreenNotifierNew
   }
 
   bool _principalVariationsMatchCurrentPosition(ChessBoardStateNew state) {
-    final currentFen =
-        state.isAnalysisMode
+    final currentFen = state.isAnalysisMode
             ? state.analysisState.position.fen
             : state.position?.fen;
     if (currentFen == null) {
@@ -3726,8 +3752,7 @@ class ChessBoardScreenNotifierNew
       appliedCount,
     );
 
-    final lastMove =
-        appliedCount > 0
+    final lastMove = appliedCount > 0
             ? selectedVariant.moves[appliedCount - 1]
             : currentState.variantBaseLastMove;
 
@@ -3864,8 +3889,7 @@ class ChessBoardScreenNotifierNew
 
     final navigatorState = ref.read(chessGameNavigatorProvider(_analysisGame!));
     final currentLine = navigatorState.currentLine;
-    final currentIndex =
-        navigatorState.movePointer.isEmpty
+    final currentIndex = navigatorState.movePointer.isEmpty
             ? -1
             : navigatorState.movePointer.last.toInt();
     final isAtLineEnd =
@@ -3914,8 +3938,7 @@ class ChessBoardScreenNotifierNew
       while (mounted && _navigationQueue.isNotEmpty) {
         final request = _navigationQueue.removeAt(0);
         final step = request.delta >= 0 ? 1 : -1;
-        final didMove =
-            step > 0
+        final didMove = step > 0
                 ? await _moveForwardInternal()
                 : await _moveBackwardInternal();
         if (!request.completer.isCompleted) {
@@ -3955,8 +3978,7 @@ class ChessBoardScreenNotifierNew
       return false;
     }
 
-    final canAdvance =
-        freshState.isAnalysisMode
+    final canAdvance = freshState.isAnalysisMode
             ? _canAnalysisNavigatorMoveForward()
             : freshState.canMoveForward;
 
@@ -3990,8 +4012,7 @@ class ChessBoardScreenNotifierNew
       return false;
     }
 
-    final canRetreat =
-        freshState.isAnalysisMode
+    final canRetreat = freshState.isAnalysisMode
             ? _canAnalysisNavigatorMoveBackward()
             : freshState.canMoveBackward;
 
@@ -4527,8 +4548,7 @@ class ChessBoardScreenNotifierNew
     if (metadata['Event'] == null ||
         metadata['Event'] == '?' ||
         metadata['Event'] == 'Gamebase') {
-      final eventName =
-          (game.tourSlug != null && game.tourSlug!.isNotEmpty)
+      final eventName = (game.tourSlug != null && game.tourSlug!.isNotEmpty)
               ? game.tourSlug!
               : game.tourId;
       if (eventName.isNotEmpty &&
@@ -4539,8 +4559,7 @@ class ChessBoardScreenNotifierNew
     }
 
     if (metadata['Round'] == null || metadata['Round'] == '?') {
-      final roundName =
-          (game.roundSlug != null && game.roundSlug!.isNotEmpty)
+      final roundName = (game.roundSlug != null && game.roundSlug!.isNotEmpty)
               ? game.roundSlug!
               : game.roundId;
       if (roundName.isNotEmpty &&
@@ -4645,8 +4664,7 @@ class ChessBoardScreenNotifierNew
   bool isPromotionPawnMove(NormalMove move) {
     var currentState = state.value;
     if (currentState == null) return false;
-    Position pos =
-        currentState.isAnalysisMode
+    Position pos = currentState.isAnalysisMode
             ? currentState.analysisState.position
             : currentState.position!;
     return move.promotion == null &&
@@ -4688,8 +4706,7 @@ class ChessBoardScreenNotifierNew
       return;
     }
 
-    final boardPosition =
-        currentState.isAnalysisMode
+    final boardPosition = currentState.isAnalysisMode
             ? currentState.analysisState.position
             : currentState.position!;
 
@@ -5086,17 +5103,12 @@ class ChessBoardScreenNotifierNew
   void updatePlayerName({required bool isWhite, required String newName}) {
     final currentState = state.value;
     if (currentState == null) return;
-    final updatedGame =
-        isWhite
+    final updatedGame = isWhite
             ? currentState.game.copyWith(
-              whitePlayer: currentState.game.whitePlayer.copyWith(
-                name: newName,
-              ),
+            whitePlayer: currentState.game.whitePlayer.copyWith(name: newName),
             )
             : currentState.game.copyWith(
-              blackPlayer: currentState.game.blackPlayer.copyWith(
-                name: newName,
-              ),
+            blackPlayer: currentState.game.blackPlayer.copyWith(name: newName),
             );
     state = AsyncValue.data(currentState.copyWith(game: updatedGame));
   }
@@ -5108,7 +5120,8 @@ class ChessBoardScreenNotifierNew
   /// rows, so a game opened from a player profile (TWIC rows), Likes, the
   /// Library, search or a collection ran Toby alone or Stockfish alone.
   bool _usesToby(EngineSettings? settings, bool entitled) =>
-      entitled && (settings?.usesToby ?? false) &&
+      entitled &&
+      (settings?.usesToby ?? false) &&
       !(settings?.wantsBothEngines ?? false);
 
   bool get usesTobyOnBoard => _usesToby(
@@ -5130,17 +5143,27 @@ class ChessBoardScreenNotifierNew
     // Invalidate in-flight work before clearing the displayed snapshot.
     _clearActiveEvalState();
     _activeEvalRequestId = ++_evalRequestCounter;
-    if (state.valueOrNull?.lockedPvLine?.evalLabel != null) _exitPvPreviewIfActive();
+    if (state.valueOrNull?.lockedPvLine?.evalLabel != null)
+      _exitPvPreviewIfActive();
     final current = state.valueOrNull;
     if (current == null) return;
-    state = AsyncData(current.copyWith(
-      principalVariations: const [], principalVariationsBaseFen: null,
-      tobyPosition: null, evaluation: null, mate: null,
-      shapes: const ISet<Shape>.empty(), selectedVariantIndex: null,
-      variantBaseFen: null, variantMovePointer: const [],
-    ));
+    state = AsyncData(
+      current.copyWith(
+        principalVariations: const [],
+        principalVariationsBaseFen: null,
+        tobyPosition: null,
+        evaluation: null,
+        mate: null,
+        shapes: const ISet<Shape>.empty(),
+        selectedVariantIndex: null,
+        variantBaseFen: null,
+        variantMovePointer: const [],
+      ),
+    );
     if (usesTobyOnBoard) {
-      unawaited(StockfishSingleton().cancelEvaluationsForOwner(_stockfishOwnerId));
+      unawaited(
+        StockfishSingleton().cancelEvaluationsForOwner(_stockfishOwnerId),
+      );
     }
   }
 
@@ -5176,19 +5199,16 @@ class ChessBoardScreenNotifierNew
 
     final stockfish = StockfishSingleton();
     final currentState = state.value;
-    final currentPosition =
-        currentState?.isAnalysisMode == true
+    final currentPosition = currentState?.isAnalysisMode == true
             ? currentState!.analysisState.position
             : currentState?.position;
     final currentFen = currentPosition?.fen;
-    final activeFen =
-        currentFen == null
+    final activeFen = currentFen == null
             ? null
             : (currentState?.isThreatsMode == true
                 ? _getThreatFen(currentFen)
                 : currentFen);
-    final activeCacheKey =
-        activeFen == null
+    final activeCacheKey = activeFen == null
             ? null
             : _fenCacheKey(activeFen, multiPV: _currentMultiPvSetting());
     final alreadyEvaluatingCurrentFen =
@@ -5309,8 +5329,7 @@ class ChessBoardScreenNotifierNew
     final limitedPvs = validPvs;
     final payload = {
       'fen': fen,
-      'pvs':
-          limitedPvs
+      'pvs': limitedPvs
               .map(
                 (pv) => {
                   'moves': pv.moves,
@@ -5332,10 +5351,10 @@ class ChessBoardScreenNotifierNew
 
     final lines = <AnalysisLine>[];
     for (final entry in workerResult) {
-      final uciMoves =
-          (entry['uci'] as List<dynamic>? ?? const []).cast<String>();
-      final sanMoves =
-          (entry['san'] as List<dynamic>? ?? const []).cast<String>();
+      final uciMoves = (entry['uci'] as List<dynamic>? ?? const [])
+          .cast<String>();
+      final sanMoves = (entry['san'] as List<dynamic>? ?? const [])
+          .cast<String>();
       final bool isMate = entry['isMate'] == true;
       final mateValue = entry['mate'];
       final cpValue = entry['cp'];
@@ -5362,8 +5381,7 @@ class ChessBoardScreenNotifierNew
       int? mate;
 
       if (isMate) {
-        mate =
-            mateValue is int
+        mate = mateValue is int
                 ? mateValue
                 : int.tryParse(mateValue?.toString() ?? '');
         mate = _normalizeMateForPerspective(
@@ -5372,8 +5390,7 @@ class ChessBoardScreenNotifierNew
           whitePerspective: whitePerspective,
         );
       } else {
-        final cp =
-            cpValue is int
+        final cp = cpValue is int
                 ? cpValue
                 : int.tryParse(cpValue?.toString() ?? '0') ?? 0;
         evaluation = _normalizeEvaluationForPerspective(
@@ -5448,8 +5465,7 @@ class ChessBoardScreenNotifierNew
     }
     final snapshot = state.value;
     if (snapshot == null) return false;
-    final pos =
-        snapshot.isAnalysisMode
+    final pos = snapshot.isAnalysisMode
             ? snapshot.analysisState.position
             : snapshot.position;
     final currentFen = pos?.fen;
@@ -5473,13 +5489,13 @@ class ChessBoardScreenNotifierNew
   }
 
   int? _maxLegalLinesForCurrentState(ChessBoardStateNew state) {
-    final position =
-        state.isAnalysisMode ? state.analysisState.position : state.position;
+    final position = state.isAnalysisMode
+        ? state.analysisState.position
+        : state.position;
     return _maxLegalLinesForPosition(position);
   }
 
-  ChessGameNavigator? get _analysisNavigator =>
-      _analysisGame == null
+  ChessGameNavigator? get _analysisNavigator => _analysisGame == null
           ? null
           : ref.read(chessGameNavigatorProvider(_analysisGame!).notifier);
 
@@ -5992,8 +6008,9 @@ class ChessBoardScreenNotifierNew
   }) {
     try {
       final effectiveBaseFen = isThreatsMode ? _getThreatFen(baseFen) : baseFen;
-      final effectiveCurrentFen =
-          isThreatsMode ? _getThreatFen(currentFen) : currentFen;
+      final effectiveCurrentFen = isThreatsMode
+          ? _getThreatFen(currentFen)
+          : currentFen;
 
       var position = Position.setupPosition(
         Rule.chess,
@@ -6019,8 +6036,9 @@ class ChessBoardScreenNotifierNew
     int movesToApply,
   ) {
     final baseFen = state.variantBaseFen ?? state.analysisState.position.fen;
-    final effectiveBaseFen =
-        state.isThreatsMode ? _getThreatFen(baseFen) : baseFen;
+    final effectiveBaseFen = state.isThreatsMode
+        ? _getThreatFen(baseFen)
+        : baseFen;
     var position = Position.setupPosition(
       Rule.chess,
       Setup.parseFen(effectiveBaseFen),
@@ -6056,8 +6074,7 @@ class ChessBoardScreenNotifierNew
       final previewActive = initialState.isPvPreviewActive;
       final effectiveSkipPv =
           skipPvUpdates || (previewActive && !allowPvUpdatesDuringPreview);
-      final currentFenForState =
-          initialState.isAnalysisMode
+      final currentFenForState = initialState.isAnalysisMode
               ? initialState.analysisState.position.fen
               : initialState.position?.fen;
       final sameFenAsActiveEval =
@@ -6093,8 +6110,7 @@ class ChessBoardScreenNotifierNew
         return;
       }
 
-      final Position? currentPosition =
-          initialState.isAnalysisMode
+      final Position? currentPosition = initialState.isAnalysisMode
               ? initialState.analysisState.position
               : initialState.position;
       final fen = currentPosition?.fen;
@@ -6110,8 +6126,7 @@ class ChessBoardScreenNotifierNew
         fen,
         isThreatsMode: isThreatsMode,
       );
-      final Position positionForAnalysis =
-          isThreatsMode
+      final Position positionForAnalysis = isThreatsMode
               ? Position.setupPosition(Rule.chess, Setup.parseFen(fenToAnalyze))
               : currentPosition!;
 
@@ -6284,6 +6299,7 @@ class ChessBoardScreenNotifierNew
       // any) stops and cancels its request.
       _stopToby();
       _tobyCompleteKey = null;
+      _cancelLiveEvalRequeries();
       _activeEvalKey = cacheKey;
       _activeEvalRequestId = currentRequestId;
       _activeEvalStartTime = DateTime.now(); // Track when this request started
@@ -6345,7 +6361,211 @@ class ChessBoardScreenNotifierNew
         }
       }
 
-      int startingDepth = 0;
+      // Continuity incumbent: the deepest eval this board has shown. When
+      // it belongs to this position it floors the search; when it belongs
+      // to the parent position and the played move started one of its
+      // lines, the child inherits that line at depth - 1 (contract 4.2).
+      // Local Stockfish updates at or below the incumbent depth are
+      // suppressed below, and the final settle must beat the incumbent
+      // under deepest-wins before it replaces what is on screen.
+      CloudEval? shownEval;
+      CloudEval? seedEval;
+      if (!isThreatsMode &&
+          _lastShownBoardEval != null &&
+          _lastShownBoardEvalFen != null) {
+        if (_normalizeFen(_lastShownBoardEvalFen!) ==
+            _normalizeFen(fenToAnalyze)) {
+          shownEval = _lastShownBoardEval;
+        } else {
+          seedEval = continuitySeedEval(
+            parent: _lastShownBoardEval!,
+            parentFen: _lastShownBoardEvalFen!,
+            childFen: fenToAnalyze,
+          );
+          shownEval = seedEval;
+        }
+      }
+      int startingDepth = shownEval?.depth ?? 0;
+
+      // Live re-query ladder (contract rule 2): while this live position
+      // stays current, re-ask the server at 1/2/4/8 s. A row published
+      // after our first lookup replaces the shown eval only if it is
+      // deeper (or equally deep with more lines); raising startingDepth
+      // here also stops a still-running local search from overwriting it
+      // with shallower bursts.
+      Future<void> requeryLiveEval() async {
+        if (!mounted || _cancelEvaluation) return;
+        if (!_evalApplyStillValid(
+          currentRequestId: currentRequestId,
+          expectedBoardFen: fen,
+        )) {
+          return;
+        }
+        final params = CascadeEvalParams(
+          fen: fenToAnalyze,
+          multiPV: configuredMultiPV,
+          isCurrentPosition: true,
+        );
+        ref.invalidate(cascadeEvalProviderForBoard(params));
+        final CloudEval fresh;
+        try {
+          fresh = await ref.read(cascadeEvalProviderForBoard(params).future);
+        } catch (_) {
+          return;
+        }
+        if (fresh.pvs.isEmpty) return;
+        if (!mounted || _cancelEvaluation) return;
+        if (!_evalApplyStillValid(
+          currentRequestId: currentRequestId,
+          expectedBoardFen: fen,
+        )) {
+          return;
+        }
+        final incumbent = shownEval;
+        if (incumbent != null && !cloudEvalReplaces(fresh, incumbent)) return;
+        shownEval = fresh;
+        startingDepth = fresh.depth;
+        primaryEval = fresh;
+        evaluation = _evaluationFromPv(fresh.pvs.first, fenToAnalyze);
+        final freshLines = await _buildPrincipalVariations(
+          fenToAnalyze,
+          fresh.pvs,
+        );
+        if (freshLines.isEmpty || !mounted) return;
+        if (!_evalApplyStillValid(
+          currentRequestId: currentRequestId,
+          expectedBoardFen: fen,
+        )) {
+          return;
+        }
+        final snapshot = state.value;
+        if (snapshot == null) return;
+        // Keep any wider lines already shown beyond the fresh width.
+        final roots = <String>{
+          for (final line in freshLines)
+            if (line.moves.isNotEmpty) line.moves.first.uci,
+        };
+        final extras = <AnalysisLine>[
+          for (final line in snapshot.principalVariations)
+            if (line.moves.isNotEmpty && roots.add(line.moves.first.uci)) line,
+        ];
+        final merged = [
+          ...freshLines,
+          ...extras,
+        ].take(configuredMultiPV).toList(growable: false);
+        final progress = EngineSearchProgress(
+          depth: fresh.depth,
+          kiloNodes: fresh.knodes,
+          fenFragment: fenToAnalyze,
+        );
+        for (final component in const [
+          EngineComponent.evaluationGauge,
+          EngineComponent.principalVariation,
+          EngineComponent.cascadeEval,
+        ]) {
+          depthTracker.update(
+            component: component,
+            progress: progress,
+            context: 'live requery D:${fresh.depth}',
+            allowDecrease: false,
+          );
+        }
+        final updated = snapshot.copyWith(
+          evaluation: evaluation,
+          mate: _mateFromPv(fresh.pvs.first, fenToAnalyze),
+          principalVariations: merged,
+          principalVariationsBaseFen: fen,
+          analysisState: snapshot.analysisState.copyWith(
+            suggestionLines: merged,
+          ),
+        );
+        state = AsyncValue.data(updated);
+        _rememberShownBoardEval(fenToAnalyze, fresh);
+        final requeryPosition = snapshot.isAnalysisMode
+            ? snapshot.analysisState.position
+            : snapshot.position;
+        if (requeryPosition != null) {
+          _applyPrincipalVariationResults(
+            currentState: updated,
+            currentPosition: requeryPosition,
+            baseFen: fen,
+            baseMovePointer: snapshot.isAnalysisMode
+                ? snapshot.analysisState.movePointer
+                : null,
+            pvLines: merged,
+          );
+        }
+      }
+
+      void scheduleLiveRequeries() {
+        if (isThreatsMode || !game.gameStatus.isOngoing) return;
+        // Only a miss or a shallower/narrower-than-wanted result retries
+        // (contract rule 2). A shown eval that already silences the engine
+        // needs no ladder — and scheduling one would still invalidate the
+        // cascade provider for nothing.
+        final shown = shownEval;
+        if (shown != null &&
+            cloudEvalSkipsBoardStockfish(
+              shown,
+              requestedMultiPv: configuredMultiPV,
+            )) {
+          return;
+        }
+        _cancelLiveEvalRequeries();
+        for (final delaySeconds in const [1, 2, 4, 8]) {
+          _liveEvalRequeryTimers.add(
+            Timer(Duration(seconds: delaySeconds), () {
+              unawaited(requeryLiveEval());
+            }),
+          );
+        }
+      }
+
+      // Show the continuity seed at once, while the cascade loads: the
+      // score cannot jump on a predicted move. The cascade and the local
+      // search below replace it only by beating its depth.
+      if (seedEval != null &&
+          !effectiveSkipPv &&
+          _evalApplyStillValid(
+            currentRequestId: currentRequestId,
+            expectedBoardFen: fen,
+          )) {
+        final seedSnapshot = state.value;
+        if (seedSnapshot != null) {
+          evaluation = _evaluationFromPv(seedEval.pvs.first, fenToAnalyze);
+          pvLines = await _buildPrincipalVariations(fenToAnalyze, seedEval.pvs);
+          final seedProgress = EngineSearchProgress(
+            depth: seedEval.depth,
+            kiloNodes: seedEval.knodes,
+            fenFragment: fenToAnalyze,
+          );
+          for (final component in const [
+            EngineComponent.evaluationGauge,
+            EngineComponent.principalVariation,
+            EngineComponent.cascadeEval,
+          ]) {
+            depthTracker.update(
+              component: component,
+              progress: seedProgress,
+              context: 'continuity seed D:${seedEval.depth}',
+              allowDecrease: false,
+            );
+          }
+          state = AsyncValue.data(
+            seedSnapshot.copyWith(
+              evaluation: evaluation,
+              mate: _mateFromPv(seedEval.pvs.first, fenToAnalyze),
+              isEvaluating: true,
+              principalVariations: pvLines,
+              principalVariationsBaseFen: fen,
+              analysisState: seedSnapshot.analysisState.copyWith(
+                suggestionLines: pvLines,
+              ),
+            ),
+          );
+          _rememberShownBoardEval(fenToAnalyze, seedEval);
+        }
+      }
 
       // Fast-path cache lookup through local → Gamebase → Supabase.
       // Local Stockfish only starts if the best available eval is still too
@@ -6365,21 +6585,26 @@ class ChessBoardScreenNotifierNew
           ).future,
         );
         if (cascadeEval.pvs.isNotEmpty) {
-          // Suppress live-search updates below the cached depth only when the
-          // cache actually carries the configured line count. An incomplete
-          // (fewer-lines) cache is a preview: the live search must own the UI
-          // from depth 1 or the panel stays pinned below the user's MultiPV
-          // until the engine re-passes the cached depth.
-          startingDepth =
-              cascadeEval.pvs.length >= configuredMultiPV
-                  ? cascadeEval.depth
-                  : 0;
-          primaryEval = cascadeEval;
+          // Effective eval = the incumbent (continuity seed or same-position
+          // shown eval) unless the cascade beats it under deepest-wins; a
+          // losing cascade only fills in extra lines behind line 1.
+          var effectiveEval = cascadeEval;
+          if (shownEval != null &&
+              !cloudEvalReplaces(cascadeEval, shownEval!)) {
+            effectiveEval = mergeCloudEvalExtraLines(
+              incumbent: shownEval!,
+              filler: cascadeEval,
+            );
+          }
+          shownEval = effectiveEval;
+          startingDepth = effectiveEval.depth;
+          primaryEval = effectiveEval;
+          _rememberShownBoardEval(fenToAnalyze, effectiveEval);
           final shouldSkipLocalStockfish = cloudEvalSkipsBoardStockfish(
-            cascadeEval,
+            effectiveEval,
             requestedMultiPv: configuredMultiPV,
           );
-          final firstCascadePv = cascadeEval.pvs.first;
+          final firstCascadePv = effectiveEval.pvs.first;
           final rawCp = firstCascadePv.cp;
           final rawEval = rawCp / 100.0;
           evaluation = _evaluationFromPv(firstCascadePv, fenToAnalyze);
@@ -6399,17 +6624,18 @@ class ChessBoardScreenNotifierNew
           }
 
           final cascadeFenParts = fenToAnalyze.split(' ');
-          final cascadeSideToMove =
-              cascadeFenParts.length >= 2 ? cascadeFenParts[1] : '-';
+          final cascadeSideToMove = cascadeFenParts.length >= 2
+              ? cascadeFenParts[1]
+              : '-';
           _releaseLog(
-            '🔍 EVAL PIPELINE: fen=$fenToAnalyze, side=$cascadeSideToMove, rawCp=$rawCp, rawEval=$rawEval, evaluation=$evaluation, whitePerspective=${cascadeEval.pvs.first.whitePerspective}',
+            '🔍 EVAL PIPELINE: fen=$fenToAnalyze, side=$cascadeSideToMove, rawCp=$rawCp, rawEval=$rawEval, evaluation=$evaluation, whitePerspective=${effectiveEval.pvs.first.whitePerspective}',
           );
           _releaseLog(
             '🎯 EVAL: Building principal variations from cloud source...',
           );
           final cascadeLines = await _buildPrincipalVariations(
             fenToAnalyze,
-            cascadeEval.pvs,
+            effectiveEval.pvs,
           );
           var mergedCascadeLines = _mergePvProgress(pvLines, cascadeLines);
           if (mergedCascadeLines.length > configuredMultiPV) {
@@ -6419,7 +6645,7 @@ class ChessBoardScreenNotifierNew
           }
           pvLines = mergedCascadeLines;
 
-          if (pvLines.isEmpty && cascadeEval.pvs.isNotEmpty) {
+          if (pvLines.isEmpty && effectiveEval.pvs.isNotEmpty) {
             _releaseLog(
               '🔄 RETRY: Cloud PV building failed, retrying immediately...',
             );
@@ -6431,8 +6657,7 @@ class ChessBoardScreenNotifierNew
 
             final currentState = state.value;
             if (currentState != null) {
-              final currentPos =
-                  currentState.isAnalysisMode
+              final currentPos = currentState.isAnalysisMode
                       ? currentState.analysisState.position
                       : currentState.position;
               if (currentPos != null) {
@@ -6458,7 +6683,7 @@ class ChessBoardScreenNotifierNew
 
             final retryLines = await _buildPrincipalVariations(
               fenToAnalyze,
-              cascadeEval.pvs,
+              effectiveEval.pvs,
             );
             if (retryLines.isNotEmpty) {
               pvLines = _mergePvProgress(pvLines, retryLines);
@@ -6471,30 +6696,32 @@ class ChessBoardScreenNotifierNew
           }
 
           _releaseLog(
-            '🎯 EVAL: CASCADE SUCCESS - returned ${pvLines.length} variants from ${cascadeEval.pvs.length} cloud PVs, eval=$evaluation',
+            '🎯 EVAL: CASCADE SUCCESS - returned ${pvLines.length} variants from ${effectiveEval.pvs.length} cloud PVs, eval=$evaluation',
           );
           final cascadeProgress = EngineSearchProgress(
-            depth: cascadeEval.depth,
-            kiloNodes: cascadeEval.knodes,
+            depth: effectiveEval.depth,
+            kiloNodes: effectiveEval.knodes,
             fenFragment: fenToAnalyze,
           );
           depthTracker.update(
             component: EngineComponent.evaluationGauge,
             progress: cascadeProgress,
-            context: 'cached/backend D:${cascadeEval.depth}',
-            allowDecrease: !preserveDepthProgress,
+            context: 'cached/backend D:${effectiveEval.depth}',
+            // Deepest-wins: a cascade re-read at a lower depth (a narrower
+            // cache entry) must not walk the depth display back down.
+            allowDecrease: false,
           );
           depthTracker.update(
             component: EngineComponent.principalVariation,
             progress: cascadeProgress,
-            context: 'cached/backend D:${cascadeEval.depth}',
-            allowDecrease: !preserveDepthProgress,
+            context: 'cached/backend D:${effectiveEval.depth}',
+            allowDecrease: false,
           );
           depthTracker.update(
             component: EngineComponent.cascadeEval,
             progress: cascadeProgress,
-            context: 'cached/backend D:${cascadeEval.depth}',
-            allowDecrease: !preserveDepthProgress,
+            context: 'cached/backend D:${effectiveEval.depth}',
+            allowDecrease: false,
           );
           // Guard: never apply cascade PVs after the board side/FEN changed or
           // a newer eval request owns the UI (opposite-side lines / empty arrows).
@@ -6506,12 +6733,12 @@ class ChessBoardScreenNotifierNew
             final snapshot = state.value;
             if (snapshot != null) {
               final inAnalysis = snapshot.isAnalysisMode;
-              final positionCascade =
-                  inAnalysis
+              final positionCascade = inAnalysis
                       ? snapshot.analysisState.position
                       : snapshot.position;
-              final basePointerCascade =
-                  inAnalysis ? snapshot.analysisState.movePointer : null;
+              final basePointerCascade = inAnalysis
+                  ? snapshot.analysisState.movePointer
+                  : null;
               final mergedCascade = _mergePvProgress(
                 snapshot.principalVariations,
                 pvLines,
@@ -6521,7 +6748,7 @@ class ChessBoardScreenNotifierNew
               pvLines = mergedCascade;
               final updatedCascade = snapshot.copyWith(
                 evaluation: evaluation,
-                mate: _mateFromPv(cascadeEval.pvs.first, fenToAnalyze),
+                mate: _mateFromPv(effectiveEval.pvs.first, fenToAnalyze),
                 isEvaluating: true,
                 principalVariations: mergedCascade,
                 principalVariationsBaseFen: fen,
@@ -6530,8 +6757,9 @@ class ChessBoardScreenNotifierNew
                 ),
               );
               state = AsyncValue.data(updatedCascade);
-              final cascadeComplete =
-                  pvLines.length >= configuredMultiPV ? 'complete' : 'partial';
+              final cascadeComplete = pvLines.length >= configuredMultiPV
+                  ? 'complete'
+                  : 'partial';
               _releaseLog(
                 '🎯 CASCADE APPLY: Applied ${pvLines.length} PVs to state ($cascadeComplete)',
               );
@@ -6559,8 +6787,7 @@ class ChessBoardScreenNotifierNew
               )) {
             final snapshot = state.value;
             if (snapshot != null) {
-              final shapePos =
-                  snapshot.isThreatsMode
+              final shapePos = snapshot.isThreatsMode
                       ? positionForAnalysis
                       : (snapshot.isAnalysisMode
                           ? snapshot.analysisState.position
@@ -6573,19 +6800,18 @@ class ChessBoardScreenNotifierNew
                         isThreatsMode: snapshot.isThreatsMode,
                         legalForPosition: shapePos,
                       )
-                      : getBestMoveShape(shapePos, cascadeEval);
+                  : getBestMoveShape(shapePos, effectiveEval);
               // Mark evaluation fully settled so same-FEN re-triggers no-op
               // via hasCompleteUsableBoardEval (isEvaluating must be false with
               // matching principalVariationsBaseFen).
               state = AsyncValue.data(
                 snapshot.copyWith(
                   evaluation: evaluation,
-                  mate: _mateFromPv(cascadeEval.pvs.first, fenToAnalyze),
+                  mate: _mateFromPv(effectiveEval.pvs.first, fenToAnalyze),
                   isEvaluating: false,
                   principalVariations: pvLines,
                   principalVariationsBaseFen: fen,
-                  shapes:
-                      snapshot.isPvPreviewActive
+                  shapes: snapshot.isPvPreviewActive
                           ? const ISet<Shape>.empty()
                           : shapes,
                 ),
@@ -6595,8 +6821,10 @@ class ChessBoardScreenNotifierNew
             // not look "stuck" and re-arm a force restart.
             _resolvePendingEvaluation(fen);
             _releaseLog(
-              '🎯 EVAL: Skipping local Stockfish - cached/backend eval is sufficient (depth=${cascadeEval.depth}, mate=${firstCascadePv.mate})',
+              '🎯 EVAL: Skipping local Stockfish - cached/backend eval is sufficient (depth=${effectiveEval.depth}, mate=${firstCascadePv.mate})',
             );
+            // Even a settled cascade deepens on the server while live.
+            scheduleLiveRequeries();
             return;
           }
         } else {
@@ -6606,6 +6834,11 @@ class ChessBoardScreenNotifierNew
       } catch (e) {
         _releaseLog('🎯 EVAL ERROR: Cascade failed for $fen: $e');
       }
+
+      // From here the local engine owns the position (or refuses it). The
+      // server may still publish a deeper row for this live position;
+      // re-query on the 1/2/4/8 s ladder while it stays current.
+      scheduleLiveRequeries();
 
       // A position Stockfish refuses (stockfishEngineFen) can only come back
       // empty. An empty settle re-arms the incomplete-width retry below, and
@@ -6676,14 +6909,19 @@ class ChessBoardScreenNotifierNew
           if (!mounted) return;
           final currentState = state.value;
           if (currentState == null) return;
-          final pos =
-              currentState.isAnalysisMode
+          final pos = currentState.isAnalysisMode
                   ? currentState.analysisState.position
                   : currentState.position;
           if (pos == null) return;
           final currentFenBase = pos.fen.split(' ').take(3).join(' ');
           final targetFenBase = fen.split(' ').take(3).join(' ');
           if (currentFenBase != targetFenBase) return;
+
+          // A queued burst at or below the incumbent depth (continuity
+          // seed, cascade, or a live re-query that landed meanwhile) must
+          // not overwrite it — the guard in onPvUpdate alone misses bursts
+          // already queued when the incumbent deepened.
+          if (depth <= startingDepth) return;
 
           final firstPv = pvs.first;
           final newEval = _evaluationFromPv(firstPv, fenToAnalyze);
@@ -6731,6 +6969,17 @@ class ChessBoardScreenNotifierNew
                 pvs: pvs,
                 requestedMultiPv: multiPV,
               );
+              // Remember the shown eval in White's perspective so the next
+              // position can seed continuity from the line on screen.
+              final shownFromStream = CloudEval(
+                fen: fenToAnalyze,
+                knodes: 0,
+                depth: depth,
+                pvs: normalizeStockfishPvsToWhitePerspective(pvs, fenToAnalyze),
+                requestedMultiPv: multiPV,
+              );
+              shownEval = shownFromStream;
+              _rememberShownBoardEval(fenToAnalyze, shownFromStream);
 
               // Re-read state to avoid overwriting concurrent updates
               final freshState = state.value ?? workingState;
@@ -6771,8 +7020,7 @@ class ChessBoardScreenNotifierNew
               );
               pendingProgress = null;
 
-              final basePointer =
-                  freshState.isAnalysisMode
+              final basePointer = freshState.isAnalysisMode
                       ? freshState.analysisState.movePointer
                       : null;
               // Stay evaluating for the whole live search. Flipping
@@ -6950,8 +7198,7 @@ class ChessBoardScreenNotifierNew
               }
               final latestState = state.value;
               if (latestState == null) return;
-              final latestPosition =
-                  latestState.isAnalysisMode
+              final latestPosition = latestState.isAnalysisMode
                       ? latestState.analysisState.position
                       : latestState.position;
               final latestFen = latestPosition?.fen;
@@ -6975,13 +7222,113 @@ class ChessBoardScreenNotifierNew
             stockfishResult.pvs.first.moves.trim().isNotEmpty;
         if (!hasEngineLine) stockfishFailed = true;
         if (hasEngineLine && mounted) {
-          primaryEval = CloudEval(
+          final localCloud = CloudEval(
             fen: fenToAnalyze,
             knodes: stockfishResult.knodes,
             depth: stockfishResult.depth,
             pvs: stockfishResult.pvs,
             requestedMultiPv: multiPV,
           );
+          // Deepest-wins settle (the Game 13 incident): the local search
+          // ran to its movetime cap at a shallower depth than the eval
+          // already on screen — a continuity seed, a cascade row, or a
+          // live re-query. Its final bursts were suppressed while running,
+          // but this settle used to overwrite the deeper result anyway.
+          // Now the incumbent stands; the local lines only fill in extra
+          // candidate rows behind the incumbent's line 1.
+          var settledByIncumbent = false;
+          final incumbentEval = shownEval;
+          if (incumbentEval != null &&
+              !cloudEvalReplaces(localCloud, incumbentEval)) {
+            settledByIncumbent = true;
+            primaryEval = incumbentEval;
+            evaluation = _evaluationFromPv(
+              incumbentEval.pvs.first,
+              fenToAnalyze,
+          );
+            final incumbentProgress = EngineSearchProgress(
+              depth: incumbentEval.depth,
+              kiloNodes: incumbentEval.knodes,
+              fenFragment: fenToAnalyze,
+            );
+            for (final component in const [
+              EngineComponent.evaluationGauge,
+              EngineComponent.principalVariation,
+            ]) {
+              depthTracker.update(
+                component: component,
+                progress: incumbentProgress,
+                context: 'incumbent held over shallow final',
+                allowDecrease: false,
+              );
+            }
+            final localLines = await _buildPrincipalVariations(
+              fenToAnalyze,
+              stockfishResult.pvs,
+            );
+            if (_evalApplyStillValid(
+              currentRequestId: currentRequestId,
+              expectedBoardFen: fen,
+            )) {
+              final currentState = state.value;
+              if (currentState != null) {
+                if (pvLines.isEmpty) {
+                  pvLines = localLines.length > configuredMultiPV
+                      ? localLines
+                            .take(configuredMultiPV)
+                            .toList(growable: false)
+                      : localLines;
+                } else if (localLines.isNotEmpty) {
+                  final roots = <String>{
+                    for (final line in pvLines)
+                      if (line.moves.isNotEmpty) line.moves.first.uci,
+                  };
+                  final extras = <AnalysisLine>[
+                    for (final line in localLines)
+                      if (line.moves.isNotEmpty &&
+                          roots.add(line.moves.first.uci))
+                        line,
+                  ];
+                  pvLines = [
+                    ...pvLines,
+                    ...extras,
+                  ].take(configuredMultiPV).toList(growable: false);
+                }
+                final basePointer = currentState.isAnalysisMode
+                    ? currentState.analysisState.movePointer
+                    : null;
+                final updatedState = currentState.copyWith(
+                  evaluation: evaluation,
+                  mate: _mateFromPv(incumbentEval.pvs.first, fenToAnalyze),
+                  isEvaluating: false,
+                  principalVariations: pvLines,
+                  principalVariationsBaseFen: fen,
+                  analysisState: currentState.analysisState.copyWith(
+                    suggestionLines: pvLines,
+                  ),
+                );
+                state = AsyncValue.data(updatedState);
+                final currentPositionFinal = updatedState.isAnalysisMode
+                    ? updatedState.analysisState.position
+                    : updatedState.position!;
+                _applyPrincipalVariationResults(
+                  currentState: updatedState,
+                  currentPosition: currentPositionFinal,
+                  baseFen: fen,
+                  baseMovePointer: basePointer,
+                  pvLines: pvLines,
+                );
+              }
+            }
+            _releaseLog(
+              '🎯 EVAL: Local final D:${localCloud.depth} does not beat '
+              'shown D:${incumbentEval.depth}; keeping shown eval',
+            );
+          }
+          if (!settledByIncumbent) {
+            primaryEval = localCloud;
+            shownEval = localCloud;
+            _rememberShownBoardEval(fenToAnalyze, localCloud);
           // The eval bar settles on the final result, as the lines do. The
           // last live burst it showed can be older than the final one.
           evaluation = _evaluationFromPv(
@@ -7032,8 +7379,7 @@ class ChessBoardScreenNotifierNew
                     previousBaseFen: currentState.principalVariationsBaseFen,
                     currentBoardFen: fen,
                   );
-                  final basePointer =
-                      currentState.isAnalysisMode
+                    final basePointer = currentState.isAnalysisMode
                           ? currentState.analysisState.movePointer
                           : null;
                   final updatedState = currentState.copyWith(
@@ -7041,7 +7387,10 @@ class ChessBoardScreenNotifierNew
                       stockfishResult.pvs.first,
                       fenToAnalyze,
                     ),
-                    mate: _mateFromPv(stockfishResult.pvs.first, fenToAnalyze),
+                      mate: _mateFromPv(
+                        stockfishResult.pvs.first,
+                        fenToAnalyze,
+                      ),
                     isEvaluating: false,
                     principalVariations: pvLines,
                     principalVariationsBaseFen: fen,
@@ -7050,8 +7399,7 @@ class ChessBoardScreenNotifierNew
                     ),
                   );
                   state = AsyncValue.data(updatedState);
-                  final currentPositionFinal =
-                      updatedState.isAnalysisMode
+                    final currentPositionFinal = updatedState.isAnalysisMode
                           ? updatedState.analysisState.position
                           : updatedState.position!;
                   _applyPrincipalVariationResults(
@@ -7086,6 +7434,7 @@ class ChessBoardScreenNotifierNew
               pvLines = const [];
             }
           }
+          } // if (!settledByIncumbent)
         }
       } catch (e, stack) {
         stockfishFailed = true;
@@ -7113,8 +7462,7 @@ class ChessBoardScreenNotifierNew
           }
           final latestState = state.value;
           if (latestState == null) return;
-          final latestPosition =
-              latestState.isAnalysisMode
+          final latestPosition = latestState.isAnalysisMode
                   ? latestState.analysisState.position
                   : latestState.position;
           final latestFen = latestPosition?.fen;
@@ -7191,8 +7539,7 @@ class ChessBoardScreenNotifierNew
           if (currentState == null) return;
 
           // Check if we're still on the same position
-          final currentPos =
-              currentState.isAnalysisMode
+          final currentPos = currentState.isAnalysisMode
                   ? currentState.analysisState.position
                   : currentState.position;
           if (currentPos == null) return;
@@ -7219,8 +7566,7 @@ class ChessBoardScreenNotifierNew
             if (retryPvLines.isNotEmpty && mounted) {
               final latestState = state.value;
               if (latestState != null) {
-                final latestPos =
-                    latestState.isAnalysisMode
+                final latestPos = latestState.isAnalysisMode
                         ? latestState.analysisState.position
                         : latestState.position;
                 final latestFenBase = latestPos?.fen
@@ -7233,8 +7579,7 @@ class ChessBoardScreenNotifierNew
                   _releaseLog(
                     '✅ RETRY SUCCESS: Applying ${retryPvLines.length} PVs',
                   );
-                  final basePointer =
-                      latestState.isAnalysisMode
+                  final basePointer = latestState.isAnalysisMode
                           ? latestState.analysisState.movePointer
                           : null;
                   final hasCompletePv =
@@ -7251,8 +7596,9 @@ class ChessBoardScreenNotifierNew
                     latestState.copyWith(
                       principalVariations: mergedRetryLines,
                       principalVariationsBaseFen: fen,
-                      isEvaluating:
-                          hasCompletePv ? false : latestState.isEvaluating,
+                      isEvaluating: hasCompletePv
+                          ? false
+                          : latestState.isEvaluating,
                       variantBaseFen: fen,
                       variantBaseMovePointer: basePointer,
                       analysisState: latestState.analysisState.copyWith(
@@ -7297,20 +7643,26 @@ class ChessBoardScreenNotifierNew
       if (primaryEval != null && _shouldPersistCloudEval(primaryEval!)) {
         final cache = ref.read(localEvalCacheProvider);
         final persist = ref.read(persistCloudEvalProvider);
-        Future.wait([
-          persist.call(fenToAnalyze, primaryEval!),
+        // A continuity seed is derived, not searched: cache it on this
+        // device so the next visit starts from it, but do not publish it
+        // to the shared store as if a search produced it. (The database
+        // guard would drop it behind any deeper row regardless.)
+        final futures = <Future<dynamic>>[
           cache.save(
             fenToAnalyze,
             primaryEval!,
             multiPV: primaryEval!.requestedMultiPv ?? primaryEval!.pvs.length,
           ),
-        ]).catchError((e) {
+        ];
+        if (!identical(primaryEval, seedEval)) {
+          futures.add(persist.call(fenToAnalyze, primaryEval!));
+        }
+        Future.wait(futures).catchError((e) {
           _releaseLog('Background persist failed for $fenToAnalyze: $e');
           return <void>[];
         });
       } else if (primaryEval != null) {
-        final pvMovesCount =
-            primaryEval!.pvs.isNotEmpty
+        final pvMovesCount = primaryEval!.pvs.isNotEmpty
                 ? primaryEval!.pvs.first.fullMoveCount
                 : 0;
         _releaseLog(
@@ -7354,8 +7706,7 @@ class ChessBoardScreenNotifierNew
       }
 
       final inAnalysis = currentSnapshot.isAnalysisMode;
-      final position =
-          inAnalysis
+      final position = inAnalysis
               ? currentSnapshot.analysisState.position
               : currentSnapshot.position!;
 
@@ -7369,19 +7720,18 @@ class ChessBoardScreenNotifierNew
         return;
       }
 
-      final basePointer =
-          inAnalysis ? currentSnapshot.analysisState.movePointer : null;
+      final basePointer = inAnalysis
+          ? currentSnapshot.analysisState.movePointer
+          : null;
       final primaryPvs = primaryEval?.pvs;
       final bool hasPrimaryPv = primaryPvs != null && primaryPvs.isNotEmpty;
-      final int? rawMateScore =
-          hasPrimaryPv
+      final int? rawMateScore = hasPrimaryPv
               ? primaryPvs.first.mate
               : null; // Use engine mate directly, null if no mate
 
       // BUG FIX: Validate mate=0 - only allow it if position is actually checkmate
       // This fixes the bug where "M" appears on regular positions
-      final int? mateScore =
-          (rawMateScore == 0 && !position.isCheckmate)
+      final int? mateScore = (rawMateScore == 0 && !position.isCheckmate)
               ? null // Invalid mate=0, treat as regular position
               : rawMateScore;
 
@@ -7399,8 +7749,9 @@ class ChessBoardScreenNotifierNew
           currentSnapshot.variantMovePointer.isNotEmpty &&
           currentSnapshot.variantBaseFen != null;
 
-      final Position positionForArrows =
-          currentSnapshot.isThreatsMode ? positionForAnalysis : position;
+      final Position positionForArrows = currentSnapshot.isThreatsMode
+          ? positionForAnalysis
+          : position;
 
       // CRITICAL: Use multi-variant arrows if variant selected, otherwise use best move
       final ISet<Shape> shapes;
@@ -7419,8 +7770,7 @@ class ChessBoardScreenNotifierNew
               fen: positionForArrows.fen,
               knodes: 0,
               depth: 0,
-              pvs:
-                  pvLines
+              pvs: pvLines
                       .map(
                         (line) => Pv(
                           moves: line.moves.map((m) => m.uci).join(' '),
@@ -7436,8 +7786,7 @@ class ChessBoardScreenNotifierNew
         shapes = getBestMoveShape(positionForArrows, evalForShapes);
       }
 
-      final overlayShapes =
-          currentSnapshot.isPvPreviewActive
+      final overlayShapes = currentSnapshot.isPvPreviewActive
               ? const ISet<Shape>.empty()
               : shapes;
 
@@ -7458,10 +7807,10 @@ class ChessBoardScreenNotifierNew
           principalVariations: pvLines,
           principalVariationsBaseFen: fen,
           // Only update variantBaseFen if NOT in variant exploration
-          variantBaseFen:
-              inVariantExploration ? currentSnapshot.variantBaseFen : fen,
-          variantBaseMovePointer:
-              inVariantExploration
+          variantBaseFen: inVariantExploration
+              ? currentSnapshot.variantBaseFen
+              : fen,
+          variantBaseMovePointer: inVariantExploration
                   ? currentSnapshot.variantBaseMovePointer
                   : basePointer,
           analysisState: currentSnapshot.analysisState.copyWith(
@@ -7496,8 +7845,7 @@ class ChessBoardScreenNotifierNew
           if (!mounted || _cancelEvaluation) return;
           final latest = state.value;
           if (latest == null) return;
-          final latestPos =
-              latest.isAnalysisMode
+          final latestPos = latest.isAnalysisMode
                   ? latest.analysisState.position
                   : latest.position;
           if (latestPos == null) return;
@@ -7574,7 +7922,9 @@ class ChessBoardScreenNotifierNew
     void onState(TobyReadingState next) {
       if (done.isCompleted) {
         final refreshed = next.reading;
-        if (followClock && next.status == TobyStatus.ready && refreshed != null) {
+        if (followClock &&
+            next.status == TobyStatus.ready &&
+            refreshed != null) {
           unawaited(
             _applyTobyReading(
               refreshed,
@@ -7687,7 +8037,10 @@ class ChessBoardScreenNotifierNew
     final generation = ++_tobyApplyGeneration;
     // A change in visible Toby rows does not require another network reading.
     // Keep all supported picks for the renderer and the arrow-count setting.
-    final lines = tobyEngineLines(reading, EngineSettings.principalVariationLabels.length);
+    final lines = tobyEngineLines(
+      reading,
+      EngineSettings.principalVariationLabels.length,
+    );
     final pvs = <Pv>[
       for (final line in lines)
         Pv(moves: line.uci, cp: line.whiteCp, whitePerspective: true),
@@ -7706,7 +8059,8 @@ class ChessBoardScreenNotifierNew
       for (final line in lines) line.uci: line.label,
     };
     final current = state.value;
-    final grades = isFinal ? gradeTobyMoves(
+    final grades = isFinal
+        ? gradeTobyMoves(
       reading: reading,
       request: request,
       position: position,
@@ -7716,7 +8070,8 @@ class ChessBoardScreenNotifierNew
         current?.analysisState.game,
         board: current?.game,
       ),
-    ) : const <String, Never>{};
+          )
+        : const <String, Never>{};
     pvLines = [
       for (final line in pvLines)
         if (line.moves.isEmpty)
@@ -7882,8 +8237,7 @@ class ChessBoardScreenNotifierNew
       // CRITICAL: Sync fullMovePath from navigator to ensure move history is correctly
       // displayed even when inside a subline (variation).
       final fullPath = navigatorState.fullMovePath;
-      final movesFromNavigator =
-          fullPath
+      final movesFromNavigator = fullPath
               .map((chessMove) {
                 final parsed = Move.parse(chessMove.uci);
                 return parsed;
@@ -7910,7 +8264,8 @@ class ChessBoardScreenNotifierNew
       final nextState = current.copyWith(
         analysisState: current.analysisState.copyWith(
           game: navigatorState.game,
-          startingPosition: current.analysisState.game?.startingFen ==
+          startingPosition:
+              current.analysisState.game?.startingFen ==
                   navigatorState.game.startingFen
               ? current.analysisState.startingPosition
               : Position.setupPosition(
@@ -7924,8 +8279,7 @@ class ChessBoardScreenNotifierNew
           allMoves: movesFromNavigator, // Sync full path from navigator
           movePointer: navigatorState.movePointer,
           currentMoveIndex: currentMoveIndex,
-          suggestionLines:
-              sameFenAsCurrent
+          suggestionLines: sameFenAsCurrent
                   ? current.analysisState.suggestionLines
                   : const [], // Keep lines when navigator syncs same position.
         ),
@@ -8027,8 +8381,7 @@ class ChessBoardScreenNotifierNew
     }
     try {
       final arrow = Arrow(
-        color:
-            isThreatsMode
+        color: isThreatsMode
                 ? const Color(0xFFFF0000).withValues(alpha: 0.8)
                 : kPrimaryColor.withValues(alpha: 0.8),
         orig: move.from,
@@ -8129,8 +8482,7 @@ class ChessBoardScreenNotifierNew
   /// eval is scheduled.
   void _clearPvsOfAnotherPosition(ChessBoardStateNew currentState) {
     if (currentState.principalVariations.isEmpty) return;
-    final fenToEval =
-        currentState.isAnalysisMode
+    final fenToEval = currentState.isAnalysisMode
             ? currentState.analysisState.position.fen
             : currentState.position?.fen;
 
@@ -8184,8 +8536,7 @@ class ChessBoardScreenNotifierNew
     final currentState = state.value;
     if (currentState == null) return;
 
-    final currentPosition =
-        currentState.isAnalysisMode
+    final currentPosition = currentState.isAnalysisMode
             ? currentState.analysisState.position
             : currentState.position;
     final currentFen = currentPosition?.fen;
@@ -8194,8 +8545,9 @@ class ChessBoardScreenNotifierNew
     // Same-FEN coalesce / complete short-circuit BEFORE clearing active state.
     // Clearing active first used to make every force call look like a fresh
     // request and re-enter the cascade loop after CASCADE APPLY complete.
-    final fenToAnalyze =
-        currentState.isThreatsMode ? _getThreatFen(currentFen) : currentFen;
+    final fenToAnalyze = currentState.isThreatsMode
+        ? _getThreatFen(currentFen)
+        : currentFen;
     final multiPv = _currentMultiPvSetting();
     final activeCacheKey = _fenCacheKey(fenToAnalyze, multiPV: multiPv);
     final activeRequestIsStale =
@@ -8242,8 +8594,9 @@ class ChessBoardScreenNotifierNew
     final previewActive = currentState.isPvPreviewActive;
     final freezePreviewPvs = previewActive && !refreshPreviewPvs;
     final effectivePreservePvs = freezePreviewPvs ? true : preserveCurrentPvs;
-    final effectivePreserveDepth =
-        freezePreviewPvs ? true : preserveDepthProgress;
+    final effectivePreserveDepth = freezePreviewPvs
+        ? true
+        : preserveDepthProgress;
     final skipPvUpdates = freezePreviewPvs;
 
     // CRITICAL: Clear stale PVs immediately when position/side changes.
@@ -8350,6 +8703,7 @@ class ChessBoardScreenNotifierNew
   @override
   void dispose() {
     _evaluationTimer?.cancel();
+    _cancelLiveEvalRequeries();
     _moveHold.stop();
     _isLongPressing = false;
     _cancelEvaluation = true;
@@ -8513,7 +8867,8 @@ final boardTobyLockedProvider = Provider<bool>((ref) {
   return wantsToby && !ref.watch(tobyReaderHasPremiumProvider);
 });
 
-final chessBoardScreenProviderNew = AutoDisposeStateNotifierProvider.family<
+final chessBoardScreenProviderNew =
+    AutoDisposeStateNotifierProvider.family<
   ChessBoardScreenNotifierNew,
   AsyncValue<ChessBoardStateNew>,
   ChessBoardProviderParams
@@ -8537,8 +8892,7 @@ List<Map<String, dynamic>> _analysisLinesWorker(Map<String, dynamic> payload) {
     final fen = payload['fen'] as String? ?? '';
     if (fen.isEmpty) return const [];
 
-    final pvsData =
-        (payload['pvs'] as List<dynamic>? ?? const [])
+    final pvsData = (payload['pvs'] as List<dynamic>? ?? const [])
             .cast<Map<String, dynamic>>();
 
     // The same position the engine was given: trimmed, and with dartchess's
@@ -8559,8 +8913,10 @@ List<Map<String, dynamic>> _analysisLinesWorker(Map<String, dynamic> payload) {
       final movesString = pvData['moves'] as String? ?? '';
       if (movesString.isEmpty) continue;
 
-      final tokens =
-          movesString.split(' ').where((token) => token.isNotEmpty).toList();
+      final tokens = movesString
+          .split(' ')
+          .where((token) => token.isNotEmpty)
+          .toList();
 
       var position = basePosition;
       final uciMoves = <String>[];
@@ -8611,12 +8967,10 @@ List<Map<String, dynamic>> _analysisLinesWorker(Map<String, dynamic> payload) {
 
       final bool isMate = pvData['isMate'] == true;
       final bool whitePerspective = pvData['whitePerspective'] == true;
-      final int? rawMate =
-          pvData['mate'] == null
+      final int? rawMate = pvData['mate'] == null
               ? null
               : int.tryParse(pvData['mate'].toString());
-      final int cpValue =
-          pvData['cp'] is int
+      final int cpValue = pvData['cp'] is int
               ? pvData['cp'] as int
               : int.tryParse(pvData['cp']?.toString() ?? '0') ?? 0;
 

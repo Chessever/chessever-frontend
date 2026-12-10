@@ -12,11 +12,12 @@ const int _mateCpSentinel = 100_000;
 double normalizePvToProgressValue(Pv? pv) {
   if (pv == null) return 0.5;
 
-  final sign = pv.whitePerspective ? 1 : -1;
-  final eval =
-      pv.cp.abs() == _mateCpSentinel
-          ? ((pv.cp * sign) > 0 ? 10.0 : -10.0)
-          : ((pv.cp * sign) / 100.0);
+  // Card sources (local cache, Gamebase, settled Stockfish) all speak
+  // White's perspective already. Per the live-eval contract, cards read
+  // White's point of view always and never flip on whitePerspective:false.
+  final eval = pv.cp.abs() == _mateCpSentinel
+      ? (pv.cp > 0 ? 10.0 : -10.0)
+      : (pv.cp / 100.0);
 
   return (eval.clamp(-5.0, 5.0) + 5.0) / 10.0;
 }
@@ -51,10 +52,9 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
     // Use the game-card cascade so card surfaces hit local/Gamebase first and
     // only fall back to low-priority Stockfish when allowed.
     final fen = widget.gamesTourModel.fen ?? '';
-    final evalAsync =
-        widget.allowStockfishFallback
-            ? ref.watch(gameCardEvalWithStockfishFallbackProvider(fen))
-            : ref.watch(gameCardEvalCacheOnlyProvider(fen));
+    final evalAsync = widget.allowStockfishFallback
+        ? ref.watch(gameCardEvalWithStockfishFallbackProvider(fen))
+        : ref.watch(gameCardEvalCacheOnlyProvider(fen));
 
     final evaluation = evalAsync.when(
       loading: () => oldEval,
@@ -97,10 +97,9 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
 
           // Foreground progress (white advantage)
           Align(
-            alignment:
-                widget.isReversedMode
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
+            alignment: widget.isReversedMode
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 500),
               width: (48.w * displayEval).clamp(0.0, 48.w),
