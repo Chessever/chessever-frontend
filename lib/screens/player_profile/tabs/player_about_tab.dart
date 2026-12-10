@@ -728,7 +728,13 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
 
   Widget _withDownloadDetails(Widget state) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [state, ?widget.downloadedDatabaseDetails],
+    children: [
+      state,
+      if (widget.downloadedDatabaseDetails case final details?) ...[
+        SizedBox(height: 24.h),
+        details,
+      ],
+    ],
   );
 
   Widget _buildTwicAnalyticsSection({

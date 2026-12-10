@@ -256,7 +256,8 @@ class PrepDownloadBar extends StatelessWidget {
 
 /// A stacked full-width action in Prep's voice: the filled one, or the
 /// quieter one under it. The source popup and the player profile's
-/// not-downloaded placeholder ask for a download with this one button.
+/// not-downloaded placeholder ask for a download with this one button;
+/// [compact] is the same button sized to its label, for the end of a row.
 class PrepActionButton extends StatelessWidget {
   const PrepActionButton({
     super.key,
@@ -265,18 +266,20 @@ class PrepActionButton extends StatelessWidget {
     this.primary = true,
     this.leading,
     this.trailing,
+    this.compact = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final bool primary;
+  final bool compact;
   final Widget? leading;
   final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final glyph = 18.ic;
+    final glyph = compact ? 16.ic : 18.ic;
     // An icon and the spinner that replaces it fill the same square, so the
     // label holds still when one becomes the other.
     Widget slot(Widget child) => SizedBox.square(
@@ -290,21 +293,28 @@ class PrepActionButton extends StatelessWidget {
     return FilledButton(
       onPressed: onPressed,
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(48),
-        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+        minimumSize: compact ? const Size(64, 36) : const Size.fromHeight(48),
+        // A row's button keeps a 44pt target around its 36pt shape.
+        tapTargetSize: MaterialTapTargetSize.padded,
+        padding: compact
+            ? EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h)
+            : EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
         backgroundColor: primary
             ? colors.textPrimary
             : colors.textPrimary.withValues(alpha: 0.06),
         foregroundColor: primary ? colors.textInverse : colors.textPrimary,
         iconSize: glyph,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12.br),
+          borderRadius: BorderRadius.circular(compact ? 10.br : 12.br),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (leading != null) ...[slot(leading!), SizedBox(width: 8.w)],
+          if (leading != null) ...[
+            slot(leading!),
+            SizedBox(width: compact ? 6.w : 8.w),
+          ],
           Flexible(
             child: Text(
               label,

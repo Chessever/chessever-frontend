@@ -226,18 +226,21 @@ void main() {
         expect(find.byTooltip('Manage sources'), findsOneWidget);
         // "All" waits until two sources hold games to combine.
         expect(find.text('All'), findsNothing);
-        expect(find.text('Download games'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
         expect(find.text('More statistics'), findsNothing);
         expect(find.text('2757'), findsOneWidget);
         expect(find.text('Win Rate'), findsOneWidget);
         expect(find.text('60.0%'), findsOneWidget);
+        // Berkay, 2026-12-10: no line asking for a download; the ChessEver
+        // row under the statistics carries its Download on the same row.
+        expect(find.textContaining('more complete statistics'), findsNothing);
         expect(
-          tester
-              .getTopLeft(
-                find.text('Download games for more complete statistics'),
-              )
-              .dy,
+          tester.getTopLeft(find.text('ChessEver database')).dy,
           greaterThan(tester.getTopLeft(find.text('Opening Repertoire')).dy),
+        );
+        expect(
+          tester.getCenter(find.text('Download')).dy,
+          closeTo(tester.getCenter(find.text('ChessEver database')).dy, 1),
         );
         final opening = find.text('Opening Repertoire');
         expect(find.text('Sicilian Defense'), findsNothing);
@@ -286,7 +289,13 @@ void main() {
         for (var i = 0; i < 3; i++) {
           expect(tester.getSize(segments.at(i)).height, 7);
         }
-        expect(find.text('Download games'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
+        // The account's Download sits at the end of its handle's row.
+        expect(
+          tester.getCenter(find.text('Download')).dy,
+          closeTo(tester.getCenter(find.text('@GMWSO')).dy, 1),
+        );
+        expect(find.textContaining('more complete statistics'), findsNothing);
         expect(find.text('From downloaded games'), findsNothing);
         await tester.tap(find.text('Games').hitTestable().first);
         await tester.pumpAndSettle();
@@ -364,10 +373,10 @@ void main() {
         await tester.tap(find.byTooltip('ChessEver'));
         await tester.pumpAndSettle();
         expect(find.text('2757'), findsOneWidget);
-        expect(find.text('Download games'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
         expect(find.text('More statistics'), findsNothing);
         expect(find.byType(PrepRatingHistory), findsNothing);
-        final downloadArchive = find.text('Download games');
+        final downloadArchive = find.text('Download');
         await tester.ensureVisible(downloadArchive);
         await tester.tap(downloadArchive);
         await tester.pumpAndSettle();
@@ -381,7 +390,7 @@ void main() {
               accounts: [...savedBefore.accounts, _wesleyDownloadedDatabase],
             );
         await tester.pumpAndSettle();
-        expect(find.text('Download games'), findsNothing);
+        expect(find.text('Download'), findsNothing);
         expect(find.text('Edit').hitTestable(), findsOneWidget);
         expect(
           find.text('Games from all dates · All time controls'),

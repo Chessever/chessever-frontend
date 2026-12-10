@@ -82,7 +82,7 @@ Future<_FakePrepSync> _pump(
   bool readingGames = false,
   bool readFailed = false,
   VoidCallback? onRetryRead,
-  bool statistics = false,
+  bool row = false,
   Size size = const Size(393, 852),
 }) async {
   tester.view.physicalSize = size;
@@ -109,16 +109,34 @@ Future<_FakePrepSync> _pump(
             return MediaQuery(
               data: MediaQuery.of(context).copyWith(disableAnimations: true),
               child: Scaffold(
-                body: PlayerPoolGamesPlaceholder(
-                  pool: pool,
-                  playerName: 'Gukesh D',
-                  fideId: 46616543,
-                  knownGameCount: knownGameCount,
-                  readingGames: readingGames,
-                  readFailed: readFailed,
-                  onRetryRead: onRetryRead,
-                  statistics: statistics,
-                ),
+                body: row
+                    // The About tab's gutter around the source row.
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            PlayerPoolSourceRow(
+                              pool: pool,
+                              playerName: 'Gukesh D',
+                              fideId: 46616543,
+                              knownGameCount: knownGameCount,
+                              readingGames: readingGames,
+                              readFailed: readFailed,
+                              onRetryRead: onRetryRead,
+                            ),
+                          ],
+                        ),
+                      )
+                    : PlayerPoolGamesPlaceholder(
+                        pool: pool,
+                        playerName: 'Gukesh D',
+                        fideId: 46616543,
+                        knownGameCount: knownGameCount,
+                        readingGames: readingGames,
+                        readFailed: readFailed,
+                        onRetryRead: onRetryRead,
+                      ),
               ),
             );
           },
@@ -192,23 +210,134 @@ void main() {
     expect(find.byKey(_download), findsOneWidget);
   });
 
-  testWidgets('About tab: worded for statistics, no mark, one action', (
-    tester,
-  ) async {
-    await _pump(tester, pool: _saved(_chesscom), statistics: true);
-    expect(
-      find.text('Download games for more complete statistics'),
-      findsOneWidget,
-    );
-    expect(find.byType(PrepSourceMark), findsNothing);
-    expect(find.byType(FilledButton), findsOneWidget);
-    expect(find.byType(OutlinedButton), findsNothing);
-    final screen = tester.view.physicalSize;
-    expect(
-      tester.getCenter(find.byKey(_download)).dx,
-      closeTo(screen.width / 2, 1),
-    );
-    expect(tester.takeException(), isNull);
+  group('About tab source row (Berkay, 2026-12-10: Download on the '
+      "handle's row, no line asking for it)", () {
+    const right = 393.0 - 20;
+
+    void expectOnRow(WidgetTester tester, Finder name, Finder action) {
+      expect(
+        tester.getCenter(action).dy,
+        closeTo(tester.getCenter(name).dy, 1),
+      );
+      // On the gutter: the name at the left edge, the action at the right.
+      expect(tester.getTopLeft(find.byType(PrepSourceMark)).dx, 20);
+      expect(tester.getTopRight(action).dx, closeTo(right, 0.5));
+    }
+
+    testWidgets('not downloaded: the handle, its link, and Download on the '
+        'same row; nothing under it', (tester) async {
+      await _pump(tester, pool: _saved(_chesscom), row: true);
+      final download = find.byKey(_download);
+      expect(
+        find.descendant(of: download, matching: find.text('Download')),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.open_in_new_rounded), findsOneWidget);
+      expectOnRow(tester, find.text('@GukeshD'), download);
+      expect(find.textContaining('statistics'), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+      // The row alone: no line under it.
+      expect(
+        tester
+            .getSize(
+              find.byKey(ValueKey('player_pool_source_row_${_chesscom.key}')),
+            )
+            .height,
+        lessThanOrEqualTo(48),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ChessEver: the database and its known count on the row', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        pool: const PlayerPrepPool(id: 'chessever', account: _chessever),
+        knownGameCount: 1746,
+        row: true,
+      );
+      expect(find.text('ChessEver database'), findsOneWidget);
+      expect(find.text('1,746 games'), findsOneWidget);
+      expectOnRow(
+        tester,
+        find.text('ChessEver database'),
+        find.byKey(_download),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('downloading: Stop on the row, Prep progress and bar under '
+        'it on the same left edge', (tester) async {
+      const message =
+          'Preparing games · 120 of about 1,746 · about 30 sec left';
+      final sync = await _pump(
+        tester,
+        pool: _saved(_chesscom),
+        row: true,
+        status: {
+          _chesscom.key: const PrepSyncStatus(message: message, fraction: .1),
+        },
+      );
+      final stop = find.byKey(const ValueKey('player_pool_stop'));
+      expectOnRow(tester, find.text('@GukeshD'), stop);
+      expect(find.text(message), findsOneWidget);
+      expect(tester.getTopLeft(find.text(message)).dx, 20);
+      expect(find.byType(PrepDownloadBar), findsOneWidget);
+      await tester.tap(find.text('Stop'));
+      await tester.pump();
+      expect(sync.cancelled?.key, _chesscom.key);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('failed: Try again on the row, the error under it', (
+      tester,
+    ) async {
+      final account = _chesscom.copyWith(
+        error: 'Could not download games. Try again.',
+      );
+      await _pump(tester, pool: _saved(account), row: true);
+      expectOnRow(tester, find.text('@GukeshD'), find.byKey(_download));
+      expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('Could not download games. Try again.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('offline: Try again polls the same job, the reason under it', (
+      tester,
+    ) async {
+      final account = _chesscom.copyWith(
+        error: 'No connection. It keeps trying when you are back online.',
+        pendingDownloadAtMs: 5,
+      );
+      final sync = await _pump(tester, pool: _saved(account), row: true);
+      expect(
+        find.text('No connection. It keeps trying when you are back online.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(sync.syncCall?.$2.key, account.key);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a long handle gives way before the action', (tester) async {
+      const long = PrepAccount(
+        source: PrepSource.chesscom,
+        username: 'Javokhir_Sindarov05_with_a_very_long_handle',
+      );
+      await _pump(
+        tester,
+        pool: _saved(long),
+        row: true,
+        size: const Size(300, 640),
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getTopRight(find.byKey(_download)).dx,
+        closeTo(300 - 20, 0.5),
+      );
+    });
   });
 
   testWidgets('narrow pane (iPhone Duo): still one centred block, the '
