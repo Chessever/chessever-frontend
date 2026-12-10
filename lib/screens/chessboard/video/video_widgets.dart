@@ -921,6 +921,13 @@ class _ExpandedEventVideo extends StatelessWidget {
 /// Video makes the old pinned phone header too tall. Keep the complete board
 /// and player scrollable, with the stream first and the reader's own engine
 /// lines under it, followed by the notation/explorer panel at a bounded height.
+///
+/// Side by side (a tablet, an unfolded phone) the board column carries the
+/// notation/explorer panel under the board, filling the rest of the height,
+/// and the other column the stream and the engine lines. The panel used to
+/// sit under the engine lines in that column's scroll, a fixed 55% tall, so
+/// its lower half (where it centres the current move) was below the screen
+/// while the space under the board stood empty.
 class EventVideoGameLayout extends StatelessWidget {
   const EventVideoGameLayout({
     super.key,
@@ -936,6 +943,16 @@ class EventVideoGameLayout extends StatelessWidget {
   final bool sideBySide, active;
   final double? maxWidth;
   final Widget? videoFlagsLeading;
+
+  /// The least height the notation/explorer panel keeps under the board when
+  /// side by side, in a layout [height] tall. The board page caps the board
+  /// with it, so the panel never shrinks to a sliver on a short window.
+  static double sideBySideAnalysisMinHeight(double height) =>
+      math.max(200.0, height * .3);
+
+  /// Gap between the lower player row and the panel under it.
+  static const double sideBySideAnalysisGap = 8;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -957,22 +974,43 @@ class EventVideoGameLayout extends StatelessWidget {
           ),
         ],
         SliverToBoxAdapter(child: RepaintBoundary(child: engine)),
+      ];
+      if (sideBySide && constraints.hasBoundedHeight) {
+        final height = constraints.maxHeight;
+        final boardMax = math.max(
+          0.0,
+          height - sideBySideAnalysisMinHeight(height) - sideBySideAnalysisGap,
+        );
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                key: const ValueKey('video_board_column'),
+                children: [
+                  // The board page caps the board so this never scrolls; the
+                  // scroll is only the fallback for very large text.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: boardMax),
+                    child: SingleChildScrollView(child: board),
+                  ),
+                  const SizedBox(height: sideBySideAnalysisGap),
+                  Expanded(child: analysis),
+                ],
+              ),
+            ),
+            Expanded(child: CustomScrollView(slivers: lower)),
+          ],
+        );
+      }
+      lower.add(
         SliverToBoxAdapter(
           child: SizedBox(
             height: math.max(260, constraints.maxHeight * .55),
             child: analysis,
           ),
         ),
-      ];
-      if (sideBySide) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: SingleChildScrollView(child: board)),
-            Expanded(child: CustomScrollView(slivers: lower)),
-          ],
-        );
-      }
+      );
       return Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth ?? double.infinity),

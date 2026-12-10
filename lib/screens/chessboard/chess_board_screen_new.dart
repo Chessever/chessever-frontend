@@ -8947,6 +8947,28 @@ class _AnalysisGameBody extends ConsumerWidget {
           1.0,
           availableHeight - context.textExtent(144.sp + 120.h),
         );
+        final videoLayout = EventVideoLayoutScope.maybeOf(context);
+        final watchesVideo =
+            videoLayout != null &&
+            videoLayout.watches(
+              game.source == GameSource.supabase ? game.tourId : '',
+            );
+        // Side by side with a stream, the notation sits under the board in the
+        // board's column. Leave it its height: the board gives way, never the
+        // panel that shows the current move. 104.sp is the two player rows.
+        final double? sideBoardLimit = !isTabletLandscape
+            ? stackedBoardLimit
+            : watchesVideo
+            ? math.max(
+                1.0,
+                availableHeight -
+                    EventVideoGameLayout.sideBySideAnalysisMinHeight(
+                      availableHeight,
+                    ) -
+                    EventVideoGameLayout.sideBySideAnalysisGap -
+                    context.textExtent(104.sp),
+              )
+            : null;
 
         // PV sits above the swipeable panels on both pages. The explorer
         // suppresses its own internal PV via `showHorizontalPvLines: false`.
@@ -9019,7 +9041,7 @@ class _AnalysisGameBody extends ConsumerWidget {
             currentPageIndex: currentPageIndex,
             state: state,
             game: game,
-            maxSize: isTabletLandscape ? null : stackedBoardLimit,
+            maxSize: sideBoardLimit,
             stockfishPrimary: both,
             showRightTobyGauge: rightTobyGauge,
           ),
@@ -9124,11 +9146,8 @@ class _AnalysisGameBody extends ConsumerWidget {
               )
             : analysis;
 
-        final video = EventVideoLayoutScope.maybeOf(context);
-        if (video != null &&
-            video.watches(
-              game.source == GameSource.supabase ? game.tourId : '',
-            )) {
+        if (watchesVideo) {
+          final video = videoLayout;
           return StreamScrollCoachingHost(
             key: ValueKey('stream_scroll_${game.gameId}'),
             gameId:

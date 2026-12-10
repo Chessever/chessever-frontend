@@ -96,26 +96,25 @@ Widget harness(
                 ],
               ),
               Expanded(
-                child:
-                    session.showVideo
-                        ? EventVideoGameLayout(
-                          sideBySide: sideBySide,
-                          board: const SizedBox(
-                            height: 250,
-                            child: Center(child: Text('Board')),
+                child: session.showVideo
+                    ? EventVideoGameLayout(
+                        sideBySide: sideBySide,
+                        board: const SizedBox(
+                          height: 250,
+                          child: Center(child: Text('Board')),
+                        ),
+                        engine: const SizedBox(
+                          height: 44,
+                          child: Text('One engine line'),
+                        ),
+                        analysis: ListView(
+                          children: List.generate(
+                            20,
+                            (i) => Text('Notation $i'),
                           ),
-                          engine: const SizedBox(
-                            height: 44,
-                            child: Text('One engine line'),
-                          ),
-                          analysis: ListView(
-                            children: List.generate(
-                              20,
-                              (i) => Text('Notation $i'),
-                            ),
-                          ),
-                        )
-                        : const Text('Normal engine lines'),
+                        ),
+                      )
+                    : const Text('Normal engine lines'),
               ),
             ],
           );
@@ -442,7 +441,7 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets('tablet landscape places video in the analysis column', (
+  testWidgets('side by side: video right, notation under the board', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 800);
@@ -459,8 +458,61 @@ void main() {
       tester.getTopLeft(find.byKey(const ValueKey('event_video_surface'))).dx,
       greaterThan(tester.getTopLeft(find.text('Board')).dx),
     );
-    // Tablets keep the notation/explorer panel under the engine lines.
-    expect(find.text('Notation 0'), findsOneWidget);
+    // The notation/explorer panel sits under the board, in the board's
+    // column, and ends on screen: its centre (where the current move is
+    // scrolled to) is never below the fold.
+    final board = tester.getRect(find.text('Board'));
+    final notation = tester.getRect(find.text('Notation 0'));
+    expect(notation.left, lessThan(board.right));
+    expect(notation.top, greaterThan(board.bottom));
+    final panel = tester.getRect(
+      find.ancestor(
+        of: find.text('Notation 0'),
+        matching: find.byType(ListView),
+      ),
+    );
+    final column = tester.getRect(
+      find.byKey(const ValueKey('video_board_column')),
+    );
+    expect(panel.bottom, column.bottom);
+    expect(panel.right, lessThanOrEqualTo(column.right));
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('event_video_surface'))).dx,
+      greaterThanOrEqualTo(column.right),
+    );
+    expect(find.text('One engine line'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('side by side on a short window keeps the notation its height', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final session = EventVideoSession(
+      repository: FakeVideoRepository(fixtureVideos()),
+    );
+    await tester.pumpWidget(harness(session, FakePlayer(), sideBySide: true));
+    await tester.pump();
+    await chooseStream(tester, 'english-main');
+    final column = tester.getRect(
+      find.byKey(const ValueKey('video_board_column')),
+    );
+    final panel = tester.getRect(
+      find.ancestor(
+        of: find.text('Notation 0'),
+        matching: find.byType(ListView),
+      ),
+    );
+    expect(
+      panel.height,
+      greaterThanOrEqualTo(
+        EventVideoGameLayout.sideBySideAnalysisMinHeight(column.height),
+      ),
+    );
+    expect(panel.bottom, column.bottom);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
