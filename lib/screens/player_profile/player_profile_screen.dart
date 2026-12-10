@@ -1380,6 +1380,8 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                         pool: pool,
                         sourcePicker: sourcePicker,
                         databasePool: databasePool,
+                        databaseGameCount:
+                            twicSummaryAsync?.valueOrNull?.totalGames,
                       ),
                     ),
                   ),
@@ -1807,6 +1809,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     PlayerPrepPool? pool,
     Widget? sourcePicker,
     PlayerPrepPool? databasePool,
+    int? databaseGameCount,
   }) {
     Widget? prepBody(
       PlayerPrepPool? active, {
@@ -1827,6 +1830,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         search: games ? _prepQuery : null,
         onClearSearch: _search.text.clear,
         databaseDetailsOnly: databaseOnly,
+        knownGameCount: databaseGameCount,
       );
     }
 

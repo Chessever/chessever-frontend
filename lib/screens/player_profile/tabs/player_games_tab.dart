@@ -8,6 +8,7 @@ import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.
 import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/bulk_add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/live_gamebase_search_game_card.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_empty_state.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/utils/twic_event_identity.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_games_event_section.dart';
@@ -1359,53 +1360,13 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
     );
   }
 
-  Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 80.w,
-            height: 80.h,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  context.colors.textPrimary.withValues(alpha: 0.15),
-                  context.colors.textPrimary.withValues(alpha: 0.05),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(20.br),
-            ),
-            child: Icon(
-              Icons.sports_esports_outlined,
-              color: context.colors.textPrimary.withValues(alpha: 0.7),
-              size: 40.ic,
-            ),
-          ),
-          SizedBox(height: 20.h),
-          Text(
-            'No games found',
-            style: AppTypography.textMdMedium.copyWith(
-              color: context.colors.textPrimary,
-            ),
-          ),
-          SizedBox(height: 8.h),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 40.w),
-            child: Text(
-              'This player has no recorded games yet.',
-              style: AppTypography.textSmRegular.copyWith(
-                color: context.colors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  /// The player has no games at all: the profile's centred empty block,
+  /// as every empty tab of the profile reads.
+  Widget _buildEmptyState() => const PlayerProfileEmptyState(
+    scrolls: false,
+    title: 'No games found',
+    detail: PlayerProfileEmptyDetail('This player has no recorded games yet.'),
+  );
 
   /// No game for the filters or the words. Its action clears what it
   /// names (and plays the tap's haptic itself): the filters, keeping an

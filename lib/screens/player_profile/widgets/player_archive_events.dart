@@ -2,13 +2,14 @@ import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/gamebase_search_game_card.dart';
-import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_event_groups.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_empty_state.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/game_tree/game_tree_service.dart';
@@ -46,17 +47,12 @@ class _PlayerArchiveEventsState extends ConsumerState<PlayerArchiveEvents> {
     final pool = widget.pool;
     final provider = pool.analysis;
     if (provider == null) {
-      final source = pool.account?.source;
-      final id = widget.fideId;
-      return _message(
-        title: 'No games downloaded for this source',
-        action: id != null && source != null && source != PrepSource.manual
-            ? PlayerPoolDownload(
-                fideId: id,
-                name: widget.playerName,
-                pool: pool,
-              )
-            : null,
+      // The Games tab's placeholder, so a source reads the same on both.
+      return PlayerPoolGamesPlaceholder(
+        pool: pool,
+        playerName: widget.playerName,
+        fideId: widget.fideId,
+        controller: widget.controller,
       );
     }
     void retry() {
@@ -73,16 +69,17 @@ class _PlayerArchiveEventsState extends ConsumerState<PlayerArchiveEvents> {
 
     final result = ref.watch(provider);
     if (result.isLoading) {
-      return _message(
-        title: 'Reading downloaded games…',
-        action: const LinearProgressIndicator(),
-      );
+      return _message(title: 'Reading downloaded games…');
     }
     final analysis = result.valueOrNull;
     if (result.hasError || analysis == null) {
       return _message(
         title: 'Could not read downloaded games',
-        action: TextButton(onPressed: retry, child: const Text('Retry')),
+        action: PrepActionButton(
+          label: 'Retry',
+          leading: const Icon(Icons.refresh_rounded),
+          onPressed: retry,
+        ),
       );
     }
     // The shared Prep provider can return partial rows to its tree after an
@@ -90,10 +87,7 @@ class _PlayerArchiveEventsState extends ConsumerState<PlayerArchiveEvents> {
     if (GameTreeService.cancelRequested(analysis.profileId)) {
       return _message(
         title: 'Game indexing was interrupted',
-        action: TextButton(
-          onPressed: retry,
-          child: const Text('Finish indexing'),
-        ),
+        action: PrepActionButton(label: 'Finish indexing', onPressed: retry),
       );
     }
     if (analysis.games.isEmpty) {
@@ -257,17 +251,13 @@ class _PlayerArchiveEventsState extends ConsumerState<PlayerArchiveEvents> {
     );
   }
 
-  Widget _message({required String title, Widget? action}) => ListView(
-    controller: widget.controller,
-    padding: const EdgeInsets.all(16),
-    children: [
-      Text(title),
-      if (action != null) ...[
-        const SizedBox(height: 8),
-        Align(alignment: Alignment.centerLeft, child: action),
-      ],
-    ],
-  );
+  /// Nothing to group yet: the profile's centred empty block.
+  Widget _message({required String title, Widget? action}) =>
+      PlayerProfileEmptyState(
+        controller: widget.controller,
+        title: title,
+        action: action,
+      );
 
   Widget _heading(BuildContext context, String name) => Padding(
     padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),

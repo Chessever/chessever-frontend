@@ -152,9 +152,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text(
-        'Download games from the sources below to include them in the combined tree.',
-      ),
+      find.text('A combined tree needs games from two sources.'),
       findsOneWidget,
     );
     final lichessDownload = find.byKey(
@@ -163,7 +161,7 @@ void main() {
     expect(find.text('Not downloaded'), findsNWidgets(3));
     final dbAction = find.byTooltip('Build tree from ChessEver database');
     expect(
-      find.descendant(of: dbAction, matching: find.text('Build Tree')),
+      find.descendant(of: dbAction, matching: find.text('Tree')),
       findsOneWidget,
     );
     final pendingDownload = find.descendant(
@@ -193,7 +191,9 @@ void main() {
     expect(find.text('Not downloaded'), findsOneWidget);
     expect(lichessDownload, findsOneWidget);
     expect(find.text('Combined tree'), findsOneWidget);
-    expect(find.text('Build Tree'), findsNWidgets(5));
+    // The page title and one pill per downloaded tree; the database card's
+    // pill reads 'Tree'.
+    expect(find.text('Build Tree'), findsNWidgets(4));
     expect(find.text('5 games'), findsOneWidget);
     expect(find.text('2 games'), findsOneWidget);
     expect(find.text('3 games'), findsOneWidget);
@@ -223,9 +223,10 @@ void main() {
         expect(find.text('Events'), findsOneWidget);
         expect(find.byTooltip('ChessEver'), findsOneWidget);
         expect(find.text('ChessEver'), findsNothing);
-        expect(find.byTooltip('Add source'), findsOneWidget);
-        expect(find.text('All'), findsOneWidget);
-        expect(find.text('Download'), findsOneWidget);
+        expect(find.byTooltip('Manage sources'), findsOneWidget);
+        // "All" waits until two sources hold games to combine.
+        expect(find.text('All'), findsNothing);
+        expect(find.text('Download games'), findsOneWidget);
         expect(find.text('More statistics'), findsNothing);
         expect(find.text('2757'), findsOneWidget);
         expect(find.text('Win Rate'), findsOneWidget);
@@ -233,7 +234,7 @@ void main() {
         expect(
           tester
               .getTopLeft(
-                find.text('Download games for more complete statistics.'),
+                find.text('Download games for more complete statistics'),
               )
               .dy,
           greaterThan(tester.getTopLeft(find.text('Opening Repertoire')).dy),
@@ -285,12 +286,14 @@ void main() {
         for (var i = 0; i < 3; i++) {
           expect(tester.getSize(segments.at(i)).height, 7);
         }
-        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('Download games'), findsOneWidget);
         expect(find.text('From downloaded games'), findsNothing);
         await tester.tap(find.text('Games').hitTestable().first);
         await tester.pumpAndSettle();
         expect(find.byTooltip('Chess.com').hitTestable(), findsWidgets);
-        expect(find.text('Download').hitTestable(), findsOneWidget);
+        // Not downloaded yet: the centred placeholder, one primary action.
+        expect(find.text("Download GMWSO's Chess.com games"), findsOneWidget);
+        expect(find.text('Download games').hitTestable(), findsOneWidget);
         expect(find.byKey(_fabKey), findsNothing);
         // The Prep index publishes a completed download. The active pool stays
         // put; About and Games now read that exact index, not the public record.
@@ -307,7 +310,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(PrepGamesTab), findsOneWidget);
         expect(find.text('Games from all dates · Blitz'), findsOneWidget);
-        expect(find.text('Download').hitTestable(), findsNothing);
+        expect(find.text('Download games').hitTestable(), findsNothing);
+        expect(
+          find.byKey(const ValueKey('player_pool_placeholder')),
+          findsNothing,
+        );
         await tester.tap(find.text('Edit').hitTestable());
         await tester.pumpAndSettle();
         expect(find.text('Download options'), findsOneWidget);
@@ -357,10 +364,10 @@ void main() {
         await tester.tap(find.byTooltip('ChessEver'));
         await tester.pumpAndSettle();
         expect(find.text('2757'), findsOneWidget);
-        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('Download games'), findsOneWidget);
         expect(find.text('More statistics'), findsNothing);
         expect(find.byType(PrepRatingHistory), findsNothing);
-        final downloadArchive = find.text('Download');
+        final downloadArchive = find.text('Download games');
         await tester.ensureVisible(downloadArchive);
         await tester.tap(downloadArchive);
         await tester.pumpAndSettle();
@@ -374,7 +381,7 @@ void main() {
               accounts: [...savedBefore.accounts, _wesleyDownloadedDatabase],
             );
         await tester.pumpAndSettle();
-        expect(find.text('Download'), findsNothing);
+        expect(find.text('Download games'), findsNothing);
         expect(find.text('Edit').hitTestable(), findsOneWidget);
         expect(
           find.text('Games from all dates · All time controls'),
@@ -936,7 +943,12 @@ Future<_Harness> _pumpProfile(
         ),
         premiumAccessProvider.overrideWithValue(true),
         prepSourceAnalysisProvider.overrideWith((ref, selection) async {
-          if (selection.accountKey == _wesleyDownloadedDatabase.key) {
+          // A one-source profile reads its index as the whole profile
+          // (`accountKey: null`), exactly as the source itself.
+          final accountKey =
+              selection.accountKey ??
+              ref.watch(_savedPlayer).accounts.singleOrNull?.key;
+          if (accountKey == _wesleyDownloadedDatabase.key) {
             expect(selection.profileId, _wesleyPrep.id);
             return PrepAnalysis(
               profileId: _wesleyPrep.id,
@@ -960,10 +972,10 @@ Future<_Harness> _pumpProfile(
               ],
             );
           }
-          expect(selection, (
-            profileId: 'wesley-prep',
-            accountKey: 'chesscom:gmwso',
-          ));
+          expect(
+            (profileId: selection.profileId, accountKey: accountKey),
+            (profileId: 'wesley-prep', accountKey: 'chesscom:gmwso'),
+          );
           return PrepAnalysis(
             profileId: 'wesley-prep',
             games: [

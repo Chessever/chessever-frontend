@@ -368,7 +368,7 @@ class _DetailsPage extends StatelessWidget {
                       ),
                       if (running.fraction case final fraction?) ...[
                         SizedBox(height: 8.h),
-                        _DownloadBar(fraction: fraction),
+                        PrepDownloadBar(fraction: fraction),
                       ],
                     ],
                   ),
@@ -409,7 +409,7 @@ class _DetailsPage extends StatelessWidget {
           ],
           SizedBox(height: 24.h),
           if (paged) ...[
-            _PopupAction(
+            PrepActionButton(
               key: const ValueKey('prep_source_primary'),
               primary: true,
               label: syncing
@@ -435,7 +435,7 @@ class _DetailsPage extends StatelessWidget {
             ),
             SizedBox(height: 8.h),
           ],
-          _PopupAction(
+          PrepActionButton(
             key: const ValueKey('prep_source_profile'),
             // An imported PGN has nothing to refresh: this is its one action.
             primary: !paged,
@@ -443,112 +443,6 @@ class _DetailsPage extends StatelessWidget {
             trailing: const Icon(Icons.arrow_forward_rounded),
             onPressed: onProfile,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// How far preparation has come, shown only when the server reported both
-/// counts. A plain ink fill on a faint track: no glow, no cap at 99%, and
-/// absent until the fraction is honestly known.
-class _DownloadBar extends StatelessWidget {
-  const _DownloadBar({required this.fraction});
-
-  final double fraction;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final still = MediaQuery.disableAnimationsOf(context);
-    return ExcludeSemantics(
-      child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(end: fraction.clamp(0.0, 1.0)),
-        duration: still ? Duration.zero : const Duration(milliseconds: 300),
-        curve: Curves.linear,
-        builder: (context, value, _) => ClipRRect(
-          borderRadius: BorderRadius.circular(1.5.br),
-          child: SizedBox(
-            height: 3.h,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: colors.textPrimary.withValues(alpha: 0.12),
-                  ),
-                ),
-                FractionallySizedBox(
-                  widthFactor: value.clamp(0.0, 1.0),
-                  alignment: Alignment.centerLeft,
-                  child: ColoredBox(color: colors.textPrimary),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// One of the popup's stacked actions: the filled one, or the quieter one
-/// under it.
-class _PopupAction extends StatelessWidget {
-  const _PopupAction({
-    super.key,
-    required this.label,
-    required this.onPressed,
-    required this.primary,
-    this.leading,
-    this.trailing,
-  });
-
-  final String label;
-  final VoidCallback onPressed;
-  final bool primary;
-  final Widget? leading;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final glyph = 18.ic;
-    // An icon and the spinner that replaces it fill the same square, so the
-    // label holds still when one becomes the other.
-    Widget slot(Widget child) => SizedBox.square(
-      dimension: glyph,
-      child: Center(
-        child: child is Icon
-            ? child
-            : SizedBox.square(dimension: glyph - 3, child: child),
-      ),
-    );
-    return FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(48),
-        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-        backgroundColor: primary
-            ? colors.textPrimary
-            : colors.textPrimary.withValues(alpha: 0.06),
-        foregroundColor: primary ? colors.textInverse : colors.textPrimary,
-        iconSize: glyph,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12.br),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (leading != null) ...[slot(leading!), SizedBox(width: 8.w)],
-          Flexible(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: AppTypography.textSmBold,
-            ),
-          ),
-          if (trailing != null) ...[SizedBox(width: 8.w), slot(trailing!)],
         ],
       ),
     );

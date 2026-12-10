@@ -135,11 +135,18 @@ class PrepShimmerText extends StatefulWidget {
     super.key,
     required this.style,
     this.semanticsLabel,
+    this.maxLines = 1,
+    this.textAlign = TextAlign.start,
   });
 
   final String text;
   final TextStyle style;
   final String? semanticsLabel;
+
+  /// Lines the label may take before it ellipsises. A centred placeholder
+  /// lets its progress line wrap instead of losing the count and ETA.
+  final int maxLines;
+  final TextAlign textAlign;
 
   @override
   State<PrepShimmerText> createState() => _PrepShimmerTextState();
@@ -173,8 +180,9 @@ class _PrepShimmerTextState extends State<PrepShimmerText>
   Widget build(BuildContext context) {
     final text = Text(
       widget.text,
-      maxLines: 1,
+      maxLines: widget.maxLines,
       overflow: TextOverflow.ellipsis,
+      textAlign: widget.textAlign,
       semanticsLabel: widget.semanticsLabel,
       style: widget.style,
     );
@@ -198,6 +206,114 @@ class _PrepShimmerTextState extends State<PrepShimmerText>
             child: child,
           );
         },
+      ),
+    );
+  }
+}
+
+/// How far preparation has come, shown only when the server reported both
+/// counts. A plain ink fill on a faint track: no glow, no cap at 99%, and
+/// absent until the fraction is honestly known. The one download bar, shared
+/// by the source popup and the profile's not-downloaded placeholder.
+class PrepDownloadBar extends StatelessWidget {
+  const PrepDownloadBar({super.key, required this.fraction});
+
+  final double fraction;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final still = MediaQuery.disableAnimationsOf(context);
+    return ExcludeSemantics(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: fraction.clamp(0.0, 1.0)),
+        duration: still ? Duration.zero : const Duration(milliseconds: 300),
+        curve: Curves.linear,
+        builder: (context, value, _) => ClipRRect(
+          borderRadius: BorderRadius.circular(1.5.br),
+          child: SizedBox(
+            height: 3.h,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(
+                    color: colors.textPrimary.withValues(alpha: 0.12),
+                  ),
+                ),
+                FractionallySizedBox(
+                  widthFactor: value.clamp(0.0, 1.0),
+                  alignment: Alignment.centerLeft,
+                  child: ColoredBox(color: colors.textPrimary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A stacked full-width action in Prep's voice: the filled one, or the
+/// quieter one under it. The source popup and the player profile's
+/// not-downloaded placeholder ask for a download with this one button.
+class PrepActionButton extends StatelessWidget {
+  const PrepActionButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.primary = true,
+    this.leading,
+    this.trailing,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool primary;
+  final Widget? leading;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final glyph = 18.ic;
+    // An icon and the spinner that replaces it fill the same square, so the
+    // label holds still when one becomes the other.
+    Widget slot(Widget child) => SizedBox.square(
+      dimension: glyph,
+      child: Center(
+        child: child is Icon
+            ? child
+            : SizedBox.square(dimension: glyph - 3, child: child),
+      ),
+    );
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(48),
+        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+        backgroundColor: primary
+            ? colors.textPrimary
+            : colors.textPrimary.withValues(alpha: 0.06),
+        foregroundColor: primary ? colors.textInverse : colors.textPrimary,
+        iconSize: glyph,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12.br),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (leading != null) ...[slot(leading!), SizedBox(width: 8.w)],
+          Flexible(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: AppTypography.textSmBold,
+            ),
+          ),
+          if (trailing != null) ...[SizedBox(width: 8.w), slot(trailing!)],
+        ],
       ),
     );
   }

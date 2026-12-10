@@ -21,9 +21,11 @@ import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_options_dialog.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_empty_state.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
@@ -676,6 +678,7 @@ class PlayerPrepPoolBody extends ConsumerWidget {
     this.search,
     this.onClearSearch,
     this.databaseDetailsOnly = false,
+    this.knownGameCount,
   });
   final PlayerPrepPool pool;
   final PrepFilter filter;
@@ -691,6 +694,10 @@ class PlayerPrepPoolBody extends ConsumerWidget {
   final ValueListenable<String>? search;
   final VoidCallback? onClearSearch;
   final bool databaseDetailsOnly;
+
+  /// Every game ChessEver holds for this player, when known: the Games
+  /// placeholder says it before the first ChessEver download.
+  final int? knownGameCount;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -778,6 +785,19 @@ class PlayerPrepPoolBody extends ConsumerWidget {
         ],
       );
     }
+    if (games) {
+      // Nothing to list: the centred placeholder, in every state (not
+      // downloaded, downloading, failed, offline, downloaded with none).
+      return PlayerPoolGamesPlaceholder(
+        pool: pool,
+        playerName: playerName,
+        fideId: fideId,
+        knownGameCount: knownGameCount,
+        readingGames: analysis?.isLoading == true,
+        readFailed: analysis?.hasError == true,
+        onRetryRead: provider == null ? null : () => ref.invalidate(provider),
+      );
+    }
     final local = analysis?.valueOrNull;
     final showDetails = !games && local != null && local.games.isNotEmpty;
     final contents = Column(
@@ -790,8 +810,25 @@ class PlayerPrepPoolBody extends ConsumerWidget {
             onPressed: () =>
                 ensurePrepAccess(context, feature: 'prep_statistics'),
           ),
-        if (accountStats != null) ...[accountStats, const SizedBox(height: 16)],
-        if (analysis?.isLoading == true || progress != null) ...[
+        if (accountStats != null) ...[accountStats, const SizedBox(height: 8)],
+        if (!showDetails &&
+            account != null &&
+            account.source != PrepSource.manual)
+          // Not on this device yet: the Games tab's placeholder, worded for
+          // statistics, in every state of the download.
+          PlayerPoolGamesPlaceholder(
+            pool: pool,
+            playerName: playerName,
+            fideId: fideId,
+            knownGameCount: knownGameCount,
+            statistics: true,
+            readingGames: analysis?.isLoading == true,
+            readFailed: analysis?.hasError == true,
+            onRetryRead: provider == null
+                ? null
+                : () => ref.invalidate(provider),
+          )
+        else if (analysis?.isLoading == true || progress != null) ...[
           Text(progress?.message ?? 'Reading downloaded games…'),
           const LinearProgressIndicator(),
         ] else if (analysis?.hasError == true)
@@ -804,12 +841,6 @@ class PlayerPrepPoolBody extends ConsumerWidget {
           if (account?.lastSyncAtMs != null) ...[
             scope,
             const Text('No games match the downloaded scope.'),
-          ],
-          if (!games &&
-              account != null &&
-              account.source != PrepSource.manual) ...[
-            const SizedBox(height: 20),
-            const Text('Download games for more complete statistics.'),
           ],
           action,
         ],
@@ -866,9 +897,231 @@ class PlayerPrepPoolBody extends ConsumerWidget {
         ],
       ],
     );
-    return games
-        ? ListView(padding: const EdgeInsets.all(16), children: [contents])
-        : contents;
+    return contents;
+  }
+}
+
+/// A tab of the player's profile when the selected source holds nothing on
+/// this device yet: one centred block, the source's bare mark, what
+/// downloading gives, the state line, one primary action, instead of a
+/// pill in a corner over an empty screen. Every state of a download shows
+/// in that one place: Prep's own progress line (counts and ETA,
+/// [PrepSyncStatus.message]), [PrepDownloadBar] and the source popup's
+/// action, worded as the popup words it.
+class PlayerPoolGamesPlaceholder extends ConsumerWidget {
+  const PlayerPoolGamesPlaceholder({
+    super.key,
+    required this.pool,
+    required this.playerName,
+    this.fideId,
+    this.knownGameCount,
+    this.readingGames = false,
+    this.readFailed = false,
+    this.onRetryRead,
+    this.controller,
+    this.statistics = false,
+  });
+
+  final PlayerPrepPool pool;
+  final String playerName;
+  final int? fideId;
+
+  /// A section of the About tab rather than a whole tab: worded for the
+  /// statistics a download completes, no mark (the source switch above
+  /// shows it), laid in the tab's own scroll.
+  final bool statistics;
+
+  /// Every game ChessEver holds for this player, when the profile has read
+  /// it; said before the first ChessEver download.
+  final int? knownGameCount;
+
+  /// The downloaded games are being read from the device right now.
+  final bool readingGames;
+
+  /// They are downloaded but could not be read; [onRetryRead] tries again.
+  final bool readFailed;
+  final VoidCallback? onRetryRead;
+  final ScrollController? controller;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final account = pool.account;
+    final profile = pool.profile;
+    final status = account == null
+        ? null
+        : ref.watch(prepSyncProvider.select((s) => s[account.key]));
+    final who = account?.source.online == true
+        ? account!.username
+        : formatPlayerDisplayName(playerName);
+    final whose = who.toLowerCase().endsWith('s') ? "$who'" : "$who's";
+    final games = account == null
+        ? 'games'
+        : '$whose ${account.source.label} games';
+    // Downloading needs a saved profile or a player to save one under.
+    final canDownload =
+        account != null &&
+        account.source != PrepSource.manual &&
+        (profile != null || fideId != null);
+
+    void checkPending() {
+      HapticFeedbackService.buttonPress();
+      unawaited(
+        ref
+            .read(prepSyncProvider.notifier)
+            .syncAccount(
+              profile!.id,
+              account!,
+              force: account.pendingForceRefresh,
+            ),
+      );
+    }
+
+    Widget download(String label, IconData icon) => PlayerPoolDownload(
+      fideId: fideId,
+      name: playerName,
+      pool: pool,
+      label: label,
+      icon: icon,
+      primary: true,
+    );
+
+    final String title;
+    Widget? detail;
+    Widget? action;
+    if (status != null) {
+      title = 'Downloading $games';
+      detail = Semantics(
+        liveRegion: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PrepShimmerText(
+              status.message,
+              key: const ValueKey('player_pool_download_progress'),
+              semanticsLabel: 'Download progress: ${status.message}',
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              style: AppTypography.textSmRegular.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+            if (status.fraction case final fraction?) ...[
+              SizedBox(height: 12.h),
+              PrepDownloadBar(fraction: fraction),
+            ],
+          ],
+        ),
+      );
+      action = PrepActionButton(
+        key: const ValueKey('player_pool_stop'),
+        label: 'Stop download',
+        leading: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: colors.textInverse,
+        ),
+        onPressed: () {
+          HapticFeedbackService.buttonPress();
+          ref.read(prepSyncProvider.notifier).cancel(account!);
+        },
+      );
+    } else if (readingGames) {
+      title = 'Reading downloaded games…';
+    } else if (account == null) {
+      // All sources together, with none of them downloaded.
+      title = 'No downloaded games yet';
+      detail = const PlayerProfileEmptyDetail(
+        'Download a source above to browse its games here.',
+      );
+    } else if (account.source == PrepSource.manual) {
+      title = 'No games in this PGN';
+    } else if (readFailed) {
+      title = 'Could not read downloaded games';
+      if (onRetryRead case final retry?) {
+        action = PrepActionButton(
+          label: 'Retry',
+          leading: const Icon(Icons.refresh_rounded),
+          onPressed: retry,
+        );
+      }
+    } else if (account.downloadError case final error?) {
+      // A download that got no answer at all is the connection being gone
+      // (PrepSyncController._failureOf); everything else failed outright.
+      const offlinePrefix = 'No connection. ';
+      final offline = error.startsWith(offlinePrefix);
+      title = offline ? 'No connection' : 'Download failed';
+      detail = PlayerProfileEmptyDetail(
+        offline ? error.substring(offlinePrefix.length) : error,
+        danger: !offline,
+      );
+      if (account.hasPendingDownload && profile != null) {
+        action = PrepActionButton(
+          label: 'Try again',
+          leading: const Icon(Icons.refresh_rounded),
+          onPressed: checkPending,
+        );
+      } else if (canDownload) {
+        action = download('Try again', Icons.refresh_rounded);
+      }
+    } else if (account.hasPendingDownload) {
+      title = 'Preparing $games';
+      detail = const PlayerProfileEmptyDetail(
+        'It keeps going on our server while you are away, and this device '
+        'finishes the download when it is ready.',
+      );
+      if (profile != null) {
+        action = PrepActionButton(
+          label: 'Check now',
+          leading: const Icon(Icons.refresh_rounded),
+          onPressed: checkPending,
+        );
+      }
+    } else if (account.lastSyncAtMs != null) {
+      title = 'No games in this download';
+      detail = PlayerProfileEmptyDetail(pool.scopeLabel);
+      if (canDownload) {
+        action = download('Refresh games', Icons.refresh_rounded);
+      }
+    } else {
+      // The action in the title, short enough for two lines on the Duo's
+      // narrow pane; what it gives under it. ChessEver's count is the most
+      // a download can hold: the reader may narrow it in the next step.
+      title = statistics
+          ? 'Download games for more complete statistics'
+          : 'Download $games';
+      final count = account.source == PrepSource.chessever
+          ? knownGameCount
+          : null;
+      detail = PlayerProfileEmptyDetail(
+        count != null && count > 0
+            ? 'Browse and prepare from up to ${prepGamesLabel(count)}. '
+                  'Choose dates and time controls next.'
+            : 'Browse and prepare from them here. '
+                  'Choose dates and time controls next.',
+      );
+      if (canDownload) {
+        action = download('Download games', Icons.download_rounded);
+      }
+    }
+    return PlayerProfileEmptyState(
+      key: const ValueKey('player_pool_placeholder'),
+      controller: controller,
+      scrolls: !statistics,
+      mark: statistics
+          ? null
+          : account != null
+          ? PrepSourceMark(source: account.source, size: 32.sp)
+          : profile != null && profile.accounts.isNotEmpty
+          ? PrepSourceMarks(
+              sources: profile.accounts.map((a) => a.source),
+              size: 24.sp,
+            )
+          : null,
+      title: title,
+      detail: detail,
+      action: action,
+    );
   }
 }
 
@@ -880,9 +1133,16 @@ class PlayerPoolDownload extends ConsumerStatefulWidget {
     required this.pool,
     this.label = 'Download',
     this.inline = false,
+    this.primary = false,
+    this.icon = Icons.download_rounded,
   });
   final String label;
   final bool inline;
+
+  /// The filled primary form (the empty tab placeholder); the outlined
+  /// form stays for rows that already carry their own hierarchy.
+  final bool primary;
+  final IconData icon;
   final int? fideId;
   final String name;
   final PlayerPrepPool pool;
@@ -983,8 +1243,17 @@ class _PlayerPoolDownloadState extends ConsumerState<PlayerPoolDownload> {
     final busy = ref.watch(
       prepSyncProvider.select((s) => s.containsKey(account.key)),
     );
+    final onPressed = _busy || busy ? null : _download;
+    if (widget.primary) {
+      return PrepActionButton(
+        key: const ValueKey('player_pool_download'),
+        label: widget.label,
+        leading: Icon(widget.icon),
+        onPressed: onPressed,
+      );
+    }
     final button = OutlinedButton(
-      onPressed: _busy || busy ? null : _download,
+      onPressed: onPressed,
       child: Text(widget.label),
     );
     return widget.inline
