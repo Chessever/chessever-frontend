@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart';
@@ -88,6 +90,12 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     final owner = state.ownerId;
     if (owner == null) return;
     HapticFeedbackService.cardTap();
+    Telemetry.log(TelemetryEvents.inboxItemOpened, {
+      'inbox_id': message.id,
+      'kind': 'message',
+      'was_unread': message.readAt == null,
+      'has_action': message.actionUrl != null,
+    });
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) =>

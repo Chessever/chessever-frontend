@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/services/appsflyer_service.dart';
@@ -82,6 +84,18 @@ class AttPromptService {
     await _untilAppActive();
     final status = await AppsflyerService.instance.requestAtt();
     _attempts++;
+    if (status != TrackingStatus.notDetermined) {
+      Telemetry.log(TelemetryEvents.permissionAnswered, {
+        'permission': 'att',
+        'prompt_kind': 'system',
+        'result': switch (status) {
+          TrackingStatus.authorized => 'granted',
+          TrackingStatus.denied => 'denied',
+          TrackingStatus.restricted => 'restricted',
+          _ => 'unknown',
+        },
+      });
+    }
     if (status != TrackingStatus.notDetermined || _attempts >= _maxAttempts) {
       _settle();
       return;

@@ -4,6 +4,8 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// These links navigate to the recipient's own workspace, without publishing it.
 enum SpaceComponent {
@@ -29,7 +31,15 @@ Future<void> shareHubTileLink(BuildContext cardContext, Uri link) async {
       ? box.localToGlobal(Offset.zero) & box.size
       : null;
   try {
-    await Share.share(link.toString(), sharePositionOrigin: origin);
+    final shareResult = await Share.share(
+      link.toString(),
+      sharePositionOrigin: origin,
+    );
+    Telemetry.log(TelemetryEvents.contentShared, {
+      'object': 'space',
+      'method': 'system_sheet',
+      'result': shareResult.status.name,
+    });
   } catch (error) {
     if (cardContext.mounted) {
       showAppSnack(

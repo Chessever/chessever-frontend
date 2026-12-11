@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
@@ -191,10 +192,16 @@ LibraryMenuAction? sharePlayerProfileAction(
     label: label,
     onSelected: () async {
       HapticFeedbackService.buttonPress();
-      await Share.share(
+      final shared = await Share.share(
         url,
         subject: playerName.trim().isEmpty ? null : playerName.trim(),
         sharePositionOrigin: origin,
+      );
+      logContentShared(
+        object: 'player',
+        method: 'system_sheet',
+        contentKind: 'link',
+        status: shared.status,
       );
     },
   );

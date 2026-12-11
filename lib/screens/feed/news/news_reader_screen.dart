@@ -27,6 +27,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// Shares the article's chessever.com link.
 Future<void> shareNews(BuildContext context, FeedNews news) async {
@@ -38,11 +40,17 @@ Future<void> shareNews(BuildContext context, FeedNews news) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final url = newsShareUrl(news);
   try {
-    await Share.share(
+    final shareResult = await Share.share(
       '${news.title}\n$url',
       subject: news.title,
       sharePositionOrigin: origin,
     );
+    Telemetry.log(TelemetryEvents.contentShared, {
+      'object': 'article',
+      'article_id': '${news.id}',
+      'method': 'system_sheet',
+      'result': shareResult.status.name,
+    });
   } catch (error) {
     debugPrint('[FeedNews] share failed: $error');
     if (messenger != null) {

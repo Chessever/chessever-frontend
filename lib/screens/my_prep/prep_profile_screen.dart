@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'dart:math' as math;
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
@@ -412,6 +413,23 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     return id != null && id > 0 && widget.initialTab != 2 ? id : null;
   }
 
+  /// `prep_about`, `prep_games`, `prep_build_tree` as the visible screen.
+  DateTime? _tabTappedAt;
+
+  void _logTab(int index, String method) {
+    if (index < 0 || index >= _tabs.length) return;
+    // A tap springs the pager through the pages between; not swipes.
+    if (method == 'tap') {
+      _tabTappedAt = DateTime.now();
+    } else if (_tabTappedAt != null &&
+        DateTime.now().difference(_tabTappedAt!) <
+            const Duration(milliseconds: 900)) {
+      return;
+    }
+    final tab = _tabs[index].toLowerCase().replaceAll(' ', '_');
+    Telemetry.screenTab(context, 'prep_$tab', method: method);
+  }
+
   Future<void> _select(int index) async {
     if (index == _tab) {
       // Games tapped again takes its list back to the top: with the search
@@ -430,6 +448,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
       _tab = index;
       if (index == 1) _cue = false;
     });
+    _logTab(index, 'tap');
     // Another tab opens with its header in place.
     _chrome.show();
     _pages.springTo(index, context: context);
@@ -958,6 +977,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
                             ),
                             onPageChanged: (i) {
                               if (i == _tab) return;
+                              _logTab(i, 'swipe');
                               _chrome.show();
                               setState(() {
                                 _tab = i;

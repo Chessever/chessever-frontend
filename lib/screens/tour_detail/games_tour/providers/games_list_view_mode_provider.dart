@@ -1,4 +1,6 @@
 import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -41,6 +43,13 @@ class _GamesListViewModeController {
         newMode = GamesListViewMode.gamesCard;
         break;
     }
+
+    Telemetry.log(TelemetryEvents.listViewChanged, {
+      // Shared by every games list; `screen` says which one.
+      'list': 'games_list',
+      'view_mode': newMode.name,
+      'previous_view_mode': currentMode.name,
+    });
 
     // Persist the new mode to Supabase via board settings
     _ref

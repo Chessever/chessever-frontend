@@ -20,6 +20,8 @@ import 'package:chessever2/utils/tablet_safe_menu.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 Future<bool> ensureMostLikedContentAccess(BuildContext context) =>
     ensurePremiumGameAccess(
@@ -50,11 +52,16 @@ Future<void> showMostLikedShareMenu(
   );
   if (selected != true || !context.mounted) return;
   try {
-    await Share.share(
+    final shareResult = await Share.share(
       mostLikedShareUri(period, date: date, view: view).toString(),
       subject: 'ChessEver Likes · ${period.label}',
       sharePositionOrigin: origin,
     );
+    Telemetry.log(TelemetryEvents.contentShared, {
+      'object': 'most_liked',
+      'method': 'system_sheet',
+      'result': shareResult.status.name,
+    });
   } catch (error) {
     if (context.mounted) {
       showAppSnack(context, userFacingError(error), tone: AppSnackTone.danger);

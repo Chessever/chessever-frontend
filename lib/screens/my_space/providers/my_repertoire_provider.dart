@@ -3,6 +3,9 @@ import 'package:chessever2/repository/supabase/supabase.dart';
 
 import 'dart:convert';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
+
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
@@ -352,26 +355,50 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
           ? firstFilters ?? state.filters
           : state.filters,
     );
-    return await _write(next)
-        ? RepertoireSave.saved
-        : RepertoireSave.unavailable;
+    final saved = await _write(next);
+    _logEdit(replaceIndex >= 0 ? 'replace_opening' : 'add_opening', saved);
+    return saved ? RepertoireSave.saved : RepertoireSave.unavailable;
   }
 
-  Future<bool> remove(String id) => _write(
-    RepertoireState(
-      openings: state.openings.where((item) => item.id != id).toList(),
-      filters: state.filters,
-      star: state.star,
-    ),
-  );
+  Future<bool> remove(String id) async {
+    final removed = await _write(
+      RepertoireState(
+        openings: state.openings.where((item) => item.id != id).toList(),
+        filters: state.filters,
+        star: state.star,
+      ),
+    );
+    _logEdit('remove_opening', removed);
+    return removed;
+  }
 
-  Future<bool> setFilters(GameFilter filter) => _write(
-    RepertoireState(
-      openings: state.openings,
-      filters: filter,
-      star: state.star,
-    ),
-  );
+  Future<bool> setFilters(GameFilter filter) async {
+    final saved = await _write(
+      RepertoireState(
+        openings: state.openings,
+        filters: filter,
+        star: state.star,
+      ),
+    );
+    if (saved) {
+      Telemetry.log(TelemetryEvents.listFilterChanged, {
+        'list': 'repertoire',
+        'filter_key': 'filters',
+        'filter_value': 'applied',
+      });
+    }
+    return saved;
+  }
+
+  void _logEdit(String action, bool saved) {
+    if (!saved) return;
+    Telemetry.log(TelemetryEvents.repertoireEdited, {
+      'action': action,
+      'openings_count': state.openings.length,
+      'positions_count': ref.read(repertoirePositionsProvider(arg)).length,
+      'is_guest': arg == null,
+    });
+  }
 
   Future<bool> setStar(RepertoireStarChoice choice) {
     if (arg == null ||

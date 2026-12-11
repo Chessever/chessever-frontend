@@ -16,6 +16,8 @@ import 'package:chessever2/widgets/generic_error_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 const String _kShareUrl = 'https://streaks.chessever.com';
 
@@ -352,6 +354,10 @@ class _WallHeader extends StatelessWidget {
     final origin = box is RenderBox && box.hasSize
         ? box.localToGlobal(Offset.zero) & box.size
         : const Rect.fromLTWH(0, 0, 1, 1);
+    Telemetry.log(TelemetryEvents.contentShared, {
+      'object': 'streak',
+      'method': 'system_sheet',
+    });
     unawaited(Share.share(_kShareUrl, sharePositionOrigin: origin));
   }
 }

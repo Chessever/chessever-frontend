@@ -5,6 +5,14 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// The For You section's pages, in segment order.
 enum ForYouTab { mySpace, today, discovery }
 
+/// The analytics screen id of a For You page: `home_my_space`, `home_today`,
+/// `home_discovery`.
+String forYouTabScreenId(ForYouTab tab) => switch (tab) {
+  ForYouTab.mySpace => 'home_my_space',
+  ForYouTab.today => 'home_today',
+  ForYouTab.discovery => 'home_discovery',
+};
+
 extension ForYouTabLabel on ForYouTab {
   String get label => switch (this) {
     ForYouTab.mySpace => 'My Space',

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/firebase_app.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -510,6 +512,12 @@ class DirectPushService with WidgetsBindingObserver {
 
   void _open(Map<String, dynamic> raw) {
     final data = unwrapOneSignalPush(raw);
+    Telemetry.log(TelemetryEvents.notificationOpened, {
+      'notification_type': notificationTelemetryType(data['type']),
+      'source': 'push',
+      'has_route': data['route'] is String,
+      'has_inbox_message': data['inbox_message_id'] is String,
+    });
     if (data['delivery_id'] is String) {
       unawaited(storeEvent(data, 'opened').then((_) => flushEvents()));
     }
@@ -543,4 +551,14 @@ class DirectPushService with WidgetsBindingObserver {
       }
     }
   }
+}
+
+/// A push's `type` as a safe enum value for analytics: lower snake case,
+/// at most 48 characters, `unknown` when absent or not a plain word.
+String notificationTelemetryType(Object? type) {
+  if (type is! String) return 'unknown';
+  final value = type.trim().toLowerCase();
+  if (value.isEmpty || value.length > 48) return 'unknown';
+  if (!RegExp(r'^[a-z0-9_\-]+$').hasMatch(value)) return 'unknown';
+  return value.replaceAll('-', '_');
 }

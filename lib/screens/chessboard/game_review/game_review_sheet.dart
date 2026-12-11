@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
+
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/game_review/classification_style.dart';
@@ -841,6 +844,14 @@ class _CompletedReviewState extends State<_CompletedReview> {
         )
         .toList(growable: false);
     if (matches.isEmpty) return;
+    Telemetry.logOnce(
+      'report_classification:${identityHashCode(widget.report)}',
+      TelemetryEvents.gameReportInteracted,
+      {
+        'action': 'classification_tapped',
+        'classification': classification.name,
+      },
+    );
     final key = '${classification.name}:$white';
     final current = _recapCycle[key] ?? 0;
     _recapCycle[key] = current + 1;
@@ -1518,9 +1529,13 @@ class _EvaluationGraph extends StatelessWidget {
                   children: [
                     GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTapDown: (details) => jump(details.localPosition),
+                      onTapDown: (details) {
+                        _logGraphUse(report);
+                        jump(details.localPosition);
+                      },
                       onHorizontalDragUpdate:
                           (details) => jump(details.localPosition),
+                      onHorizontalDragEnd: (_) => _logGraphUse(report),
                       child: CustomPaint(
                         painter: _ReviewGraphPainter(
                           positions: report.positions,
@@ -1924,4 +1939,13 @@ class _ReviewGraphPainter extends CustomPainter {
       oldDelegate.outline != outline ||
       oldDelegate.marker != marker ||
       oldDelegate.cursor != cursor;
+}
+
+/// `Game Report Interacted` the first time the graph is used for a report.
+void _logGraphUse(Object report) {
+  Telemetry.logOnce(
+    'report_graph:${identityHashCode(report)}',
+    TelemetryEvents.gameReportInteracted,
+    {'action': 'graph_scrubbed'},
+  );
 }

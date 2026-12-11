@@ -1,4 +1,6 @@
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/gestures.dart';
@@ -73,12 +75,18 @@ class CardContextMenu extends StatefulWidget {
     LibraryContextMenuHandle? handle,
     Offset? origin,
     ValueChanged<bool>? onPreviewLiftChanged,
+    String telemetryMethod = 'custom',
   }) {
     final list = actions(cardContext);
     if (list.isEmpty) return Future.value();
+    Telemetry.log(TelemetryEvents.contextMenuOpened, {
+      'target': 'card',
+      'method': telemetryMethod,
+      'action_count': list.where((action) => action.visible).length,
+    });
     return showLibraryContextMenu(
       context: _paintedAnchor(cardContext),
-      actions: list,
+      actions: menuActionsWithTelemetry(list),
       previewBuilder:
           previewBuilder ?? (preview == null ? null : (_) => preview),
       onPreviewTap: onPreviewTap,
@@ -112,6 +120,7 @@ class _CardContextMenuState extends State<CardContextMenu> {
     BuildContext anchor, {
     CardMenuActionsBuilder? actions,
     Offset? origin,
+    String telemetryMethod = 'long_press',
   }) {
     return CardContextMenu.open(
       anchor,
@@ -120,6 +129,7 @@ class _CardContextMenuState extends State<CardContextMenu> {
       onPreviewTap: widget.onPreviewTap,
       origin: origin,
       onPreviewLiftChanged: _setLifted,
+      telemetryMethod: telemetryMethod,
     );
   }
 
@@ -282,9 +292,19 @@ class CardMoreButton extends StatelessWidget {
     final card = (scopeElement?.widget as _CardMenuScope?)?.state;
     if (card != null && card.mounted && scopeElement != null) {
       // Inside a card the whole card lifts, whichever actions it shows.
-      card._open(scopeElement, actions: actions, origin: origin);
+      card._open(
+        scopeElement,
+        actions: actions,
+        origin: origin,
+        telemetryMethod: 'more_button',
+      );
     } else if (actions != null) {
-      CardContextMenu.open(context, actions: actions, origin: origin);
+      CardContextMenu.open(
+        context,
+        actions: actions,
+        origin: origin,
+        telemetryMethod: 'more_button',
+      );
     }
   }
 }
@@ -440,4 +460,39 @@ class _ClaimingTapGestureRecognizer extends TapGestureRecognizer {
       resolve(GestureDisposition.accepted);
     }
   }
+}
+
+/// The same actions, each logging `Context Menu Action Selected` when chosen.
+/// The action is named by its label's first word only (`open`, `share`,
+/// `remove`, `pin`...): labels can carry a team or player name after it.
+List<LibraryMenuAction> menuActionsWithTelemetry(
+  List<LibraryMenuAction> actions, {
+  String target = 'card',
+}) {
+  return [
+    for (final (index, action) in actions.indexed)
+      LibraryMenuAction(
+        icon: action.icon,
+        label: action.label,
+        destructive: action.destructive,
+        enabled: action.enabled,
+        prominent: action.prominent,
+        visible: action.visible,
+        onSelected: () {
+          Telemetry.log(TelemetryEvents.contextMenuActionSelected, {
+            'target': target,
+            'action': contextMenuActionVerb(action.label),
+            'position': index,
+            'is_destructive': action.destructive,
+          });
+          return action.onSelected();
+        },
+      ),
+  ];
+}
+
+/// A menu label's first word, lower case (`Share link` → `share`).
+String contextMenuActionVerb(String label) {
+  final match = RegExp(r'[A-Za-z]+').firstMatch(label);
+  return match == null ? 'other' : match.group(0)!.toLowerCase();
 }

@@ -56,7 +56,11 @@ class _StartScreenSettingsBodyState
         (picked == _saved && defaultBottomTabStoredAs(picked))) {
       return;
     }
-    await writeDefaultBottomTab(picked);
+    await settingChanged(
+      'start_section',
+      picked,
+      writeDefaultBottomTab(picked),
+    );
     HapticFeedbackService.success();
     if (mounted) setState(() => _saved = picked);
   }
@@ -77,7 +81,7 @@ class _StartScreenSettingsBodyState
       selected: _homePage,
     );
     if (picked == null || picked == _homePage) return;
-    await writeDefaultForYouTab(picked);
+    await settingChanged('home_page', picked, writeDefaultForYouTab(picked));
     HapticFeedbackService.success();
     if (mounted) setState(() => _homePage = picked);
   }

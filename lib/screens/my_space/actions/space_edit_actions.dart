@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chessever2/screens/my_space/actions/space_shortcut_removal.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:chessever2/screens/my_space/actions/space_player_actions.dart'
     show spacePlayerRemover;
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
@@ -46,7 +47,16 @@ Future<int> spaceRemovePinsSelected({
   if (doomed.isEmpty) return 0;
   final messenger = ScaffoldMessenger.maybeOf(context);
   HapticFeedbackService.light();
-  final removals = [for (final pin in doomed) removeSpaceShortcut(ref, pin)];
+  logMySpaceEdited(
+    'remove',
+    tileType: doomed.map((pin) => pin.kind).toSet().length == 1
+        ? spaceKindValue(doomed.first.kind)
+        : 'mixed',
+    count: doomed.length,
+  );
+  final removals = [
+    for (final pin in doomed) removeSpaceShortcut(ref, pin, logEdit: false),
+  ];
   final written = Future.wait([for (final r in removals) r.written]);
   Future<void> undo() async {
     await Future.wait([for (final r in removals) r.undo()]);
@@ -120,11 +130,16 @@ Future<int> spaceRemoveSelected({
     ];
     count = doomed.length;
     // Each removal leaves the list at once; only its delete is awaited.
-    final removals = [for (final s in doomed) removeSpaceShortcut(ref, s)];
+    final removals = [
+      for (final s in doomed) removeSpaceShortcut(ref, s, logEdit: false),
+    ];
     written = Future.wait([for (final r in removals) r.written]);
     undo = () => Future.wait([for (final r in removals) r.undo()]);
   }
 
+  if (count > 0) {
+    logMySpaceEdited('remove', tileType: section.name, count: count);
+  }
   if (count > 0 && messenger != null && messenger.mounted) {
     showAppSnackOn(
       messenger,
@@ -183,6 +198,7 @@ Future<void> spaceReorderPin(
   final row =
       ref.read(spaceShortcutsBySectionProvider)[section] ??
       const <SpaceShortcut>[];
+  logMySpaceEdited('reorder', tileType: section.name);
   return ref
       .read(spaceShortcutsProvider.notifier)
       .moveWithinSection(key, spaceStoreIndexFor(row, key, visible));

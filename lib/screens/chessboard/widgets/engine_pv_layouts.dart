@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/chessboard/board_telemetry.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -404,8 +405,10 @@ class _EnginePvCardsViewState extends State<EnginePvCardsView> {
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
                   padEnds: false,
-                  onPageChanged: (index) =>
-                      setState(() => _currentPage = index),
+                  onPageChanged: (index) {
+                    setState(() => _currentPage = index);
+                    BoardTelemetry.engineLine(index + 1, 'swipe');
+                  },
                   itemCount: items.length,
                   itemBuilder: (context, index) => _PvCard(item: items[index]),
                 ),

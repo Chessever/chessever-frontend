@@ -59,9 +59,9 @@ class NotificationSettingsBody extends ConsumerWidget {
             // The provider re-reads the OS state afterwards (and on resume), so
             // the toggle reflects whatever the user actually chose.
             trackPersist(
-              ref
+              settingChanged('notifications_master', null, ref
                   .read(notificationPermissionProvider.notifier)
-                  .handleMasterToggle(),
+                  .handleMasterToggle()),
             );
           },
           interactive: interactive,
@@ -70,36 +70,36 @@ class NotificationSettingsBody extends ConsumerWidget {
           onFpToggle: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('favorite_player_alerts', !prefs.favoritePlayerAlerts, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setFavoritePlayerAlerts(!prefs.favoritePlayerAlerts),
+                  .setFavoritePlayerAlerts(!prefs.favoritePlayerAlerts)),
             );
           },
           fpClassical: prefs.fpClassical,
           onFpClassical: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('fp_classical', !prefs.fpClassical, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setFpClassical(!prefs.fpClassical),
+                  .setFpClassical(!prefs.fpClassical)),
             );
           },
           fpRapid: prefs.fpRapid,
           onFpRapid: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('fp_rapid', !prefs.fpRapid, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setFpRapid(!prefs.fpRapid),
+                  .setFpRapid(!prefs.fpRapid)),
             );
           },
           fpBlitz: prefs.fpBlitz,
           onFpBlitz: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('fp_blitz', !prefs.fpBlitz, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setFpBlitz(!prefs.fpBlitz),
+                  .setFpBlitz(!prefs.fpBlitz)),
             );
           },
 
@@ -107,36 +107,36 @@ class NotificationSettingsBody extends ConsumerWidget {
           onSeToggle: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('favorite_event_alerts', !prefs.favoriteEventAlerts, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setFavoriteEventAlerts(!prefs.favoriteEventAlerts),
+                  .setFavoriteEventAlerts(!prefs.favoriteEventAlerts)),
             );
           },
           seClassical: prefs.seClassical,
           onSeClassical: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('se_classical', !prefs.seClassical, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setSeClassical(!prefs.seClassical),
+                  .setSeClassical(!prefs.seClassical)),
             );
           },
           seRapid: prefs.seRapid,
           onSeRapid: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('se_rapid', !prefs.seRapid, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setSeRapid(!prefs.seRapid),
+                  .setSeRapid(!prefs.seRapid)),
             );
           },
           seBlitz: prefs.seBlitz,
           onSeBlitz: () {
             if (!interactive) return;
             trackPersist(
-              ref
+              settingChanged('se_blitz', !prefs.seBlitz, ref
                   .read(notificationPreferencesProvider.notifier)
-                  .setSeBlitz(!prefs.seBlitz),
+                  .setSeBlitz(!prefs.seBlitz)),
             );
           },
         ),
@@ -154,7 +154,7 @@ class NotificationSettingsBody extends ConsumerWidget {
                 _PipSettingCard(
                   selected: boardSettings.pipMode,
                   onSelected: (mode) =>
-                      trackPersist(boardNotifier.setPipMode(mode)),
+                      trackPersist(settingChanged('pip_mode', mode, boardNotifier.setPipMode(mode))),
                 ),
               ],
             ),
@@ -183,9 +183,9 @@ class NotificationSettingsBody extends ConsumerWidget {
                   ? null
                   : (value) {
                       trackPersist(
-                        ref
+                        settingChanged('heads_up_alerts', value, ref
                             .read(notificationPreferencesProvider.notifier)
-                            .setHeadsUpAlerts(value),
+                            .setHeadsUpAlerts(value)),
                       );
                     },
               trailing: NotifLeadTimeControl(
@@ -194,9 +194,9 @@ class NotificationSettingsBody extends ConsumerWidget {
                     ? null
                     : (minutes) {
                         trackPersist(
-                          ref
+                          settingChanged('heads_up_lead_minutes', minutes, ref
                               .read(notificationPreferencesProvider.notifier)
-                              .setHeadsUpLeadMinutes(minutes),
+                              .setHeadsUpLeadMinutes(minutes)),
                         );
                       },
               ),
@@ -217,9 +217,9 @@ class NotificationSettingsBody extends ConsumerWidget {
               ? null
               : (value) {
                   trackPersist(
-                    ref
+                    settingChanged('book_update_alerts', value, ref
                         .read(notificationPreferencesProvider.notifier)
-                        .setBookUpdateAlerts(value),
+                        .setBookUpdateAlerts(value)),
                   );
                 },
         ),
@@ -238,9 +238,9 @@ class NotificationSettingsBody extends ConsumerWidget {
           onChanged: prefsLoading || ref.watch(currentUserProvider) == null
               ? null
               : (value) => trackPersist(
-                  ref
+                  settingChanged('repertoire_alerts', value, ref
                       .read(notificationPreferencesProvider.notifier)
-                      .setRepertoireAlerts(value),
+                      .setRepertoireAlerts(value)),
                 ),
         ),
 
@@ -259,9 +259,9 @@ class NotificationSettingsBody extends ConsumerWidget {
           onChanged: prefsLoading || ref.watch(currentUserProvider) == null
               ? null
               : (value) => trackPersist(
-                  ref
+                  settingChanged('favorite_player_news_alerts', value, ref
                       .read(notificationPreferencesProvider.notifier)
-                      .setFavoritePlayerNewsAlerts(value),
+                      .setFavoritePlayerNewsAlerts(value)),
                 ),
         ),
 
@@ -275,9 +275,9 @@ class NotificationSettingsBody extends ConsumerWidget {
               ? null
               : (value) {
                   trackPersist(
-                    ref
+                    settingChanged('call_to_action_alerts', value, ref
                         .read(notificationPreferencesProvider.notifier)
-                        .setCallToActionAlerts(value),
+                        .setCallToActionAlerts(value)),
                   );
                 },
         ),

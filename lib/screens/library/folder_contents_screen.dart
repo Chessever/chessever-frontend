@@ -1,4 +1,7 @@
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'dart:async';
 import 'dart:io';
@@ -431,6 +434,11 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
             parentId: data.parentId,
             nodeType: data.nodeType,
           );
+      logLibraryFolderCreated(
+        nodeType: data.nodeType,
+        source: 'folder',
+        hasParent: data.parentId != null,
+      );
       ref.invalidate(libraryFoldersStreamProvider);
 
       if (!mounted) return;
@@ -563,11 +571,21 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
           ? '${widget.folder.name} - Chessever PGN (${xFiles.length} files)'
           : '${widget.folder.name} - Chessever PGN';
 
-      await Share.shareXFiles(
+      final shared = await Share.shareXFiles(
         xFiles,
         subject: subject,
         sharePositionOrigin: origin,
       );
+      Telemetry.log(TelemetryEvents.pgnExported, {
+        'object': 'folder',
+        'method': 'share',
+        'files_count': xFiles.length,
+        'result': shared.status == ShareResultStatus.success
+          ? 'completed'
+          : shared.status == ShareResultStatus.dismissed
+          ? 'dismissed'
+          : 'unknown',
+      });
       HapticFeedbackService.success();
     } catch (e, st) {
       talker.handle(e, st);

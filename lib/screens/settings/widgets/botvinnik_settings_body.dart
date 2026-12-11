@@ -64,9 +64,13 @@ class BotvinnikSettingsBody extends ConsumerWidget {
                     if (!context.mounted || !allowed) return;
                   }
                   trackPersist(
-                    ref
-                        .read(botvinnikEnabledProvider.notifier)
-                        .setEnabled(value),
+                    settingChanged(
+                      'botvinnik_enabled',
+                      value,
+                      ref
+                          .read(botvinnikEnabledProvider.notifier)
+                          .setEnabled(value),
+                    ),
                   );
                 },
               ),

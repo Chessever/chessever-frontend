@@ -20,6 +20,8 @@ import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:chessever2/widgets/press_spring.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
@@ -58,6 +60,10 @@ class ChatScreen extends ConsumerStatefulWidget {
     ChatScreenContext? screenContext,
   }) async {
     Widget buildChatScreen() => ChatScreen(screenContext: screenContext);
+    Telemetry.log(TelemetryEvents.botvinnikOpened, {
+      'source': botvinnikTelemetrySource(screenContext?.screen),
+      'has_board_context': screenContext?.gameId != null,
+    });
 
     final width = MediaQuery.sizeOf(context).width;
     final light = context.isLightTheme;
@@ -349,7 +355,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
-  Future<void> _send() async {
+  Future<void> _send({String method = 'button'}) async {
     final user = ref.read(currentUserProvider);
     final quota = ref.read(botvinnikQuotaProvider).valueOrNull;
     final access = chatComposerAccess(
@@ -371,6 +377,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final content = _controller.text.trim();
     if (selected == null || content.isEmpty || _loading || _sending) return;
     final generation = ++_loadGeneration;
+    Telemetry.log(TelemetryEvents.botvinnikMessageSent, {
+      'conversation_turn':
+          _messages.where((message) => message.role == 'user').length + 1,
+      'has_board_context': widget.screenContext?.gameId != null,
+      'method': method,
+      'is_new_conversation': selected.isDraft,
+    });
     _controller.clear();
     final localUser = ChatMessage(
       id: 'local-user-${DateTime.now().microsecondsSinceEpoch}',
@@ -519,6 +532,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     final nextFeedback = message.feedback == feedback ? null : feedback;
     final previousFeedback = message.feedback;
+    Telemetry.log(TelemetryEvents.botvinnikResponseRated, {
+      'rating': switch (nextFeedback) {
+        'like' => 'up',
+        'dislike' => 'down',
+        _ => 'cleared',
+      },
+    });
     setState(() {
       _feedbackPending.add(message.id);
       _messages = _messages
@@ -563,7 +583,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _controller.selection = TextSelection.collapsed(
       offset: _controller.text.length,
     );
-    unawaited(_send());
+    unawaited(_send(method: 'suggestion'));
   }
 
   Future<void> _showLogin() async {
@@ -614,7 +634,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       // Send the message the popup interrupted, still in the composer. Only
       // once the worker reports the unlocked allowance: a send it would turn
       // away comes straight back here.
-      if (resend && quota != null && quota.remaining > 0) unawaited(_send());
+      if (resend && quota != null && quota.remaining > 0) {
+        unawaited(_send(method: 'resend'));
+      }
     } finally {
       _upgradeOpen = false;
     }
@@ -2329,4 +2351,15 @@ class _ConversationDrawer extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Where Botvinnik was opened from, as a fixed word: the opening screen's
+/// own id when it is a plain snake_case word, else `launcher`.
+String botvinnikTelemetrySource(String? screen) {
+  final value = screen?.trim().toLowerCase();
+  if (value == null || value.isEmpty) return 'launcher';
+  if (value.length > 40 || !RegExp(r'^[a-z0-9_]+$').hasMatch(value)) {
+    return 'other';
+  }
+  return value;
 }

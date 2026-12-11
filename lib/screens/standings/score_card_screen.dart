@@ -1847,15 +1847,22 @@ class _ScoreCardPage extends HookConsumerWidget {
             text: playerShareUrl,
             subject: subject,
             sharePositionOrigin: sharePreviewOrigin(),
+            telemetryObject: 'scorecard',
           );
         },
         onShareLink: playerShareUrl == null || playerShareUrl.isEmpty
             ? null
             : () async {
-                await Share.share(
+                final shared = await Share.share(
                   playerShareUrl,
                   subject: subject,
                   sharePositionOrigin: sharePreviewOrigin(),
+                );
+                logContentShared(
+                  object: 'scorecard',
+                  method: 'system_sheet',
+                  contentKind: 'link',
+                  status: shared.status,
                 );
               },
       );

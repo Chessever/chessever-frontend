@@ -1,4 +1,6 @@
 import 'package:chessever2/services/rewarded_premium/rewarded_ads.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'dart:async';
 
 import 'package:chessever2/providers/board_settings_provider_new.dart';
@@ -1369,6 +1371,12 @@ class _MoveStatisticsTable extends HookConsumerWidget {
             if (onMove != null) {
               onMove!(aggregate.uci);
             } else {
+              Telemetry.logThrottled(
+                'explorer_move',
+                const Duration(seconds: 1),
+                TelemetryEvents.explorerMovePlayed,
+                {'method': 'stats_row'},
+              );
               ref
                   .read(gamebaseExplorerProvider.notifier)
                   .makeMove(aggregate.uci);

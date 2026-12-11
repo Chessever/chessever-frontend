@@ -56,6 +56,8 @@ import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/player_profile/utils/player_menu_actions.dart'
     show playerMenuActions;
 import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
@@ -910,11 +912,25 @@ class _CollectionScreenState extends ConsumerState<CollectionScreen> {
       _gamesViewMode = GamesListViewMode
           .values[(_gamesViewMode.index + 1) % GamesListViewMode.values.length];
     });
+    Telemetry.log(TelemetryEvents.listViewChanged, {
+      'list': 'collection_games',
+      'view_mode': _gamesViewMode.name,
+    });
   }
 
   @override
   void initState() {
     super.initState();
+    Telemetry.log(TelemetryEvents.collectionOpened, {
+      'collection_id': widget.collection.id.isEmpty
+          ? null
+          : widget.collection.id,
+      'collection_slug': widget.collection.slug,
+      'collection_kind': widget.collection.kind.name,
+      'initial_tab': _collectionTabs[widget.initialTab.clamp(0, 2)]
+          .toLowerCase(),
+      'has_opening': widget.opening != null,
+    });
     _gameSearch.addListener(_gameSearchChanged);
     if (_isBook) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

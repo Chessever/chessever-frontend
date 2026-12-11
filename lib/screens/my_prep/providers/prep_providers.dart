@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'dart:math' as math;
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
@@ -416,6 +419,14 @@ class PrepProfilesNotifier
       fideIdentity: fideIdentity,
     );
     _set([profile, ..._profiles]);
+    // Every caller is a reader's own add (cloud sync rebuilds through
+    // `restore`, not here).
+    Telemetry.log(TelemetryEvents.prepProfileCreated, {
+      'profile_kind': kind.name,
+      'sources': [for (final account in accounts) account.source.name],
+      'sources_count': accounts.length,
+      'from_favorite': favoriteId != null,
+    });
     return profile;
   }
 
@@ -494,6 +505,17 @@ class PrepProfilesNotifier
       }
     }
     update(current.copyWith(accounts: [...current.accounts, ...incoming]));
+    // Every caller is the reader adding (or swapping in) a source.
+    for (final account in incoming) {
+      Telemetry.log(TelemetryEvents.chessAccountLinked, {
+        'provider': account.source.name,
+        'profile_kind': current.kind.name,
+        // A Prep source, not the account's own linked handles (those log
+        // from ChessAccountsService with no `flow`).
+        'flow': 'prep_source',
+        'result': 'attached',
+      });
+    }
   }
 
   /// Applies [change] to the newest stored copy of [profileId], so a sync
@@ -951,6 +973,24 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
 
     reportMessage('Checking ${account.source.label}…');
     var refresh = force;
+    // `Games Imported` for downloads the reader asked for; quiet background
+    // refreshes are not their action.
+    final clock = Stopwatch()..start();
+    final wasSynced = account.lastSyncAtMs != null;
+    void logImport(String result, {int? games}) {
+      if (background) return;
+      Telemetry.log(TelemetryEvents.gamesImported, {
+        'import_source': account.source.name,
+        'profile_kind': profile.kind.name,
+        'result': result,
+        'is_refresh': wasSynced,
+        'games_count_bucket': ?(games == null
+            ? null
+            : TelemetryValues.countBucket(games)),
+        'duration_ms': clock.elapsedMilliseconds,
+      });
+    }
+
     try {
       while (true) {
         final hides = _hides;
@@ -996,12 +1036,14 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
               ),
             );
           }
+          logImport('success', games: synced.gameCount);
           return null;
         } on PrepPreparingTimeoutException catch (waiting) {
           if (cancel.isCancelled) return null;
           // Not a failure: the server keeps preparing and the pending
           // download resumes the wait shortly (see resumePendingDownloads).
           _waitForServer(profileId, account);
+          logImport('waiting');
           return prepSyncWaitingMessage(
             preparedGames: waiting.preparedGames,
             expectedGames: waiting.expectedGames,
@@ -1039,6 +1081,7 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
               unawaited(remote.finish(profile, account, status: 'failed'));
             }
           }
+          logImport(failure.permanent ? 'failed_permanent' : 'failed');
           return _fail(
             profileId,
             account,

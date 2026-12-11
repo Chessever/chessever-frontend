@@ -25,6 +25,8 @@ import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// Profiles behind a game's player names: archive games resolve through the
 /// Gamebase/TWIC source, broadcast games through Supabase.
@@ -44,8 +46,15 @@ void openDiscoveryGame(
   int index, {
   bool teachDiscoveryLikes = false,
   Map<String, int>? initialMoveIndexByGameId,
+  String analyticsList = 'discovery',
 }) {
   if (index < 0 || index >= games.length) return;
+  Telemetry.log(TelemetryEvents.contentCardOpened, {
+    'card_type': 'game',
+    'list': analyticsList,
+    'position': index,
+    'game_id': games[index].gameId,
+  });
   ref
       .read(gameCardWrapperProvider)
       .navigateToChessBoard(

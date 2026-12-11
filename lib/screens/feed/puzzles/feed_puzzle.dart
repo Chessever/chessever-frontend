@@ -32,6 +32,8 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 export 'package:chessever2/screens/feed/puzzles/feed_puzzle_model.dart';
 
@@ -615,6 +617,17 @@ class _FeedPuzzlePageState extends ConsumerState<FeedPuzzlePage> {
   }
 
   void _finished(FeedPuzzleOutcome outcome) {
+    // One per puzzle: a retry after the finish is not a second solve.
+    Telemetry.logOnce(
+      'feed_puzzle:${widget.puzzle.id}',
+      TelemetryEvents.puzzleSolved,
+      {
+        'puzzle_id': widget.puzzle.id,
+        'result': outcome.name,
+        'is_assisted': _assisted,
+        'source': 'feed',
+      },
+    );
     final repo = ref.read(feedPuzzleRepositoryProvider);
     unawaited(
       repo

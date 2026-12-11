@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -104,13 +106,26 @@ class RepertoirePositionsNotifier
         )) {
       return PositionSave.limit;
     }
-    return await _write([...state, position])
-        ? PositionSave.saved
-        : PositionSave.unavailable;
+    final saved = await _write([...state, position]);
+    _logEdit('add_position', saved);
+    return saved ? PositionSave.saved : PositionSave.unavailable;
   }
 
-  Future<bool> remove(String id) =>
-      _write(state.where((item) => item.id != id).toList());
+  Future<bool> remove(String id) async {
+    final removed = await _write(state.where((item) => item.id != id).toList());
+    _logEdit('remove_position', removed);
+    return removed;
+  }
+
+  void _logEdit(String action, bool saved) {
+    if (!saved) return;
+    Telemetry.log(TelemetryEvents.repertoireEdited, {
+      'action': action,
+      'openings_count': ref.read(myRepertoireProvider(arg)).openings.length,
+      'positions_count': state.length,
+      'is_guest': arg == null,
+    });
+  }
 
   Future<bool> _write(List<RepertoirePosition> next) async {
     final prefs = _prefs;

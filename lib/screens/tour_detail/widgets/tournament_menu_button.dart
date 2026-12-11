@@ -339,7 +339,15 @@ class TournamentMenuButton extends ConsumerWidget {
             final origin = box != null && box.hasSize
                 ? box.localToGlobal(Offset.zero) & box.size
                 : const Rect.fromLTWH(0, 0, 1, 1);
-            Share.share(url, sharePositionOrigin: origin);
+            Share.share(url, sharePositionOrigin: origin).then(
+              (shared) => logContentShared(
+                object: 'event',
+                method: 'system_sheet',
+                contentKind: 'link',
+                status: shared.status,
+              ),
+              onError: (Object _) {},
+            );
           },
         ),
       );
@@ -538,15 +546,22 @@ class TournamentMenuButton extends ConsumerWidget {
             text: shareUrl,
             subject: subject,
             sharePositionOrigin: sharePreviewOrigin(),
+            telemetryObject: 'standings',
           );
         },
         onShareLink: shareUrl == null
             ? null
             : () async {
-                await Share.share(
+                final shared = await Share.share(
                   shareUrl,
                   subject: subject,
                   sharePositionOrigin: sharePreviewOrigin(),
+                );
+                logContentShared(
+                  object: 'standings',
+                  method: 'system_sheet',
+                  contentKind: 'link',
+                  status: shared.status,
                 );
               },
       );
@@ -619,15 +634,22 @@ class TournamentMenuButton extends ConsumerWidget {
             text: shareUrl,
             subject: subject,
             sharePositionOrigin: sharePreviewOrigin(),
+            telemetryObject: 'team_standings',
           );
         },
         onShareLink: shareUrl == null
             ? null
             : () async {
-                await Share.share(
+                final shared = await Share.share(
                   shareUrl,
                   subject: subject,
                   sharePositionOrigin: sharePreviewOrigin(),
+                );
+                logContentShared(
+                  object: 'team_standings',
+                  method: 'system_sheet',
+                  contentKind: 'link',
+                  status: shared.status,
                 );
               },
       );
@@ -715,15 +737,22 @@ class TournamentMenuButton extends ConsumerWidget {
             text: shareUrl,
             subject: subject,
             sharePositionOrigin: sharePreviewOrigin(),
+            telemetryObject: 'bracket',
           );
         },
         onShareLink: shareUrl == null
             ? null
             : () async {
-                await Share.share(
+                final shared = await Share.share(
                   shareUrl,
                   subject: subject,
                   sharePositionOrigin: sharePreviewOrigin(),
+                );
+                logContentShared(
+                  object: 'bracket',
+                  method: 'system_sheet',
+                  contentKind: 'link',
+                  status: shared.status,
                 );
               },
       );

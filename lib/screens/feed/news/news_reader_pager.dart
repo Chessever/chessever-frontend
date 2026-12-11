@@ -6,6 +6,8 @@ import 'package:chessever2/screens/feed/news/news_content.dart';
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
 import 'package:chessever2/screens/feed/providers/feed_entries_provider.dart';
 import 'package:chessever2/screens/feed/widgets/feed_ad_page.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -60,6 +62,10 @@ class NewsReaderPager extends ConsumerStatefulWidget {
     navigation.pending = true;
     try {
       unawaited(HapticFeedbackService.cardTap());
+      Telemetry.log(TelemetryEvents.articleOpened, {
+        'article_id': '${articles[initialIndex].id}',
+        'method': 'tap',
+      });
       final closed = Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           settings: RouteSettings(
@@ -206,6 +212,12 @@ class _NewsReaderPagerState extends ConsumerState<NewsReaderPager> {
   void _pageChanged(int index) {
     if (_repositioning || index == _index) return;
     setState(() => _index = index);
+    if (_entries[_index] case FeedNewsEntry(:final news)) {
+      Telemetry.log(TelemetryEvents.articleOpened, {
+        'article_id': '${news.id}',
+        'method': 'swipe',
+      });
+    }
     _reportArticle();
   }
 

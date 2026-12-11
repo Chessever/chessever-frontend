@@ -12,6 +12,10 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/screens/chessboard/board_telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
+
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/game_review/classification_style.dart';
@@ -254,6 +258,18 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
     if (visible == _visible) return;
     _visible = visible;
     widget.onLayoutChange?.call();
+    // On a hidden-to-visible change only, after the frame (this can be
+    // reached from build), and once per board visit.
+    if (visible) {
+      final key =
+          'toby_prediction_viewed:${identityHashCode(BoardTelemetry.current)}';
+      final isLive = widget.params.game.gameStatus == GameStatus.ongoing;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Telemetry.logOnce(key, TelemetryEvents.tobyPredictionViewed, {
+          'is_live': isLive,
+        });
+      });
+    }
   }
 
   Widget _hidden() {
@@ -377,6 +393,11 @@ class _TobyLivePredictionState extends ConsumerState<TobyLivePrediction> {
 
   void _toggle(TobyPredictionToken token, String fen) {
     HapticFeedback.selectionClick();
+    BoardTelemetry.engineLine(
+      token.rank + 1,
+      'live_prediction',
+      engine: 'toby',
+    );
     final notifier = ref.read(tobyArrowProvider(_gameId).notifier);
     final current = notifier.state;
     final same =

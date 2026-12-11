@@ -18,6 +18,8 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
@@ -181,12 +183,23 @@ class CategoryDropdown extends ConsumerWidget {
               );
             },
             onCategoryChanged: (category) {
+              Telemetry.log(TelemetryEvents.listFilterChanged, {
+                'list': 'event_games',
+                'filter_key': 'category',
+                'event_id': category.tour.id,
+              });
               _leaveCombinedOnItsTabs(ref);
               ref
                   .read(tourDetailScreenProvider.notifier)
                   .updateSelection(category.tour.id);
             },
             onRoundChanged: (round) {
+              Telemetry.log(TelemetryEvents.roundChanged, {
+                'round_id': round.id,
+                'round_status': round.roundStatus.name,
+                'is_live_round': round.roundStatus == RoundStatus.live,
+                'method': 'dropdown',
+              });
               _leaveCombinedOnItsTabs(ref);
               // Select the round in the provider
               ref.read(gamesAppBarProvider.notifier).select(round);

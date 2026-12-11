@@ -31,6 +31,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -174,6 +175,7 @@ class _SpaceSectionScreenState extends ConsumerState<SpaceSectionScreen> {
     final current = _current(s);
     if (current == null) return;
     HapticFeedbackService.light();
+    logMySpaceEdited('reorder', kind: current.kind);
     await ref.read(spaceShortcutsProvider.notifier).moveToFront(current.id);
   }
 
@@ -218,6 +220,7 @@ class _SpaceSectionScreenState extends ConsumerState<SpaceSectionScreen> {
     final to = order.indexOf(s.key);
     final from = stored.indexWhere((item) => item.key == s.key);
     if (to < 0 || from < 0 || to == from) return;
+    logMySpaceEdited('reorder', kind: s.kind);
     unawaited(
       ref
           .read(spaceShortcutsProvider.notifier)
@@ -240,6 +243,7 @@ class _SpaceSectionScreenState extends ConsumerState<SpaceSectionScreen> {
     final to = from + delta;
     if (from < 0 || to < 0 || to >= stored.length) return;
     HapticFeedbackService.selection();
+    logMySpaceEdited('reorder', kind: s.kind);
     final order = [for (final p in stored) p.key]
       ..removeAt(from)
       ..insert(to, s.key);

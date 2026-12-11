@@ -690,7 +690,11 @@ class _MemoryLikes extends LikedGamesNotifier {
   ];
 
   @override
-  Future<bool> toggle(GamesTourModel game) async {
+  Future<bool> toggle(
+    GamesTourModel game, {
+    String? method,
+    String? source,
+  }) async {
     if (writing) return isLiked(game.likeId);
     writing = true;
     toggles++;

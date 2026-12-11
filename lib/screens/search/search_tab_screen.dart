@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:ui' show lerpDouble;
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -260,9 +262,20 @@ class SearchTabScreen extends HookConsumerWidget {
     // the kinds the Events page's field shares, in its history too; then
     // the keyboard goes down. The card that was tapped gave its own
     // haptic; this adds none.
-    void remember(SearchRecentPick pick, {RecentSearchEntry? shared}) {
+    void remember(
+      SearchRecentPick pick, {
+      required String resultType,
+      RecentSearchEntry? shared,
+    }) {
       unawaited(recents().recordPick(pick));
       final query = controller.text.trim();
+      Telemetry.log(TelemetryEvents.searchResultSelected, {
+        'search_surface': 'global',
+        'result_type': resultType,
+        // Picked from a query's results, or from the landing's own rows.
+        'from_results': isSearchableQuery(query),
+        'query_length': query.length,
+      });
       if (isSearchableQuery(query)) unawaited(recents().recordQuery(query));
       if (shared != null) {
         unawaited(ref.read(recentSearchesProvider.notifier).record(shared));
@@ -273,6 +286,7 @@ class SearchTabScreen extends HookConsumerWidget {
     void openEvent(GroupEventCardModel tournament) {
       remember(
         SearchRecentPick.event(tournament),
+        resultType: 'event',
         shared: RecentSearchEntry.tournament(tournament),
       );
       openForYouEvent(
@@ -286,6 +300,7 @@ class SearchTabScreen extends HookConsumerWidget {
     void openPlayer(SearchPlayer player) {
       remember(
         SearchRecentPick.player(player),
+        resultType: 'player',
         shared: RecentSearchEntry.player(player),
       );
       Navigator.push(
@@ -308,6 +323,7 @@ class SearchTabScreen extends HookConsumerWidget {
     void openOpening(OpeningSearchSelection opening) {
       remember(
         SearchRecentPick.opening(opening),
+        resultType: 'opening',
         shared: RecentSearchEntry.openingSelection(opening),
       );
       Navigator.push(
@@ -324,7 +340,7 @@ class SearchTabScreen extends HookConsumerWidget {
     }
 
     void openSmartEvent(SmartEventRequest request) {
-      remember(SearchRecentPick.smartEvent(request));
+      remember(SearchRecentPick.smartEvent(request), resultType: 'smart_event');
       Navigator.push(
         context,
         MaterialPageRoute<void>(
@@ -335,10 +351,13 @@ class SearchTabScreen extends HookConsumerWidget {
       );
     }
 
-    void collectionOpened(Collection collection) =>
-        remember(SearchRecentPick.collection(collection));
+    void collectionOpened(Collection collection) => remember(
+      SearchRecentPick.collection(collection),
+      resultType: 'collection',
+    );
 
-    void newsOpened(FeedNews news) => remember(SearchRecentPick.news(news));
+    void newsOpened(FeedNews news) =>
+        remember(SearchRecentPick.news(news), resultType: 'news');
 
     final picks = useMemoized(
       () => SearchPicks(

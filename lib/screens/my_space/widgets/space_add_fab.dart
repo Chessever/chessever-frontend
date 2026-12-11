@@ -2,6 +2,7 @@ import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_edit_mode_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/space_door_actions.dart';
 import 'package:chessever2/widgets/popover_add_fab.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -69,6 +70,7 @@ class SpaceAddFab extends ConsumerWidget {
       ],
       onPicked: (picked) {
         final section = picked.section;
+        if (section == null && !editing) logMySpaceEdited('edit_mode_entered');
         edit.state = section == null;
         if (section != null) openSpaceAdd(context, ref, section);
       },

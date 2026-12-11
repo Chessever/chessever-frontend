@@ -3,6 +3,8 @@ import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart'
     show tobyReaderHasPremiumProvider;
 import 'package:chessever2/theme/app_colors.dart';
@@ -71,17 +73,51 @@ class EngineSettingsBody extends ConsumerWidget {
     final linesVisible = ref.watch(boardEngineLinesVisibleProvider);
     final linesVisibility = ref.read(boardEngineLinesVisibleProvider.notifier);
 
-    void trackBoardChoice(Future<void> Function() change) {
+    // [setting] and [value] only label `Engine Setting Changed`; sliders
+    // report at most once a second per setting.
+    void logEngineSetting(String setting, Object? value) {
+      Telemetry.logThrottled(
+        'engine_setting_$setting',
+        const Duration(seconds: 1),
+        TelemetryEvents.engineSettingChanged,
+        {
+          'setting': setting,
+          'value': ?engineSettingTelemetryValue(value),
+          'method': boardOnly ? 'board_sheet' : 'settings',
+        },
+      );
+    }
+
+    void trackBoardChoice(
+      Future<void> Function() change, [
+      String? setting,
+      Object? value,
+    ]) {
+      if (setting != null) logEngineSetting(setting, value);
       final displayed = ref.read(boardEngineSettingsProvider).valueOrNull;
       trackPersist(notifier.applyBoardEngineChoice(displayed, change));
+    }
+
+    void trackEngineSource(String to, Future<void> Function() change) {
+      Telemetry.log(TelemetryEvents.engineSourceChanged, {
+        'from_source': both ? 'both' : effectiveSource.name,
+        'to_source': to,
+        'method': boardOnly ? 'board_sheet' : 'settings',
+      });
+      trackBoardChoice(change);
     }
 
     void trackLineVisibility(bool visible) {
       final saved = ref.read(engineSettingsProviderNew).valueOrNull;
       if (saved?.matchesLegacyBoardDefaults == true) {
-        trackBoardChoice(() => linesVisibility.setVisible(visible));
+        trackBoardChoice(
+          () => linesVisibility.setVisible(visible),
+          'lines_visible',
+          visible,
+        );
       } else {
         // Already customized: the line visibility store is the only change.
+        logEngineSetting('lines_visible', visible);
         trackPersist(linesVisibility.setVisible(visible));
       }
     }
@@ -89,7 +125,8 @@ class EngineSettingsBody extends ConsumerWidget {
     Future<void> selectToby({required bool both}) async {
       void select() {
         if (!context.mounted) return;
-        trackBoardChoice(
+        trackEngineSource(
+          both ? 'both' : 'toby',
           () => both
               ? notifier.selectBothEngines()
               : notifier.setEngineSource(EngineSource.toby),
@@ -125,7 +162,7 @@ class EngineSettingsBody extends ConsumerWidget {
         subtitle: boardOnly ? null : 'Board View',
         value: settings.shouldShowEngineGaugeOnBoard,
         onChanged: (value) =>
-            trackBoardChoice(() => notifier.toggleEngineGaugeOnBoard(value)),
+            trackBoardChoice(() => notifier.toggleEngineGaugeOnBoard(value), 'engine_gauge_on_board', value),
       ),
       if (both)
         _EvaluationSurfaceSwitch(
@@ -133,7 +170,7 @@ class EngineSettingsBody extends ConsumerWidget {
           label: 'Toby Evaluation Bar',
           value: settings.showTobyGaugeInBoth,
           onChanged: (value) =>
-              trackBoardChoice(() => notifier.toggleTobyGaugeInBoth(value)),
+              trackBoardChoice(() => notifier.toggleTobyGaugeInBoth(value), 'toby_gauge_in_both', value),
         ),
       if (!boardOnly)
         _EvaluationSurfaceSwitch(
@@ -141,7 +178,7 @@ class EngineSettingsBody extends ConsumerWidget {
           label: 'Grid View',
           value: settings.shouldShowEngineGaugeInGrid,
           onChanged: (value) =>
-              trackPersist(notifier.toggleEngineGaugeInGrid(value)),
+              trackPersist(settingChanged('engine_gauge_in_grid', value, notifier.toggleEngineGaugeInGrid(value))),
         ),
       _SettingsControl(
         label: 'Engine',
@@ -155,7 +192,8 @@ class EngineSettingsBody extends ConsumerWidget {
                 key: const ValueKey('engine-source-stockfish'),
                 label: stockfishShortLabel(version),
                 selected: !both && effectiveSource == EngineSource.stockfish,
-                onTap: () => trackBoardChoice(
+                onTap: () => trackEngineSource(
+                  'stockfish',
                   () => notifier.setEngineSource(EngineSource.stockfish),
                 ),
               ),
@@ -184,7 +222,7 @@ class EngineSettingsBody extends ConsumerWidget {
             visible: showLines,
             onOff: () => trackLineVisibility(false),
             onChanged: (view) {
-              trackBoardChoice(() => notifier.setEngineLinesView(view));
+              trackBoardChoice(() => notifier.setEngineLinesView(view), 'engine_lines_view', view);
               trackLineVisibility(true);
             },
           ),
@@ -196,6 +234,8 @@ class EngineSettingsBody extends ConsumerWidget {
           value: settings.showTobyLines,
           onChanged: (value) => trackBoardChoice(
             () => notifier.setTobyLineCount(value ? settings.tobyLineCount : 0),
+            'toby_lines_visible',
+            value,
           ),
         ),
       if (both)
@@ -212,7 +252,7 @@ class EngineSettingsBody extends ConsumerWidget {
                     BothEngineArrows.off => 'Off',
                   },
                   selected: settings.bothEngineArrows == source,
-                  onTap: () => trackBoardChoice(() => notifier.setBothEngineArrows(source)),
+                  onTap: () => trackBoardChoice(() => notifier.setBothEngineArrows(source), 'both_engine_arrows', source),
                 ),
             ],
           ),
@@ -222,7 +262,7 @@ class EngineSettingsBody extends ConsumerWidget {
           switchKey: const ValueKey('engine-arrows-switch'),
           label: 'Show Arrows',
           value: settings.showPvArrows,
-          onChanged: (value) => trackBoardChoice(() => notifier.togglePvArrows(value)),
+          onChanged: (value) => trackBoardChoice(() => notifier.togglePvArrows(value), 'pv_arrows', value),
         ),
       if (showArrows)
         _SettingsControl(
@@ -233,7 +273,7 @@ class EngineSettingsBody extends ConsumerWidget {
             divisions: EngineSettings.maxArrowsLabels.length - 1,
             labels: EngineSettings.maxArrowsLabels,
             onChanged: (value) =>
-                trackBoardChoice(() => notifier.setMaxArrowsOnBoard(value.toInt())),
+                trackBoardChoice(() => notifier.setMaxArrowsOnBoard(value.toInt()), 'max_arrows_on_board', value.toInt()),
           ),
         ),
       if (both)
@@ -248,7 +288,7 @@ class EngineSettingsBody extends ConsumerWidget {
             onChanged: (value) {
               final count = value.round();
               if (count > 0 && count != settings.multiPvForStockfish()) {
-                trackBoardChoice(() => notifier.setPrincipalVariationIndex(count - 1));
+                trackBoardChoice(() => notifier.setPrincipalVariationIndex(count - 1), 'principal_variation_index', count - 1);
               }
               if (showLines != (count > 0)) {
                 trackLineVisibility(count > 0);
@@ -265,7 +305,7 @@ class EngineSettingsBody extends ConsumerWidget {
             divisions: EngineSettings.principalVariationLabels.length - 1,
             labels: EngineSettings.principalVariationLabels,
             onChanged: (value) =>
-                trackBoardChoice(() => notifier.setPrincipalVariationIndex(value.toInt())),
+                trackBoardChoice(() => notifier.setPrincipalVariationIndex(value.toInt()), 'principal_variation_index', value.toInt()),
           ),
         ),
       if (both || (!usesStockfish && settings.showTobyLines))
@@ -277,7 +317,7 @@ class EngineSettingsBody extends ConsumerWidget {
             value: both ? visibleTobyLines.toDouble() : (settings.tobyLineCount - 1).toDouble(),
             divisions: both ? lineCountLabels.length - 1 : EngineSettings.principalVariationLabels.length - 1,
             labels: both ? lineCountLabels : EngineSettings.principalVariationLabels,
-            onChanged: (value) => trackBoardChoice(() => notifier.setTobyLineCount(value.round() + (both ? 0 : 1))),
+            onChanged: (value) => trackBoardChoice(() => notifier.setTobyLineCount(value.round() + (both ? 0 : 1)), 'toby_line_count', value.round() + (both ? 0 : 1)),
           ),
         ),
       if (!both && usesStockfish) ...[
@@ -290,7 +330,7 @@ class EngineSettingsBody extends ConsumerWidget {
             divisions: EngineSettings.searchTimeLabels.length - 1,
             labels: EngineSettings.searchTimeLabels,
             onChanged: (value) =>
-                trackBoardChoice(() => notifier.setSearchTimeIndex(value.toInt())),
+                trackBoardChoice(() => notifier.setSearchTimeIndex(value.toInt()), 'search_time_index', value.toInt()),
           ),
         ),
         _EvaluationSurfaceSwitch(
@@ -298,7 +338,7 @@ class EngineSettingsBody extends ConsumerWidget {
           label: 'Analysis Depth Indicator',
           value: settings.showDepthOverlay,
           onChanged: (value) =>
-              trackBoardChoice(() => notifier.toggleDepthOverlay(value)),
+              trackBoardChoice(() => notifier.toggleDepthOverlay(value), 'depth_overlay', value),
         ),
       ],
     ];
@@ -594,4 +634,11 @@ class _DiscreteSlider extends StatelessWidget {
       ),
     );
   }
+}
+
+/// An engine setting's value for analytics: a bool, number or enum name.
+Object? engineSettingTelemetryValue(Object? value) {
+  if (value == null || value is bool || value is num) return value;
+  if (value is Enum) return value.name;
+  return null;
 }

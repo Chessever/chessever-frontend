@@ -1,4 +1,6 @@
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1537,6 +1539,12 @@ class _GamebaseChessBoardState extends ConsumerState<_GamebaseChessBoard>
                       final unlocked = await requirePremiumGuard(context, ref);
                       if (!unlocked) return;
                     }
+                    Telemetry.logThrottled(
+                      'explorer_move',
+                      const Duration(seconds: 1),
+                      TelemetryEvents.explorerMovePlayed,
+                      {'method': 'board'},
+                    );
                     notifier.makeMove(move.uci);
                   },
                 ),
@@ -1913,6 +1921,20 @@ class _ExplorerFilterSheetState extends ConsumerState<ExplorerFilterSheet> {
 
     void applyAndClose() {
       Navigator.pop(context);
+      Telemetry.log(TelemetryEvents.listFilterChanged, {
+        'list': 'explorer',
+        'filter_key': 'filters',
+        'filter_value': 'applied',
+        'time_controls_count': finalFilters.timeControls.length,
+        'players_count': finalFilters.playerIds.length,
+        'has_rating': finalFilters.minRating != null ||
+            finalFilters.maxRating != null,
+        'has_years': finalFilters.yearFrom != null ||
+            finalFilters.yearTo != null,
+        'has_color': finalFilters.playerColor != null,
+        'has_result': finalFilters.gameResult != null,
+        'is_player_scope': treeBackedPlayerScope,
+      });
       ref.read(gamebaseExplorerProvider.notifier).updateFilters(finalFilters);
     }
 
@@ -1973,6 +1995,11 @@ class _ExplorerFilterSheetState extends ConsumerState<ExplorerFilterSheet> {
 
   void _clearAll() {
     Navigator.pop(context);
+    Telemetry.log(TelemetryEvents.listFilterChanged, {
+      'list': 'explorer',
+      'filter_key': 'filters',
+      'filter_value': 'reset',
+    });
 
     final notifier = ref.read(gamebaseExplorerProvider.notifier);
     final scopedPlayer = widget.scopedPlayer;
@@ -2720,6 +2747,12 @@ class _ExplorerEngineLinesState extends ConsumerState<_ExplorerEngineLines> {
       ref
           .read(explorerEvalProvider.notifier)
           .clearPvPreview(resumeEvaluation: false);
+      Telemetry.logThrottled(
+        'explorer_move',
+        const Duration(seconds: 1),
+        TelemetryEvents.explorerMovePlayed,
+        {'method': 'engine_line'},
+      );
       ref.read(gamebaseExplorerProvider.notifier).makeMove(firstUci);
     }
 

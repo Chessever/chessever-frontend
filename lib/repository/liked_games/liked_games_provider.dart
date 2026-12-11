@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
@@ -232,7 +234,14 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
   ///
   /// A call made before the list was loaded waits for it and never unlikes:
   /// a game that turns out to be liked already is answered with `true`.
-  Future<bool> toggle(GamesTourModel game) async {
+  ///
+  /// [method] (`double_tap`, `button`, `hold`...) and [source] only label the
+  /// `Game Like Toggled` event.
+  Future<bool> toggle(
+    GamesTourModel game, {
+    String? method,
+    String? source,
+  }) async {
     // Like identity is the original game (for saved-analysis games this is the
     // sourceGameId, not the synthetic `saved_analysis_<id>` gameId), so a game
     // liked here matches the same game opened from anywhere else.
@@ -275,7 +284,7 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
         ref.invalidate(likedGamesFolderProvider);
         throw Exception('Liked folder belongs to another account');
       }
-      return await _toggleLoaded(
+      final liked = await _toggleLoaded(
         game,
         likeId: likeId,
         folder: folder,
@@ -283,6 +292,16 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
         mayUnlike: loaded && lookedLiked,
         mayLike: !lookedLiked,
       );
+      if (liked != lookedLiked) {
+        Telemetry.log(TelemetryEvents.gameLikeToggled, {
+          'is_liked': liked,
+          'game_id': likeId,
+          'game_kind': game.source.name,
+          'method': ?method,
+          'source': ?source,
+        });
+      }
+      return liked;
     } finally {
       ref.read(_pendingGameLikeOwnerProvider(likeId).notifier).state = null;
       _localMutation++;

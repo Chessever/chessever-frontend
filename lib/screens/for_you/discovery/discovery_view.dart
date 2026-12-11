@@ -23,6 +23,8 @@ import 'package:chessever2/widgets/hub_tile_captions.dart';
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// Discovery is a set of destinations in four paired rows, Versus and Events
 /// the last. Each destination owns its loading, empty and retry states, and
@@ -107,7 +109,11 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                           artwork: const HubSceneBackdrop(
                             scene: HubScene.collections,
                           ),
-                          onTap: () => CollectionsScreen.open(context),
+                          onTap: () => _openTile(
+                            'collections',
+                            0,
+                            () => CollectionsScreen.open(context),
+                          ),
                         ),
                       ),
                       right: DiscoveryTileShare(
@@ -120,7 +126,11 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                           artwork: const HubSceneBackdrop(
                             scene: HubScene.mostLiked,
                           ),
-                          onTap: () => LikesScreen.open(context),
+                          onTap: () => _openTile(
+                            'likes',
+                            1,
+                            () => LikesScreen.open(context),
+                          ),
                         ),
                       ),
                     ),
@@ -133,7 +143,11 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                           title: 'News',
                           caption: 'Latest headlines',
                           artwork: const HubSceneBackdrop(scene: HubScene.news),
-                          onTap: () => NewsScreen.open(context),
+                          onTap: () => _openTile(
+                            'news',
+                            2,
+                            () => NewsScreen.open(context),
+                          ),
                         ),
                       ),
                       right: DiscoveryTileShare(
@@ -144,7 +158,11 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                           title: 'Feed',
                           caption: hubFeedCaption(feed),
                           artwork: const HubSceneBackdrop(scene: HubScene.feed),
-                          onTap: () => FeedScreen.open(context),
+                          onTap: () => _openTile(
+                            'feed',
+                            3,
+                            () => FeedScreen.open(context),
+                          ),
                         ),
                       ),
                     ),
@@ -159,7 +177,11 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                           artwork: const HubSceneBackdrop(
                             scene: HubScene.reports,
                           ),
-                          onTap: () => ReportsScreen.open(context),
+                          onTap: () => _openTile(
+                            'reports',
+                            4,
+                            () => ReportsScreen.open(context),
+                          ),
                         ),
                       ),
                       right: DiscoveryTileShare(
@@ -172,7 +194,11 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                           artwork: const HubSceneBackdrop(
                             scene: HubScene.miniatures,
                           ),
-                          onTap: () => TodaysMiniaturesSection.open(context),
+                          onTap: () => _openTile(
+                            'miniatures',
+                            5,
+                            () => TodaysMiniaturesSection.open(context),
+                          ),
                         ),
                       ),
                     ),
@@ -204,9 +230,13 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                         title: 'Events',
                         caption: 'Current, upcoming and past',
                         artwork: const HubSceneBackdrop(scene: HubScene.events),
-                        onTap: () => openEventsScreen(
-                          context,
-                          navigationType: 'discovery',
+                        onTap: () => _openTile(
+                          'events',
+                          6,
+                          () => openEventsScreen(
+                            context,
+                            navigationType: 'discovery',
+                          ),
                         ),
                       ),
                     ),
@@ -219,4 +249,16 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
       ),
     );
   }
+}
+
+/// A Discovery tile was tapped: `Content Card Opened` (tile, position), then
+/// the tile's own action.
+void _openTile(String tile, int position, void Function() open) {
+  Telemetry.log(TelemetryEvents.contentCardOpened, {
+    'card_type': 'tile',
+    'list': 'discovery',
+    'tile': tile,
+    'position': position,
+  });
+  open();
 }

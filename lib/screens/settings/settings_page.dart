@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/chat/botvinnik_icon.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
@@ -5,6 +7,7 @@ import 'package:chessever2/screens/settings/widgets/board_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/botvinnik_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/engine_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/notification_settings_body.dart';
+import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
 import 'package:chessever2/screens/settings/widgets/start_screen_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/story_row_settings_body.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -370,6 +373,7 @@ class SettingsAppearanceSection extends ConsumerWidget {
               if (mode == selected) return;
               HapticFeedbackService.selection();
               ref.read(themeModeProvider.notifier).setTheme(mode);
+              unawaited(settingChanged('theme', mode, Future<void>.value()));
               if (mode == ThemeMode.light) _explainBeta(context);
             },
           ),

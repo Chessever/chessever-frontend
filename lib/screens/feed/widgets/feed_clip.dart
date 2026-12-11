@@ -67,6 +67,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// One page of the Feed: a finished game replaying itself on a playable
 /// board, laid out like the app's game cards (the same
@@ -1479,6 +1481,11 @@ class _FeedClipState extends ConsumerState<FeedClip>
       exploration: _line,
     );
     HapticFeedbackService.cardTap();
+    Telemetry.log(TelemetryEvents.contentCardOpened, {
+      'card_type': 'game',
+      'list': 'feed',
+      'game_id': _game.gameId,
+    });
     final fromArchive = _game.source != GameSource.supabase;
     ref
         .read(gameCardWrapperProvider)
@@ -1619,6 +1626,11 @@ class _FeedClipState extends ConsumerState<FeedClip>
     final view = _view();
     final size = _boardRect.width;
     setState(() => _menuOpen = true);
+    Telemetry.log(TelemetryEvents.contextMenuOpened, {
+      'target': 'game_card',
+      'method': 'long_press',
+      'list': 'feed',
+    });
     _syncSuspended();
     _pushBoard();
     try {

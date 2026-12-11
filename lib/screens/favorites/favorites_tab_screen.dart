@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
@@ -204,6 +205,10 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
     super.dispose();
   }
 
+  /// Set on a tab tap: the pager's spring through the pages between is
+  /// not a swipe.
+  DateTime? _tabTappedAt;
+
   void _handleTabSelection(int index) {
     try {
       final currentIndex = FavoritesScreenMode.values.indexOf(
@@ -213,6 +218,12 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
         _scrollToTopBus.request();
         return;
       }
+      _tabTappedAt = DateTime.now();
+      Telemetry.screenTab(
+        context,
+        'favorites_${FavoritesScreenMode.values[index].name}',
+        method: 'tap',
+      );
       _chrome.show();
       ref
           .read(selectedFavoritesModeProvider.notifier)
@@ -230,6 +241,15 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
         ref.read(selectedFavoritesModeProvider),
       );
       if (currentModeIndex != index) {
+        if (_tabTappedAt == null ||
+            DateTime.now().difference(_tabTappedAt!) >
+                const Duration(milliseconds: 900)) {
+          Telemetry.screenTab(
+            context,
+            'favorites_${FavoritesScreenMode.values[index].name}',
+            method: 'swipe',
+          );
+        }
         _chrome.show();
         ref
             .read(selectedFavoritesModeProvider.notifier)

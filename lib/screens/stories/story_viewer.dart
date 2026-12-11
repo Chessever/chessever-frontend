@@ -40,6 +40,8 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// Opens [collections]' stories on the root navigator, at
 /// [initialIndex]'s, growing out of [origin] (its circle on screen, cut by
@@ -243,6 +245,7 @@ Future<void> openStoryGame(
       batch.ordered,
       index,
       initialMoveIndexByGameId: moves,
+      analyticsList: 'story',
     );
     return;
   }
@@ -585,6 +588,15 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   String? _clockFrame;
   bool _shortBuffering = false;
 
+  /// What the reader did in this visit, sent once as `Story Session Ended`
+  /// when the viewer goes. Plain counters, bumped on taps and turns only.
+  final Stopwatch _visitClock = Stopwatch()..start();
+  int _storiesSeenCount = 0;
+  int _tapNextCount = 0;
+  int _tapBackCount = 0;
+  int _collectionSwipeCount = 0;
+  String? _exitMethod;
+
   /// Read once: [dispose] may not read providers.
   late final StateController<bool> _openFlag;
   late final StateController<bool> _coverFlag;
@@ -605,6 +617,13 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     _originSlug = origin == null ? null : _activeSlug;
     _openFlag = ref.read(storyViewerOpenProvider.notifier);
     _coverFlag = ref.read(storyViewerCoversProvider.notifier);
+    Telemetry.log(TelemetryEvents.storyOpened, {
+      'story_kind': 'collection_story',
+      'collection_id': _activeCollection.id,
+      'source': origin == null ? 'link' : 'story_row',
+      'position': widget.initialIndex,
+      'collections_count': widget.collections.length,
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _closing) return;
       _openFlag.state = true;
@@ -616,6 +635,15 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
 
   @override
   void dispose() {
+    Telemetry.log(TelemetryEvents.storySessionEnded, {
+      'story_kind': 'collection_story',
+      'duration_ms': _visitClock.elapsedMilliseconds,
+      'stories_viewed_count': _storiesSeenCount,
+      'tap_skip_count': _tapNextCount,
+      'tap_back_count': _tapBackCount,
+      'swipe_skip_count': _collectionSwipeCount,
+      'exit_method': _exitMethod ?? 'close',
+    });
     // Providers may not change while the tree is being torn down.
     final openFlag = _openFlag;
     final coverFlag = _coverFlag;
@@ -760,6 +788,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     final frame = batch.frameAt(index);
     if (frame == null || !frame.endsStory || _countedFor == bound) return;
     _countedFor = bound;
+    _storiesSeenCount++;
     _seen.markSeen(_activeCollection, batch, frame.storyId);
   }
 
@@ -1001,6 +1030,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   /// caught up"), otherwise straight out.
   void _toCollection(int index) {
     if (index >= widget.collections.length) {
+      _exitMethod ??= 'completed';
       if (_allWatched) {
         _showCaughtUp();
       } else {
@@ -1025,7 +1055,10 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
   /// is the one flying home.
   void _onPageChanged(int index) {
     if (_closing || index == _active) return;
-    if (_userPaging) unawaited(HapticFeedbackService.selection());
+    if (_userPaging) {
+      unawaited(HapticFeedbackService.selection());
+      _collectionSwipeCount++;
+    }
     final leaving = _activeSlug;
     _held[leaving] = _progress.value;
     setState(() => _active = index);
@@ -1103,6 +1136,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
         // As after the last collection's last story: the way out. Once the
         // pager has finished changing its own scroll activity, which is
         // what sent this notification: the way out stops the pager too.
+        _exitMethod ??= 'swipe_past_end';
         scheduleMicrotask(() {
           if (mounted) unawaited(_close());
         });
@@ -1189,6 +1223,11 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
       _ => details.localPosition.dx < _size.width / 2,
     };
     final back = Directionality.of(context) == TextDirection.ltr ? left : !left;
+    if (back) {
+      _tapBackCount++;
+    } else {
+      _tapNextCount++;
+    }
     back ? _previous() : _next();
     _sync();
   }
@@ -1296,6 +1335,7 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     _dragging = false;
     final raw = _drag.value;
     if (raw > 0 && (raw > _size.height * 0.16 || velocity > 800)) {
+      _exitMethod ??= 'swipe_down';
       unawaited(_close(velocity: velocity));
       return;
     }
@@ -1609,6 +1649,11 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     _sync();
     try {
       if (media.news case final article?) {
+        Telemetry.log(TelemetryEvents.articleOpened, {
+          'article_id': '${article.id}',
+          'method': 'tap',
+          'source': 'story',
+        });
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => NewsReaderScreen(news: article),
@@ -1887,7 +1932,10 @@ class _CollectionStoryViewerState extends ConsumerState<CollectionStoryViewer>
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_close());
+        if (!didPop) {
+          _exitMethod ??= 'back';
+          unawaited(_close());
+        }
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: light ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light,

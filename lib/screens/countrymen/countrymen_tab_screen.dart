@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'dart:math' as math;
 
 import 'package:chessever2/providers/country_dropdown_provider.dart';
@@ -144,6 +145,10 @@ class _CountrymenTabScreenState extends ConsumerState<CountrymenTabScreen>
     Navigator.of(context).pop();
   }
 
+  /// Set on a tab tap: the pager's spring through the pages between is
+  /// not a swipe.
+  DateTime? _tabTappedAt;
+
   void _handleTabSelection(int index) {
     try {
       final currentIndex = CountrymenScreenMode.values.indexOf(
@@ -153,6 +158,12 @@ class _CountrymenTabScreenState extends ConsumerState<CountrymenTabScreen>
         _scrollToTopBus.request();
         return;
       }
+      _tabTappedAt = DateTime.now();
+      Telemetry.screenTab(
+        context,
+        'countrymen_${CountrymenScreenMode.values[index].name}',
+        method: 'tap',
+      );
       _chrome.show();
       ref
           .read(selectedCountrymenModeProvider.notifier)
@@ -170,6 +181,15 @@ class _CountrymenTabScreenState extends ConsumerState<CountrymenTabScreen>
         ref.read(selectedCountrymenModeProvider),
       );
       if (currentModeIndex != index) {
+        if (_tabTappedAt == null ||
+            DateTime.now().difference(_tabTappedAt!) >
+                const Duration(milliseconds: 900)) {
+          Telemetry.screenTab(
+            context,
+            'countrymen_${CountrymenScreenMode.values[index].name}',
+            method: 'swipe',
+          );
+        }
         _chrome.show();
         ref
             .read(selectedCountrymenModeProvider.notifier)

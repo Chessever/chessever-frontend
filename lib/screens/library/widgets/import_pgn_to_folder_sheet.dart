@@ -1,4 +1,7 @@
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
+import 'package:chessever2/screens/library/utils/library_telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'dart:math' as math;
 
@@ -208,6 +211,11 @@ class _ImportPgnToFolderPageState
             parentId: data.parentId,
             nodeType: data.nodeType,
           );
+      logLibraryFolderCreated(
+        nodeType: data.nodeType,
+        source: 'import_pgn',
+        hasParent: data.parentId != null,
+      );
       ref.invalidate(libraryFoldersStreamProvider);
 
       if (!mounted) return;
@@ -257,6 +265,17 @@ class _ImportPgnToFolderPageState
       _isSaving = true;
       _savedEntries = 0;
     });
+    final clock = Stopwatch()..start();
+    void logImport(String result) =>
+        Telemetry.log(TelemetryEvents.gamesImported, {
+          'import_source': 'pgn_to_folder',
+          'result': result,
+          'games_count_bucket': TelemetryValues.countBucket(
+            widget.games.length,
+          ),
+          'folders_count': selected.length,
+          'duration_ms': clock.elapsedMilliseconds,
+        });
 
     try {
       final repository = ref.read(libraryRepositoryProvider);
@@ -301,6 +320,7 @@ class _ImportPgnToFolderPageState
       ref.invalidate(libraryFoldersStreamProvider);
 
       widget.result.saved = _savedEntries > 0;
+      logImport(_savedEntries > 0 ? 'success' : 'empty');
 
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
@@ -312,6 +332,7 @@ class _ImportPgnToFolderPageState
       );
       HapticFeedbackService.success();
     } catch (e, st) {
+      logImport('failed');
       talker.handle(e, st);
       if (!mounted) return;
       showAppSnack(

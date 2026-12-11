@@ -1,3 +1,5 @@
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:chessever2/utils/audio_player_service.dart';
@@ -117,6 +119,12 @@ class PipService {
         final args = call.arguments;
         final isInPip =
             args is Map ? args['isInPip'] == true : call.arguments == true;
+        if (isInPip && !_isInPip) {
+          Telemetry.log(TelemetryEvents.pictureInPictureStarted, {
+            'pip_kind': 'os',
+            'source': 'board',
+          });
+        }
         _isInPip = isInPip;
         for (final listener in List<PipModeChanged>.of(_listeners)) {
           listener(isInPip);

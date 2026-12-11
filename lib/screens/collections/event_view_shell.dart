@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dart';
+import 'package:chessever2/services/analytics/screen_tracker.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/screens/group_event/widget/appbar_icons_widget.dart'
     show AppBarIconSurface;
 import 'package:chessever2/theme/app_colors.dart';
@@ -470,7 +473,38 @@ class _EventViewShellState extends State<EventViewShell>
       _scrollToTop();
       return;
     }
+    _tabTappedAt = DateTime.now();
+    _logTab(index, 'tap');
     _select(index);
+  }
+
+  DateTime? _tabTappedAt;
+
+  /// The tab as the visible screen: the page's own screen id and the tab's
+  /// label (`collection_screen_games`). A tap springs the pager through the
+  /// pages between, which are not swipes.
+  void _logTab(int index, String method) {
+    if (index < 0 || index >= widget.tabs.length) return;
+    if (method == 'swipe') {
+      final tappedAt = _tabTappedAt;
+      if (tappedAt != null &&
+          DateTime.now().difference(tappedAt) <
+              const Duration(milliseconds: 900)) {
+        return;
+      }
+    }
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    final label = widget.tabs[index]
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    if (label.isEmpty) return;
+    Telemetry.screenTab(
+      context,
+      '${screenIdForRoute(route)}_$label',
+      method: method,
+    );
   }
 
   void _select(int index) {
@@ -717,6 +751,7 @@ class _EventViewShellState extends State<EventViewShell>
     itemCount: widget.tabs.length,
     onPageChanged: (index) {
       if (index == _selected) return;
+      _logTab(index, 'swipe');
       FocusScope.of(context).unfocus();
       widget.onTabChanged?.call(index);
       _chrome.show();
@@ -918,10 +953,32 @@ class _EventViewShellState extends State<EventViewShell>
       chrome: _chrome,
       debounce: search.debounce,
       onChanged: search.onChanged,
-      onQuery: search.onQuery,
+      onQuery: (query) {
+        _logSearch(search, query);
+        search.onQuery?.call(query);
+      },
       onOpen: _onSearchOpened,
       onClose: _onSearchClosed,
       child: page,
     );
   }
+}
+
+/// One `Search Performed` per settled query of a page's search (the shell
+/// debounces [EventViewSearch.onQuery]). The surface is the field's own key
+/// (`collections_search` → `collections`); the words are never sent.
+void _logSearch(EventViewSearch search, String query) {
+  if (query.trim().isEmpty) return;
+  final key = search.textFieldKey;
+  var surface = 'page';
+  if (key is ValueKey<String>) {
+    surface = key.value.replaceAll(RegExp(r'_search$'), '');
+  }
+  // My Likes logs its own search (`search_surface: likes`) in
+  // MyLikesFilterNotifier.searchGames, for this page and the older one.
+  if (surface == 'my_likes') return;
+  Telemetry.log(TelemetryEvents.searchPerformed, {
+    'search_surface': surface,
+    'query_length': query.trim().length,
+  });
 }

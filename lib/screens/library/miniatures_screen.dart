@@ -1,4 +1,5 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_share.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_about_tab.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_games_tab.dart';
@@ -122,6 +123,10 @@ class _MiniaturesScreenState extends ConsumerState<MiniaturesScreen>
     super.dispose();
   }
 
+  /// Set on a tab tap: the pager's spring through the pages between is
+  /// not a swipe.
+  DateTime? _tabTappedAt;
+
   void _handleTabSelection(int index) {
     final current = ref.read(selectedMiniaturesModeProvider);
     final target = MiniaturesScreenMode.values[index];
@@ -130,6 +135,12 @@ class _MiniaturesScreenState extends ConsumerState<MiniaturesScreen>
       _scrollToTopBus.request();
       return;
     }
+    _tabTappedAt = DateTime.now();
+    Telemetry.screenTab(
+      context,
+      'miniatures_${MiniaturesScreenMode.values[index].name}',
+      method: 'tap',
+    );
     HapticFeedbackService.selection();
     _chrome.show();
     ref.read(selectedMiniaturesModeProvider.notifier).state = target;
@@ -139,6 +150,15 @@ class _MiniaturesScreenState extends ConsumerState<MiniaturesScreen>
   void _handlePageChanged(int index) {
     final target = MiniaturesScreenMode.values[index];
     if (ref.read(selectedMiniaturesModeProvider) == target) return;
+    if (_tabTappedAt == null ||
+        DateTime.now().difference(_tabTappedAt!) >
+            const Duration(milliseconds: 900)) {
+      Telemetry.screenTab(
+        context,
+        'miniatures_${MiniaturesScreenMode.values[index].name}',
+        method: 'swipe',
+      );
+    }
     _chrome.show();
     ref.read(selectedMiniaturesModeProvider.notifier).state = target;
   }

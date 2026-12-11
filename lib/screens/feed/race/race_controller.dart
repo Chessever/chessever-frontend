@@ -12,6 +12,8 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 export 'package:chessever2/screens/feed/race/race_client.dart'
     show RaceLinkStatus;
@@ -741,6 +743,11 @@ class RaceController extends AutoDisposeNotifier<RaceState> {
       _fail('not_configured');
       return;
     }
+    Telemetry.log(TelemetryEvents.raceStarted, {
+      'mode': state.mode.wire,
+      'is_multiplayer': multiplayer,
+      'method': multiplayer ? 'create_room' : 'solo',
+    });
     if (multiplayer && _deps.auth.accessToken == null) {
       _notice('authentication_required');
       return;
@@ -811,6 +818,10 @@ class RaceController extends AutoDisposeNotifier<RaceState> {
       _notice('invalid_code');
       return;
     }
+    Telemetry.log(TelemetryEvents.raceStarted, {
+      'is_multiplayer': true,
+      'method': 'join_room',
+    });
     if (_deps.auth.accessToken == null) {
       _notice('authentication_required');
       return;
@@ -1715,6 +1726,13 @@ class RaceController extends AutoDisposeNotifier<RaceState> {
     required int flames,
     bool flourish = true,
   }) async {
+    // Once per finished race: the bests are recorded exactly once.
+    Telemetry.log(TelemetryEvents.raceFinished, {
+      'mode': mode.wire,
+      'is_multiplayer': state.multiplayer,
+      'score': score,
+      'best_streak': bestStreak,
+    });
     RaceRecordOutcome? outcome;
     try {
       outcome = await _deps.stats.record(

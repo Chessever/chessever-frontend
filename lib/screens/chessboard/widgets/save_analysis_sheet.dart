@@ -790,7 +790,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
           if (existing == null) {
             await ref
                 .read(likedGamesProvider.notifier)
-                .toggle(widget.config.likeGame);
+                .toggle(widget.config.likeGame, method: 'save_sheet', source: 'board');
             existing = _findLikedAnalysis(
               ref.read(likedGamesProvider).valueOrNull,
             );
@@ -1020,7 +1020,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
     try {
       nowLiked = await ref
           .read(likedGamesProvider.notifier)
-          .toggle(widget.config.likeGame);
+          .toggle(widget.config.likeGame, method: 'save_sheet', source: 'board');
     } catch (error) {
       debugPrint('[SaveAnalysisSheet] like toggle failed: $error');
       nowLiked = false;
@@ -1087,7 +1087,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         // notifier so the heart state, the My Likes list, and counts update.
         await ref
             .read(likedGamesProvider.notifier)
-            .toggle(widget.config.likeGame);
+            .toggle(widget.config.likeGame, method: 'save_sheet', source: 'board');
       } else {
         await ref
             .read(libraryRepositoryProvider)
@@ -1980,7 +1980,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       unawaited(
         ref
             .read(likedGamesProvider.notifier)
-            .toggle(widget.config.likeGame)
+            .toggle(widget.config.likeGame, method: 'save_sheet', source: 'board')
             .then<void>(
               (_) {},
               // The tag write below reports the failure; the like's own

@@ -506,15 +506,22 @@ Future<void> _shareTeamScorecard({
           text: shareUrl,
           subject: subject,
           sharePositionOrigin: sharePreviewOrigin(),
+          telemetryObject: 'team_scorecard',
         );
       },
       onShareLink: shareUrl == null || shareUrl.isEmpty
           ? null
           : () async {
-              await Share.share(
+              final shared = await Share.share(
                 shareUrl,
                 subject: subject,
                 sharePositionOrigin: sharePreviewOrigin(),
+              );
+              logContentShared(
+                object: 'team_scorecard',
+                method: 'system_sheet',
+                contentKind: 'link',
+                status: shared.status,
               );
             },
     );

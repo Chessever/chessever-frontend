@@ -77,6 +77,7 @@ import 'package:chessever2/widgets/event_card/smart_event_request_card.dart'
 import 'package:chessever2/screens/group_event/smart_event/smart_event_builder_sheet.dart'
     show watchSmartEventLive;
 import 'package:chessever2/widgets/hub_tile.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -2008,6 +2009,7 @@ class SpaceHomeGrid extends ConsumerWidget {
           wide: !small(pin.key),
           onResize: () {
             HapticFeedbackService.selection();
+            logMySpaceEdited('resize', kind: pin.kind);
             ref.read(spaceHomeCardSizesProvider.notifier).toggle(pin.key);
           },
           builder: (_, _) => card(pin),

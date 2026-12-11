@@ -21,6 +21,8 @@ import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup.dart';
@@ -381,10 +383,23 @@ class GroupEventScreen extends HookConsumerWidget {
         horizontalPadding: 0,
         child: FilterPopup(
           onApplyFilters: (filterState) {
+            Telemetry.log(TelemetryEvents.listFilterChanged, {
+              'list': 'events_directory',
+              'filter_key': 'filters',
+              'filter_value': 'applied',
+              'formats_count': filterState.formatsAndStates.length,
+              'elo_min': filterState.eloRange.start.round(),
+              'elo_max': filterState.eloRange.end.round(),
+            });
             ref.read(eventAppliedFilterProvider.notifier).state = filterState;
             ref.invalidate(forYouEventsProvider);
           },
           onResetFilters: () {
+            Telemetry.log(TelemetryEvents.listFilterChanged, {
+              'list': 'events_directory',
+              'filter_key': 'filters',
+              'filter_value': 'reset',
+            });
             ref.read(eventAppliedFilterProvider.notifier).state =
                 defaultFilterPopupState;
             ref.invalidate(forYouEventsProvider);
@@ -426,6 +441,7 @@ class GroupEventScreen extends HookConsumerWidget {
           }
           return;
         }
+        Telemetry.screenTab(context, 'events_${category.name}', method: 'tap');
         ref.read(selectedGroupCategoryProvider.notifier).state = category;
       },
       onHold: root
@@ -493,6 +509,11 @@ class GroupEventScreen extends HookConsumerWidget {
           onPageChanged: (index) {
             if (pagingFlights.value == 0 && index < visibleCategories.length) {
               final newCategory = visibleCategories[index];
+              Telemetry.screenTab(
+                context,
+                'events_${newCategory.name}',
+                method: 'swipe',
+              );
               ref.read(selectedGroupCategoryProvider.notifier).state =
                   newCategory;
             }

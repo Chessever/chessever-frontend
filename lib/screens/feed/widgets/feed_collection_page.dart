@@ -17,6 +17,8 @@ import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.da
 import 'package:chessever2/widgets/scroll_drag_handoff.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 final _collectionStoryGamesProvider = FutureProvider.autoDispose
     .family<List<CollectionGameCard>?, String>((ref, slug) {
@@ -189,6 +191,11 @@ class _FeedCollectionPageState extends ConsumerState<FeedCollectionPage> {
           !mounted) {
         return;
       }
+      Telemetry.log(TelemetryEvents.contentCardOpened, {
+        'card_type': 'collection',
+        'list': 'feed',
+        'collection_id': collection.id,
+      });
       await Navigator.of(
         context,
       ).push(MaterialPageRoute<void>(builder: (_) => page(collection)));

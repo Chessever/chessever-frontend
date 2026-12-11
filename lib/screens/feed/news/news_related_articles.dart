@@ -9,6 +9,8 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 class NewsRelatedArticles extends ConsumerStatefulWidget {
   const NewsRelatedArticles({super.key, required this.articleId});
@@ -66,6 +68,11 @@ class _NewsRelatedArticlesState extends ConsumerState<NewsRelatedArticles> {
       );
       if (!mounted) return;
       if (article == null) throw StateError('Article is no longer published');
+      Telemetry.log(TelemetryEvents.articleOpened, {
+        'article_id': '${article.id}',
+        'method': 'tap',
+        'source': 'related_articles',
+      });
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           settings: RouteSettings(name: Uri.parse(newsShareUrl(article)).path),

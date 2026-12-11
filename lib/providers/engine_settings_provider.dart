@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_context.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
 import 'package:chessever2/repository/engine_settings/models/engine_settings_model.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
@@ -846,6 +849,14 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     if (identical(state.valueOrNull, pinned)) await _cacheSettings(pinned);
   }
 
+  /// Records the reader's engine mode (Clarity tag, user property) when a
+  /// choice moved it. The `Engine Source Changed` event itself is logged by
+  /// the settings UI (EngineSettingsBody).
+  static void _noteMode(EngineSettings before, EngineSettings after) {
+    final to = engineModeFor(after);
+    if (engineModeFor(before) != to) noteEngineMode(to);
+  }
+
   /// Toggle evaluation bar visibility across all surfaces without changing the
   /// saved per-surface choices.
   Future<void> toggleEngineGauge(bool value) async {
@@ -924,6 +935,10 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
       showEngineAnalysis: value,
     );
     debugPrint('🎯 EngineSettings: Engine analysis visibility set to $value');
+    Telemetry.log(TelemetryEvents.engineToggled, {
+      'is_enabled': value,
+      'method': 'explorer',
+    });
     state = AsyncValue.data(optimistic);
 
     // When turning off, stop the Stockfish engine to save resources
@@ -1013,6 +1028,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         ? selected.copyWith(showBothEngines: false)
         : selected;
     if (identical(currentState, newSettings)) return;
+    _noteMode(currentState, newSettings);
     // No global Stockfish cancel here: other owners (a local Game Review, the
     // explorer) keep their jobs. Each board cancels its own work when it
     // sees the switch.
@@ -1028,6 +1044,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final current = state.valueOrNull ?? const EngineSettings();
     if (current.showBothEngines && current.tobyEnabled) return;
     final next = current.copyWith(showBothEngines: true, tobyEnabled: true);
+    _noteMode(current, next);
     state = AsyncData(next);
     if (!current.tobyEnabled) {
       await _persist(next);
@@ -1042,6 +1059,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final currentState = state.valueOrNull ?? const EngineSettings();
     if (currentState.tobyEnabled == enabled) return;
     final newSettings = currentState.copyWith(tobyEnabled: enabled);
+    _noteMode(currentState, newSettings);
     state = AsyncValue.data(newSettings);
     ref
         .read(engineDepthTrackerProvider.notifier)

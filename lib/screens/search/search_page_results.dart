@@ -23,6 +23,8 @@ import 'package:chessever2/screens/search/search_page_sections.dart';
 import 'package:chessever2/screens/search/search_section_matches.dart';
 import 'package:chessever2/screens/search/sections/search_section_pages.dart'
     show SearchSectionId;
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -134,6 +136,30 @@ class SearchPageResultsLoader extends HookConsumerWidget {
     );
 
     final async = ref.watch(supabaseCombinedSearchProvider(query));
+    // One `Search Performed` per settled query (the field is debounced),
+    // sent when its results land. The words are never sent.
+    final loggedQuery = useRef<String?>(null);
+    ref.listen<AsyncValue<EnhancedSearchResult>>(
+      supabaseCombinedSearchProvider(query),
+      (_, next) {
+        if (next.isLoading || loggedQuery.value == query) return;
+        loggedQuery.value = query;
+        final result = next.valueOrNull;
+        Telemetry.log(TelemetryEvents.searchPerformed, {
+          'search_surface': 'global',
+          'query_length': query.trim().length,
+          'results_count': result == null
+              ? null
+              : result.tournamentResults.length +
+                    result.playerResults.length +
+                    openings.length,
+          'players_count': result?.playerResults.length,
+          'events_count': result?.tournamentResults.length,
+          'openings_count': openings.length,
+          'has_error': next.hasError,
+        });
+      },
+    );
 
     Widget show(SearchPageSnapshot snapshot) {
       onResultsBuild?.call();

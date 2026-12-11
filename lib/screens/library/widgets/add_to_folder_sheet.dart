@@ -1,4 +1,5 @@
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
@@ -256,6 +257,11 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
             parentId: data.parentId,
             nodeType: data.nodeType,
           );
+      logLibraryFolderCreated(
+        nodeType: data.nodeType,
+        source: 'add_to_folder',
+        hasParent: data.parentId != null,
+      );
       ref.invalidate(libraryFoldersStreamProvider);
 
       if (!mounted) return;
@@ -331,6 +337,11 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
         successCount += 1;
       }
 
+      logLibraryGamesSaved(
+        source: 'add_to_folder',
+        gamesCount: 1,
+        foldersCount: successCount,
+      );
       ref.invalidate(libraryFoldersStreamProvider);
       ref.invalidate(folderAnalysisCountProvider);
 

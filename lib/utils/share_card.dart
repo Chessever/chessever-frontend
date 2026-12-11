@@ -1,6 +1,8 @@
 import 'dart:io' as io;
 import 'dart:ui' as ui;
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -186,19 +188,49 @@ Future<Uint8List?> captureBoundaryPng(
 /// attach both correctly.
 ///
 /// Use this instead of calling [Share.shareXFiles] with a `text:` directly.
+///
+/// Logs `Content Shared` with the sheet's result; [telemetryObject] says
+/// what was shared (`standings`, `scorecard`, `game`...), `image` by default.
 Future<void> shareFilesWithText(
   List<XFile> files, {
   String? text,
   String? subject,
   Rect? sharePositionOrigin,
-}) {
+  String telemetryObject = 'image',
+}) async {
   final isAndroid = !kIsWeb && io.Platform.isAndroid;
-  return Share.shareXFiles(
+  final result = await Share.shareXFiles(
     files,
     text: isAndroid ? null : text,
     subject: subject,
     sharePositionOrigin: sharePositionOrigin,
   );
+  logContentShared(
+    object: telemetryObject,
+    method: 'system_sheet',
+    contentKind: 'image',
+    status: result.status,
+  );
+}
+
+/// Logs `Content Shared` for a finished share sheet. [object] and [method]
+/// are fixed words; [status] is the sheet's answer when known.
+void logContentShared({
+  required String object,
+  required String method,
+  String? contentKind,
+  ShareResultStatus? status,
+}) {
+  Telemetry.log(TelemetryEvents.contentShared, {
+    'object': object,
+    'method': method,
+    'content_kind': ?contentKind,
+    'result': switch (status) {
+      ShareResultStatus.success => 'completed',
+      ShareResultStatus.dismissed => 'dismissed',
+      _ => 'unknown',
+    },
+  });
 }
 
 /// Where the preview sheet's last tapped action stood on screen. Set just

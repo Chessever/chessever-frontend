@@ -4,6 +4,7 @@ import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -53,6 +54,7 @@ Future<bool> pinStarredToSpace({
   // The list changes at once; the server write runs on without holding up
   // the rest of the star (its notification prompt).
   unawaited(shortcuts.add(draft));
+  logMySpaceEdited('add', kind: draft.kind);
   container.read(spaceHiddenAutoKeysProvider.notifier).unhide(draft.key);
   if (messenger != null && messenger.mounted) {
     showAppSnackOn(messenger, 'Added to My Space', tone: AppSnackTone.success);

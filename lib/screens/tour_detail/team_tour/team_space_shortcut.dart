@@ -1,4 +1,5 @@
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
+import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/utils/player_event_share_utils.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -86,7 +87,15 @@ List<LibraryMenuAction> teamMenuActions({
               box != null && box.hasSize
                   ? box.localToGlobal(Offset.zero) & box.size
                   : const Rect.fromLTWH(0, 0, 1, 1);
-          Share.share(url, sharePositionOrigin: origin);
+          Share.share(url, sharePositionOrigin: origin).then(
+            (shared) => logContentShared(
+              object: 'team',
+              method: 'system_sheet',
+              contentKind: 'link',
+              status: shared.status,
+            ),
+            onError: (Object _) {},
+          );
         },
       ),
   ];

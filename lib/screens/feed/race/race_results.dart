@@ -15,6 +15,8 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// How the race went: the score and the flames it earned, the time, the
 /// level reached, the best streak and the accuracy, the standings in
@@ -209,7 +211,12 @@ class RaceResults extends ConsumerWidget {
       players: state.results.length,
     );
     try {
-      await Share.share(text, sharePositionOrigin: origin);
+      final shareResult = await Share.share(text, sharePositionOrigin: origin);
+      Telemetry.log(TelemetryEvents.contentShared, {
+        'object': 'race_result',
+        'method': 'system_sheet',
+        'result': shareResult.status.name,
+      });
     } catch (error) {
       debugPrint('[Race] share failed: ${error.runtimeType}');
       if (messenger != null) {

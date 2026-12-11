@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever2/screens/chessboard/models/like_tag.dart';
@@ -88,6 +90,7 @@ class _LikeTagChipState extends ConsumerState<LikeTagChip>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _countdown.forward();
     });
+    Telemetry.log(TelemetryEvents.likePromptShown, {'prompt': 'tag_offer'});
   }
 
   @override
@@ -225,6 +228,11 @@ class _LikeTagChipState extends ConsumerState<LikeTagChip>
   void _commit(List<String> labels, {bool haptic = true}) {
     if (_committed) return;
     final normalized = _normalizeLabels(labels);
+    Telemetry.log(TelemetryEvents.likePromptAnswered, {
+      'prompt': 'tag_offer',
+      'is_accepted': normalized.isNotEmpty,
+      'tags_count': normalized.length,
+    });
     if (haptic) HapticFeedback.mediumImpact();
     setState(() {
       _committed = true;

@@ -32,6 +32,7 @@ import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/shorebird_update_dialog.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -136,6 +137,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ref.read(selectedBottomNavBarItemProvider.notifier).state =
             BottomNavBarItem.forYou;
       }
+      _trackSection(ref.read(selectedBottomNavBarItemProvider), 'launch');
       _checkForShorebirdUpdate();
       // Safety net: fire system ATT dialog without explainer sheet for users
       // already past onboarding. Onboarding triggers it with the sheet.
@@ -182,6 +184,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       chrome.dispose();
     }
     super.dispose();
+  }
+
+  /// The visible section as the analytics screen (Clarity's screen name and
+  /// `Screen Viewed`, kind `tab`). Home reads as its For You page.
+  void _trackSection(BottomNavBarItem item, String method) {
+    if (!mounted) return;
+    final screen = switch (item) {
+      BottomNavBarItem.forYou => forYouTabScreenId(
+        ref.read(selectedForYouTabProvider),
+      ),
+      BottomNavBarItem.tournaments => 'section_events',
+      BottomNavBarItem.botvinnik => 'section_botvinnik',
+      BottomNavBarItem.feed => 'section_feed',
+      BottomNavBarItem.profile => 'section_profile',
+    };
+    Telemetry.screenTab(context, screen, method: method);
   }
 
   Future<void> _checkForShorebirdUpdate() async {
@@ -283,6 +301,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.listen<BottomNavBarItem>(selectedBottomNavBarItemProvider, (_, next) {
       _chromeFor(next).show(animate: false);
       FocusManager.instance.primaryFocus?.unfocus();
+      _trackSection(next, 'nav');
     });
     // A link or push that lands on the section already open changes no
     // section, so it asks for the bars by itself: the reader must never

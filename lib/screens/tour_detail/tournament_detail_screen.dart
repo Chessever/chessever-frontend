@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/chat/botvinnik_chat_button.dart';
 import 'package:chessever2/chat/chat_api.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
@@ -801,6 +802,8 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     );
   }
 
+  DateTime? _lastTabTapAt;
+
   void _handleTabSelection(
     int index,
     List<TournamentDetailScreenMode> visibleModes,
@@ -813,6 +816,8 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
         _gamesTopBus.request();
         return;
       }
+      _lastTabTapAt = DateTime.now();
+      Telemetry.screenTab(context, 'event_${selectedMode.name}', method: 'tap');
       // Drop the keyboard when leaving the search-enabled tabs so the field
       // and the keyboard collapse together, instead of the keyboard hovering
       // over About after a swipe.
@@ -843,6 +848,18 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
       final currentMode = ref.read(selectedTourModeProvider);
 
       if (currentMode != nextMode) {
+        // A tab tap springs the pager through the pages between; only a
+        // finger's swipe is logged here.
+        final tappedAt = _lastTabTapAt;
+        if (tappedAt == null ||
+            DateTime.now().difference(tappedAt) >
+                const Duration(milliseconds: 900)) {
+          Telemetry.screenTab(
+            context,
+            'event_${nextMode.name}',
+            method: 'swipe',
+          );
+        }
         FocusScope.of(context).unfocus();
         _chrome.show();
         WidgetsBinding.instance.addPostFrameCallback((_) {

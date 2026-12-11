@@ -6,6 +6,8 @@ import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// Dates identify the UTC calendar day displayed by Reports.
 Uri reportsShareUri(ReportGameType? type, {String? date}) {
@@ -44,12 +46,17 @@ Future<void> showReportsShareMenu(
   );
   if (selected != true || !context.mounted) return;
   try {
-    await Share.share(
+    final shareResult = await Share.share(
       reportsShareUri(type, date: date).toString(),
       subject:
           'ChessEver Reports · ${type?.label ?? 'All'}${date == null ? '' : ' · $date'}',
       sharePositionOrigin: origin,
     );
+    Telemetry.log(TelemetryEvents.contentShared, {
+      'object': 'report',
+      'method': 'system_sheet',
+      'result': shareResult.status.name,
+    });
   } catch (error) {
     if (context.mounted) {
       showAppSnack(context, userFacingError(error), tone: AppSnackTone.danger);

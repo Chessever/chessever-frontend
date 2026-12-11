@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/services/telegram_notification_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -88,6 +90,11 @@ class ReviewPromptService {
     }
 
     debugPrint('[Feedback] relaying direct feedback to Telegram');
+    Telemetry.log(TelemetryEvents.feedbackSubmitted, {
+      'channel': 'in_app',
+      'has_screenshot': result.picture != null,
+      'source': ReviewPromptTrigger.sidebar.name,
+    });
     final sent = await _notifications.sendDirectFeedbackNotification(
       feedback: result.feedback,
       source: ReviewPromptTrigger.sidebar.name,
@@ -172,6 +179,16 @@ class ReviewPromptService {
       );
 
       await _recordPromptShown();
+
+      Telemetry.log(TelemetryEvents.reviewPromptShown, {
+        'trigger': trigger.name,
+        'result': result == null ? 'dismissed' : 'rated',
+        'rating': ?result?.rating,
+        'has_feedback':
+            result != null &&
+            ((result.feedback?.trim().isNotEmpty ?? false) ||
+                (result.featureRequest?.trim().isNotEmpty ?? false)),
+      });
 
       if (result == null) {
         debugPrint('[Feedback] BLOCKED: result is null (user cancelled)');

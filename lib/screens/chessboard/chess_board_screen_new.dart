@@ -50,6 +50,10 @@ import 'package:chessever2/screens/chessboard/notation/notation_pointer.dart';
 import 'package:chessever2/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/screens/chessboard/board_telemetry.dart';
+import 'package:chessever2/services/analytics/board_session_telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
 import 'package:chessever2/screens/chessboard/utils/engine_pv_arrows.dart';
 import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
@@ -1563,6 +1567,7 @@ class _GameSwitcherController extends ChangeNotifier {
   void open(Rect anchor) {
     if (_isOpen) return;
     HapticFeedback.selectionClick();
+    BoardTelemetry.panel('games', method: 'tap');
     _anchor = anchor;
     _isOpen = true;
     _openedAt = DateTime.now();
@@ -1794,6 +1799,9 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   int _lastPinchTutorialRequest = 0;
   bool _showPinchTutorial = false;
 
+  /// This visit's usage summary (`Board Session Ended` on dispose).
+  BoardSessionTelemetry? _telemetry;
+
   @override
   void initState() {
     super.initState();
@@ -1804,6 +1812,15 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     _gameSwitcher = _GameSwitcherController(vsync: this);
     _currentPageIndex = safeIndex;
     _keepBoardProviderAlive(_currentPageIndex);
+    if (widget.games.isNotEmpty) {
+      _telemetry = BoardTelemetry.open(
+        game: widget.games[safeIndex],
+        source: widget.viewSource,
+        gamesCount: widget.games.length,
+      );
+      final engine = ref.read(engineSettingsProviderNew).valueOrNull;
+      if (engine != null) BoardTelemetry.engineMode(engine);
+    }
 
     // Note: We'll enable streaming in didChangeDependencies when ref is available
     WidgetsBinding.instance.addObserver(this);
@@ -3431,6 +3448,16 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     if (_currentPageIndex == newIndex) return;
 
     final previousIndex = _currentPageIndex;
+    _telemetry?.count('games_switched');
+    Telemetry.logThrottled(
+      'board_game_switched',
+      const Duration(seconds: 1),
+      TelemetryEvents.boardGameSwitched,
+      {
+        'method': deliberate ? 'list_tap' : 'swipe',
+        'direction': newIndex > previousIndex ? 'next' : 'prev',
+      },
+    );
 
     _lastViewedIndex = newIndex;
     // A report belongs to one game. Swiping to another closes it here, where
@@ -3602,6 +3629,8 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       final entered = await PipService.instance.enterIfEligible();
       if (entered) {
         _pipSessionMayNeedRecovery = true;
+        // `Picture In Picture Started` is logged once, by PipService, when
+        // the OS confirms the change (this path and the system's own).
       }
     }
   }
@@ -3759,6 +3788,8 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     _gameReviewAnchor.dispose();
     _sharedBoardWidth.dispose();
     _likeFlightAnchor.dispose();
+    BoardTelemetry.close(_telemetry);
+    _telemetry = null;
     super.dispose();
   }
 
@@ -5751,8 +5782,10 @@ class _AppBarState extends ConsumerState<_AppBar> {
 
   Future<void> _selectMenuAction(String value) async {
     if (!mounted || !widget.isActivePage || widget.isLoading) return;
+    BoardTelemetry.menuAction('game_menu', value);
     switch (value) {
       case 'flip_board':
+        BoardTelemetry.flipped('menu');
         ref
             .read(
               chessBoardScreenProviderNew(
@@ -5798,6 +5831,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
     final point = overlay.globalToLocal(globalPosition);
     _boardMenuOpen = true;
+    BoardTelemetry.menuOpened('game_menu', method: 'long_press');
     await _showBoardMenu(
       RelativeRect.fromRect(point & Size.zero, Offset.zero & overlay.size),
       color: context.colors.surfaceRecessed,
@@ -5820,6 +5854,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
     ).overlay?.context.findRenderObject();
     if (button is! RenderBox || overlay is! RenderBox) return;
     _overflowMenuOpen = true;
+    BoardTelemetry.menuOpened('game_menu', method: 'more_button');
     await _showBoardMenu(
       RelativeRect.fromRect(
         Rect.fromPoints(
@@ -6102,6 +6137,10 @@ class _AppBarState extends ConsumerState<_AppBar> {
       await Clipboard.setData(
         ClipboardData(text: canonicalizePgnForExport(resolved.pgn)),
       );
+      Telemetry.log(TelemetryEvents.pgnExported, {
+        'object': 'game',
+        'method': 'copy',
+      });
       HapticFeedback.lightImpact();
       if (!mounted) return;
       showAppSnack(context, 'PGN copied to clipboard');
@@ -6134,6 +6173,7 @@ class _AppBarState extends ConsumerState<_AppBar> {
   }
 
   void _showEventInfoSheet(BuildContext context, WidgetRef ref, String? pgn) {
+    BoardTelemetry.panel('event_info', method: 'tap');
     // On tablets, use custom barrier with timing guard to prevent phantom tap dismissals
     // while still allowing intentional taps to dismiss after a delay.
     if (ResponsiveHelper.isTablet) {
@@ -8282,6 +8322,7 @@ class _BottomNavBar extends ConsumerWidget {
       // Normal board arrows only navigate saved notation/PV-preview moves.
       // Do not fall through to engine/PV insertion at the end of notation.
       onBoardForward: () {
+        BoardTelemetry.count('nav_tap');
         clearBoardSelection();
         notifier.moveForward().then((_) {
           final updatedState = ref
@@ -8301,18 +8342,21 @@ class _BottomNavBar extends ConsumerWidget {
         });
       },
       onBoardBackward: () {
+        BoardTelemetry.count('nav_tap');
         clearBoardSelection();
         notifier.moveBackward();
       },
       // Holding an arrow jumps straight to the first / last position instead
       // of pacing through the moves one by one.
       onBoardLongPressBackwardStart: () {
+        BoardTelemetry.count('nav_jump');
         clearBoardSelection();
         HapticFeedback.mediumImpact();
         notifier.jumpToStart();
       },
       onBoardLongPressBackwardEnd: () => notifier.stopLongPress(),
       onBoardLongPressForwardStart: () {
+        BoardTelemetry.count('nav_jump');
         clearBoardSelection();
         HapticFeedback.mediumImpact();
         notifier.jumpToEnd();
@@ -8331,7 +8375,10 @@ class _BottomNavBar extends ConsumerWidget {
         // settles disposes the arrow recognizers and cancels an in-flight hold.
         key: ValueKey('bottom_nav_${game.gameId}_$index'),
         onVideoToggle: hasVideo
-            ? () => EventVideoScope.sessionOf(context)?.toggle()
+            ? () {
+                BoardTelemetry.panel('video', method: 'tap');
+                EventVideoScope.sessionOf(context)?.toggle();
+              }
             : null,
         videoVisible: hasVideo && video.visible,
         // No video on this game: the camera-plus adds one.
@@ -8344,11 +8391,18 @@ class _BottomNavBar extends ConsumerWidget {
             '${identityHashCode(_BoardRouteScope.routeOf(context))}:${game.gameId}',
         showGamebaseButton: showGamebaseButton,
         explorerPanelVisible: explorerPanelVisible,
-        onFlip: () => notifier.flipBoard(),
+        onFlip: () {
+          BoardTelemetry.flipped('button');
+          notifier.flipBoard();
+        },
         toggleEngineVisibility: () {
           final display = ref.read(_boardEngineDisplayEnabledProvider.notifier);
           if (!ref.read(boardTobyLockedProvider)) {
             display.update((enabled) => !enabled);
+            Telemetry.log(TelemetryEvents.engineToggled, {
+              'is_enabled': display.state,
+              'method': 'button',
+            });
             return;
           }
           // A free reader's Toby choice: the icon asks for an ad or Premium,
@@ -8362,7 +8416,10 @@ class _BottomNavBar extends ConsumerWidget {
             ),
           );
         },
-        onEngineSettingsLongPress: () => _openPhoneEngineSettings(context),
+        onEngineSettingsLongPress: () {
+          BoardTelemetry.panel('engine_settings', method: 'long_press');
+          _openPhoneEngineSettings(context);
+        },
         onRightMove: arrows.onRightMove,
         onLeftMove: arrows.onLeftMove,
         onLongPressBackwardStart: arrows.onLongPressBackwardStart,
@@ -9879,7 +9936,12 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
     final points = _touches.values.toList();
     _pinchDistance = (points[0] - points[1]).distance;
     _pinchBoardWidth = boardWidth;
+    _pinchStartWidth ??= boardWidth;
   }
+
+  /// The board's width when the current pinch began, for its one
+  /// `Board Layout Changed` when the last finger lifts.
+  double? _pinchStartWidth;
 
   void _endTouch(int pointer) {
     _touches.remove(pointer);
@@ -9893,7 +9955,16 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
     final width = _BoardZoomScope.of(context).value ?? _boardWidth;
     if (_touches.isEmpty && width != null) {
       _rememberBoardWidth(width);
+      final start = _pinchStartWidth;
+      if (start != null && (start - width).abs() >= 1) {
+        Telemetry.log(TelemetryEvents.boardLayoutChanged, {
+          'layout_key': 'board_size',
+          'value': width > start ? 'larger' : 'smaller',
+          'method': 'pinch',
+        });
+      }
     }
+    if (_touches.isEmpty) _pinchStartWidth = null;
   }
 
   // DISABLED: Only used for move annotation overlay
@@ -10852,6 +10923,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
             ).notifier,
           )
           .flipBoard();
+      BoardTelemetry.flipped('vertical_drag');
       HapticFeedback.lightImpact();
 
       // Phase 2: jump to the opposite edge-on (visually identical — both
@@ -11070,7 +11142,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
   ///      from the burst's screen position to the save-button slot.
   ///   4. On landing, the save/edit icon remains visible with a small red heart
   ///      badge under it (game is now liked).
-  void _handleDoubleTapLike() {
+  void _handleDoubleTapLike({String method = 'double_tap'}) {
     final game = widget.game;
     debugPrint('[HeartFlight] like-trigger fired source=${game.source.name}');
     if (!_isLikeableSource(game.source)) return;
@@ -11158,7 +11230,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
         : game;
     final toggleFuture = ref
         .read(likedGamesProvider.notifier)
-        .toggle(likedCopy)
+        .toggle(likedCopy, method: method, source: 'board')
         .then<void>(
           (nowLiked) {
             // The notifier answers with the state it left; the same as
@@ -11398,6 +11470,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
             return true;
           });
       if (!displayed || !mounted || !_likeNudgeVisible) return;
+      Telemetry.log(TelemetryEvents.likePromptShown, {'prompt': 'nudge'});
       // Belt-and-braces: the reminder normally leaves when the user leaves the
       // final position or the game, but it must never camp on the notation.
       _likeNudgeSafetyTimer?.cancel();
@@ -11435,7 +11508,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       controller.state = _likeNudgeVisible
           ? LikeNudgeOffer(
               onLike: _acceptLikeNudge,
-              onDismiss: _dismissLikeNudge,
+              onDismiss: _declineLikeNudge,
             )
           : null;
     }
@@ -11462,15 +11535,28 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
   /// "Yes" runs the exact double-tap path. The heart now lives on the
   /// notation, so if that tap is off the board we source the burst at the
   /// board centre — the gesture the reminder is teaching.
-  void _acceptLikeNudge(Offset heartGlobalCenter) {
+  /// The reminder's own dismiss: the reader said no.
+  void _declineLikeNudge() {
+    Telemetry.log(TelemetryEvents.likePromptAnswered, {
+      'prompt': 'nudge',
+      'is_accepted': false,
+    });
     _dismissLikeNudge();
-    _likeFromOffBoard(heartGlobalCenter);
+  }
+
+  void _acceptLikeNudge(Offset heartGlobalCenter) {
+    Telemetry.log(TelemetryEvents.likePromptAnswered, {
+      'prompt': 'nudge',
+      'is_accepted': true,
+    });
+    _dismissLikeNudge();
+    _likeFromOffBoard(heartGlobalCenter, method: 'nudge');
   }
 
   /// A like asked for away from the board — the reminder's heart, or the
   /// notation's Like button (registered on [LikeFlightAnchor]). Either way the
   /// burst plays on the board, so the answer shows where the gesture lives.
-  void _likeFromOffBoard(Offset heartGlobalCenter) {
+  void _likeFromOffBoard(Offset heartGlobalCenter, {String method = 'button'}) {
     if (_likeNudgeVisible) _dismissLikeNudge();
     final renderBox = context.findRenderObject();
     final boardCentre = Offset(widget.size / 2, widget.size / 2);
@@ -11489,7 +11575,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
       _lastTapPosition = boardCentre;
       _lastTapGlobalPosition = heartGlobalCenter;
     }
-    _handleDoubleTapLike();
+    _handleDoubleTapLike(method: method);
   }
 
   bool _isLikeableSource(GameSource source) => _isLikeableGameSource(source);
@@ -12333,7 +12419,13 @@ class _AnalysisSwipePanelsState extends ConsumerState<_AnalysisSwipePanels> {
             )?.writeState(context, page, identifier: _pageStorageId);
             // Only the active game publishes chrome/arrow ownership. Preloaded
             // adjacent games must not steal the visible game's focused card.
-            if (widget.isActivePage) _publishPanelVisibility();
+            if (widget.isActivePage) {
+              _publishPanelVisibility();
+              BoardTelemetry.panel(
+                page == 1 ? 'explorer' : 'notation',
+                method: _learnFromButton ? 'tap' : 'swipe',
+              );
+            }
           },
           children: [
             widget.movesDisplay,
@@ -12940,6 +13032,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     void openGameReview() {
       final sheet = GameReviewSheetScope.maybeOf(context);
       if (sheet == null) return;
+      BoardTelemetry.panel('review', method: 'tap');
       unawaited(() async {
         if (!await ensureGameReportAccess(context) ||
             !mounted ||
@@ -15264,11 +15357,17 @@ class _PrincipalVariationListState
           playOnMoveTap: true,
           onMoveTap: (token) {
             HapticFeedback.lightImpact();
+            BoardTelemetry.engineLine(token.rank + 1, 'tap', engine: 'toby');
             notifier.clearPvPreview();
             notifier.playPrincipalVariationMove(lines[token.rank]);
           },
           onMoveLongPress: (token) {
             HapticFeedback.mediumImpact();
+            BoardTelemetry.engineLine(
+              token.rank + 1,
+              'long_press',
+              engine: 'toby',
+            );
             _showPvMoveActionSheet(
               context,
               token.san,
@@ -15593,11 +15692,13 @@ class _PrincipalVariationListState
         onLongPressEnd: (_) => _setCardPressed(null),
         onTap: () {
           HapticFeedback.lightImpact();
+          BoardTelemetry.engineLine(variantIndex + 1, 'tap');
           notifier.clearPvPreview();
           notifier.playPrincipalVariationMove(line);
         },
         onLongPress: () {
           HapticFeedback.mediumImpact();
+          BoardTelemetry.engineLine(variantIndex + 1, 'long_press');
           EnginePvToken? focusToken;
           for (final token in pvTokens.reversed) {
             if (token.moveIndex != null) {
@@ -15656,6 +15757,7 @@ class _PrincipalVariationListState
                             0,
                           );
                         } else {
+                          BoardTelemetry.engineLine(variantIndex + 1, 'tap');
                           notifier.clearPvPreview();
                           notifier.playPrincipalVariationMove(line);
                         }
@@ -15732,6 +15834,7 @@ class _PrincipalVariationListState
                                 ? variantIndex + 1
                                 : variantIndex;
                           });
+                          BoardTelemetry.engineLine(variantIndex + 1, 'tap');
                           notifier.clearPvPreview();
                           notifier.playPrincipalVariationMove(line);
                         },
@@ -16055,6 +16158,7 @@ class _PrincipalVariationListState
         HapticFeedback.lightImpact();
         // Single tap: Enter preview mode and navigate to the tapped move
         if (_videoDisablesPreview) return;
+        BoardTelemetry.engineLine(variantIndex + 1, 'move_preview');
         notifier.previewPrincipalVariationMoveAt(
           line,
           variantIndex,
@@ -16233,6 +16337,7 @@ class _PrincipalVariationListState
           scrollTargetKey: isPreviewingThisVariant ? _listCursorKey : null,
           onTap: () {
             HapticFeedback.lightImpact();
+            BoardTelemetry.engineLine(variantIndex + 1, 'tap');
             notifier.clearPvPreview();
             notifier.playPrincipalVariationMove(line);
           },
@@ -16240,6 +16345,7 @@ class _PrincipalVariationListState
               ? null
               : () {
                   HapticFeedback.mediumImpact();
+                  BoardTelemetry.engineLine(variantIndex + 1, 'long_press');
                   _showPvMoveActionSheet(
                     context,
                     focus.text,

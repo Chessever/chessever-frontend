@@ -1,3 +1,5 @@
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -154,4 +156,22 @@ class SettingsPickerRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Logs `Setting Changed` for one persisted preference and hands back its
+/// save, so a call site reads `trackPersist(settingChanged('sound', v, save))`.
+/// [key] is a fixed snake_case id; [value] an enum, bool or number.
+Future<void> settingChanged(String key, Object? value, Future<void> persist) {
+  Telemetry.log(TelemetryEvents.settingChanged, {
+    'setting_key': key,
+    'value': ?_settingValue(value),
+    'method': 'settings',
+  });
+  return persist;
+}
+
+Object? _settingValue(Object? value) {
+  if (value == null || value is bool || value is num) return value;
+  if (value is Enum) return value.name;
+  return null;
 }

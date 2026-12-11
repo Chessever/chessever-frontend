@@ -85,7 +85,7 @@ class BoardSettingsBody extends ConsumerWidget {
                 selectedIndex: boardSettings.gamesListViewModeIndex,
                 onModeSelected: (index) {
                   trackPersist(
-                    boardNotifier.setGamesListViewModeIndex(index),
+                    settingChanged('games_list_view_mode_index', index, boardNotifier.setGamesListViewModeIndex(index)),
                   );
                 },
               ),
@@ -97,7 +97,7 @@ class BoardSettingsBody extends ConsumerWidget {
         _BoardThemePickerCard(
           currentIndex: boardSettings.boardThemeIndex,
           onThemeSelected: (index) {
-            trackPersist(boardNotifier.setBoardThemeIndex(index));
+            trackPersist(settingChanged('board_theme_index', index, boardNotifier.setBoardThemeIndex(index)));
           },
         ),
         SizedBox(height: 18.h),
@@ -105,7 +105,7 @@ class BoardSettingsBody extends ConsumerWidget {
         _PieceSetPickerCard(
           currentIndex: boardSettings.pieceStyleIndex,
           onPieceSetSelected: (index) {
-            trackPersist(boardNotifier.setPieceSetIndex(index));
+            trackPersist(settingChanged('piece_set_index', index, boardNotifier.setPieceSetIndex(index)));
           },
         ),
         SizedBox(height: 18.h),
@@ -140,7 +140,7 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(boardNotifier.toggleSound(value));
+                  trackPersist(settingChanged('sound', value, boardNotifier.toggleSound(value)));
                 },
               ),
             ],
@@ -203,7 +203,7 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(boardNotifier.toggleFigurine(value));
+                  trackPersist(settingChanged('figurine', value, boardNotifier.toggleFigurine(value)));
                 },
               ),
             ],
@@ -241,7 +241,7 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(boardNotifier.toggleShowCoordinates(value));
+                  trackPersist(settingChanged('show_coordinates', value, boardNotifier.toggleShowCoordinates(value)));
                 },
               ),
             ],
@@ -279,7 +279,7 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(boardNotifier.toggleRawPgnMode(value));
+                  trackPersist(settingChanged('raw_pgn_mode', value, boardNotifier.toggleRawPgnMode(value)));
                 },
               ),
             ],
@@ -334,7 +334,7 @@ class AutoPinSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(notifier.setFavoritePlayersAutoPin(value));
+                  trackPersist(settingChanged('favorite_players_auto_pin', value, notifier.setFavoritePlayersAutoPin(value)));
                 },
               ),
             ],
@@ -371,7 +371,7 @@ class AutoPinSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(notifier.setCountrymenAutoPin(value));
+                  trackPersist(settingChanged('countrymen_auto_pin', value, notifier.setCountrymenAutoPin(value)));
                 },
               ),
             ],

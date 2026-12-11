@@ -44,7 +44,11 @@ class StoryRowSettingsBody extends ConsumerWidget {
             returnTo: 'settings',
           );
           if (!context.mounted || !allowed) return;
-          await ref.read(storyRowPrefsProvider.notifier).setMode(picked);
+          await settingChanged(
+            'story_row_mode',
+            picked,
+            ref.read(storyRowPrefsProvider.notifier).setMode(picked),
+          );
           HapticFeedbackService.success();
         },
       ),

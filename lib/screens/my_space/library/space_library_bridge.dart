@@ -32,6 +32,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 // The Library tab, as My Space's Library row needs it: the same destinations
 // in the same order, opened, counted and managed the same way. Everything
@@ -328,10 +330,15 @@ List<LibraryMenuAction> spaceLibraryFolderActions(
                 final origin = box is RenderBox && box.hasSize
                     ? box.localToGlobal(Offset.zero) & box.size
                     : const Rect.fromLTWH(0, 0, 1, 1);
-                await Share.share(
+                final shareResult = await Share.share(
                   'https://chessever.com/books/${updated.shareToken}',
                   sharePositionOrigin: origin,
                 );
+                Telemetry.log(TelemetryEvents.contentShared, {
+                  'object': 'folder',
+                  'method': 'system_sheet',
+                  'result': shareResult.status.name,
+                });
               } catch (e, st) {
                 fail(e, st, 'Could not share this. Please try again.');
               }

@@ -1,5 +1,7 @@
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
 import 'dart:async';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 import 'package:chessever2/services/rewarded_premium/rewarded_ads.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
@@ -298,6 +300,11 @@ class _RewardedAccessHostState extends ConsumerState<RewardedAccessHost>
     _expiryOpen = true;
     _handledExpiry = reward.expiry;
     try {
+      Telemetry.log(TelemetryEvents.paywallViewed, {
+        'paywall_kind': 'rewarded_choice',
+        'trigger': 'rewarded_expired',
+        'is_expired': true,
+      });
       final unlocked = await showRewardedAccessChoice(
         context,
         upgrade: widget.upgrade,

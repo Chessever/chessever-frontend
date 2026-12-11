@@ -67,6 +67,8 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 const _deadShortcutMessage = 'This shortcut can no longer open';
 
@@ -98,6 +100,7 @@ Future<void> openSpaceShortcut(
   // Captured up front: most branches await the network before pushing.
   final messenger = ScaffoldMessenger.maybeOf(context);
   final shortcuts = ref.read(spaceShortcutsProvider.notifier);
+  _logSpaceOpen(s);
 
   var opened = false;
   try {
@@ -123,6 +126,7 @@ Future<void> openSpaceShortcut(
 /// saved game opened on the board with its neighbours), the same way: once
 /// the pushed page has finished sliding in.
 Future<void> markSpaceShortcutOpened(WidgetRef ref, SpaceShortcut s) {
+  _logSpaceOpen(s);
   final shortcuts = ref.read(spaceShortcutsProvider.notifier);
   return _afterTransition().then((_) => shortcuts.markOpened(s.id));
 }
@@ -1128,3 +1132,15 @@ String? _validFen(String? fen) {
 
 String _positionKey(String fen) =>
     fen.trim().split(RegExp(r'\s+')).take(4).join(' ');
+
+/// `Content Card Opened` for a My Space card, by its kind (`game`, `event`,
+/// `prep_profile`...).
+void _logSpaceOpen(SpaceShortcut s) {
+  Telemetry.log(TelemetryEvents.contentCardOpened, {
+    'card_type': s.kind.name.replaceAllMapped(
+      RegExp('[A-Z]'),
+      (m) => '_${m[0]!.toLowerCase()}',
+    ),
+    'list': 'my_space',
+  });
+}

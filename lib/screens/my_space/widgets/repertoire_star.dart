@@ -1,4 +1,6 @@
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -102,6 +104,10 @@ class _RepertoireStarState extends ConsumerState<RepertoireStar> {
         );
         return;
       }
+      Telemetry.log(TelemetryEvents.repertoireStarToggled, {
+        'is_starred': choice != RepertoireStarChoice.off,
+        'star_choice': choice.name,
+      });
       // A yes only reaches the reader if the account switch and this
       // device's permission allow it; that path shows its own hint when
       // the device refuses.

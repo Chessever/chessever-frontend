@@ -1,5 +1,6 @@
 import 'package:chessever2/screens/my_space/actions/space_remove_confirmation.dart';
 import 'package:chessever2/screens/my_space/actions/space_shortcut_removal.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
@@ -104,6 +105,7 @@ LibraryMenuAction spaceMenuAction({
         return;
       }
       final added = await notifier.add(draft);
+      if (added) logMySpaceEdited('add', kind: draft.kind);
       hidden.unhide(draft.key);
       HapticFeedbackService.success();
       if (messenger != null) {
@@ -174,6 +176,7 @@ LibraryMenuAction _playerMenuAction({
     onSelected: () async {
       if (inSpace) {
         if (followKey != null) hidden.hide(followKey);
+        logMySpaceEdited('remove', kind: draft.kind);
         final removed = await store.removeTarget(draft.kind, draft.targetId);
         HapticFeedbackService.light();
         if (messenger == null || !messenger.mounted) return;
@@ -191,6 +194,7 @@ LibraryMenuAction _playerMenuAction({
       if (followKey != null) {
         // Followed but taken out of My Space: back as the follow it is.
         hidden.unhide(followKey);
+        logMySpaceEdited('add', kind: draft.kind);
         HapticFeedbackService.success();
         if (messenger == null || !messenger.mounted) return;
         showAppSnackOn(
@@ -201,6 +205,7 @@ LibraryMenuAction _playerMenuAction({
         return;
       }
       final added = await store.add(draft);
+      if (added) logMySpaceEdited('add', kind: draft.kind);
       HapticFeedbackService.success();
       if (messenger == null || !messenger.mounted) return;
       showAppSnackOn(

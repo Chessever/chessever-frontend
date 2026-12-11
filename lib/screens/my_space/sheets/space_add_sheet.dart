@@ -21,6 +21,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -172,6 +173,7 @@ class _SpaceAddSheetState extends ConsumerState<SpaceAddSheet> {
     }
     HapticFeedbackService.success();
     widget.onAdded?.call(draft);
+    logMySpaceEdited('add', kind: draft.kind);
     await store.add(draft);
   }
 

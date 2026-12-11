@@ -79,6 +79,7 @@ import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'revenue_cat_service/revenue_cat_service.dart';
 import 'services/analytics/analytics_service.dart';
+import 'services/analytics/telemetry_context.dart';
 import 'services/in_app_messaging/host.dart';
 import 'services/in_app_messaging/surface.dart';
 import 'services/appsflyer_service.dart';
@@ -1317,6 +1318,21 @@ class MyApp extends HookConsumerWidget {
                 debugPrint('Failed to initialize favorites service: $e');
                 debugPrintStack(stackTrace: st);
               }
+            }
+          },
+        );
+
+        // Premium tier, form factor and app version as Amplitude user
+        // properties and Clarity tags. Late, so it builds nothing early.
+        ForegroundTaskScheduler.schedule(
+          key: 'startup_telemetry_context',
+          delay: kStartupWarmupDelay,
+          task: () {
+            if (!context.mounted) return;
+            try {
+              ref.read(telemetryContextProvider);
+            } catch (e) {
+              debugPrint('Telemetry context failed: $e');
             }
           },
         );

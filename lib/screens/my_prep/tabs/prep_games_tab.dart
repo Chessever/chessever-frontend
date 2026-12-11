@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/screens/library/widgets/archive_game_actions.dart';
 import 'package:chessever2/screens/library/widgets/library_game_card.dart';
 import 'package:chessever2/screens/library/widgets/swipe_action_card.dart';
@@ -769,7 +771,14 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
         profile: profile,
         currentFilter: widget.filter,
       );
-      if (filter != null && mounted) widget.onFilterChanged(filter);
+      if (filter != null && mounted) {
+        Telemetry.log(TelemetryEvents.listFilterChanged, {
+          'list': 'prep_games',
+          'filter_key': 'filters',
+          'filter_value': 'applied',
+        });
+        widget.onFilterChanged(filter);
+      }
       return;
     }
     // Library source nodes already pin the source.
@@ -785,6 +794,11 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
       showRatingRange: true,
     );
     if (filter != null && mounted) {
+      Telemetry.log(TelemetryEvents.listFilterChanged, {
+        'list': 'prep_games',
+        'filter_key': 'filters',
+        'filter_value': 'applied',
+      });
       widget.onFilterChanged(widget.filter.withGameFilter(filter));
     }
   }
@@ -831,6 +845,11 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
           subject: '${entries.length} prepared games',
           sharePositionOrigin: origin,
         );
+        Telemetry.log(TelemetryEvents.pgnExported, {
+          'object': 'prep_games',
+          'method': 'share',
+          'games_count_bucket': TelemetryValues.countBucket(entries.length),
+        });
       } else {
         final games = await compute(parsePreparedGames, entries);
         if (!mounted) return;

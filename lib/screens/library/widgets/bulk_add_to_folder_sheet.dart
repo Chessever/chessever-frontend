@@ -1,4 +1,5 @@
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'dart:math' as math;
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
@@ -260,6 +261,11 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
             parentId: data.parentId,
             nodeType: data.nodeType,
           );
+      logLibraryFolderCreated(
+        nodeType: data.nodeType,
+        source: 'bulk_add',
+        hasParent: data.parentId != null,
+      );
       ref.invalidate(libraryFoldersStreamProvider);
 
       if (!mounted) return;
@@ -424,6 +430,11 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
         await repository.createSavedAnalysesBulk(insertBuffer);
         _savedEntries += insertBuffer.length;
       }
+      logLibraryGamesSaved(
+        source: 'bulk_add',
+        gamesCount: _savedEntries,
+        foldersCount: selected.length,
+      );
 
       ref.invalidate(libraryFoldersStreamProvider);
 

@@ -1,4 +1,5 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
@@ -197,6 +198,22 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
     super.dispose();
   }
 
+  /// Set on a tab tap: the pager's spring through the pages between is
+  /// not a swipe.
+  DateTime? _tabTappedAt;
+
+  void _logTab(int i, String method) {
+    if (i < 0 || i >= _tabs.length) return;
+    if (method == 'swipe' &&
+        _tabTappedAt != null &&
+        DateTime.now().difference(_tabTappedAt!) <
+            const Duration(milliseconds: 900)) {
+      return;
+    }
+    final tab = _tabs[i].toLowerCase().replaceAll(RegExp(r'[^a-z]+'), '_');
+    Telemetry.screenTab(context, 'smart_event_$tab', method: method);
+  }
+
   void _select(int i) {
     if (_index == i) {
       _scrollToTopBus.request();
@@ -204,6 +221,8 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
     }
     // The tabs only answer with the search closed (it holds its tab), so
     // there is no keyboard to drop here.
+    _tabTappedAt = DateTime.now();
+    _logTab(i, 'tap');
     _chrome.show();
     setState(() => _index = i);
     // On a real spring, as the header's other motion: a tab tapped while
@@ -520,6 +539,7 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
                                   // to it.
                                   physics: _search.pagePhysics(),
                                   onPageChanged: (i) {
+                                    if (_index != i) _logTab(i, 'swipe');
                                     if (_index != i) _chrome.show();
                                     setState(() => _index = i);
                                   },

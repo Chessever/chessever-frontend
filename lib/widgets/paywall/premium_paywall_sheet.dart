@@ -1,4 +1,6 @@
 import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'premium_paywall_view.dart';
 export 'premium_paywall_view.dart' show PaywallTrigger, PlanType;
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
@@ -123,6 +125,12 @@ Future<bool> showPremiumPaywallSheet({
     if (container.read(premiumAccessProvider)) {
       return resumePremiumAction(context, onEntitled: onEntitled);
     }
+    Telemetry.log(TelemetryEvents.paywallViewed, {
+      'paywall_kind': 'rewarded_choice',
+      'trigger': trigger.name,
+      'feature_id': ?paywallFeatureIdForAnalytics(featureId),
+      'is_expired': false,
+    });
     final unlocked = await showRewardedAccessChoice(
       context,
       upgrade: (host) => showPremiumPaywallSheet(
@@ -138,6 +146,11 @@ Future<bool> showPremiumPaywallSheet({
   }
   final initialUser = Supabase.instance.client.auth.currentUser;
   if (initialUser == null || initialUser.isAnonymous) {
+    Telemetry.log(TelemetryEvents.paywallViewed, {
+      'paywall_kind': 'sign_in_gate',
+      'trigger': trigger.name,
+      'feature_id': ?paywallFeatureIdForAnalytics(featureId),
+    });
     final authenticated = await showAuthUpgradeSheet(
       context: context,
       title: 'Sign in to get Premium',

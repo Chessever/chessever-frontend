@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/forced_update_policy.dart';
 import 'package:chessever2/services/phone_update_reminder.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -295,6 +297,10 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
       // Dismissing an optional offer (outside tap, back) is a "later" too.
       // Without this it would return on every safe resume, with no cooldown.
       if (choice == null && !removed) {
+        Telemetry.log(TelemetryEvents.updatePromptResolved, {
+          'prompt_kind': 'soft',
+          'action': 'dismissed',
+        });
         await _reminder.snooze(offered);
       }
       // Resumes while a dialog is already open are satisfied by that dialog.
@@ -405,8 +411,16 @@ class _PhoneStoreUpdateDialogState extends State<_PhoneStoreUpdateDialog> {
     }
   }
 
+  void _logChoice(String action) {
+    Telemetry.log(TelemetryEvents.updatePromptResolved, {
+      'prompt_kind': widget.mandatory.value ? 'forced' : 'soft',
+      'action': action,
+    });
+  }
+
   Future<void> _later() async {
     if (_acting) return;
+    _logChoice('later');
     setState(() => _acting = true);
     try {
       final saved = await widget.reminder.snooze(widget.offeredVersion);
@@ -427,6 +441,7 @@ class _PhoneStoreUpdateDialogState extends State<_PhoneStoreUpdateDialog> {
 
   Future<void> _update() async {
     if (_acting) return;
+    _logChoice('accepted');
     setState(() => _acting = true);
     try {
       // Keep Upgrader's existing platform-specific store launch contract.

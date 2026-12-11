@@ -1,4 +1,5 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
+import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
@@ -215,6 +216,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         name: data.name,
         parentId: data.parentId,
         nodeType: data.nodeType,
+      );
+      logLibraryFolderCreated(
+        nodeType: data.nodeType,
+        source: 'library',
+        hasParent: data.parentId != null,
       );
 
       // Force refresh folders provider to ensure immediate UI update

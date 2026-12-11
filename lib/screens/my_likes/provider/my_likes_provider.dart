@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 
 import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
@@ -127,7 +129,22 @@ class MyLikesFilterNotifier extends StateNotifier<MyLikesFilterState> {
         MyLikesFilterState(filter: GameFilter.defaultFilter(), searchQuery: ''),
       );
 
-  void applyFilter(GameFilter filter) => state = state.copyWith(filter: filter);
+  Timer? _searchLog;
+
+  @override
+  void dispose() {
+    _searchLog?.cancel();
+    super.dispose();
+  }
+
+  void applyFilter(GameFilter filter) {
+    state = state.copyWith(filter: filter);
+    Telemetry.log(TelemetryEvents.listFilterChanged, {
+      'list': 'likes',
+      'filter_key': 'filter',
+    });
+  }
+
   void clearFilter() =>
       state = state.copyWith(filter: GameFilter.defaultFilter());
   /// Stores the trimmed query and skips unchanged ones: every new state
@@ -136,6 +153,15 @@ class MyLikesFilterNotifier extends StateNotifier<MyLikesFilterState> {
     final trimmed = query.trim();
     if (trimmed == state.searchQuery) return;
     state = state.copyWith(searchQuery: trimmed);
+    // One `Search Performed` once typing pauses, never per keystroke.
+    _searchLog?.cancel();
+    if (trimmed.length < 2) return;
+    _searchLog = Timer(const Duration(milliseconds: 800), () {
+      Telemetry.log(TelemetryEvents.searchPerformed, {
+        'search_surface': 'likes',
+        'query_length': trimmed.length,
+      });
+    });
   }
 
   void clearSearch() => searchGames('');
@@ -146,8 +172,14 @@ class MyLikesFilterNotifier extends StateNotifier<MyLikesFilterState> {
     final trimmed = tag.trim();
     if (trimmed.isEmpty) return;
     final next = <String>{...state.selectedTags};
-    if (!next.add(trimmed)) next.remove(trimmed);
+    final selected = next.add(trimmed);
+    if (!selected) next.remove(trimmed);
     state = state.withSelectedTags(next);
+    Telemetry.log(TelemetryEvents.listFilterChanged, {
+      'list': 'likes',
+      'filter_key': 'tag',
+      'is_selected': selected,
+    });
   }
 
   void clearTags() => state = state.withSelectedTags(const <String>{});

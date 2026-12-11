@@ -1,5 +1,9 @@
 import 'dart:io';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/widgets/card_context_menu.dart';
+
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
@@ -374,15 +378,21 @@ Future<void> showEventContextMenu({
   final pendingTourIds = hasBroadcastActions(model)
       ? loadEventMenuTourIds(ref, model)
       : null;
+  final actions = eventMenuActions(
+    context: context,
+    ref: ref,
+    model: model,
+    pendingTourIds: pendingTourIds,
+    onOpen: onOpen,
+  );
+  Telemetry.log(TelemetryEvents.contextMenuOpened, {
+    'target': 'event_card',
+    'method': globalPosition == Offset.zero ? 'accessibility' : 'long_press',
+    'action_count': actions.where((action) => action.visible).length,
+  });
   await showLibraryContextMenu(
     context: context,
-    actions: eventMenuActions(
-      context: context,
-      ref: ref,
-      model: model,
-      pendingTourIds: pendingTourIds,
-      onOpen: onOpen,
-    ),
+    actions: menuActionsWithTelemetry(actions, target: 'event_card'),
     // A screen reader's long-press action reports no position.
     origin: globalPosition == Offset.zero ? null : globalPosition,
   );

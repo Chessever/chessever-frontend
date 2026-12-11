@@ -1,4 +1,6 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'dart:async';
@@ -437,6 +439,8 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       }
     }
     _pendingInitialTab = null;
+    _tabTappedAt = DateTime.now();
+    Telemetry.screenTab(context, 'player_${nextTab.name}', method: 'tap');
     _chrome.show();
     ref.read(_tabProvider.notifier).state = nextTab;
     if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
@@ -445,12 +449,25 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     _pageController.springTo(index, context: context);
   }
 
+  DateTime? _tabTappedAt;
+
   void _handlePageChanged(int index) {
     final nextTab = _availableTabs[index];
     final currentTab = _currentTab;
     _pendingInitialTab = null;
     if (_availableTabs.indexOf(currentTab) != index ||
         ref.read(_tabProvider) != nextTab) {
+      // A tap springs the pager through the pages between: not a swipe.
+      final tappedAt = _tabTappedAt;
+      if (tappedAt == null ||
+          DateTime.now().difference(tappedAt) >
+              const Duration(milliseconds: 900)) {
+        Telemetry.screenTab(
+          context,
+          'player_${nextTab.name}',
+          method: 'swipe',
+        );
+      }
       _chrome.show();
       ref.read(_tabProvider.notifier).state = nextTab;
     }
@@ -526,6 +543,24 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     }
 
     // Apply the filter
+    Telemetry.log(TelemetryEvents.listFilterChanged, {
+      'list': 'player_games',
+      'filter_key': timeControl != null
+          ? 'time_control'
+          : color != null
+          ? 'color'
+          : eco != null
+          ? 'opening'
+          : online != null
+          ? 'online'
+          : playerResultFilter != null
+          ? 'result'
+          : searchQuery != null
+          ? 'search'
+          : 'filters',
+      'active_filters_count': newActiveCount,
+      'from_stats': gamesTabCueCount != null,
+    });
     notifier.mergeFilter(
       timeControl: timeControl,
       color: color,
@@ -865,15 +900,22 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
             text: shareUrl,
             subject: displayShareName,
             sharePositionOrigin: sharePreviewOrigin(),
+            telemetryObject: 'player',
           );
         },
         onShareLink: shareUrl == null
             ? null
             : () async {
-                await Share.share(
+                final shared = await Share.share(
                   shareUrl,
                   subject: displayShareName,
                   sharePositionOrigin: sharePreviewOrigin(),
+                );
+                logContentShared(
+                  object: 'player',
+                  method: 'system_sheet',
+                  contentKind: 'link',
+                  status: shared.status,
                 );
               },
       );

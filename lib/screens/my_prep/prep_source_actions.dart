@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'dart:io';
 
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
@@ -274,11 +276,21 @@ Future<void> prepExportSource(
       }
       return;
     }
-    await Share.shareXFiles(
+    final shared = await Share.shareXFiles(
       [XFile(file.path, mimeType: 'application/x-chess-pgn')],
       subject: '${profile.name} · ${account.source.label}',
       sharePositionOrigin: origin,
     );
+    Telemetry.log(TelemetryEvents.pgnExported, {
+      'object': 'prep_source',
+      'method': 'share',
+      'import_source': account.source.name,
+      'result': shared.status == ShareResultStatus.success
+          ? 'completed'
+          : shared.status == ShareResultStatus.dismissed
+          ? 'dismissed'
+          : 'unknown',
+    });
   } catch (_) {
     if (messenger != null) {
       showAppSnackOn(
@@ -315,11 +327,21 @@ Future<void> prepExportProfile(
       }
       return;
     }
-    await Share.shareXFiles(
+    final shared = await Share.shareXFiles(
       [XFile(path, mimeType: 'application/x-chess-pgn')],
       subject: '${profile.name} · Combined',
       sharePositionOrigin: origin,
     );
+    Telemetry.log(TelemetryEvents.pgnExported, {
+      'object': 'prep_profile',
+      'method': 'share',
+      'games_count_bucket': TelemetryValues.countBucket(count),
+      'result': shared.status == ShareResultStatus.success
+          ? 'completed'
+          : shared.status == ShareResultStatus.dismissed
+          ? 'dismissed'
+          : 'unknown',
+    });
   } catch (_) {
     if (messenger != null) {
       showAppSnackOn(

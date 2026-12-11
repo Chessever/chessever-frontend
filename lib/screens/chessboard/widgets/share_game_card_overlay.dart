@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:math' as math;
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/cloudflare_gif_service.dart';
 import 'package:chessever2/services/fide_photo_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -292,7 +294,10 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
     return 'Chessever Game';
   }
 
-  Future<void> _shareFiles(List<XFile> files) {
+  Future<void> _shareFiles(
+    List<XFile> files, {
+    String telemetryObject = 'game',
+  }) {
     unawaited(
       _captureShareMessage(
         'share game files invoked',
@@ -313,6 +318,7 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
       // The tapped Share Image / Share GIF button (a GIF with no moves
       // shares the image from the GIF button).
       sharePositionOrigin: _shareOrigin(),
+      telemetryObject: telemetryObject,
     );
   }
 
@@ -392,7 +398,7 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
           await WidgetsBinding.instance.endOfFrame;
         }
         try {
-          await _shareFiles([XFile(existingPath)]);
+          await _shareFiles([XFile(existingPath)], telemetryObject: 'game_gif');
         } catch (error, stackTrace) {
           debugPrint('Failed to share generated GIF: $error\n$stackTrace');
           _showMessage('Failed to share GIF', isError: true);
@@ -511,7 +517,7 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
       unawaited(_deleteTemporaryGif(previousPath));
 
       await WidgetsBinding.instance.endOfFrame;
-      await _shareFiles([XFile(generatedPath)]);
+      await _shareFiles([XFile(generatedPath)], telemetryObject: 'game_gif');
     } on CloudflareGifCancelled {
       // Closing the overlay stops polling only. A repeat submission resumes
       // the deterministic Cloudflare job.
@@ -722,6 +728,10 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
       }
 
       await Clipboard.setData(ClipboardData(text: fen));
+      Telemetry.log(TelemetryEvents.contentShared, {
+        'object': 'position',
+        'method': 'copy_fen',
+      });
       HapticFeedback.lightImpact();
       _showMessage('FEN copied to clipboard!', isError: false);
     } catch (e) {
@@ -736,6 +746,10 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
 
     try {
       await Clipboard.setData(ClipboardData(text: shareUrl));
+      Telemetry.log(TelemetryEvents.contentShared, {
+        'object': 'game',
+        'method': 'copy_link',
+      });
       HapticFeedback.lightImpact();
       _showMessage('Copied to clipboard', isError: false);
     } catch (e) {

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/services/webview_link.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart'
@@ -329,6 +331,55 @@ String inboundLinkKey(Uri uri) {
   key.write(path);
   if (uri.hasQuery) key.write('?${uri.query}');
   return key.toString();
+}
+
+/// The kind of an inbound link for `Deep Link Opened`: a fixed word from the
+/// link's first path segment (or the app scheme's host), never the URL.
+String deepLinkTelemetryType(Uri uri) {
+  if (uri.scheme == 'file') return 'file';
+  final isWeb = uri.scheme == 'http' || uri.scheme == 'https';
+  final head =
+      (isWeb
+              ? (uri.pathSegments.isEmpty ? '' : uri.pathSegments.first)
+              : uri.host)
+          .toLowerCase();
+  if (isWebViewLink(uri)) return 'webview';
+  const known = {
+    'games': 'game',
+    'game': 'game',
+    'broadcast': 'event',
+    'events': 'event',
+    'player': 'player',
+    'books': 'book',
+    'databases': 'folder',
+    'folders': 'folder',
+    'collections': 'collection',
+    'news': 'news',
+    'streaks': 'streak',
+    'streak': 'streak',
+    'app': 'app_destination',
+    'inbox': 'inbox',
+    'gift': 'gift',
+    'premium': 'premium',
+    'learn': 'learn',
+    'repertoire': 'repertoire',
+    'prep': 'prep',
+  };
+  if (head.isEmpty) return 'home';
+  return known[head] ?? 'other';
+}
+
+/// Where an inbound link came from, as far as the link itself tells.
+String deepLinkTelemetrySource(Uri uri) {
+  switch (uri.scheme) {
+    case 'http':
+    case 'https':
+      return 'universal_link';
+    case 'file':
+      return 'file';
+    default:
+      return 'custom_scheme';
+  }
 }
 
 class DeepLinkService {
@@ -737,11 +788,16 @@ class DeepLinkService {
   /// The same link delivered again within [outsideLinkRepeatWindow] of its
   /// first delivery is the same tap and opens nothing more, for every kind
   /// of link (see [_lastOutsideLinkKey]).
+  ///
+  /// [linkSource] and [isDeferred] only label the `Deep Link Opened` event
+  /// (AppsFlyer passes `onelink`); routing is the same for every source.
   void handleDeepLink(
     Uri uri,
     GlobalKey<NavigatorState> navigatorKey,
-    WidgetRef ref,
-  ) {
+    WidgetRef ref, {
+    String? linkSource,
+    bool? isDeferred,
+  }) {
     final key = inboundLinkKey(uri);
     final now = debugClock();
     final last = _lastOutsideLinkAt;
@@ -757,6 +813,12 @@ class DeepLinkService {
     }
     _lastOutsideLinkKey = key;
     _lastOutsideLinkAt = now;
+    Telemetry.log(TelemetryEvents.deepLinkOpened, {
+      'link_type': deepLinkTelemetryType(uri),
+      'link_source': linkSource ?? deepLinkTelemetrySource(uri),
+      'is_deferred': ?isDeferred,
+      'result': 'handled',
+    });
     _handleDeepLink(uri, navigatorKey, ref, trusted: false);
   }
 

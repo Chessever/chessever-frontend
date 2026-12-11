@@ -2,6 +2,9 @@ import 'package:chessever2/widgets/paywall/game_report_access.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'dart:async';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
+
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/supabase/game_analysis_quota_repository.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
@@ -385,9 +388,19 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
     final fingerprint = gameReportFingerprint(game);
     // Capture navigator context before any await so lints stay clean.
     final hostContext = context;
+    Telemetry.log(TelemetryEvents.gameReportRequested, {
+      'game_id': game.gameId,
+      'trigger': 'button',
+    });
 
     // Cached / already-completed reports never spend a free slot.
-    if (await _loadExistingReport(game)) return;
+    if (await _loadExistingReport(game)) {
+      Telemetry.log(TelemetryEvents.gameReportCompleted, {
+        'game_id': game.gameId,
+        'cache_hit': true,
+      });
+      return;
+    }
     if (!mounted || !hostContext.mounted || state.fingerprint != fingerprint) {
       return;
     }
@@ -395,11 +408,25 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
     final claim = await _claimWithUi(hostContext, fingerprint);
     if (!mounted || !claim || state.fingerprint != fingerprint) return;
 
+    final clock = Stopwatch()..start();
     await _reportController.analyze(
       game,
       whiteRating: _whiteRating,
       blackRating: _blackRating,
     );
+    final status = _reportController.state.status;
+    if (status == GameReportStatus.completed) {
+      Telemetry.log(TelemetryEvents.gameReportCompleted, {
+        'game_id': game.gameId,
+        'cache_hit': false,
+        'duration_ms': clock.elapsedMilliseconds,
+      });
+    } else if (status == GameReportStatus.failed) {
+      Telemetry.log(TelemetryEvents.gameReportFailed, {
+        'game_id': game.gameId,
+        'duration_ms': clock.elapsedMilliseconds,
+      });
+    }
   }
 
   /// Sheet "Retry" / "Analyze Game" — same gated path as the notation button.

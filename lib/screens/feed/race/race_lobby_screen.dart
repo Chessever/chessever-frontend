@@ -21,6 +21,8 @@ import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// Puzzle Race, pushed full-screen from the Feed (or My Profile), in the
 /// app's own theme.
@@ -1403,7 +1405,12 @@ class _RoomView extends ConsumerWidget {
         ? box.localToGlobal(Offset.zero) & box.size
         : const Rect.fromLTWH(0, 0, 1, 1);
     try {
-      await Share.share(raceInviteText(code), sharePositionOrigin: origin);
+      final shareResult = await Share.share(raceInviteText(code), sharePositionOrigin: origin);
+      Telemetry.log(TelemetryEvents.contentShared, {
+        'object': 'race_invite',
+        'method': 'system_sheet',
+        'result': shareResult.status.name,
+      });
     } catch (error) {
       debugPrint('[Race] invite share failed: ${error.runtimeType}');
       onShareFailed();

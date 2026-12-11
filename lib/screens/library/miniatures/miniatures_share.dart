@@ -1,4 +1,5 @@
 import 'package:chessever2/widgets/game_date_header.dart';
+import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_mode_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
@@ -45,10 +46,16 @@ Future<void> showMiniaturesShareMenu(
   );
   if (selected != true || !context.mounted) return;
   try {
-    await Share.share(
+    final shared = await Share.share(
       miniaturesShareUri(tab, date: date).toString(),
       subject: 'ChessEver Miniatures · ${date ?? miniaturesModeNames[tab]}',
       sharePositionOrigin: origin,
+    );
+    logContentShared(
+      object: 'miniature',
+      method: 'system_sheet',
+      contentKind: 'link',
+      status: shared.status,
     );
   } catch (error) {
     if (context.mounted) {

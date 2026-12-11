@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/amplitude/Amplitude-Swift.git",
       "state" : {
-        "revision" : "63a8a83dabeb8ef10096034f4763165ef827f76b",
-        "version" : "1.18.7"
+        "revision" : "2fa0588277749d95077235ee1a6d5fd0e8856086",
+        "version" : "1.20.3"
       }
     },
     {
@@ -23,8 +23,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/amplitude/AmplitudeCore-Swift.git",
       "state" : {
-        "revision" : "bbad108b92f332fdaa76b67bce3f3ae88015ad0b",
-        "version" : "1.4.10"
+        "revision" : "3efdbfaa0529bb8b9fdfebbcbe44cb9615845036",
+        "version" : "1.6.3"
       }
     },
     {

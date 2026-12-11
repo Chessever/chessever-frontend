@@ -158,16 +158,23 @@ Future<void> _presentStandingsShare(
         text: shareUrl,
         subject: subject,
         sharePositionOrigin: sharePreviewOrigin(),
+        telemetryObject: 'standings',
       );
     },
     onShareLink:
         shareUrl == null
             ? null
             : () async {
-              await Share.share(
+              final result = await Share.share(
                 shareUrl,
                 subject: subject,
                 sharePositionOrigin: sharePreviewOrigin(),
+              );
+              logContentShared(
+                object: 'standings',
+                method: 'system_sheet',
+                contentKind: 'link',
+                status: result.status,
               );
             },
   );

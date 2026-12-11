@@ -21,10 +21,10 @@ packages:
     dependency: "direct main"
     description:
       name: amplitude_flutter
-      sha256: "1247371e95a47181b6b99f980f5fff257b8a4b97e8855266b49566e4b1abe08c"
+      sha256: "5d16d09bfdf3372f3c04a1a628899b075fc5969038591620d6530c0b9ee59b02"
       url: "https://pub.dev"
     source: hosted
-    version: "4.7.1"
+    version: "4.9.0"
   analyzer:
     dependency: transitive
     description:
@@ -243,10 +243,10 @@ packages:
     dependency: "direct main"
     description:
       name: clarity_flutter
-      sha256: b3a114fec6e873caf03cd59a32953f8cb4b1693bd3b4f749ef3030fea027ebce
+      sha256: "15347355a8bb55191a853d7773d1c5226c3cdf3556562cea2508c91b6b27e0bb"
       url: "https://pub.dev"
     source: hosted
-    version: "1.9.0"
+    version: "1.10.1"
   cli_util:
     dependency: transitive
     description:

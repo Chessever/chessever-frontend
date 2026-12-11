@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/native_push_permission.dart';
 import 'package:chessever2/services/direct_push_service.dart';
 import 'package:flutter/widgets.dart';
@@ -86,6 +88,11 @@ class PushNotificationsService with WidgetsBindingObserver {
     _permissionRequestInFlight = true;
     try {
       final granted = await requestNativePushPermission();
+      Telemetry.log(TelemetryEvents.permissionAnswered, {
+        'permission': 'push',
+        'prompt_kind': 'system',
+        'result': granted ? 'granted' : 'denied',
+      });
       await _persistPromptedOnce();
       await setPushEnabled(granted);
       for (final observer in List.of(_permissionObservers)) {

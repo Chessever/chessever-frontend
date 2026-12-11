@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:flutter/foundation.dart';
@@ -249,6 +251,13 @@ class ChessAccountsService {
       for (final site in changed) site.metadataKey: accounts.of(site),
     });
     if (user == null) return accounts;
+    for (final site in changed) {
+      Telemetry.log(TelemetryEvents.chessAccountLinked, {
+        'provider': site.name,
+        'result': accounts.of(site) == null ? 'unlinked' : 'linked',
+        'source': 'profile',
+      });
+    }
     return (
       lichess: AppUser.metadataUsername(
         user.userMetadata,

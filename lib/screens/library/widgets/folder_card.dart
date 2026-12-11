@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/repository/library/library_book_publication.dart';
 import 'package:chessever2/screens/library/library_book_screen.dart';
@@ -732,7 +733,13 @@ class FolderCard extends ConsumerWidget {
       final origin = box != null
           ? box.localToGlobal(Offset.zero) & box.size
           : const Rect.fromLTWH(0, 0, 1, 1);
-      await Share.share(url, sharePositionOrigin: origin);
+      final shared = await Share.share(url, sharePositionOrigin: origin);
+      logContentShared(
+        object: 'folder',
+        method: 'system_sheet',
+        contentKind: 'link',
+        status: shared.status,
+      );
     } catch (e, st) {
       talker.handle(e, st);
       if (!context.mounted) return;

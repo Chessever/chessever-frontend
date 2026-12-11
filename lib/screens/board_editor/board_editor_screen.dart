@@ -1,3 +1,5 @@
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
@@ -67,6 +69,9 @@ class _BoardEditorScreenState extends ConsumerState<BoardEditorScreen> {
   @override
   void initState() {
     super.initState();
+    Telemetry.log(TelemetryEvents.boardEditorOpened, {
+      'has_initial_position': widget.initialFen?.trim().isNotEmpty == true,
+    });
     final initialFen = widget.initialFen?.trim();
     if (initialFen == null || initialFen.isEmpty) return;
     // Opened through [boardEditorAt]: the position is already on the board.
@@ -426,6 +431,7 @@ class _BoardEditorScreenState extends ConsumerState<BoardEditorScreen> {
       },
       onFlipBoard: () {
         HapticFeedback.mediumImpact();
+        Telemetry.log(TelemetryEvents.boardFlipped, {'method': 'editor'});
         ref.read(boardEditorProvider.notifier).flipBoard();
       },
     );

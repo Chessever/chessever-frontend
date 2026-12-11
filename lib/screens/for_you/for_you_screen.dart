@@ -10,6 +10,7 @@ import 'package:chessever2/screens/home/start_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/my_space/my_space_view.dart';
 import 'package:chessever2/screens/search/search_tab_screen.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/discovery_dots/discovery_dot.dart'
     show discoveryDotId;
 import 'package:chessever2/theme/app_colors.dart';
@@ -93,6 +94,8 @@ class ForYouScreen extends HookConsumerWidget {
     // offset rounds over to it, mid-drag or mid-fling, while the gesture is
     // still carrying the view there: the shell must not jump it.
     final swipedTo = useRef<int?>(null);
+    // How the next page change was asked for, for analytics.
+    final tabChangeMethod = useRef<String?>(null);
     final lastPageCount = useRef(pageCount);
     // The page the current build's PageView should rest on, read by syncs
     // that run after the build that set it.
@@ -201,12 +204,27 @@ class ForYouScreen extends HookConsumerWidget {
       return () => pageController.removeListener(track);
     }, [pageController]);
 
-    void selectTab(ForYouTab tab) {
+    void selectTab(ForYouTab tab, {String method = 'tap'}) {
+      tabChangeMethod.value = method;
       ref.read(selectedForYouTabProvider.notifier).select(tab);
       FocusScope.of(context).unfocus();
       // A new page (tapped or swiped to) opens with its bars in view.
       ScrollChromeScope.maybeOf(context)?.show();
     }
+
+    // The page shown is the analytics screen (Clarity's screen name and a
+    // `Screen Viewed` of kind `tab`), only while Home is the section. Runs
+    // once per page change, whoever changed it (a tap, a swipe, a link).
+    ref.listen<ForYouTab>(selectedForYouTabProvider, (previous, next) {
+      final method = tabChangeMethod.value ?? 'link';
+      tabChangeMethod.value = null;
+      if (previous == next) return;
+      if (ref.read(selectedBottomNavBarItemProvider) !=
+          BottomNavBarItem.forYou) {
+        return;
+      }
+      Telemetry.screenTab(context, forYouTabScreenId(next), method: method);
+    });
 
     ref.listen<BottomNavBarReTapRequest>(bottomNavBarReTapRequestProvider, (
       previous,
@@ -217,7 +235,7 @@ class ForYouScreen extends HookConsumerWidget {
       // Home tapped again away from Today slides back to Today (the default
       // page, PM 2026-11-20); on Today it goes to the top.
       if (selectedIndex != ForYouTab.today.index) {
-        selectTab(ForYouTab.today);
+        selectTab(ForYouTab.today, method: 'nav_retap');
         return;
       }
       scrollToTop(controllerForIndex(selectedIndex));
@@ -289,7 +307,7 @@ class ForYouScreen extends HookConsumerWidget {
                       // The gesture is already carrying the view there, so
                       // the sync effect skips it.
                       swipedTo.value = index;
-                      selectTab(tab);
+                      selectTab(tab, method: 'swipe');
                     },
                     itemBuilder: (context, index) {
                       // Built: the selected page and any page a swipe shows

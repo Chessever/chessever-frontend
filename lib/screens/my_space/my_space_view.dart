@@ -54,6 +54,7 @@ import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/discovery_dot.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -119,6 +120,9 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
 
   void _setEditing(bool value) {
     HapticFeedbackService.buttonPress();
+    if (value && !ref.read(spaceEditModeProvider)) {
+      logMySpaceEdited('edit_mode_entered');
+    }
     ref.read(spaceEditModeProvider.notifier).state = value;
   }
 
@@ -131,6 +135,7 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
   /// A drop: the pins take their new order in the store, and the page's own
   /// cards their new places among them.
   void _reorder(String key, List<String> order) {
+    logMySpaceEdited('reorder', tileType: 'home');
     ref.read(spaceHomeLayoutProvider.notifier).placeFrom(order);
     if (spaceHomeIsFixed(key)) return;
     unawaited(
@@ -329,6 +334,7 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
         spaceHomeCardSizeFor(key, sizes) == SpaceHomeCardSize.small;
     void resize(String key) {
       HapticFeedbackService.selection();
+      logMySpaceEdited('resize', tileType: key);
       final cards = ref.read(spaceHomeCardSizesProvider.notifier);
       if (compactPersonal && kSpaceHomePersonalRow.contains(key)) {
         cards.setSize(key, SpaceHomeCardSize.fullRow);

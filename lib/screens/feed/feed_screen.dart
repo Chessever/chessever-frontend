@@ -45,6 +45,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// Feed: finished games that replay themselves on a playable board, one per
 /// page, picked by [FeedRanker], with a ChessEver News article now and then
@@ -998,17 +1000,32 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
         onGameVisible: (gameId) => ref
             .read(feedProvider.notifier)
             .noteCollectionGameVisible(card, gameId),
-        onGameOpened: (gameId) => ref
-            .read(feedProvider.notifier)
-            .noteCollectionGameOpened(card, gameId),
+        onGameOpened: (gameId) {
+          Telemetry.log(TelemetryEvents.contentCardOpened, {
+            'card_type': 'collection',
+            'list': 'feed',
+            'game_id': gameId,
+          });
+          ref
+              .read(feedProvider.notifier)
+              .noteCollectionGameOpened(card, gameId);
+        },
       ),
       FeedShortEntry(:final short) => FeedShortPage(
         key: ValueKey(entry.key),
         short: short,
         players: _shorts,
         playerInsets: shortInsets,
-        onOpened: () =>
-            ref.read(feedProvider.notifier).noteShortOpened(short.id),
+        onOpened: () {
+          // Four seconds playing in view: the Short was watched.
+          Telemetry.log(TelemetryEvents.videoPlayed, {
+            'video_kind': 'short',
+            'provider': 'youtube',
+            'source': 'feed',
+            'video_id': short.id,
+          });
+          ref.read(feedProvider.notifier).noteShortOpened(short.id);
+        },
       ),
       FeedAdEntry() => FeedAdPage(key: ValueKey(entry.key), entry: entry),
     };

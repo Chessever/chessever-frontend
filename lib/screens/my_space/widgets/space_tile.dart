@@ -20,6 +20,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:motor/motor.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 /// How long a finger must rest on a tile before the tile owns the pointer.
 /// Any movement past touch slop before this fires hands the gesture to the
@@ -962,7 +964,12 @@ class _SpaceTileState extends State<SpaceTile>
         ? box.localToGlobal(Offset.zero) & box.size
         : const Rect.fromLTWH(0, 0, 1, 1);
     try {
-      await Share.share(url, sharePositionOrigin: origin);
+      final shareResult = await Share.share(url, sharePositionOrigin: origin);
+      Telemetry.log(TelemetryEvents.contentShared, {
+        'object': 'space_tile',
+        'method': 'system_sheet',
+        'result': shareResult.status.name,
+      });
     } catch (e) {
       debugPrint('[MySpace] share failed: $e');
     }

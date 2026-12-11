@@ -8,6 +8,8 @@ import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart';
 import 'package:chessever2/widgets/game_filter/expandable_filter_dropdown.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/game_filter/wheel_range_filter.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:flutter/material.dart';
 
 Future<CollectionSearchQuery?> showCollectionSearchFilters(
@@ -61,7 +63,25 @@ class _FiltersState extends State<_Filters> {
       widget.query.minYear != null ||
       widget.query.maxYear != null;
 
-  void _apply() => Navigator.pop(
+  void _logFilters(String value) =>
+      Telemetry.log(TelemetryEvents.listFilterChanged, {
+        'list': widget.showResult ? 'collection_games' : 'collections',
+        'filter_key': 'filters',
+        'filter_value': value,
+        if (value == 'applied') ...{
+          'has_eco': _eco.code != null,
+          'has_years': _limitYears,
+          'has_author': _author.isNotEmpty,
+          'has_result': widget.showResult && _result.statusValue != null,
+        },
+      });
+
+  void _apply() {
+    _logFilters('applied');
+    _pop();
+  }
+
+  void _pop() => Navigator.pop(
     context,
     CollectionSearchQuery(
       text: widget.query.text,
@@ -79,10 +99,13 @@ class _FiltersState extends State<_Filters> {
     child: Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: FilterPopupFrame(
-        onReset: () => Navigator.pop(
-          context,
-          CollectionSearchQuery(text: widget.query.text),
-        ),
+        onReset: () {
+          _logFilters('reset');
+          Navigator.pop(
+            context,
+            CollectionSearchQuery(text: widget.query.text),
+          );
+        },
         onApply: _apply,
         sections: [
           const FilterSectionLabel('Opening'),

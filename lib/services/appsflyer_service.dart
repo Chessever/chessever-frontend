@@ -918,7 +918,7 @@ class AppsflyerService {
     if (payload.containsKey('link')) {
       final String? link = payload['link'] as String?;
       if (link != null && link.isNotEmpty) {
-        _routeToDeepLink(link, navigatorKey, ref);
+        _routeToDeepLink(link, navigatorKey, ref, isDeferred: isFirstLaunch);
       }
     }
   }
@@ -939,13 +939,24 @@ class AppsflyerService {
     if (deepLinkValue == null || deepLinkValue.isEmpty) return;
 
     if (deepLinkValue.startsWith('http')) {
-      _routeToDeepLink(deepLinkValue, navigatorKey, ref);
+      _routeToDeepLink(
+        deepLinkValue,
+        navigatorKey,
+        ref,
+        isDeferred: deepLink.isDeferred,
+      );
     } else {
       final uri = Uri.tryParse(
         'https://chessever.com/${deepLinkValue.replaceFirst(RegExp(r"^/+"), "")}',
       );
       if (uri != null) {
-        DeepLinkService.instance.handleDeepLink(uri, navigatorKey, ref);
+        DeepLinkService.instance.handleDeepLink(
+          uri,
+          navigatorKey,
+          ref,
+          linkSource: 'onelink',
+          isDeferred: deepLink.isDeferred,
+        );
       }
     }
   }
@@ -953,11 +964,18 @@ class AppsflyerService {
   void _routeToDeepLink(
     String link,
     GlobalKey<NavigatorState> navigatorKey,
-    WidgetRef ref,
-  ) {
+    WidgetRef ref, {
+    bool? isDeferred,
+  }) {
     final uri = Uri.tryParse(link);
     if (uri != null) {
-      DeepLinkService.instance.handleDeepLink(uri, navigatorKey, ref);
+      DeepLinkService.instance.handleDeepLink(
+        uri,
+        navigatorKey,
+        ref,
+        linkSource: 'onelink',
+        isDeferred: isDeferred,
+      );
     }
   }
 }

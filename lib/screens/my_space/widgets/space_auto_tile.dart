@@ -19,6 +19,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/screens/my_space/actions/space_telemetry.dart';
 
 /// A tile a row shows without it being pinned: a Library destination, a liked
 /// game, or a suggestion. It opens like the thing it stands for and carries
@@ -150,6 +153,7 @@ class SpaceAutoTile extends ConsumerWidget {
         onSelected: () async {
           if (!draft.canAddToMySpace) return;
           final added = await store.add(draft);
+          if (added) logMySpaceEdited('add', kind: draft.kind);
           HapticFeedbackService.success();
           say(
             added ? 'Pinned to ${section.title}' : 'Already in My Space',
@@ -171,7 +175,15 @@ class SpaceAutoTile extends ConsumerWidget {
                 ? box.localToGlobal(Offset.zero) & box.size
                 : const Rect.fromLTWH(0, 0, 1, 1);
             try {
-              await Share.share(url, sharePositionOrigin: origin);
+              final shareResult = await Share.share(
+                url,
+                sharePositionOrigin: origin,
+              );
+              Telemetry.log(TelemetryEvents.contentShared, {
+                'object': 'space_tile',
+                'method': 'system_sheet',
+                'result': shareResult.status.name,
+              });
             } catch (e) {
               debugPrint('[MySpace] share failed: $e');
             }
