@@ -1000,6 +1000,36 @@ with six lines its list has no room of its own to drag. Keep
 `AlwaysScrollableScrollPhysics` on that scroll: lines that fit otherwise take
 no drag and pass nothing on.
 
+## Repertoire syncs on the account (40.3.1)
+
+Saved openings, positions, the star and the feed filters are kept per
+account in `public.repertoire_entries` and `public.repertoire_settings`
+(migration `20261211120000_repertoire_sync.sql`), in step with desktop and
+app.chessever.com. Contract:
+`_hubs/chessever/contracts/repertoire-sync-contract.md`.
+
+- **Last write wins per row** by the client's `updated_at`; the triggers skip
+  an update that is not newer (a tie keeps the stored row) and clamp clocks
+  more than 5 minutes ahead. A removal is a tombstone (`deleted_at`); clients
+  have no delete grant.
+- **The push subscription is derived**, not written: `repertoire_sync_alerts`
+  rebuilds `repertoire_alerts` from the live rows after every change, once the
+  account has a settings row. A synced account never calls
+  `set_repertoire_alerts` (older builds still do; the next synced change
+  replaces their write).
+- **Phone side**: rules in `repertoire_sync_ledger.dart` (pure), engine in
+  `repertoire_sync.dart`, run from the home shell. The local lists stay in
+  `my_repertoire_v1:<uid>` / `my_repertoire_positions_v1:<uid>`; sync state
+  in `my_repertoire_sync_v1:<uid>`. Sync is on only for a non-anonymous
+  account with Supabase initialised, so tests without an override keep the
+  legacy alert path.
+- **First sync of an account on a device never removes anything**: local and
+  guest entries join the server's, the stronger star stays. Guest scopes
+  (signed out, anonymous) are listed in `my_repertoire_guest_scopes_v1` and
+  adopted by the first account signed in.
+- Tests: `test/repertoire_sync_test.dart` (two devices over a fake server
+  with the migration's rules).
+
 ## Repertoire: games by position (39.35.0)
 
 A saved position, or a saved named line, matches a game when the game's

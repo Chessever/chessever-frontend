@@ -12,6 +12,7 @@ import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/my_profile/profile_hub_screen.dart';
 import 'package:chessever2/screens/my_space/widgets/space_add_fab.dart';
 import 'package:chessever2/screens/my_prep/prep_profiles_cloud.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_sync.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart'
     show prepKeepFreshProvider;
@@ -284,6 +285,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ref.watch(prepSpaceSyncProvider);
     // Prep profiles in step with the reader's other devices and desktop.
     ref.watch(prepCloudSyncProvider);
+    // Repertoire in step with the reader's other devices and desktop.
+    ref.watch(repertoireSyncRunnerProvider);
     // A collection purchase the server has not credited yet (the app died
     // between the store and the claim) is credited once per session.
     ref.watch(collectionPurchaseRecoveryProvider);

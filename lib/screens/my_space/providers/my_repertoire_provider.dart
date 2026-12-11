@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/repository/supabase/supabase.dart';
 
@@ -9,6 +11,7 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_sync.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -300,8 +303,9 @@ final repertoireMatchProvider = Provider.family<RepertoireMatch, String?>(
   ),
 );
 
-/// The saved names and presentation stay local. Only the opted-in, private
-/// alert criteria are sent to the server. The null scope is guest.
+/// The reader's openings, star and feed filters. A signed-in account keeps
+/// them in step with its other devices (`repertoire_sync.dart`); signed out
+/// or as a guest they stay on the device. The null scope is signed out.
 final myRepertoireProvider =
     NotifierProvider.family<MyRepertoireNotifier, RepertoireState, String?>(
       MyRepertoireNotifier.new,
@@ -317,6 +321,23 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
   @override
   RepertoireState build(String? arg) =>
       RepertoireState.decode(_prefs?.getString(_storageKey));
+
+  /// The account sync, when this scope is the synced account.
+  RepertoireSync? get _sync {
+    final account = arg;
+    if (account == null || ref.read(repertoireSyncAccountProvider) != account) {
+      return null;
+    }
+    return ref.read(repertoireSyncProvider(account));
+  }
+
+  /// Shows what the account sync merged. A local write still landing wins
+  /// for now: it records itself and syncs again, which shows both.
+  Future<void> applySynced(RepertoireState next) async {
+    if (_writing || next.encode() == state.encode()) return;
+    state = next;
+    await _prefs?.setString(_storageKey, next.encode());
+  }
 
   Future<RepertoireSave> save(
     OpeningSearchSelection selection, {
@@ -452,10 +473,21 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
         beforeFilter?.timeControl != afterFilter?.timeControl ||
         beforeFilter?.minRating != afterFilter?.minRating ||
         beforeFilter?.maxRating != afterFilter?.maxRating;
+    final sync = _sync;
     var savedLocally = false;
     try {
       savedLocally = await prefs.setString(_storageKey, effective.encode());
       if (!savedLocally) return false;
+      if (sync != null) {
+        // The server derives the subscription from the synced rows: no
+        // device writes it, so none can overwrite another's.
+        state = effective;
+        sync.recordRepertoire(previous, effective);
+        return true;
+      }
+      if (repertoireIsGuestScope(ref, arg)) {
+        unawaited(rememberRepertoireGuestScope(arg));
+      }
       if (updateAlerts) {
         final account = arg;
         if (account == null) throw StateError('No repertoire account');

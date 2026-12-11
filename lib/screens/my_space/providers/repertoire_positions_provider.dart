@@ -2,7 +2,11 @@ import 'dart:convert';
 
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+
+import 'dart:async';
+
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_sync.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:dartchess/dartchess.dart';
@@ -72,6 +76,27 @@ class RepertoirePositionsNotifier
       SharedPreferencesService.instance.prefsOrNull;
   bool _writing = false;
 
+  /// The account sync, when this scope is the synced account.
+  RepertoireSync? get _sync {
+    final account = arg;
+    if (account == null || ref.read(repertoireSyncAccountProvider) != account) {
+      return null;
+    }
+    return ref.read(repertoireSyncProvider(account));
+  }
+
+  /// Shows what the account sync merged; a local write still landing wins
+  /// for now (it records itself and syncs again).
+  Future<void> applySynced(List<RepertoirePosition> next) async {
+    if (_writing) return;
+    String encode(List<RepertoirePosition> items) =>
+        jsonEncode([for (final item in items) item.toJson()]);
+    final raw = encode(next);
+    if (raw == encode(state)) return;
+    state = List.unmodifiable(next);
+    await _prefs?.setString(_key, raw);
+  }
+
   @override
   List<RepertoirePosition> build(String? arg) {
     final raw = _prefs?.getString(_key);
@@ -131,6 +156,7 @@ class RepertoirePositionsNotifier
     final prefs = _prefs;
     if (prefs == null || _writing) return false;
     _writing = true;
+    final sync = _sync;
     var savedLocally = false;
     try {
       savedLocally = await prefs.setString(
@@ -138,6 +164,24 @@ class RepertoirePositionsNotifier
         jsonEncode([for (final item in next) item.toJson()]),
       );
       if (!savedLocally) return false;
+      if (sync != null) {
+        final previous = state;
+        state = List.unmodifiable(next);
+        sync.recordPositions(previous, state);
+        _writing = false;
+        final repertoire = ref.read(myRepertoireProvider(arg));
+        if (repertoire.star == RepertoireStarChoice.notify &&
+            repertoire.openings.isEmpty &&
+            next.isEmpty) {
+          await ref
+              .read(myRepertoireProvider(arg).notifier)
+              .setStar(RepertoireStarChoice.off);
+        }
+        return true;
+      }
+      if (repertoireIsGuestScope(ref, arg)) {
+        unawaited(rememberRepertoireGuestScope(arg));
+      }
       // A repertoire starred for notifications carries its positions in
       // the subscription too: saving or removing one updates the same
       // rows, and a failed update leaves the saved position where it was.
