@@ -6,8 +6,6 @@ PODS:
     - Flutter
   - sign_in_with_apple (0.0.1):
     - Flutter
-  - stockfish (1.9.0):
-    - Flutter
   - terminate_restart (1.1.0):
     - Flutter
 
@@ -16,7 +14,6 @@ DEPENDENCIES:
   - flutter_screenshot_detect (from `.symlinks/plugins/flutter_screenshot_detect/ios`)
   - receive_sharing_intent (from `.symlinks/plugins/receive_sharing_intent/ios`)
   - sign_in_with_apple (from `.symlinks/plugins/sign_in_with_apple/ios`)
-  - stockfish (from `.symlinks/plugins/stockfish/ios`)
   - terminate_restart (from `.symlinks/plugins/terminate_restart/ios`)
 
 EXTERNAL SOURCES:
@@ -28,8 +25,6 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/receive_sharing_intent/ios"
   sign_in_with_apple:
     :path: ".symlinks/plugins/sign_in_with_apple/ios"
-  stockfish:
-    :path: ".symlinks/plugins/stockfish/ios"
   terminate_restart:
     :path: ".symlinks/plugins/terminate_restart/ios"
 
@@ -38,9 +33,8 @@ SPEC CHECKSUMS:
   flutter_screenshot_detect: 1617896225a428f4aef698050c8900460566e1ff
   receive_sharing_intent: 222384f00ffe7e952bbfabaa9e3967cb87e5fe00
   sign_in_with_apple: c5dcc141574c8c54d5ac99dd2163c0c72ad22418
-  stockfish: 6694ca8a488953ca0ba83be7ed768f0449be66ba
   terminate_restart: 0fc748d0a297afebc179251b11b8d47771918601
 
-PODFILE CHECKSUM: 5884fe606900b72142e78e625a0cbce4992c5cfa
+PODFILE CHECKSUM: 54c426ffae7365924a5b026684203eb5a67f3449
 
 COCOAPODS: 1.16.2

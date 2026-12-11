@@ -13,12 +13,12 @@ import 'package:flutter/widget_previews.dart';
 /// **A preview must compile to JavaScript.** The Widget Preview Scaffold only
 /// runs as a web app — `-d <device>` does not retarget it at a simulator or
 /// desktop — and large parts of this app can never compile to JS: `dart:io`,
-/// `dart:ffi` / `package:stockfish`, and `package:dartchess` (64-bit int
+/// `dart:ffi` / `package:multistockfish`, and `package:dartchess` (64-bit int
 /// literals). So a widget is previewable only if its *whole transitive import
 /// closure* is web-clean. In practice that means small leaf widgets: anything
 /// reaching a screen, a repository, or the engine pulls in hundreds of files
 /// and will fail to compile. Verify a candidate by walking its imports for
-/// `dart:io`, `dart:ffi`, `package:dartchess` and `package:stockfish` before
+/// `dart:io`, `dart:ffi`, `package:dartchess` and `package:multistockfish` before
 /// annotating it. For anything heavier, render it to PNG from a widget test
 /// instead.
 ///

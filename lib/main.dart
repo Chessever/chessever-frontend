@@ -25,6 +25,7 @@ import 'package:chessever2/screens/favorites/favorites_tab_screen.dart';
 import 'package:chessever2/screens/home/home_screen.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_lifecycle_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_net.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
 import 'package:chessever2/screens/countryman_games_screen.dart';
 import 'package:chessever2/screens/library/library_screen.dart';
@@ -922,6 +923,14 @@ void _initializePostStartupServices(WidgetRef ref) {
       key: 'startup_stockfish_warmup',
       delay: kStartupWarmupDelay + const Duration(seconds: 1),
       task: () => StockfishSingleton().warmUp(),
+    );
+  } else if (!kDebugMode || kEnableStockfishInDebug) {
+    // No engine warm-up on Android, but its net is copied out of the APK
+    // once (StockfishNet), so do that before the reader first opens a board.
+    ForegroundTaskScheduler.schedule(
+      key: 'startup_stockfish_net',
+      delay: kStartupWarmupDelay + const Duration(seconds: 1),
+      task: StockfishNet.prepare,
     );
   }
 }

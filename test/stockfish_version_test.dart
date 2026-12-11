@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever2/screens/chessboard/provider/stockfish_net.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,29 +55,38 @@ void main() {
   });
 
   test('the resolved engine has the bundled version and one search thread', () {
-    // The engine source the resolved `stockfish` package compiles for iOS and
-    // Android (Android's CMake reads the same ios/Stockfish/src tree).
+    // The engine source multistockfish_chess (StockfishFlavor.latestNoNNUE)
+    // compiles for iOS and Android (Android's CMake reads the same tree).
     final config =
         jsonDecode(File('.dart_tool/package_config.json').readAsStringSync())
             as Map<String, dynamic>;
     final package = (config['packages'] as List)
         .cast<Map<String, dynamic>>()
-        .firstWhere((p) => p['name'] == 'stockfish');
-    final root = Uri.parse(package['rootUri'] as String);
-    final misc = File.fromUri(
-      root.resolve('ios/Stockfish/src/misc.cpp'),
-    ).readAsStringSync();
+        .firstWhere((p) => p['name'] == 'multistockfish_chess');
+    final rootUri = package['rootUri'] as String;
+    final root = Uri.parse(
+      rootUri.endsWith('/') ? rootUri : '$rootUri/',
+    ).resolve('ios/multistockfish_chess/Sources/multistockfish_chess/');
+    String source(String path) =>
+        File.fromUri(root.resolve('Stockfish/src/$path')).readAsStringSync();
+
     final version = RegExp(
       r'constexpr std::string_view version = "([^"]+)";',
-    ).firstMatch(misc)!.group(1);
+    ).firstMatch(source('misc.cpp'))!.group(1);
     expect(version, kBundledStockfishVersion);
 
     // Mobile uses the native default. Setting Threads, even to its current
     // value, would rebuild all search workers the engine just created.
-    final engine = File.fromUri(
-      root.resolve('ios/Stockfish/src/engine.cpp'),
-    ).readAsStringSync();
-    final threads = RegExp(r'"Threads",\s*Option\((\d+),').firstMatch(engine);
+    final threads = RegExp(
+      r'"Threads",\s*Option\((\d+),',
+    ).firstMatch(source('engine.cpp'));
     expect(threads?.group(1), '1');
+
+    // The engine verifies its net by this name before every search, and ends
+    // the process if it is not the one loaded: it must be the bundled file.
+    final defaultNet = RegExp(
+      r'#define EvalFileDefaultName "([^"]+)"',
+    ).firstMatch(source('evaluate.h'))?.group(1);
+    expect(defaultNet, StockfishNet.fileName);
   });
 }

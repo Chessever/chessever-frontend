@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 40.3.1+4139
+version: 40.3.2+4140
 environment:
   sdk: ^3.12.0
   flutter: '>=3.44.0'
@@ -130,16 +130,14 @@ dependencies:
   video_player: ^2.14.1
 
   chess: ^0.8.1
-  # Stockfish 19: our fork of the package (ArjanAswal/Stockfish PR #60), pinned
-  # to a commit. Same Dart API as 1.8.1 (Stockfish 18). Go back to the pub.dev
-  # release once it ships Stockfish 19, and bump kBundledStockfishVersion
-  # (stockfish_version.dart) with any engine change. Stockfish 19 exits the
-  # process on a position it refuses, so every FEN goes through
-  # stockfishEngineFen (stockfish_fen_guard.dart) first.
-  stockfish:
-    git:
-      url: https://github.com/devberkay/Stockfish.git
-      ref: 31b64d70cc7fa769692cd1859217b6718212727f
+  # Stockfish 19 from lichess.org's multistockfish (StockfishFlavor.latestNoNNUE).
+  # Its net is not in the binary: assets/engine/nn-1a298aa575a0.nnue is, and
+  # stockfish_net.dart hands its path to the engine. A new engine version means
+  # a new net file there, and a bump of kBundledStockfishVersion
+  # (stockfish_version.dart). Stockfish exits the process on a position or `go`
+  # it refuses, so every FEN goes through stockfishEngineFen
+  # (stockfish_fen_guard.dart) and every `go` through stockfishGoCommand.
+  multistockfish: ^0.7.1
   ffi: ^2.1.4
   firebase_core: ^3.4.0
 
@@ -286,6 +284,8 @@ flutter:
     - assets/data/memorial-player-catalog.json
     - assets/data/memorial-player-about.json
     - assets/data/memorial-player-history.json
+    # Stockfish 19's net (stockfish_net.dart). One file, read in place on iOS.
+    - assets/engine/nn-1a298aa575a0.nnue
     # .env is gitignored, so declaring it here breaks any build from a fresh
     # clone or CI checkout. main.dart already loads it opportunistically in
     # debug and falls back to --dart-define values when it isn't bundled.

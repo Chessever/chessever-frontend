@@ -128,10 +128,36 @@ We **purposefully deactivate local Stockfish in debug mode** because its native 
 
 ## Stockfish 19 output: one burst at a time
 
-The phone runs Stockfish 19 from the `devberkay/Stockfish` fork (`pubspec.yaml`
-pins the commit). The fork is official `sf_19` plus one patch: a command the
-engine refuses prints `info string CRITICAL ERROR` and answers `go` with
-`bestmove (none)` instead of `std::exit(1)`, which closed the app.
+The phone runs Stockfish 19 from lichess.org's `multistockfish` (40.3.2;
+before that, the `devberkay/Stockfish` fork). Its engine is official `sf_19`
+with upstream's `std::exit(1)` on a `position` or `go` it refuses, which
+closes the app: our fork's patch against that is gone, so the two guards
+below are the only defence. Its `StockfishFlavor.latestNoNNUE` has no net in
+the binary, and Stockfish also exits when it searches without the net it was
+told to load:
+
+- The net is `assets/engine/nn-1a298aa575a0.nnue`. `StockfishNet`
+  (`stockfish_net.dart`) gives the engine its path only after checking its
+  length, and for a copy its SHA-256; with no such file the engine does not
+  start. iOS reads the asset in place inside the app; Android copies it once
+  out of the APK (`androidResources.noCompress`, started at launch).
+- A new engine version means a new net file and new constants there, and
+  `stockfish_net_test.dart` / `stockfish_version_test.dart` pin all of it to
+  the engine source (`EvalFileDefaultName`).
+- One engine per flavor may be live: a new one is created only after the old
+  one's `dispose()` completes (`_engineShutdown`).
+- Loading the net from a file costs about 65 ms more per engine start than
+  the fork's embedded net (Mac). The board therefore starts the engine at its
+  eval request (`warmUp` in `_updateEvaluation`), overlapping the debounce
+  and the lookup. A new engine is ready only after the `readyok` that follows
+  the net load (`_awaitNetLoaded`), so no search's stall detector counts it.
+- Hot reload and hot restart no longer hang with the engine running (iOS
+  simulator and Android emulator, 40.3.2). `kEnableStockfishInDebug` still
+  defaults to off until Berkay decides otherwise.
+- iOS builds it through Swift Package Manager: its release flags (`-O3`,
+  NEON, LTO) apply to our `Release-*`/`Profile-*` configs, Debug is
+  unoptimised. Native code changed, so 40.3.2 ships as a store release,
+  never as a Shorebird patch onto an older build.
 
 - Engine lines are applied one complete burst (ranks 1..N) at a time by
   `StockfishLineAssembler` (`stockfish_search_info.dart`). Never keep a slot
@@ -151,9 +177,10 @@ engine refuses prints `info string CRITICAL ERROR` and answers `go` with
   one writes; skip a bad entry where it is read instead. Report schema 11 is
   taken (39.31.0 test builds wrote v10's format under it), so a bump that is
   ever unavoidable goes to 12.
-- Only this app pins the `devberkay/Stockfish` fork, by commit. Desktop and
-  watch use pub.dev `stockfish` 1.8.1 through their lockfiles; never force-push
-  the fork's `sf19` branch, every pinned commit must stay reachable.
+- Builds before 40.3.2 pinned the `devberkay/Stockfish` fork by commit.
+  Desktop and watch use pub.dev `stockfish` 1.8.1 through their lockfiles;
+  never force-push the fork's `sf19` branch, every pinned commit must stay
+  reachable so old commits still build.
 - Replay changes against the recorded engine output in
   `test/fixtures/stockfish_transcripts` (`stockfish_search_info_test.dart`).
 

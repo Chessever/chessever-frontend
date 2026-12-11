@@ -29,6 +29,14 @@
             isCoreLibraryDesugaringEnabled = true
         }
 
+        // Stockfish's 98 MB net (assets/engine) is stored, not deflated, so its
+        // one-time copy out of the APK (stockfish_net.dart) reads it without
+        // inflating it. It is barely compressible, and the old engine library
+        // that carried it was stored uncompressed too.
+        androidResources {
+            noCompress += "nnue"
+        }
+
         signingConfigs {
             if (keystorePropertiesFile.exists()) {
                 create("release") {

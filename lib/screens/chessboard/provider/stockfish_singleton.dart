@@ -1,14 +1,12 @@
 import 'dart:async';
-import 'dart:ffi';
 import 'dart:io' show Platform;
-import 'dart:isolate';
 import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
-import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
-import 'package:stockfish/stockfish.dart';
+import 'package:multistockfish/multistockfish.dart';
 import 'package:dartchess/dartchess.dart' as chess;
 import 'package:chessever2/screens/chessboard/provider/engine_trace.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
+import 'package:chessever2/screens/chessboard/provider/stockfish_net.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_search_info.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 
@@ -38,22 +36,21 @@ export 'stockfish_search_info.dart' show StockfishReportIteration;
 /// hang until a full stop+relaunch — do not "fix" it for everyone.
 /// ═══════════════════════════════════════════════════════════════════════════
 ///
-/// `package:stockfish` runs the engine's UCI loop (`nativeMain`) and its stdout
-/// pump (`nativeStdoutRead`) in isolates that block inside native FFI calls. A
-/// Dart isolate parked in a blocking native call cannot be killed by the VM, so
-/// a **hot restart while the engine is alive hangs forever** ("Performing hot
-/// restart…" never completes). There is no app-side hook that runs before a hot
-/// restart to dispose the engine first, and `onAppExit` does not fire on hot
-/// restart — so the only reliable fix is to never start the engine in debug.
+/// Why it exists: until 40.3.2 the engine came from `package:stockfish`, which
+/// ran its UCI loop and stdout pump in isolates blocked inside native FFI
+/// calls, so a **hot restart while the engine was alive hung forever**
+/// ("Performing hot restart…" never completed).
+///
+/// multistockfish (40.3.2) runs both on native threads and asks a leftover
+/// engine to quit on the next `Stockfish.create`. On the iOS simulator, hot
+/// reload (388 ms) and hot restart (762 ms) both completed with the engine
+/// searching, and the engine came back each time. Whether to turn the engine
+/// on in debug by default is Berkay's decision; until then this stays off.
 ///
 /// With this `false`, debug builds do NOT start the engine: evaluations resolve
-/// to an empty result and on-board analysis is inert, but hot restart works on
-/// every screen. Release/profile builds are completely unaffected — the guards
-/// are `kDebugMode`-gated, so they are tree-shaken out of release.
-///
-/// Flip to `true` only when you specifically need to debug local engine
-/// evaluation, and accept that hot restart will hang until you fully stop and
-/// relaunch the app.
+/// to an empty result and on-board analysis is inert. Release/profile builds
+/// are completely unaffected — the guards are `kDebugMode`-gated, so they are
+/// tree-shaken out of release.
 ///
 /// Per-run opt-in without editing this file:
 /// `flutter run --dart-define=CHESSEVER_STOCKFISH_IN_DEBUG=true`. The default
@@ -61,42 +58,6 @@ export 'stockfish_search_info.dart' show StockfishReportIteration;
 const bool kEnableStockfishInDebug = bool.fromEnvironment(
   'CHESSEVER_STOCKFISH_IN_DEBUG',
 );
-
-// Cache for native FFI pointers to avoid expensive lookups during teardown/hot-restart
-DynamicLibrary? _nativeStockfishLib;
-int Function(Pointer<Utf8>)? _nativeWriteFn;
-
-/// Write a UCI command directly to the native Stockfish stdin buffer via FFI,
-/// bypassing the Dart [Stockfish] wrapper's state check that throws when the
-/// engine isn't in [StockfishState.ready].
-///
-/// PERFORMANCE: Uses [Isolate.run] to avoid blocking the main thread. This is
-/// critical during hot-restart teardown where the native engine might be busy
-/// and holding the stdin mutex, which would otherwise hang the entire app.
-Future<void> _rawStockfishStdin(String command) async {
-  try {
-    await Isolate.run(() {
-      _nativeStockfishLib ??= Platform.isAndroid
-          ? DynamicLibrary.open('libstockfish.so')
-          : DynamicLibrary.process();
-
-      _nativeWriteFn ??= _nativeStockfishLib!
-          .lookup<NativeFunction<IntPtr Function(Pointer<Utf8>)>>(
-            'stockfish_stdin_write',
-          )
-          .asFunction<int Function(Pointer<Utf8>)>();
-
-      final ptr = '$command\n'.toNativeUtf8();
-      try {
-        _nativeWriteFn!(ptr);
-      } finally {
-        calloc.free(ptr);
-      }
-    });
-  } catch (_) {
-    // Silently ignore FFI errors during teardown
-  }
-}
 
 /// Rewrites raw side-to-move engine lines in White's perspective: the score
 /// flips when Black is to move, and the lines then carry
@@ -308,23 +269,16 @@ class StockfishSingleton {
       24; // Cap low-priority backlog to protect visible-board responsiveness
   static const int _maxEvaluationCacheEntries = 256;
 
-  // Global instance lock to prevent "Multiple instances not supported" on Android
-  // Android's native Stockfish library requires strict single-instance management
+  // One create or dispose at a time: multistockfish allows one live engine per
+  // flavor and refuses a second `Stockfish.create` (StateError) until the
+  // first has been disposed.
   Completer<void>? _instanceLock;
   Completer<void>? _disposeCompleter;
-  DateTime? _lastDisposeTime; // Track when engine was last disposed
-  static const Duration _androidMinDisposalWait = Duration(milliseconds: 800);
-  static const Duration _iosMinDisposalWait = Duration(milliseconds: 100);
 
-  /// Get the minimum disposal wait time based on platform
-  Duration get _minDisposalWait {
-    try {
-      return Platform.isAndroid ? _androidMinDisposalWait : _iosMinDisposalWait;
-    } catch (_) {
-      // Fallback for web or test environments
-      return _iosMinDisposalWait;
-    }
-  }
+  /// The disposal of the last engine handle, until it completes. Disposing
+  /// waits for the engine to exit and its reader to let go of the pipe, and
+  /// only then frees the flavor's slot, so a new engine waits for this.
+  Future<void>? _engineShutdown;
 
   /// Check if we're on Android (needs stricter instance management)
   bool get _isAndroid {
@@ -1602,11 +1556,12 @@ class StockfishSingleton {
     };
   }
 
-  /// Safely disposes the current engine with proper cleanup timing.
+  /// Disposes the current engine. Completes once the engine has exited (or
+  /// was abandoned after multistockfish's `kQuitTimeout`) and its flavor's
+  /// slot is free for the next one.
   Future<void> _safeDisposeEngine() async {
-    if (_engine == null) return;
-
-    final engine = _engine!;
+    final engine = _engine;
+    if (engine == null) return;
 
     debugPrint('🧹 STOCKFISH: Disposing engine (state: ${engine.state.value})');
 
@@ -1617,117 +1572,90 @@ class StockfishSingleton {
     _currentSubscription = null;
     await _detachEngineMonitor();
 
-    // Send stop/quit to the engine regardless of its state so the native
-    // process has a chance to exit cleanly.  On Android the native library
-    // holds a global lock even while still starting up, so we must signal
-    // quit even if the engine is not yet in the "ready" state.
-    try {
-      engine.stdin = 'stop';
-      engine.stdin = 'quit';
-      // Give engine time to process quit command
-      await Future.delayed(const Duration(milliseconds: 100));
-    } catch (e) {
-      // If stdin throws (engine not accepting commands yet), fall back to FFI
-      unawaited(_rawStockfishStdin('stop'));
-      unawaited(_rawStockfishStdin('quit'));
-      await Future.delayed(const Duration(milliseconds: 100));
-      debugPrint('⚠️ STOCKFISH: Could not send quit via stdin: $e');
-    }
-
-    // Dispose the engine
-    try {
-      engine.dispose();
-    } catch (e) {
-      debugPrint(
-        '⚠️ STOCKFISH: Dispose error (expected on some platforms): $e',
-      );
-    }
-
-    final terminated = await _waitForEngineTermination(engine);
-    debugPrint(
-      terminated
-          ? '✅ STOCKFISH: Engine termination confirmed'
-          : '⚠️ STOCKFISH: Engine termination not confirmed; proceeding with Dart-side teardown',
-    );
-
     if (identical(_engine, engine)) {
       _engine = null;
     }
-    _lastDisposeTime = DateTime.now();
-
-    // CRITICAL: Wait for native cleanup based on platform
-    // Android's native Stockfish library is very strict about single instances
-    final waitTime = _minDisposalWait;
-    debugPrint(
-      '⏳ STOCKFISH: Waiting ${waitTime.inMilliseconds}ms for native cleanup...',
-    );
-    await Future.delayed(waitTime);
-
-    debugPrint('✅ STOCKFISH: Engine disposed and cleanup complete');
+    // `dispose` sends `quit`, which also ends a running search, then waits
+    // for the engine to exit and for its reader to let go of the pipe. It
+    // works in every state, starting included, and never throws for a
+    // handle that has already ended.
+    await _disposeEngineHandle(engine);
+    debugPrint('✅ STOCKFISH: Engine disposed');
   }
 
-  Future<bool> _waitForEngineTermination(Stockfish engine) async {
-    final currentState = engine.state.value;
-    if (currentState == StockfishState.disposed ||
-        currentState == StockfishState.error) {
-      return true;
-    }
-
-    final completer = Completer<bool>();
-    late VoidCallback listener;
-    late final Timer timer;
-
-    listener = () {
-      final nextState = engine.state.value;
-      if (nextState == StockfishState.disposed ||
-          nextState == StockfishState.error) {
-        if (!completer.isCompleted) {
-          completer.complete(true);
-        }
-      }
-    };
-
-    engine.state.addListener(listener);
-    timer = Timer(
-      _isAndroid ? const Duration(seconds: 3) : const Duration(seconds: 2),
-      () {
-        if (!completer.isCompleted) {
-          completer.complete(false);
-        }
-      },
-    );
-
-    try {
-      return await completer.future;
-    } finally {
-      timer.cancel();
-      try {
-        engine.state.removeListener(listener);
-      } catch (_) {}
-    }
+  /// Disposes [engine] and records the disposal in [_engineShutdown], so the
+  /// next engine is created only once this one has given its slot back.
+  Future<void> _disposeEngineHandle(Stockfish engine) {
+    final Future<void> shutdown = engine.dispose().catchError((Object e) {
+      debugPrint('⚠️ STOCKFISH: Dispose error: $e');
+    });
+    _engineShutdown = shutdown;
+    return shutdown.whenComplete(() {
+      if (identical(_engineShutdown, shutdown)) _engineShutdown = null;
+    });
   }
 
-  /// Creates a new engine instance with proper timing.
+  /// Creates a new engine, ready for commands, with the bundled net.
+  ///
+  /// Throws [_StockfishNetUnavailable] when there is no checked net file:
+  /// Stockfish would end the process on its first search without one.
   Future<Stockfish> _createEngineInstance() async {
-    // Ensure minimum time has passed since last disposal
-    if (_lastDisposeTime != null) {
-      final timeSinceDispose = DateTime.now().difference(_lastDisposeTime!);
-      final minWait = _minDisposalWait;
-      if (timeSinceDispose < minWait) {
-        final remainingWait = minWait - timeSinceDispose;
-        debugPrint(
-          '⏳ STOCKFISH: Waiting ${remainingWait.inMilliseconds}ms before creating new instance...',
-        );
-        await Future.delayed(remainingWait);
-      }
+    final shutdown = _engineShutdown;
+    if (shutdown != null) {
+      debugPrint('⏳ STOCKFISH: Waiting for the previous engine to exit...');
+      await shutdown;
     }
+
+    final nnuePath = await StockfishNet.path();
+    if (nnuePath == null) throw const _StockfishNetUnavailable();
 
     debugPrint('🆕 STOCKFISH: Creating new engine instance...');
     EngineTrace.engineStarts++;
     EngineTrace.mark('sf engine start #${EngineTrace.engineStarts}');
-    final engine = Stockfish();
+    final createdAt = EngineTrace.nowMs;
+    final engine = await Stockfish.create(
+      flavor: StockfishFlavor.latestNoNNUE,
+      nnuePath: nnuePath,
+    );
+    EngineTrace.mark(
+      'sf engine created in ${EngineTrace.nowMs - createdAt}ms',
+    );
+    try {
+      await _awaitNetLoaded(engine);
+    } catch (_) {
+      await _disposeEngineHandle(engine);
+      rethrow;
+    }
+    EngineTrace.mark(
+      'sf engine net loaded after ${EngineTrace.nowMs - createdAt}ms',
+    );
     debugPrint('✅ STOCKFISH: New engine instance created');
     return engine;
+  }
+
+  /// `create` returns once the engine has answered `uci`, and then sends
+  /// `setoption name EvalFile`, which loads the 98 MB net on the engine's
+  /// single input thread. The engine answers `isready` only after that, so
+  /// waiting for `readyok` here keeps the load out of the first search, whose
+  /// stall detector would otherwise count it (a game card allows 1 s).
+  Future<void> _awaitNetLoaded(Stockfish engine) async {
+    final ready = Completer<void>();
+    final sub = engine.stdout.listen(
+      (line) {
+        if (line.trim() == 'readyok' && !ready.isCompleted) ready.complete();
+      },
+      onDone: () {
+        if (!ready.isCompleted) {
+          ready.completeError(StateError('Stockfish exited loading its net'));
+        }
+      },
+    );
+    try {
+      engine.stdin = 'isready';
+      await ready.future.timeout(const Duration(seconds: 15));
+    } finally {
+      await sub.cancel();
+    }
   }
 
   Future<void> _ensureEngineReady() async {
@@ -1786,12 +1714,11 @@ class StockfishSingleton {
               '🔄 STOCKFISH: Reinitializing engine (state: ${_engine?.state.value}, attempt: $attempt/$maxAttempts)',
             );
 
-            // Properly dispose old engine first with platform-specific timing
+            // Dispose the old engine first: its flavor's slot must be free.
             if (_engine != null) {
               await _safeDisposeEngine();
             }
 
-            // Create new engine instance with proper timing
             _engine = await _createEngineInstance();
           }
 
@@ -1809,38 +1736,19 @@ class StockfishSingleton {
           );
           debugPrint('$st');
 
-          final isMultipleInstanceError = e.toString().contains(
-            'Multiple instances',
-          );
+          if (e is _StockfishNetUnavailable) {
+            // Retrying cannot conjure the file; StockfishNet tries again on
+            // the next request.
+            _initCompleter?.completeError(e, st);
+            rethrow;
+          }
 
-          if (isMultipleInstanceError) {
-            debugPrint(
-              '🔄 STOCKFISH: Multiple instance error detected, forcing native quit',
-            );
-            // The native engine is still alive (Dart reference may be null).
-            // Send "quit" directly via FFI so the native process can shut down
-            // before we attempt to create a fresh instance.
-            unawaited(_rawStockfishStdin('stop'));
-            unawaited(_rawStockfishStdin('quit'));
-
-            if (_engine != null) {
-              final existingEngine = _engine!;
-              final terminated = await _waitForEngineTermination(
-                existingEngine,
-              );
-              if (terminated && identical(_engine, existingEngine)) {
-                _engine = null;
-              }
-            }
-            _lastDisposeTime = DateTime.now();
-
-            // Aggressive back-off: give the native layer enough time to exit.
-            // Waits: 1200 ms, 1600 ms, 2000 ms, 2400 ms, 2800 ms, 3200 ms, …
-            final waitMs = 1200 + (attempt * 400);
-            debugPrint('⏳ STOCKFISH: Waiting ${waitMs}ms before retry...');
-            await Future.delayed(Duration(milliseconds: waitMs));
+          if (e is StateError && _engineShutdown != null) {
+            // The slot is still held by an engine that is being disposed
+            // (multistockfish refuses a second live engine of one flavor).
+            debugPrint('⏳ STOCKFISH: Previous engine still exiting, waiting');
+            await _engineShutdown;
           } else {
-            // Other errors - use standard reset
             await _resetEngineAfterFailure();
             await Future.delayed(Duration(milliseconds: 200 * attempt));
           }
@@ -1966,19 +1874,14 @@ class StockfishSingleton {
     // from prior searches, which significantly speeds up deepening.
   }
 
-  /// Cleanup for hot restart. Sends `stop` + `quit` directly via FFI
-  /// (bypasses the Dart wrapper's state check) so the native engine exits
-  /// and its isolate can be killed by the hot restart mechanism.
+  /// Cleanup before a hot reload or hot restart (`reassemble` runs for both).
+  /// The engine is disposed: `dispose` writes `quit` before its first await,
+  /// so the engine is told to exit even when a hot restart ends this isolate
+  /// right after. An engine still running after a hot restart is asked to
+  /// quit again by the next `Stockfish.create`.
   void prepareForHotRestart() {
     _queueGeneration++;
-
-    // Only attempt native cleanup if we actually created an engine instance.
-    // This avoids expensive FFI lookups and potential hangs on hot-restart
-    // when the engine was never used or already disposed.
-    if (_engine != null || _lastDisposeTime != null) {
-      unawaited(_rawStockfishStdin('stop'));
-      unawaited(_rawStockfishStdin('quit'));
-    }
+    final engine = _engine;
 
     if (_currentJob != null && !_currentJob!.completer.isCompleted) {
       _currentJob!.completer.complete(
@@ -2013,10 +1916,9 @@ class StockfishSingleton {
     }
     _instanceLock = null;
 
-    // Don't call _engine!.dispose() (which also sends quit via the Dart
-    // wrapper and can throw). The FFI quit above is sufficient.
     _engine = null;
-    _lastDisposeTime = DateTime.now();
+    _configuredEngine = null;
+    if (engine != null) unawaited(_disposeEngineHandle(engine));
     _evaluationCache.clear();
   }
 
@@ -2059,17 +1961,11 @@ class StockfishSingleton {
     }
     _instanceLock = null;
 
-    // Dispose engine synchronously for dispose() call
-    if (_engine != null) {
-      try {
-        _engine!.stdin = 'quit';
-      } catch (_) {}
-      try {
-        _engine!.dispose();
-      } catch (_) {}
-      _engine = null;
-      _lastDisposeTime = DateTime.now();
-    }
+    // Not awaited: the next engine waits for this one in
+    // _createEngineInstance (_engineShutdown).
+    final engine = _engine;
+    _engine = null;
+    if (engine != null) unawaited(_disposeEngineHandle(engine));
     _evaluationCache.clear();
     debugPrint('🧹 STOCKFISH: Singleton disposed');
   }
@@ -2099,7 +1995,6 @@ class StockfishSingleton {
         }
         _initCompleter = null;
 
-        // Use safe disposal with proper timing
         if (_engine != null) {
           await _safeDisposeEngine();
         }
@@ -2218,12 +2113,8 @@ class StockfishSingleton {
     _currentSubscription = null;
     await _detachEngineMonitor();
 
-    // Use safe disposal with platform-specific timing
     if (_engine != null) {
       await _safeDisposeEngine();
-    } else {
-      // Even if engine is null, record disposal time for proper timing
-      _lastDisposeTime = DateTime.now();
     }
 
     debugPrint('✅ STOCKFISH: Engine reset complete');
@@ -2238,7 +2129,6 @@ class StockfishSingleton {
     // Cancel everything first
     await cancelAllEvaluations();
 
-    // Force dispose with proper timing
     if (_engine != null) {
       await _safeDisposeEngine();
     }
@@ -2331,4 +2221,12 @@ class _EvalJob {
   isCurrentPosition; // True if this is the user's currently viewed position
   final bool allowCache;
   final String? ownerId; // Owner ID for per-provider job isolation
+}
+
+/// No checked net file ([StockfishNet.path] gave none), so no engine.
+class _StockfishNetUnavailable implements Exception {
+  const _StockfishNetUnavailable();
+
+  @override
+  String toString() => 'Stockfish has no usable network file';
 }

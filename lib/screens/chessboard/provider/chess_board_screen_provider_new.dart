@@ -8714,6 +8714,14 @@ class ChessBoardScreenNotifierNew
     // CRITICAL: Clear stale PVs immediately when position/side changes.
     _clearPvsOfAnotherPosition(currentState);
 
+    // A cold engine reads its net from a file (stockfish_net.dart), so start
+    // it now: the start then overlaps the debounce and the lookup instead of
+    // following them. Returns at once when the engine is up, and does
+    // nothing where the local engine is off (debug, background).
+    if (ref.read(currentlyVisiblePageIndexProvider) == index) {
+      unawaited(StockfishSingleton().warmUp());
+    }
+
     void scheduleEvaluation() {
       if (!mounted) return;
       if (_cancelEvaluation) {
