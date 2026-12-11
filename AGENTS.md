@@ -157,6 +157,25 @@ engine refuses prints `info string CRITICAL ERROR` and answers `go` with
 - Replay changes against the recorded engine output in
   `test/fixtures/stockfish_transcripts` (`stockfish_search_info_test.dart`).
 
+## The board's engine never waits on the network (40.2.1)
+
+Stepping through moves fast (`chess_board_screen_new.dart`) asked Gamebase
+for every position and started Stockfish only once that lookup answered
+(180-600 ms), by which time the reader had moved on: every search ran for a
+position already left and preempted the previous one. The engine itself was
+never the slow part (go to first line under 1 ms, no restarts).
+
+- A request that is no longer the board's (`_evalApplyStillValid`) never
+  starts the engine.
+- The board waits at most `_boardCascadeEngineGrace` (150 ms) for the lookup;
+  a later answer is applied by `applyLateEval` under deepest-wins, the path
+  the live re-query ladder uses. While it is still out, bursts below depth 8
+  are not drawn. Debug without a local engine waits for the lookup as before.
+- The first burst of a search is drawn at once; later ones every 90 ms.
+- `[SFTRACE]` lines (`engine_trace.dart`, debug and profile only) time each
+  step from request to lines on screen and count engine starts, restarts and
+  `isready` probes. Run with `CHESSEVER_STOCKFISH_IN_DEBUG=true` to see them.
+
 ## Snacks: use `showAppSnack`, never a raw `SnackBar`
 
 `lib/widgets/app_snack.dart` is the only sanctioned way to raise a transient message. `showAppSnack(context, message, tone:, actionLabel:, onAction:)`, or `showAppSnackOn(messenger, …)` when the messenger was captured before an `await`.

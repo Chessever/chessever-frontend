@@ -20,6 +20,7 @@ import 'package:chessever2/screens/chessboard/provider/board_eval_restart_policy
 import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/eval_continuity.dart';
+import 'package:chessever2/screens/chessboard/provider/engine_trace.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart'
     show savedAnalysisWrite;
@@ -196,6 +197,11 @@ class ChessBoardScreenNotifierNew
   /// `applyPv` in the evaluation): fast enough to feel live, slow enough that
   /// a burst of MultiPV reports is one rebuild.
   static const Duration _pvApplyInterval = Duration(milliseconds: 90);
+
+  /// How long the board waits for the eval lookup (local cache, Gamebase)
+  /// before starting the local engine anyway. A later answer still replaces
+  /// the shown lines when it is deeper.
+  static const Duration _boardCascadeEngineGrace = Duration(milliseconds: 150);
 
   ChessBoardScreenNotifierNew(
     this.ref, {
@@ -6393,26 +6399,10 @@ class ChessBoardScreenNotifierNew
       // deeper (or equally deep with more lines); raising startingDepth
       // here also stops a still-running local search from overwriting it
       // with shallower bursts.
-      Future<void> requeryLiveEval() async {
-        if (!mounted || _cancelEvaluation) return;
-        if (!_evalApplyStillValid(
-          currentRequestId: currentRequestId,
-          expectedBoardFen: fen,
-        )) {
-          return;
-        }
-        final params = CascadeEvalParams(
-          fen: fenToAnalyze,
-          multiPV: configuredMultiPV,
-          isCurrentPosition: true,
-        );
-        ref.invalidate(cascadeEvalProviderForBoard(params));
-        final CloudEval fresh;
-        try {
-          fresh = await ref.read(cascadeEvalProviderForBoard(params).future);
-        } catch (_) {
-          return;
-        }
+      // Applies a server/cache eval that arrived while the local search runs
+      // (a live re-query, or a cascade that answered after the engine
+      // started). It replaces what is shown only under deepest-wins.
+      Future<void> applyLateEval(CloudEval fresh) async {
         if (fresh.pvs.isEmpty) return;
         if (!mounted || _cancelEvaluation) return;
         if (!_evalApplyStillValid(
@@ -6497,6 +6487,29 @@ class ChessBoardScreenNotifierNew
         }
       }
 
+      Future<void> requeryLiveEval() async {
+        if (!mounted || _cancelEvaluation) return;
+        if (!_evalApplyStillValid(
+          currentRequestId: currentRequestId,
+          expectedBoardFen: fen,
+        )) {
+          return;
+        }
+        final params = CascadeEvalParams(
+          fen: fenToAnalyze,
+          multiPV: configuredMultiPV,
+          isCurrentPosition: true,
+        );
+        ref.invalidate(cascadeEvalProviderForBoard(params));
+        final CloudEval fresh;
+        try {
+          fresh = await ref.read(cascadeEvalProviderForBoard(params).future);
+        } catch (_) {
+          return;
+        }
+        await applyLateEval(fresh);
+      }
+
       void scheduleLiveRequeries() {
         if (isThreatsMode || !game.gameStatus.isOngoing) return;
         // Only a miss or a shallower/narrower-than-wanted result retries
@@ -6570,12 +6583,23 @@ class ChessBoardScreenNotifierNew
       // Fast-path cache lookup through local → Gamebase → Supabase.
       // Local Stockfish only starts if the best available eval is still too
       // shallow for the main board.
+      final cascadeAt = EngineTrace.nowMs;
+      Future<CloudEval>? lateCascade;
+      // True while the lookup the engine did not wait for is still out.
+      var cascadePending = false;
+      EngineTrace.mark(
+        'board eval started (seed ${seedEval?.depth}, shown ${shownEval?.depth})',
+      );
       try {
         // Silenced — per-eval spam.
         // _releaseLog(
         //   '🎯 EVAL: Requesting cascade evaluation (local → Gamebase → Supabase) with $configuredMultiPV PVs...',
         // );
-        final cascadeEval = await ref.read(
+        // The local engine does not wait on the network: when the lookup
+        // (local cache, then Gamebase) has not answered within
+        // [_boardCascadeEngineGrace], the engine starts and the lookup is
+        // applied when it lands, under deepest-wins (see applyLateEval).
+        final cascadeFuture = ref.read(
           cascadeEvalProviderForBoard(
             CascadeEvalParams(
               fen: fenToAnalyze,
@@ -6583,6 +6607,28 @@ class ChessBoardScreenNotifierNew
               isCurrentPosition: true,
             ),
           ).future,
+        );
+        lateCascade = cascadeFuture;
+        // Without a local engine (debug, see kEnableStockfishInDebug) there
+        // is nothing to start early: the board waits for the lookup.
+        final localEngineRuns = !kDebugMode || kEnableStockfishInDebug;
+        final CloudEval cascadeEval;
+        try {
+          cascadeEval = localEngineRuns
+              ? await cascadeFuture.timeout(_boardCascadeEngineGrace)
+              : await cascadeFuture;
+        } on TimeoutException {
+          EngineTrace.mark(
+            'board cascade still out after '
+            '${_boardCascadeEngineGrace.inMilliseconds}ms: engine first',
+          );
+          cascadePending = true;
+          throw const _CascadeStillOut();
+        }
+        lateCascade = null;
+        EngineTrace.mark(
+          'board cascade ${EngineTrace.nowMs - cascadeAt}ms: '
+          'depth ${cascadeEval.depth}, ${cascadeEval.pvs.length} lines',
         );
         if (cascadeEval.pvs.isNotEmpty) {
           // Effective eval = the incumbent (continuity seed or same-position
@@ -6831,8 +6877,23 @@ class ChessBoardScreenNotifierNew
           // Silenced — per-eval spam.
           // _releaseLog('🎯 EVAL: Cascade returned empty PVs');
         }
+      } on _CascadeStillOut {
+        // Applied after the engine starts, below.
       } catch (e) {
+        lateCascade = null;
         _releaseLog('🎯 EVAL ERROR: Cascade failed for $fen: $e');
+      }
+
+      // The reader stepped on while the lookup above was out: a newer request
+      // owns the board. Its search must not be preempted by this one's, which
+      // the engine queue would do (one current position at a time), only for
+      // the newer request to come back cancelled and look everything up again.
+      if (!_evalApplyStillValid(
+        currentRequestId: currentRequestId,
+        expectedBoardFen: fen,
+      )) {
+        EngineTrace.mark('board request superseded before the engine');
+        return;
       }
 
       // From here the local engine owns the position (or refuses it). The
@@ -6885,6 +6946,8 @@ class ChessBoardScreenNotifierNew
       // newest report matters: it is applied at most once per
       // [_pvApplyInterval], one apply at a time, and never after the search
       // settled (its final result is applied below).
+      var tracedSuppressed = false;
+      var tracedShown = false;
       ({List<Pv> pvs, int depth})? latestPv;
       Timer? pvApplyTimer;
       var pvApplyRunning = false;
@@ -7039,6 +7102,12 @@ class ChessBoardScreenNotifierNew
                 ),
               );
               state = AsyncValue.data(nextState);
+              if (!tracedShown) {
+                tracedShown = true;
+                EngineTrace.mark(
+                  'board shows local lines d$depth (${mergedLines.length})',
+                );
+              }
               _applyPrincipalVariationResults(
                 currentState: nextState,
                 currentPosition: pos,
@@ -7067,8 +7136,16 @@ class ChessBoardScreenNotifierNew
         });
       }
 
+      var pvApplyStarted = false;
       schedulePvApply = () {
         if (pvApplyTimer != null || pvApplyRunning) return;
+        // The first burst of a search is drawn at once; later ones at most
+        // once per [_pvApplyInterval].
+        if (!pvApplyStarted) {
+          pvApplyStarted = true;
+          runPvApply();
+          return;
+        }
         pvApplyTimer = Timer(_pvApplyInterval, runPvApply);
       };
 
@@ -7079,6 +7156,9 @@ class ChessBoardScreenNotifierNew
       // must keep default false so debug hot restart is not hung by native
       // Stockfish FFI isolates. See kEnableStockfishInDebug in
       // stockfish_singleton.dart. Empty board PVs in debug are expected.
+      EngineTrace.mark(
+        'board starts local Stockfish (incumbent $startingDepth)',
+      );
       final stockfishFuture = StockfishSingleton().evaluatePosition(
         fenToAnalyze,
         depth: combinedMaxDepth,
@@ -7123,12 +7203,40 @@ class ChessBoardScreenNotifierNew
 
           // If we already showed a cached evaluation, don't let Stockfish
           // overwrite the UI with shallower/less accurate early searches.
-          if (depth <= startingDepth) return;
+          // While the lookup is still out, a deep server eval may land any
+          // moment: the bar does not swing on a few-ply search first.
+          if (cascadePending && depth < EngineSearchProgress.minReportDepth) {
+            return;
+          }
+          if (depth <= startingDepth) {
+            if (!tracedSuppressed) {
+              tracedSuppressed = true;
+              EngineTrace.mark(
+                'board burst d$depth held back: incumbent depth $startingDepth',
+              );
+            }
+            return;
+          }
 
           latestPv = (pvs: pvs, depth: depth);
           schedulePvApply();
         },
       );
+
+      final pendingCascade = lateCascade;
+      if (pendingCascade != null) {
+        unawaited(
+          pendingCascade
+              .whenComplete(() => cascadePending = false)
+              .then((late) {
+                EngineTrace.mark(
+                  'board late cascade ${EngineTrace.nowMs - cascadeAt}ms: '
+                  'depth ${late.depth}, ${late.pvs.length} lines',
+                );
+                return applyLateEval(late);
+              }, onError: (Object _) {}),
+        );
+      }
 
       // Registered first, so it runs before the final result is applied.
       void settleSearch() {
@@ -8550,6 +8658,10 @@ class ChessBoardScreenNotifierNew
         : currentFen;
     final multiPv = _currentMultiPvSetting();
     final activeCacheKey = _fenCacheKey(fenToAnalyze, multiPV: multiPv);
+    EngineTrace.request(
+      'board eval ${force || forceRestart ? "now" : "after 120ms"} '
+      '${fenToAnalyze.split(' ').take(2).join(' ')}',
+    );
     final activeRequestIsStale =
         _activeEvalStartTime != null &&
         DateTime.now().difference(_activeEvalStartTime!) > _staleRequestAfter();
@@ -9008,4 +9120,9 @@ String _headerIdentityText(String? raw, {required String fallback}) {
 String _headerTitle(String? raw, {required String fallback}) {
   final normalized = ChessTitleUtils.normalize(raw);
   return normalized.isNotEmpty ? normalized : fallback;
+}
+
+/// The board's eval lookup had not answered within the engine grace period.
+class _CascadeStillOut implements Exception {
+  const _CascadeStillOut();
 }

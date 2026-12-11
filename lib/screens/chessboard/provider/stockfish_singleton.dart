@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:stockfish/stockfish.dart';
 import 'package:dartchess/dartchess.dart' as chess;
+import 'package:chessever2/screens/chessboard/provider/engine_trace.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_fen_guard.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_search_info.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
@@ -504,7 +505,11 @@ class StockfishSingleton {
       debugPrint(
         '🛑 QUEUE: Cancelling in-flight evaluation for ${_currentJob!.fen} → new position $fen',
       );
+      final cancelAt = EngineTrace.nowMs;
       await _cancelCurrentEvaluation();
+      EngineTrace.mark(
+        'sf preempted previous search in ${EngineTrace.nowMs - cancelAt}ms',
+      );
       // While the stopped search wound down, the queue may have moved on to a
       // background job (a report position, a game card). The visible position
       // still comes first, as it does for a background job already running.
@@ -1083,9 +1088,17 @@ class StockfishSingleton {
     final completer = job.completer;
 
     try {
+      final traceAt = EngineTrace.nowMs;
       // Ensure engine is ready and reset for fresh search
       await _ensureEngineReady();
+      final readyAt = EngineTrace.nowMs;
       await _softResetEngine();
+      if (job.isCurrentPosition) {
+        EngineTrace.mark(
+          'sf job ready: engine ${readyAt - traceAt}ms, '
+          'soft reset ${EngineTrace.nowMs - readyAt}ms',
+        );
+      }
 
       // Check if job was cancelled while waiting for engine
       if (_currentJob != job || completer.isCompleted) return;
@@ -1162,12 +1175,22 @@ class StockfishSingleton {
           // `seldepth 0` lines for a search stopped before its first
           // iteration (Stockfish 18 sent a bare `bestmove` there).
           if (!info.hasMoves) return;
+          if (job.isCurrentPosition && lines.depth == 0 && info.rank == 1) {
+            EngineTrace.mark('sf first line d${info.depth}');
+          }
           // This job's own search is talking: a later `bestmove` is its own.
           _staleBestmovePending = false;
           reportIteration?.addInfo(info);
           final changed = lines.add(info);
           if (changed != null) {
-            if (job.isCurrentPosition) _boardReachedDepth = lines.depth;
+            if (job.isCurrentPosition) {
+              if (_boardReachedDepth == 0) {
+                EngineTrace.mark(
+                  'sf first burst d${lines.depth} (${changed.length} lines)',
+                );
+              }
+              _boardReachedDepth = lines.depth;
+            }
             reportProgress(lines.depth, lines.knodes);
             final onPvUpdate = job.onPvUpdate;
             if (onPvUpdate != null) {
@@ -1337,6 +1360,7 @@ class StockfishSingleton {
         );
         debugPrint('   → Sending: MultiPV $multiPV, $goCommand');
         _engine!.stdin = goCommand;
+        if (job.isCurrentPosition) EngineTrace.mark('sf go: $goCommand');
         _searchInFlight = true;
         _searchSerial++;
       } catch (e) {
@@ -1699,6 +1723,8 @@ class StockfishSingleton {
     }
 
     debugPrint('🆕 STOCKFISH: Creating new engine instance...');
+    EngineTrace.engineStarts++;
+    EngineTrace.mark('sf engine start #${EngineTrace.engineStarts}');
     final engine = Stockfish();
     debugPrint('✅ STOCKFISH: New engine instance created');
     return engine;
@@ -1769,7 +1795,12 @@ class StockfishSingleton {
             _engine = await _createEngineInstance();
           }
 
+          final waitAt = EngineTrace.nowMs;
           await _waitUntilReady();
+          EngineTrace.mark(
+            'sf engine ready after ${EngineTrace.nowMs - waitAt}ms '
+            '(attempt $attempt)',
+          );
           _initCompleter?.complete();
           return;
         } catch (e, st) {
@@ -1915,6 +1946,8 @@ class StockfishSingleton {
       // this recovery path — a job whose predecessor ended on `bestmove` has
       // just been written to by the engine, so pinging it every time would only
       // add a round trip and risk restarting a healthy engine on a slow frame.
+      EngineTrace.inputProbes++;
+      EngineTrace.mark('sf isready probe #${EngineTrace.inputProbes}');
       if (!await _pingEngineInputThread()) {
         debugPrint('🔄 STOCKFISH: UCI input thread unresponsive — restarting');
         await _resetEngineAfterFailure();
@@ -2175,6 +2208,8 @@ class StockfishSingleton {
 
   Future<void> _resetEngineAfterFailure() async {
     debugPrint('🔄 STOCKFISH: Resetting engine after failure...');
+    EngineTrace.engineRestarts++;
+    EngineTrace.mark('sf engine RESTART #${EngineTrace.engineRestarts}');
 
     // Cancel subscription first
     try {
