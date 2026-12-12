@@ -514,6 +514,11 @@ class _ChessBoardBottomNavBarState extends ConsumerState<ChessBoardBottomNavBar>
               ),
               child: IconButton(
                 key: const ValueKey('board_video_toggle'),
+                // No default 8 pt padding: on a tablet the glyph is taller than
+                // the bar's row minus that padding, which pushed it ~4 pt
+                // under the other icons.
+                padding: EdgeInsets.zero,
+                iconSize: 28.sp,
                 onPressed: () {
                   Tooltip.dismissAllToolTips();
                   _hideVideoCoachmark();
@@ -551,6 +556,9 @@ class _ChessBoardBottomNavBarState extends ConsumerState<ChessBoardBottomNavBar>
                 onLongPress: addVideo,
                 child: IconButton(
                   key: const ValueKey('board_add_video'),
+                  // As the toggle above: centred with the other icons.
+                  padding: EdgeInsets.zero,
+                  iconSize: 28.sp,
                   onPressed: addVideo,
                   icon: Icon(
                     Icons.video_call_outlined,

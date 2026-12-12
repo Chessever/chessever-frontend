@@ -99,11 +99,11 @@ class ChessSvgBottomNavbar extends StatelessWidget {
                   colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
                 ),
               ),
-              // Its top sits 2 px under the icon's bottom edge, whatever the
-              // row's height.
+              // Its top sits at the icon box's bottom edge (the glyph has
+              // room under it), whatever the row's height.
               Center(
                 child: Transform.translate(
-                  offset: Offset(0, iconHeight / 2 + 2),
+                  offset: Offset(0, iconHeight / 2),
                   child: FractionalTranslation(
                     translation: const Offset(0, 0.5),
                     child: CappedTextScale(
