@@ -8,6 +8,7 @@ import 'dart:math' as math;
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_downloaded_photo.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
@@ -571,6 +572,9 @@ class PrepProfilesNotifier
               : p.replaceAccount(current.copyWith(clearDownload: true));
         });
         await _writing;
+        // The games are gone, and with them the device's copy of the
+        // player's photo.
+        await prepReleaseDownloadedPhotos([live], kept: _profiles);
       }
       return true;
     } finally {
@@ -610,6 +614,7 @@ class PrepProfilesNotifier
       for (final p in _profiles)
         if (p.id != profileId) p,
     ]);
+    final kept = _profiles;
     for (final account in profile.accounts) {
       await _ref.read(prepSyncProvider.notifier).cancelAndWait(account);
       await GameTreeService.cancel(PrepIndex.accountScope(profileId, account));
@@ -621,6 +626,7 @@ class PrepProfilesNotifier
     for (final account in profile.accounts) {
       await repo.deleteGames(account);
     }
+    await prepReleaseDownloadedPhotos(profile.accounts, kept: kept);
   }
 
   Future<void> removeAccount(String profileId, PrepAccount account) async {
@@ -632,7 +638,8 @@ class PrepProfilesNotifier
       await pending.future;
       if (!mounted) return;
     }
-    if (_attached(profileId, account.key) == null) return;
+    final attached = _attached(profileId, account.key);
+    if (attached == null) return;
     final sync = _ref.read(prepSyncProvider.notifier);
     final repo = _ref.read(prepRepositoryProvider);
     final done = Completer<void>();
@@ -654,6 +661,7 @@ class PrepProfilesNotifier
             ],
           ),
         );
+        await prepReleaseDownloadedPhotos([attached], kept: _profiles);
       }
     } finally {
       _sourceMaintenance.remove(account.key);

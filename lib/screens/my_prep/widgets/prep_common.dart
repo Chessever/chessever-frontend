@@ -126,6 +126,42 @@ class PrepSourceMark extends StatelessWidget {
   }
 }
 
+/// Says where a player's photo came from: the site's own mark, bare, in the
+/// photo's top right corner, read aloud as "Photo via Chess.com". Without
+/// [source] it is just [child]. The mark sits clear of the title band at
+/// the bottom and never moves the avatar.
+class PrepPhotoSourceMark extends StatelessWidget {
+  const PrepPhotoSourceMark({
+    super.key,
+    required this.source,
+    required this.child,
+  });
+
+  final PrepSource? source;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = this.source;
+    if (source == null) return child;
+    final inset = 6.w;
+    return Semantics(
+      label: 'Photo via ${source.label}',
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          Positioned(
+            top: inset,
+            right: inset,
+            child: PrepSourceMark(source: source, size: 15.w),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Text for work in progress. A band of the primary ink travels across the
 /// label, so "Downloading games…" reads as running rather than as a caption.
 /// With animations disabled it is plain text.

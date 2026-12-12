@@ -12,6 +12,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
+    show PrepPhotoSourceMark;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
@@ -1325,9 +1327,12 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
     return FutureBuilder<String?>(
       future: _photoFuture,
       builder: (context, snapshot) {
-        final photoUrl = widget.accountOnly
-            ? widget.onlineAccount?.avatarUrl ?? snapshot.data
-            : snapshot.data;
+        final account = widget.onlineAccount;
+        final accountPhoto = widget.accountOnly
+            ? account?.avatarUrl?.trim()
+            : null;
+        final fromAccount = accountPhoto != null && accountPhoto.isNotEmpty;
+        final photoUrl = fromAccount ? accountPhoto : snapshot.data;
 
         return GestureDetector(
           onTap: () {
@@ -1343,12 +1348,19 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
             tag: heroTag,
             motion: const CupertinoMotion.smooth(),
             flightShuttleBuilder: const FadeShuttleBuilder(),
-            child: PlayerInitialsAvatar(
-              photoUrl: photoUrl,
-              initials: initials,
-              size: 110.w,
-              borderRadius: 12.br,
-              title: effectiveTitle.isNotEmpty ? effectiveTitle : null,
+            child: PrepPhotoSourceMark(
+              // Only a Chess.com account carries a photo of its own; a
+              // Lichess account's portrait is the player's FIDE photo.
+              source: fromAccount && account?.source == PrepSource.chesscom
+                  ? PrepSource.chesscom
+                  : null,
+              child: PlayerInitialsAvatar(
+                photoUrl: photoUrl,
+                initials: initials,
+                size: 110.w,
+                borderRadius: 12.br,
+                title: effectiveTitle.isNotEmpty ? effectiveTitle : null,
+              ),
             ),
           ),
         );

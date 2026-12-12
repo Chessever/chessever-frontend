@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -13,6 +15,7 @@ void showPlayerAvatarFullscreen({
   required String initials,
   required String heroTag,
   String? title,
+  File? photoFile,
 }) {
   Navigator.of(context).push(
     PageRouteBuilder(
@@ -24,6 +27,7 @@ void showPlayerAvatarFullscreen({
       pageBuilder: (context, animation, secondaryAnimation) {
         return _FullscreenPlayerAvatar(
           photoUrl: photoUrl,
+          photoFile: photoFile,
           initials: initials,
           heroTag: heroTag,
           title: title,
@@ -42,9 +46,13 @@ class _FullscreenPlayerAvatar extends StatelessWidget {
     required this.initials,
     required this.heroTag,
     this.title,
+    this.photoFile,
   });
 
   final String? photoUrl;
+
+  /// A photo already on the device, shown when there is no [photoUrl].
+  final File? photoFile;
   final String initials;
   final String heroTag;
   final String? title;
@@ -82,39 +90,54 @@ class _FullscreenPlayerAvatar extends StatelessWidget {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(24.br),
-                  child:
-                      hasPhoto
-                          ? CachedNetworkImage(
-                            imageUrl: photoUrl!,
-                            width: imageSize,
-                            height: imageSize,
-                            fit: BoxFit.cover,
-                            memCacheWidth:
-                                (imageSize *
-                                        MediaQuery.devicePixelRatioOf(context))
-                                    .toInt(),
-                            memCacheHeight:
-                                (imageSize *
-                                        MediaQuery.devicePixelRatioOf(context))
-                                    .toInt(),
-                            placeholder:
-                                (context, url) => _InitialsDisplay(
-                                  initials: initials,
-                                  size: imageSize,
-                                  title: title,
-                                ),
-                            errorWidget:
-                                (context, url, error) => _InitialsDisplay(
-                                  initials: initials,
-                                  size: imageSize,
-                                  title: title,
-                                ),
-                          )
-                          : _InitialsDisplay(
+                  child: hasPhoto
+                      ? CachedNetworkImage(
+                          imageUrl: photoUrl!,
+                          width: imageSize,
+                          height: imageSize,
+                          fit: BoxFit.cover,
+                          memCacheWidth:
+                              (imageSize *
+                                      MediaQuery.devicePixelRatioOf(context))
+                                  .toInt(),
+                          memCacheHeight:
+                              (imageSize *
+                                      MediaQuery.devicePixelRatioOf(context))
+                                  .toInt(),
+                          placeholder: (context, url) => _InitialsDisplay(
                             initials: initials,
                             size: imageSize,
                             title: title,
                           ),
+                          errorWidget: (context, url, error) =>
+                              _InitialsDisplay(
+                                initials: initials,
+                                size: imageSize,
+                                title: title,
+                              ),
+                        )
+                      : photoFile != null
+                      ? Image.file(
+                          photoFile!,
+                          width: imageSize,
+                          height: imageSize,
+                          fit: BoxFit.cover,
+                          cacheWidth:
+                              (imageSize *
+                                      MediaQuery.devicePixelRatioOf(context))
+                                  .toInt(),
+                          errorBuilder: (context, error, stackTrace) =>
+                              _InitialsDisplay(
+                                initials: initials,
+                                size: imageSize,
+                                title: title,
+                              ),
+                        )
+                      : _InitialsDisplay(
+                          initials: initials,
+                          size: imageSize,
+                          title: title,
+                        ),
                 ),
               ),
             ),
@@ -139,8 +162,9 @@ class _InitialsDisplay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fontSize = size * 0.3;
-    final effectiveInitials =
-        initials.isNotEmpty ? initials.toUpperCase() : '?';
+    final effectiveInitials = initials.isNotEmpty
+        ? initials.toUpperCase()
+        : '?';
 
     // Transparent Material ancestor ensures Text descendants always have a
     // Material parent — without this the widget renders with yellow-underline

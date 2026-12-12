@@ -13,8 +13,6 @@ import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/player_initials_avatar.dart';
-import 'package:chessever2/widgets/fullscreen_image_viewer.dart';
 import 'package:chessever2/screens/standings/providers/player_ratings_provider.dart'
     show AllRatingsRequest, allRatingsProvider;
 import 'package:chessever2/screens/standings/providers/twic_scorecard_event_games_provider.dart';
@@ -24,6 +22,7 @@ import 'package:chessever2/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever2/screens/standings/utils/player_event_share_utils.dart';
 import 'package:chessever2/screens/standings/widget/scoreboard_card_widget.dart';
 import 'package:chessever2/screens/standings/widgets/player_event_share_image_card.dart';
+import 'package:chessever2/screens/standings/widgets/scorecard_player_avatar.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart'
     show tourDetailScreenProvider;
@@ -42,7 +41,6 @@ import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
-import 'package:heroine/heroine.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:flutter/material.dart';
@@ -1012,6 +1010,8 @@ class _ScoreCardPage extends HookConsumerWidget {
     }
 
     // When !hasEventContext: performanceRating, eventScore, eventTotalGames remain null
+    // The FIDE photo only. A downloaded player's Chess.com photo is shown on
+    // screen by [ScorecardPlayerAvatar] and never reaches the share image.
     final photoFuture = FidePhotoService.getPhotoUrlOrNull(
       (pair?.members.first.fideId ?? player.fideId)?.toString(),
     );
@@ -1161,7 +1161,9 @@ class _ScoreCardPage extends HookConsumerWidget {
                                 ringColor: context.colors.background,
                               )
                             else
-                              _PlayerAvatarTile(
+                              ScorecardPlayerAvatar(
+                                playerName: player.name,
+                                games: playerGames,
                                 photoFuture: photoFuture,
                                 initials: initials,
                                 title: player.title,
@@ -1265,9 +1267,10 @@ class _ScoreCardPage extends HookConsumerWidget {
                           SizedBox(height: 10.h),
                           Row(
                             children: [
-                              for (final (index, member) in pair.members
-                                  .where((member) => member.fideId != null)
-                                  .indexed) ...[
+                              for (final (index, member)
+                                  in pair.members
+                                      .where((member) => member.fideId != null)
+                                      .indexed) ...[
                                 if (index > 0) SizedBox(width: ratingBoxGap),
                                 Expanded(
                                   child: _ProfileNavigationButton(
@@ -2177,58 +2180,6 @@ class ScorecardPlayerHeader extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _PlayerAvatarTile extends StatelessWidget {
-  final Future<String?>? photoFuture;
-  final String initials;
-  final String? title;
-  final String? fideId;
-
-  const _PlayerAvatarTile({
-    required this.photoFuture,
-    required this.initials,
-    required this.title,
-    this.fideId,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    // Bigger avatar for tablets
-    final avatarSize = ResponsiveHelper.isTablet ? 120.sp : 90.w;
-    final heroTag = 'player_avatar_scorecard_${fideId ?? initials}';
-
-    return FutureBuilder<String?>(
-      future: photoFuture,
-      builder: (context, snapshot) {
-        final photoUrl = snapshot.data;
-
-        return GestureDetector(
-          onTap: () {
-            showPlayerAvatarFullscreen(
-              context: context,
-              photoUrl: photoUrl,
-              initials: initials,
-              heroTag: heroTag,
-              title: title,
-            );
-          },
-          child: Heroine(
-            tag: heroTag,
-            motion: const CupertinoMotion.smooth(),
-            flightShuttleBuilder: const FadeShuttleBuilder(),
-            child: PlayerInitialsAvatar(
-              photoUrl: photoUrl,
-              initials: initials,
-              size: avatarSize,
-              borderRadius: 12.br,
-              title: title,
-            ),
-          ),
-        );
-      },
     );
   }
 }

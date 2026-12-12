@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -16,6 +18,10 @@ import 'package:flutter/material.dart';
 class PlayerInitialsAvatar extends StatelessWidget {
   /// The URL of the player's photo (can be null)
   final String? photoUrl;
+
+  /// A photo already on the device, shown when there is no [photoUrl]. Read
+  /// from disk only: a missing or unreadable file shows the initials.
+  final File? photoFile;
 
   /// The player's initials to display when no photo is available
   final String initials;
@@ -38,6 +44,7 @@ class PlayerInitialsAvatar extends StatelessWidget {
   const PlayerInitialsAvatar({
     super.key,
     this.photoUrl,
+    this.photoFile,
     required this.initials,
     required this.size,
     this.borderRadius,
@@ -52,27 +59,22 @@ class PlayerInitialsAvatar extends StatelessWidget {
         borderRadius ?? (isCircular ? size / 2 : 12.br);
     final hasPhoto = photoUrl != null && photoUrl!.isNotEmpty;
     final hasTitle = title != null && title!.isNotEmpty;
-    final badgeFill =
-        hasTitle
-            ? titleBadgeFill(
-              context,
-              titleBadgeColor ?? getTitleBadgeColor(title!),
-            )
-            : null;
+    final badgeFill = hasTitle
+        ? titleBadgeFill(context, titleBadgeColor ?? getTitleBadgeColor(title!))
+        : null;
     // Dark keeps the shipped band exactly: sized by its padding and label,
     // with the initials centred on the whole square behind it. On paper the
     // band's height is fixed by the avatar, not by the reader's text scale,
     // so the initials can be centred in the space above it.
     final light = context.isLightTheme;
     final bandHeight = light && badgeFill != null ? _titleBandHeight() : 0.0;
-    final bandLabel =
-        badgeFill == null
-            ? null
-            : AppTypography.textXsMedium.copyWith(
-              color: titleBadgeInk(context, badgeFill),
-              fontSize: 9.sp,
-              fontWeight: FontWeight.w600,
-            );
+    final bandLabel = badgeFill == null
+        ? null
+        : AppTypography.textXsMedium.copyWith(
+            color: titleBadgeInk(context, badgeFill),
+            fontSize: 9.sp,
+            fontWeight: FontWeight.w600,
+          );
 
     // Transparent Material ancestor ensures Text descendants always have a
     // Material parent — without this the widget renders with yellow-underline
@@ -85,62 +87,67 @@ class PlayerInitialsAvatar extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(effectiveBorderRadius),
-            child:
-                hasPhoto
-                    ? _ValidatedNetworkImage(
-                      imageUrl: photoUrl!,
-                      size: size,
-                      initials: initials,
-                      bottomInset: bandHeight,
-                    )
-                    : _InitialsPlaceholder(
-                      initials: initials,
-                      size: size,
-                      bottomInset: bandHeight,
-                    ),
+            child: hasPhoto
+                ? _ValidatedNetworkImage(
+                    imageUrl: photoUrl!,
+                    size: size,
+                    initials: initials,
+                    bottomInset: bandHeight,
+                  )
+                : photoFile != null
+                ? _LocalPhoto(
+                    file: photoFile!,
+                    size: size,
+                    initials: initials,
+                    bottomInset: bandHeight,
+                  )
+                : _InitialsPlaceholder(
+                    initials: initials,
+                    size: size,
+                    bottomInset: bandHeight,
+                  ),
           ),
           if (badgeFill != null && bandLabel != null)
             Positioned(
               bottom: 0,
               left: 0,
               right: 0,
-              child:
-                  light
-                      ? Container(
-                        height: bandHeight,
-                        alignment: Alignment.center,
-                        padding: EdgeInsets.symmetric(horizontal: 3.w),
-                        decoration: _titleBandDecoration(
-                          badgeFill,
-                          effectiveBorderRadius,
-                        ),
-                        child: Text(
-                          title!,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          softWrap: false,
-                          // Sized to the avatar, not to reading text.
-                          textScaler: TextScaler.noScaling,
-                          style: bandLabel.copyWith(
-                            height: _kTitleBandLineHeight,
-                          ),
-                        ),
-                      )
-                      : Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 3.w,
-                          vertical: 1.5.h,
-                        ),
-                        decoration: _titleBandDecoration(
-                          badgeFill,
-                          effectiveBorderRadius,
-                        ),
-                        child: Text(
-                          title!,
-                          textAlign: TextAlign.center,
-                          style: bandLabel,
+              child: light
+                  ? Container(
+                      height: bandHeight,
+                      alignment: Alignment.center,
+                      padding: EdgeInsets.symmetric(horizontal: 3.w),
+                      decoration: _titleBandDecoration(
+                        badgeFill,
+                        effectiveBorderRadius,
+                      ),
+                      child: Text(
+                        title!,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        softWrap: false,
+                        // Sized to the avatar, not to reading text.
+                        textScaler: TextScaler.noScaling,
+                        style: bandLabel.copyWith(
+                          height: _kTitleBandLineHeight,
                         ),
                       ),
+                    )
+                  : Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 3.w,
+                        vertical: 1.5.h,
+                      ),
+                      decoration: _titleBandDecoration(
+                        badgeFill,
+                        effectiveBorderRadius,
+                      ),
+                      child: Text(
+                        title!,
+                        textAlign: TextAlign.center,
+                        style: bandLabel,
+                      ),
+                    ),
             ),
         ],
       ),
@@ -193,8 +200,8 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
       return _placeholder();
     }
 
-    final cacheSize =
-        (widget.size * MediaQuery.devicePixelRatioOf(context)).toInt();
+    final cacheSize = (widget.size * MediaQuery.devicePixelRatioOf(context))
+        .toInt();
 
     return CachedNetworkImage(
       imageUrl: widget.imageUrl,
@@ -277,6 +284,41 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
   }
 }
 
+/// A photo the device already holds. The initials stand in while it decodes
+/// and stay if the file is gone or unreadable: never a broken image.
+class _LocalPhoto extends StatelessWidget {
+  const _LocalPhoto({
+    required this.file,
+    required this.size,
+    required this.initials,
+    this.bottomInset = 0,
+  });
+
+  final File file;
+  final double size;
+  final String initials;
+  final double bottomInset;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget placeholder() => _InitialsPlaceholder(
+      initials: initials,
+      size: size,
+      bottomInset: bottomInset,
+    );
+    return Image.file(
+      file,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+          frame == null && !wasSynchronouslyLoaded ? placeholder() : child,
+      errorBuilder: (context, error, stackTrace) => placeholder(),
+    );
+  }
+}
+
 /// Clean initials placeholder using the app's theme gradient.
 class _InitialsPlaceholder extends StatelessWidget {
   final String initials;
@@ -321,8 +363,9 @@ class _InitialsPlaceholder extends StatelessWidget {
     // The space the band leaves clear (never under half the avatar).
     final clear = (size - bottomInset).clamp(size * 0.5, size);
     final fontSize = (size * 0.38).clamp(0.0, clear * 0.5);
-    final effectiveInitials =
-        initials.isNotEmpty ? initials.toUpperCase() : '?';
+    final effectiveInitials = initials.isNotEmpty
+        ? initials.toUpperCase()
+        : '?';
 
     return Container(
       width: size,
@@ -389,14 +432,13 @@ class PlayerInitialsAvatarCompact extends StatelessWidget {
       type: MaterialType.transparency,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(effectiveBorderRadius),
-        child:
-            hasPhoto
-                ? _ValidatedNetworkImageCompact(
-                  imageUrl: photoUrl!,
-                  size: size,
-                  initials: initials,
-                )
-                : _CompactInitialsPlaceholder(initials: initials, size: size),
+        child: hasPhoto
+            ? _ValidatedNetworkImageCompact(
+                imageUrl: photoUrl!,
+                size: size,
+                initials: initials,
+              )
+            : _CompactInitialsPlaceholder(initials: initials, size: size),
       ),
     );
   }
@@ -433,8 +475,8 @@ class _ValidatedNetworkImageCompactState
       );
     }
 
-    final cacheSize =
-        (widget.size * MediaQuery.devicePixelRatioOf(context)).toInt();
+    final cacheSize = (widget.size * MediaQuery.devicePixelRatioOf(context))
+        .toInt();
 
     return CachedNetworkImage(
       imageUrl: widget.imageUrl,
@@ -444,16 +486,14 @@ class _ValidatedNetworkImageCompactState
       memCacheWidth: cacheSize,
       fadeInDuration: const Duration(milliseconds: 150),
       fadeOutDuration: const Duration(milliseconds: 150),
-      placeholder:
-          (context, url) => _CompactInitialsPlaceholder(
-            initials: widget.initials,
-            size: widget.size,
-          ),
-      errorWidget:
-          (context, url, error) => _CompactInitialsPlaceholder(
-            initials: widget.initials,
-            size: widget.size,
-          ),
+      placeholder: (context, url) => _CompactInitialsPlaceholder(
+        initials: widget.initials,
+        size: widget.size,
+      ),
+      errorWidget: (context, url, error) => _CompactInitialsPlaceholder(
+        initials: widget.initials,
+        size: widget.size,
+      ),
       imageBuilder: (context, imageProvider) {
         if (!_imageValidated) {
           _validateImage(imageProvider);
@@ -536,8 +576,9 @@ class _CompactInitialsPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fontSize = size * 0.38;
-    final effectiveInitials =
-        initials.isNotEmpty ? initials.toUpperCase() : '?';
+    final effectiveInitials = initials.isNotEmpty
+        ? initials.toUpperCase()
+        : '?';
     // Dark keeps the shipped label as it was; paper pins it to the avatar.
     final light = context.isLightTheme;
 
