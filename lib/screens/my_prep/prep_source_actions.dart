@@ -23,7 +23,10 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
-Future<void> prepDetachSource(
+/// Detaches [account] from [profile] after asking, deleting its downloaded
+/// games on this device. Manage sources and My Games' source bar (a hold on
+/// an account) both run it. True once the source is gone.
+Future<bool> prepDetachSource(
   BuildContext context,
   WidgetRef ref,
   PrepProfile profile,
@@ -31,14 +34,16 @@ Future<void> prepDetachSource(
 ) async {
   final confirmed = await showSmoothConfirmDialog(
     context: context,
-    title: 'Detach ${account.source.label}?',
+    title: account.source.online
+        ? 'Detach ${account.source.label} (${account.username})?'
+        : 'Detach ${account.source.label}?',
     message:
         '${account.source.online ? account.username : account.displayName ?? account.username} and its downloaded games '
         'will be removed from this profile on this device. Other sources stay attached.',
     confirmText: 'Detach',
     isDangerous: true,
   );
-  if (confirmed != true || !context.mounted) return;
+  if (confirmed != true || !context.mounted) return false;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     await ref
@@ -47,6 +52,7 @@ Future<void> prepDetachSource(
     if (messenger != null) {
       showAppSnackOn(messenger, '${account.username} detached');
     }
+    return true;
   } catch (_) {
     if (messenger != null) {
       showAppSnackOn(
@@ -55,6 +61,7 @@ Future<void> prepDetachSource(
         tone: AppSnackTone.danger,
       );
     }
+    return false;
   }
 }
 

@@ -22,6 +22,8 @@ import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_options_dialog.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_empty_state.dart';
+import 'package:chessever2/screens/player_profile/widgets/source_bar_collapse.dart';
+import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -270,6 +272,12 @@ typedef PrepSourceTab = ({PrepSource? source, String label});
 
 /// The source switch under a profile's tabs, the same on a player's profile,
 /// a Prep player and My Games: "All", then each source's mark, then Add.
+///
+/// With [names], an account's segment carries its username beside the mark.
+/// With [collapse] the bar is taller and shows each name whole at the top of
+/// the list, and folds as the list scrolls on to the compact bar, where each
+/// account keeps its mark and the first letters of its name. Every segment
+/// is one width; a name that does not fit fades out at its end.
 class PrepSourceTabs extends StatelessWidget {
   const PrepSourceTabs({
     super.key,
@@ -278,6 +286,10 @@ class PrepSourceTabs extends StatelessWidget {
     required this.onSelect,
     this.onAdd,
     this.addLabel = 'Add source',
+    this.names,
+    this.collapse,
+    this.onRemove,
+    this.removeHint = 'Detach source',
   });
 
   final List<PrepSourceTab> tabs;
@@ -286,28 +298,91 @@ class PrepSourceTabs extends StatelessWidget {
   final VoidCallback? onAdd;
   final String addLabel;
 
+  /// Each tab's account name, null where a tab has none ("All", a mark that
+  /// is the only one of its kind).
+  final List<String?>? names;
+
+  /// Opens and folds the bar with the list under it. Without it the bar
+  /// keeps the compact height.
+  final SourceBarCollapse? collapse;
+
+  /// Opt-in, the reader's own sources only (My Games): what holding tab
+  /// `index` does, or null for a tab that cannot be removed. Null
+  /// altogether, a hold does nothing (a player's public profile).
+  final VoidCallback? Function(int index)? onRemove;
+
+  /// What a screen reader announces for a removable tab's hold.
+  final String removeHint;
+
+  /// The compact bar's height, and the open one's.
+  static double compactHeight(BuildContext context) => context.textExtent(40.h);
+  static double openHeight(BuildContext context) => context.textExtent(52.h);
+
+  /// More segments than this squeeze each name below a glimpse: the strip
+  /// then scrolls sideways, every segment still one width.
+  static int maxVisibleSegments() =>
+      ResponsiveHelper.adaptive(phone: 5, tablet: 8);
+
   @override
   Widget build(BuildContext context) {
+    final collapse = this.collapse;
+    if (collapse == null) return _bar(context, 0, null);
+    final compact = compactHeight(context);
+    final open = openHeight(context);
+    collapse.range = open - compact;
+    return SourceBarCarry(
+      controller: collapse,
+      child: ValueListenableBuilder<double>(
+        valueListenable: collapse,
+        builder: (context, t, _) =>
+            _bar(context, t, compact + (open - compact) * t),
+      ),
+    );
+  }
+
+  /// The bar at [t] open (0 compact, 1 open), [height] tall (null: the
+  /// switcher's own).
+  Widget _bar(BuildContext context, double t, double? height) {
     final selected = tabs.isEmpty
         ? 0
         : math.min(math.max(current, 0), tabs.length - 1);
     // Add is the switch's last segment, so the switch spans the page tabs'
     // width above it, edge for edge. It runs Add and is never selected.
     final addIndex = onAdd == null ? null : tabs.length;
+    final count = tabs.length + (onAdd == null ? 0 : 1);
+    final maxVisible = maxVisibleSegments();
+    final scrolls = names != null && count > maxVisible;
+    VoidCallback? hold(int index) {
+      if (index >= tabs.length) return null;
+      final remove = onRemove?.call(index);
+      if (remove == null) return null;
+      return () {
+        unawaited(HapticFeedbackService.medium());
+        remove();
+      };
+    }
+
     return SegmentedSwitcher(
+      height: height,
+      isScrollable: scrolls,
+      visibleSegments: maxVisible - .5,
       options: [for (final tab in tabs) tab.label, if (onAdd != null) addLabel],
       optionLabels: [
         for (final (i, tab) in tabs.indexed)
           Tooltip(
             message: tab.label,
+            // A hold removes a removable source, so it never opens the
+            // tooltip there.
+            triggerMode: onRemove?.call(i) == null
+                ? null
+                : TooltipTriggerMode.manual,
             child: tab.source == null
                 ? const Text('All')
-                // A mark keeps its colours, so the segments it is not
-                // selected in step back as the words' ink does.
-                : AnimatedOpacity(
-                    opacity: i == selected ? 1 : .4,
-                    duration: const Duration(milliseconds: 250),
-                    child: PrepSourceMark(source: tab.source!, size: 18.sp),
+                : _SourceSegmentLabel(
+                    source: tab.source!,
+                    name: names?[i],
+                    selected: i == selected,
+                    open: t,
                   ),
           ),
         if (onAdd != null)
@@ -330,6 +405,105 @@ class PrepSourceTabs extends StatelessWidget {
         if (index != addIndex) onSelect(index);
       },
       actionFor: (index) => index == addIndex ? onAdd : null,
+      longPressFor: onRemove == null ? null : hold,
+      longPressHint: (_) => removeHint,
+    );
+  }
+}
+
+/// A source's mark, and its account name beside it when it has one: the
+/// whole name with the bar open ([open] 1), its first letters with the bar
+/// compact (0), its end faded wherever it does not fit. Mark and name are
+/// centred in the segment as one.
+class _SourceSegmentLabel extends StatelessWidget {
+  const _SourceSegmentLabel({
+    required this.source,
+    required this.name,
+    required this.selected,
+    required this.open,
+  });
+
+  final PrepSource source;
+  final String? name;
+  final bool selected;
+  final double open;
+
+  @override
+  Widget build(BuildContext context) {
+    final markSize = 18.sp + 2.sp * open;
+    // A mark keeps its colours, so the segments it is not selected in step
+    // back as the words' ink does.
+    final mark = AnimatedOpacity(
+      opacity: selected ? 1 : .4,
+      duration: const Duration(milliseconds: 250),
+      child: PrepSourceMark(source: source, size: markSize),
+    );
+    final name = this.name;
+    if (name == null || name.isEmpty) return mark;
+    final base = DefaultTextStyle.of(context).style;
+    final full = base.fontSize ?? 14;
+    final style = base.copyWith(
+      fontSize: full * (12 / 14) + full * (2 / 14) * open,
+      // The line box sits evenly around the glyphs, so the name centres on
+      // the mark.
+      height: 1.25,
+      leadingDistribution: TextLeadingDistribution.even,
+    );
+    final gap = 6.w;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = math.max(
+          0.0,
+          constraints.maxWidth - 2 * 6.w - markSize - gap,
+        );
+        final glimpse = math.min(room, style.fontSize! * 1.9);
+        final cap = glimpse + (room - glimpse) * open;
+        final painter = TextPainter(
+          text: TextSpan(text: name, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout();
+        final natural = painter.width;
+        painter.dispose();
+        final width = math.min(natural, cap);
+        if (width < 1) return mark;
+        Widget text = SizedBox(
+          width: width,
+          child: Text(
+            name,
+            key: ValueKey('source-name-$name'),
+            style: style,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.clip,
+          ),
+        );
+        if (natural > cap + .5) {
+          final fade = math.min(14.w, width * .5);
+          text = ShaderMask(
+            key: ValueKey('source-name-fade-$name'),
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => LinearGradient(
+              colors: const [
+                Color(0xFFFFFFFF),
+                Color(0xFFFFFFFF),
+                Color(0x00FFFFFF),
+              ],
+              stops: [0, 1 - fade / rect.width, 1],
+            ).createShader(rect),
+            child: text,
+          );
+        }
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            mark,
+            SizedBox(width: gap),
+            text,
+          ],
+        );
+      },
     );
   }
 }
@@ -343,6 +517,8 @@ class PlayerProfileSourcePicker extends StatelessWidget {
     this.onAdd,
     this.includeDatabase = true,
     this.addLabel = 'Add source',
+    this.collapse,
+    this.onRemoveSource,
   });
 
   final bool includeDatabase;
@@ -351,6 +527,15 @@ class PlayerProfileSourcePicker extends StatelessWidget {
   final PlayerPrepPool? selected;
   final ValueChanged<PlayerPrepPool?> onSelect;
   final VoidCallback? onAdd;
+
+  /// Opens the bar at the top of the list and folds it as the list scrolls
+  /// ([PrepSourceTabs.collapse]).
+  final SourceBarCollapse? collapse;
+
+  /// My Games only, where the sources are the reader's own: holding an
+  /// attached account asks to detach it. Null, a hold does nothing: a
+  /// player's public profile has nothing of the reader's to remove.
+  final ValueChanged<PlayerPrepPool>? onRemoveSource;
 
   @override
   Widget build(BuildContext context) {
@@ -381,11 +566,22 @@ class PlayerProfileSourcePicker extends StatelessWidget {
           : source.label;
     }
 
+    String? name(PlayerPrepPool? pool) {
+      final account = pool?.account;
+      if (account == null) return null;
+      if (account.source.online) return account.username;
+      if (account.source == PrepSource.manual) {
+        return account.displayName ?? account.username;
+      }
+      return null;
+    }
+
     final found = selected == null
         ? entries.indexOf(null)
         : selected!.combined
         ? entries.indexWhere((p) => p?.combined == true)
         : entries.indexWhere((p) => p?.id == selected!.id);
+    final remove = onRemoveSource;
     return PrepSourceTabs(
       tabs: [
         for (final pool in entries)
@@ -396,10 +592,26 @@ class PlayerProfileSourcePicker extends StatelessWidget {
             label: label(pool),
           ),
       ],
+      names: [for (final pool in entries) name(pool)],
+      collapse: collapse,
       current: found < 0 ? 0 : found,
       onSelect: (index) => onSelect(entries[index]),
       onAdd: onAdd,
       addLabel: addLabel,
+      onRemove: remove == null
+          ? null
+          : (index) {
+              final pool = entries[index];
+              // Only an account attached to the reader's profile: never All,
+              // the ChessEver database or an account only known by name.
+              if (pool == null ||
+                  pool.combined ||
+                  pool.account == null ||
+                  pool.profile == null) {
+                return null;
+              }
+              return () => remove(pool);
+            },
     );
   }
 }
@@ -742,10 +954,14 @@ class PlayerPrepPoolBody extends ConsumerWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: scope,
-          ),
+          // All sources says which accounts it reads in the source bar,
+          // a name on each segment: no line of their names over the games.
+          // One account keeps its download's scope and Edit.
+          if (!pool.combined)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: scope,
+            ),
           Expanded(
             child: PrepGamesTab(
               key: ValueKey(pool.id),

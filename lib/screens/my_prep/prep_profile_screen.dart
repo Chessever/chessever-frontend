@@ -13,6 +13,8 @@ import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
+import 'package:chessever2/screens/my_prep/prep_source_actions.dart'
+    show prepDetachSource;
 import 'package:chessever2/screens/my_prep/prep_sources_screen.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_accounts_menu.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
@@ -1100,6 +1102,23 @@ class _SourceTabs extends ConsumerWidget {
       onSelect: (index) => onSelect(entries[index]?.key),
       addLabel: profile.kind == PrepKind.mine ? 'Add account' : 'Add source',
       onAdd: () => prepAddAccountTo(context, ref, profile),
+      // My Games' sources are the reader's own: a hold detaches one, as
+      // Manage sources does. A Prep player's offers no hold.
+      onRemove: profile.kind != PrepKind.mine
+          ? null
+          : (index) {
+              final held = entries[index];
+              if (held == null) return null;
+              return () async {
+                final removed = await prepDetachSource(
+                  context,
+                  ref,
+                  profile,
+                  held,
+                );
+                if (removed && account == held.key) onSelect(null);
+              };
+            },
     );
   }
 }

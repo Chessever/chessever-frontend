@@ -36,6 +36,9 @@ class SegmentedSwitcher extends StatefulWidget {
   /// of splitting the width into equal thirds. Used for the 4-tab team layout.
   final bool isScrollable;
 
+  /// How many segments the scrollable strip shows at once ([isScrollable]).
+  final double visibleSegments;
+
   /// Lets compact screens keep scaled labels and 44dp tap targets clear.
   final double? height;
 
@@ -60,6 +63,7 @@ class SegmentedSwitcher extends StatefulWidget {
     this.optionLabels,
     this.notifyOnReselect = false,
     this.isScrollable = false,
+    this.visibleSegments = 3,
     this.height,
     this.longPressFor,
     this.longPressHint,
@@ -192,12 +196,13 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
         AppTypography.textSmMedium.copyWith(color: selectedTextColor);
 
     if (widget.isScrollable) {
-      // Each segment is exactly one third of the strip width, so the visible
-      // area always shows 3 tabs — identical to the fixed layout — and any
-      // extra tab (the team "Players" tab) is revealed by horizontal scroll.
+      // Each segment is exactly [visibleSegments] of the strip width (a third
+      // by default), so the visible area always shows 3 tabs — identical to
+      // the fixed layout — and any extra tab (the team "Players" tab) is
+      // revealed by horizontal scroll.
       return LayoutBuilder(
         builder: (context, constraints) {
-          final segmentWidth = constraints.maxWidth / 3;
+          final segmentWidth = constraints.maxWidth / widget.visibleSegments;
           _segmentWidth = segmentWidth;
           _viewportWidth = constraints.maxWidth;
           WidgetsBinding.instance.addPostFrameCallback(

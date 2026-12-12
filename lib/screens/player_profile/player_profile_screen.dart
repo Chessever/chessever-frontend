@@ -33,6 +33,9 @@ import 'package:chessever2/screens/player_profile/tabs/player_about_tab.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_share_image_card.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
+import 'package:chessever2/screens/player_profile/widgets/source_bar_collapse.dart';
+import 'package:chessever2/screens/my_prep/prep_source_actions.dart'
+    show prepDetachSource;
 import 'package:chessever2/screens/player_profile/widgets/save_to_library_sheet.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_events_tab.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_games_tab.dart';
@@ -188,10 +191,29 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     if (pool?.id == _selectedPoolId) return;
     if (_search.isSearching) _search.close();
     _prepQuery.value = '';
+    // The newly picked list starts at its top, where the bar is open.
+    _sourceBar.open();
     setState(() {
       _selectedPoolId = pool?.id;
       _prepFilter = const PrepFilter();
     });
+  }
+
+  /// The Games source bar: open, each account's whole name, at the top of the
+  /// list; compact, marks and the first letters of each name, once the list
+  /// has scrolled. It stays on screen under the folding header.
+  late final SourceBarCollapse _sourceBar = SourceBarCollapse(vsync: this);
+
+  /// My Games: a hold on one of the reader's own accounts detaches it, as
+  /// Manage sources does ([prepDetachSource]); a list showing that account
+  /// goes back to All.
+  Future<void> _detachSource(PlayerPrepPool pool) async {
+    final profile = pool.profile;
+    final account = pool.account;
+    if (profile == null || account == null) return;
+    final removed = await prepDetachSource(context, ref, profile, account);
+    if (!removed || !mounted) return;
+    if (_selectedPoolId == pool.id) _selectPool(null);
   }
 
   /// The header (name row, tabs and the tab's actions) and the floating
@@ -395,6 +417,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     _scrollToTopBus.dispose();
     _search.dispose();
     _chrome.dispose();
+    _sourceBar.dispose();
     _prepGamesController.selection.removeListener(_onPrepSelection);
     _prepGamesController.dispose();
     _prepQuery.dispose();
@@ -1104,17 +1127,30 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       }
     }
 
-    final sourcePicker =
-        databasePool == null && (!_accountOnly || pools.isEmpty)
-        ? null
-        : PlayerProfileSourcePicker(
-            pools: pools,
-            selected: pool,
-            onSelect: _selectPool,
-            includeDatabase: !_accountOnly,
-            addLabel: 'Manage sources',
-            onAdd: () => manageSources(context),
-          );
+    final hasSourcePicker =
+        databasePool != null || (_accountOnly && pools.isNotEmpty);
+    // Only My Games' sources are the reader's to remove: a player's profile
+    // offers no hold.
+    final onRemoveSource = isMyGames ? _detachSource : null;
+    PlayerProfileSourcePicker buildSourcePicker({
+      SourceBarCollapse? collapse,
+    }) => PlayerProfileSourcePicker(
+      pools: pools,
+      selected: pool,
+      onSelect: _selectPool,
+      includeDatabase: !_accountOnly,
+      addLabel: 'Manage sources',
+      onAdd: () => manageSources(context),
+      collapse: collapse,
+      onRemoveSource: onRemoveSource,
+    );
+    // The About and Events tabs carry it inside their pages; the Games tab's
+    // stays pinned over its list and opens and folds with it.
+    final sourcePicker = hasSourcePicker ? buildSourcePicker() : null;
+    final gamesSourceBar =
+        hasSourcePicker && selectedTab == PlayerProfileTab.games
+        ? buildSourcePicker(collapse: _sourceBar)
+        : null;
     final showTree =
         hasPlayerExplorer ||
         pools.any(
@@ -1350,45 +1386,6 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                                 (_accountOnly &&
                                     selectedTab == PlayerProfileTab.games)))
                           _buildStudyOpeningRow(onTap: openTree),
-                        if (selectedTab == PlayerProfileTab.games &&
-                            sourcePicker != null)
-                          // The tabs' gutter, so the picker starts and ends
-                          // on their edges.
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: ResponsiveHelper.adaptive(
-                                phone: 20.sp,
-                                tablet: 32.sp,
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(child: sourcePicker),
-                                if (!_accountOnly && pool?.hasIndex == true)
-                                  // Only while the list shows games, the
-                                  // menu's rows; its place is kept so the
-                                  // picker never shifts.
-                                  ValueListenableBuilder<int?>(
-                                    valueListenable:
-                                        _prepGamesController.shownCount,
-                                    builder: (context, shown, child) =>
-                                        Visibility(
-                                          visible: (shown ?? 0) > 0,
-                                          maintainSize: true,
-                                          maintainAnimation: true,
-                                          maintainState: true,
-                                          child: child!,
-                                        ),
-                                    child: CardMoreButton(
-                                      vertical: true,
-                                      color: context.colors.iconPrimary,
-                                      actions: (_) =>
-                                          prepGamesMenu(_prepGamesController),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
                         if (!_accountOnly &&
                             selectedTab == PlayerProfileTab.games &&
                             pool == null)
@@ -1400,30 +1397,72 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                             knownTotalCount:
                                 twicSummaryAsync?.valueOrNull?.totalGames,
                           ),
-
-                        // Filter and loading line, right over the list under
-                        // either header: where a TWIC query shows it working
-                        // while the list it replaces stays on screen.
-                        _buildIndicatorBar(
-                          hasActiveFilter: pool == null && hasActiveFilter,
-                          isTwicLoading: isTwicLoading,
-                        ),
                       ],
                     ),
+                  ),
+
+                  // The Games source bar stays when the header folds away,
+                  // so another account is one tap away at any depth.
+                  if (gamesSourceBar != null)
+                    // The tabs' gutter, so the bar starts and ends on their
+                    // edges.
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp),
+                        8.h,
+                        ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp),
+                        6.h,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(child: gamesSourceBar),
+                          if (!_accountOnly && pool?.hasIndex == true)
+                            // Only while the list shows games, the menu's
+                            // rows; its place is kept so the bar never
+                            // shifts.
+                            ValueListenableBuilder<int?>(
+                              valueListenable: _prepGamesController.shownCount,
+                              builder: (context, shown, child) => Visibility(
+                                visible: (shown ?? 0) > 0,
+                                maintainSize: true,
+                                maintainAnimation: true,
+                                maintainState: true,
+                                child: child!,
+                              ),
+                              child: CardMoreButton(
+                                vertical: true,
+                                color: context.colors.iconPrimary,
+                                actions: (_) =>
+                                    prepGamesMenu(_prepGamesController),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+
+                  // Filter and loading line, right over the list under
+                  // either header: where a TWIC query shows it working while
+                  // the list it replaces stays on screen.
+                  _buildIndicatorBar(
+                    hasActiveFilter: pool == null && hasActiveFilter,
+                    isTwicLoading: isTwicLoading,
                   ),
 
                   // Tab content
                   Expanded(
                     child: ScrollChromeRegion(
                       controller: _chrome,
-                      child: _buildTabContent(
-                        effectiveTitle: effectiveTitle,
-                        effectiveFederation: effectiveFederation,
-                        pool: pool,
-                        sourcePicker: sourcePicker,
-                        databasePool: databasePool,
-                        databaseGameCount:
-                            twicSummaryAsync?.valueOrNull?.totalGames,
+                      child: SourceBarScrollRegion(
+                        controller: _sourceBar,
+                        child: _buildTabContent(
+                          effectiveTitle: effectiveTitle,
+                          effectiveFederation: effectiveFederation,
+                          pool: pool,
+                          sourcePicker: sourcePicker,
+                          databasePool: databasePool,
+                          databaseGameCount:
+                              twicSummaryAsync?.valueOrNull?.totalGames,
+                        ),
                       ),
                     ),
                   ),
