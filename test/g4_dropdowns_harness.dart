@@ -1,8 +1,7 @@
 // Shared scenes for the G4 dropdown / anchored-panel tests: every popover the
 // group owns, opened over a busy page (live boards), in either theme.
 //
-// Not a test file on its own: g4_dropdowns_open_perf_test.dart,
-// g4_dropdowns_glass_test.dart and g4_dropdowns_preview_test.dart drive it.
+// Run g4_dropdowns_preview_test.dart to render every scene in both themes.
 // Every scene is opened the way a reader opens it (a tap on its trigger), so
 // the same scenes measure the code before and after the glass conversion.
 import 'package:chessever2/main.dart' show routeObserver;
@@ -40,7 +39,6 @@ import 'package:chessground/chessground.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -593,51 +591,6 @@ Future<int> g4Open(WidgetTester tester, G4Scene scene) async {
 Future<int> g4Settle(WidgetTester tester, {int cap = 120}) async {
   var frames = 0;
   while (tester.binding.hasScheduledFrame && frames < cap) {
-    await tester.pump(const Duration(milliseconds: 16));
-    frames++;
-  }
-  return frames;
-}
-
-/// Closes whatever popover is open by tapping the page well clear of it.
-Future<void> g4Dismiss(WidgetTester tester) async {
-  await tester.tapAt(const Offset(12, 820));
-  await tester.pump();
-  await g4Settle(tester, cap: 60);
-}
-
-/// Whether any render object between [finder]'s and the root fades it.
-bool g4UnderOpacity(WidgetTester tester, Finder finder) {
-  RenderObject? node = tester.renderObject(finder).parent;
-  while (node != null) {
-    if (node is RenderOpacity && node.opacity < 1) return true;
-    if (node is RenderAnimatedOpacity && node.opacity.value < 1) return true;
-    node = node.parent;
-  }
-  return false;
-}
-
-/// Frames until the open popover itself comes to rest: its row ([marker])
-/// stops moving and nothing fades it. The trigger's own ripple and any page
-/// animation are not counted.
-Future<int> g4PanelMotionFrames(
-  WidgetTester tester,
-  Finder Function() marker, {
-  int cap = 120,
-}) async {
-  Rect? last;
-  var still = 0;
-  var frames = 0;
-  while (frames < cap) {
-    final row = marker().last;
-    final rect = tester.getRect(row);
-    final faded = g4UnderOpacity(tester, row);
-    if (rect == last && !faded) {
-      if (++still >= 2) return frames - still;
-    } else {
-      still = 0;
-    }
-    last = rect;
     await tester.pump(const Duration(milliseconds: 16));
     frames++;
   }
