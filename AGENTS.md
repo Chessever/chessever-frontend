@@ -1016,16 +1016,30 @@ the same drag carries on on the PageView. A short window's post
 39.9.0 the collection card's lower half, the annotation's room down to the
 two buttons, did not turn the Feed.
 
-## The board's engine lines hand their drag to the panel below (39.35.1)
+## The engine lines and the panel under them are one page (40.4.2)
 
-With Both on, or more than three broadcast lines, the engine lines sit in
-their own scroll (`board-engine-scroll`, `_BoardEngineAnalysisArea`). A drag
-they cannot use, because they fit or are at their edge, goes on in the
-notation or the explorer under them (`ScrollDragHandoff.target`,
-`visibleVerticalScrollableIn`). The explorer runs under the bottom bar, so
-with six lines its list has no room of its own to drag. Keep
-`AlwaysScrollableScrollPhysics` on that scroll: lines that fit otherwise take
-no drag and pass nothing on.
+Whenever engine lines show (Stockfish, Toby or Both, every layout), they and
+the notation or explorer under them scroll as one page
+(`EngineAnalysisPage`, `lib/screens/chessboard/widgets/engine_analysis_page.dart`,
+key `board-engine-scroll`). A vertical drag on the lines slides them up out
+of the way, the panel grows into their room, and the rest of the drag goes on
+in the panel's list (`ScrollDragHandoff.target`, `visibleVerticalScrollableIn`).
+Lines taller than their room (`engineCap`) scroll inside it first. A pull-down
+at the top of the notation or explorer list brings the lines back: both lists
+hand their leading edge to the page when they sit inside one (notation:
+`NotationScrollView`; explorer: `LeadingEdgeClampingScrollPhysics` plus
+`ScrollDragHandoff(leadingEdgeOnly: true)`, which keeps the iOS bounce at the
+bottom). The board never moves.
+
+- 39.35.1 to 40.4.1 kept the lines in their own scroll that passed every drag
+  to the list beside it. The explorer runs under the bottom bar, so a drag on
+  the Toby rows moved rows nobody could see and the lines never made way.
+- A new vertical scroll inside the lines must pass on what it cannot use, or
+  it swallows the page's drag: line cards use `_CardNotationScroll`.
+- The page's offset is not kept (`keepScrollOffset: false`): a game opened
+  again shows its lines.
+- Tests: `test/engine_analysis_page_test.dart`, and "a drag on the Toby rows
+  scrolls the page" in `test/board_toby_compact_widget_test.dart`.
 
 ## Repertoire syncs on the account (40.3.1)
 

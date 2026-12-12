@@ -145,7 +145,11 @@ void main() {
           final scrollables = tester.stateList<ScrollableState>(
             find.byType(Scrollable),
           );
+          // The engine lines' page scroll is not the notation.
           return scrollables
+              .where(
+                (s) => s.widget.key != const ValueKey('board-engine-scroll'),
+              )
               .map((s) => s.position)
               .firstWhere(
                 (p) => p.axis == Axis.vertical && p.maxScrollExtent > 0,

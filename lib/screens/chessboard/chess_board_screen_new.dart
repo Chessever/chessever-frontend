@@ -164,6 +164,7 @@ import 'package:chessever2/widgets/generic_error_widget.dart';
 import 'package:chessever2/widgets/logo_pattern_fallback.dart';
 import 'package:chessever2/widgets/screenshot_share_nudge.dart';
 import 'package:chessever2/widgets/scroll_drag_handoff.dart';
+import 'package:chessever2/screens/chessboard/widgets/engine_analysis_page.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show PageBackButton, SearchHeaderMetrics;
 // import 'package:chessever2/widgets/smooth_dialog.dart'; // UNUSED: Removed with old dialog
@@ -8695,10 +8696,11 @@ class CompactBoardPinnedAnalysisLayout extends StatelessWidget {
 /// Keep notation usable and allow extra engine rows to scroll without capping
 /// their saved line count or switching engines when the window resizes.
 ///
-/// The lines and the panel under them read as one page. A drag on the lines
-/// that they cannot use (they fit, or they are at their edge) goes on in the
-/// notation or the explorer below: with Both on, the explorer's own list can
-/// be left with no room above the bottom bar to put a finger on.
+/// The lines and the panel under them scroll as one page
+/// ([EngineAnalysisPage]): a drag on the lines slides them away and the
+/// notation or explorer grows into their room, then takes the rest of the
+/// drag. With Both on, the explorer's own list can be left with no room above
+/// the bottom bar to put a finger on.
 class _BoardEngineAnalysisArea extends StatefulWidget {
   const _BoardEngineAnalysisArea({
     required this.engine,
@@ -8728,39 +8730,45 @@ class _BoardEngineAnalysisAreaState extends State<_BoardEngineAnalysisArea> {
         context.textExtent(96.sp),
         constraints.maxHeight * .44,
       );
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: constraints.maxHeight - notationReserve,
-            ),
-            child: ScrollDragHandoff(
-              target: _analysisScrollable,
-              // The edge leads into the panel below: no glow or stretch here.
-              child: ScrollConfiguration(
-                behavior: ScrollConfiguration.of(
-                  context,
-                ).copyWith(overscroll: false),
-                child: SingleChildScrollView(
-                  key: const ValueKey('board-engine-scroll'),
-                  primary: false,
-                  // Lines that fit still take the drag, to pass it on.
-                  physics: const ClampingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  child: widget.engine,
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: KeyedSubtree(key: _analysisKey, child: widget.analysis),
-          ),
-        ],
+      return EngineAnalysisPage(
+        engineCap: math.max(0.0, constraints.maxHeight - notationReserve),
+        analysisScrollable: _analysisScrollable,
+        engine: widget.engine,
+        analysis: KeyedSubtree(key: _analysisKey, child: widget.analysis),
       );
     },
   );
+}
+
+/// A line card's notation scroll. Inside the engine page it passes the drag
+/// it cannot use on to the page, so a drag on a card moves the page too.
+class _CardNotationScroll extends StatelessWidget {
+  const _CardNotationScroll({
+    this.controller,
+    required this.padding,
+    required this.child,
+  });
+
+  final ScrollController? controller;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final inPage = Scrollable.maybeOf(context, axis: Axis.vertical) != null;
+    final view = SingleChildScrollView(
+      controller: controller,
+      primary: false,
+      padding: padding,
+      physics: inPage
+          ? const ClampingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
+          : const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+      child: child,
+    );
+    return inPage ? ScrollDragHandoff(child: view) : view;
+  }
 }
 
 bool _isPhoneBroadcast(GamesTourModel game) =>
@@ -8988,11 +8996,10 @@ class _AnalysisGameBody extends ConsumerWidget {
             ? tobyLinesVisible
             : stockfishLinesVisible;
         final showPv = canShowPv && (showPrimaryLines || showBothLines);
-        final scrollEngine =
-            showPv &&
-            (both ||
-                (game.source == GameSource.supabase &&
-                    (tobySelected ? tobyRows : stockfishRows) > 3));
+        // Every engine strip scrolls with the panel under it as one page, so
+        // a drag that starts on the lines (Stockfish, Toby or Both) moves the
+        // page instead of nothing or a list hidden under the bottom bar.
+        final scrollEngine = showPv;
         final compactThreshold = 620.h;
         final useCompactLayout =
             availableHeight < compactThreshold && !isTabletLandscape;
@@ -15618,12 +15625,8 @@ class _PrincipalVariationListState
                         // Notation text - shows merged PGN + PV moves
                         Expanded(
                           child: ClipRect(
-                            child: SingleChildScrollView(
+                            child: _CardNotationScroll(
                               controller: _previewScrollController,
-                              primary: false,
-                              physics: const BouncingScrollPhysics(
-                                parent: AlwaysScrollableScrollPhysics(),
-                              ),
                               padding: EdgeInsets.fromLTRB(
                                 0,
                                 10.sp,
@@ -15789,12 +15792,7 @@ class _PrincipalVariationListState
                     ),
                     // Notation text - vertically scrollable middle section
                     Expanded(
-                      child: SingleChildScrollView(
-                        primary: false,
-                        scrollDirection: Axis.vertical,
-                        physics: const BouncingScrollPhysics(
-                          parent: AlwaysScrollableScrollPhysics(),
-                        ),
+                      child: _CardNotationScroll(
                         padding: EdgeInsets.symmetric(
                           horizontal: 10.sp,
                           vertical: 10.sp,

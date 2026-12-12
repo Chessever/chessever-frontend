@@ -1094,16 +1094,8 @@ void main() {
       expect(tester.getRect(find.byType(Chessboard).first), boardBefore);
       final scroll = find.byKey(const ValueKey('board-engine-scroll'));
       expect(scroll, findsOneWidget);
-      final engineScrollable = find
-          .descendant(of: scroll, matching: find.byType(Scrollable))
-          .first;
-      expect(
-        tester
-            .state<ScrollableState>(engineScrollable)
-            .position
-            .maxScrollExtent,
-        greaterThan(0),
-      );
+      final page = tester.state<ScrollableState>(scroll).position;
+      expect(page.maxScrollExtent, greaterThan(0));
       expect(
         tester
             .widget<TobyPredictsLine>(
@@ -1120,10 +1112,92 @@ void main() {
         tester.getBottomLeft(stockfish).dy,
         lessThanOrEqualTo(tester.getTopLeft(toby).dy),
       );
-      await tester.drag(scroll, const Offset(0, -320));
+      // The five lines are taller than their room: a short drag scrolls
+      // them inside it, and the notation stays where it is.
+      final notationTop = tester.getTopLeft(notation).dy;
+      // The first 20 px only cross the touch slop.
+      final short = await tester.startGesture(tester.getCenter(stockfish));
+      await short.moveBy(const Offset(0, -20));
+      await short.moveBy(const Offset(0, -40));
+      await short.up();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('45%').hitTestable(), findsOneWidget);
+      expect(page.pixels, closeTo(40, 2));
+      expect(tester.getTopLeft(notation).dy, notationTop);
+      // Further on, the lines leave and the notation takes their room.
+      await tester.drag(toby, const Offset(0, -600));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(page.pixels, page.maxScrollExtent);
+      expect(find.text('45%').hitTestable(), findsNothing);
+      expect(tester.getTopLeft(notation).dy, lessThan(notationTop - 100));
+      expect(tester.getRect(find.byType(Chessboard).first), boardBefore);
       expect(tester.getSize(notation).height, greaterThan(48));
+      expect(tester.takeException(), isNull);
+    } finally {
+      await board.dispose();
+    }
+  });
+
+  testWidgets('a drag on the Toby rows scrolls the page, a tap still plays', (
+    tester,
+  ) async {
+    final board = await pumpEngineBoard(
+      tester,
+      const Size(430, 932),
+      both: true,
+    );
+    try {
+      final toby = find.byKey(const ValueKey('board-stacked-toby-lines'));
+      expect(toby, findsOneWidget);
+      final page = tester
+          .state<ScrollableState>(
+            find.byKey(const ValueKey('board-engine-scroll')),
+          )
+          .position;
+      expect(page.pixels, 0);
+      final boardRect = tester.getRect(find.byType(Chessboard).first);
+      final notationTop = tester.getTopLeft(notation).dy;
+      final tobyTop = tester.getTopLeft(toby).dy;
+
+      // Every row of the Toby strip takes the drag for the page.
+      final rows = tester.widget<TobyPredictsLine>(toby).tokens;
+      expect(rows, isNotEmpty);
+      final firstRow = find.descendant(
+        of: toby,
+        matching: find.text(rows.first.move),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(firstRow));
+      // The first 20 px only cross the touch slop.
+      await gesture.moveBy(const Offset(0, -20));
+      await gesture.moveBy(const Offset(0, -60));
+      await tester.pump();
+      expect(page.pixels, closeTo(60, 2));
+      expect(tester.getTopLeft(toby).dy, closeTo(tobyTop - 60, 2));
+      expect(tester.getTopLeft(notation).dy, closeTo(notationTop - 60, 2));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byType(Chessboard).first), boardRect);
+
+      // Pulled back down, the lines return.
+      await tester.drag(notation, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      expect(page.pixels, 0);
+      expect(tester.getTopLeft(toby).dy, tobyTop);
+
+      // A tap on a row still plays its move.
+      final provider = chessBoardScreenProviderNew(
+        ChessBoardProviderParams(game: board.games.first, index: 0),
+      );
+      String fen() => board.container
+          .read(provider)
+          .requireValue
+          .analysisState
+          .position
+          .fen;
+      final before = fen();
+      await tester.tap(firstRow);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(fen(), isNot(before));
       expect(tester.takeException(), isNull);
     } finally {
       await board.dispose();

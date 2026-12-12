@@ -10,6 +10,7 @@ import 'package:chessever2/screens/library/widgets/menu_preview_surface.dart';
 import 'package:chessever2/utils/figurine_notation.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
+import 'package:chessever2/widgets/scroll_drag_handoff.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/foundation.dart';
@@ -1241,7 +1242,19 @@ class _MoveStatisticsTable extends HookConsumerWidget {
                 );
               }
 
-              return showSkeleton
+              // Under the board's engine lines the list and the lines scroll
+              // as one page: a pull-down at the top of the list brings the
+              // lines back. Elsewhere the list keeps its own edges.
+              final inPage =
+                  Scrollable.maybeOf(context, axis: Axis.vertical) != null;
+              final ScrollPhysics? physics =
+                  inPage
+                      ? (pagesGames ? snapPhysics : null)?.applyTo(
+                            const LeadingEdgeClampingScrollPhysics(),
+                          ) ??
+                          const LeadingEdgeClampingScrollPhysics()
+                      : (pagesGames ? snapPhysics : null);
+              final list = showSkeleton
                   ? Skeletonizer(
                     enabled: true,
                     // Match the app-wide loading shimmer: a low-alpha, inactive
@@ -1259,6 +1272,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
                       ListView.separated(
                         controller: scrollController,
                         padding: listPadding,
+                        physics: physics,
                         itemCount: 7,
                         separatorBuilder:
                             (_, __) => Divider(
@@ -1276,7 +1290,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
                     ListView(
                       controller: scrollController,
                       padding: listPadding,
-                      physics: pagesGames ? snapPhysics : null,
+                      physics: physics,
                       children: _buildListChildren(
                         context,
                         ref,
@@ -1293,6 +1307,9 @@ class _MoveStatisticsTable extends HookConsumerWidget {
                       ),
                     ),
                   );
+              return inPage
+                  ? ScrollDragHandoff(leadingEdgeOnly: true, child: list)
+                  : list;
             },
           ),
         ),

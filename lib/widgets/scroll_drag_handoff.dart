@@ -216,3 +216,27 @@ ScrollableState? visibleVerticalScrollableIn(BuildContext root) {
   root.visitChildElements(visit);
   return found;
 }
+
+/// Stops a list at its top edge and reports the rest of the drag as
+/// overscroll, so a [ScrollDragHandoff] around it can pass a pull-down at the
+/// top on to the page above. The other edge keeps the platform's behaviour
+/// (a bounce on iOS).
+class LeadingEdgeClampingScrollPhysics extends ScrollPhysics {
+  const LeadingEdgeClampingScrollPhysics({super.parent});
+
+  @override
+  LeadingEdgeClampingScrollPhysics applyTo(ScrollPhysics? ancestor) =>
+      LeadingEdgeClampingScrollPhysics(parent: buildParent(ancestor));
+
+  @override
+  double applyBoundaryConditions(ScrollMetrics position, double value) {
+    final min = position.minScrollExtent;
+    // Further past the top than it already is.
+    if (value < position.pixels && position.pixels <= min) {
+      return value - position.pixels;
+    }
+    // Reaching the top edge from inside the content.
+    if (value < min && min < position.pixels) return value - min;
+    return super.applyBoundaryConditions(position, value);
+  }
+}
