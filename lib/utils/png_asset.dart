@@ -5,6 +5,8 @@ class PngAsset {
   static const fideLogo = 'assets/pngs/fide_logo.webp';
   static const newAppLogoCircle = 'assets/pngs/new_app_logo_circle.webp';
   static const newAppLogo = 'assets/pngs/new_app_logo.webp';
+  // The ChessEver mark on a transparent ground: cyan squares, black king.
+  static const chesseverMark = 'assets/pngs/chessever-mark.png';
   static const botvinnikIcon = 'assets/pngs/botvinnik_icon.png';
   static const blitzIcon = 'assets/pngs/blitz.png';
   static const classicalIcon = 'assets/pngs/classical.png';

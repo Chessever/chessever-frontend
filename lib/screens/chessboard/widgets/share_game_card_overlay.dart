@@ -29,6 +29,7 @@ import 'package:chessever2/widgets/icons/fen_position_icon.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
+import 'package:chessever2/screens/chessboard/widgets/share_image_mat.dart';
 import 'package:chessever2/screens/chessboard/widgets/player_first_row_detail_widget.dart'
     show playerNameLabel;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -1284,9 +1285,9 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
                 top: -10000,
                 child: Screenshot(
                   controller: _fullScreenshotController,
-                  child: Container(
-                    color: context.colors.background,
-                    padding: EdgeInsets.all(16.w),
+                  // The card on its mat: the mark and address sit under
+                  // it, outside its frame. The preview above has no mat.
+                  child: ShareImageMat(
                     child: _ShareCard(
                       boardSettings: widget.boardSettings,
                       positionFen: widget.positionFen,
