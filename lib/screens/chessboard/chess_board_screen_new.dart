@@ -123,6 +123,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
     show baseGameProvider, watchLiveGamePosition, liveBatchKeysForGames;
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/screens/chessboard/widgets/player_first_row_detail_widget.dart';
+import 'package:chessever2/screens/chessboard/widgets/player_side_marker.dart';
 import 'package:chessever2/screens/player_profile/utils/twic_event_identity.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -17561,19 +17562,7 @@ class _EventInfoSheet extends ConsumerWidget {
       child: Row(
         children: [
           // Side indicator
-          Container(
-            width: 8.sp,
-            height: 8.sp,
-            decoration: BoxDecoration(
-              color: side == 'White'
-                  ? context.colors.textPrimary
-                  : context.colors.surface,
-              border: Border.all(
-                color: context.colors.textPrimary.withValues(alpha: 0.3),
-              ),
-              borderRadius: BorderRadius.circular(2.sp),
-            ),
-          ),
+          PlayerSideMarker(isWhite: side == 'White', size: 8.sp, radius: 2.sp),
           SizedBox(width: 10.w),
           if (showFlag) ...[
             FederationFlag(
