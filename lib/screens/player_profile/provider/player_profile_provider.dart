@@ -55,6 +55,22 @@ class PlayerProfileKey {
   /// Whether this player has a valid FIDE ID
   bool get hasFideId => fideId != null && fideId! > 0;
 
+  /// A name search can return a namesake. Only trust a discovered FIDE id
+  /// for sources when the record matches the Gamebase id that was opened.
+  int? sourceFideId(PlayerProfileData? profile) {
+    if (memorialSourceIdentity?.trim().isNotEmpty == true) return null;
+    if (hasFideId) return fideId;
+    if (source != PlayerProfileDataSource.twic ||
+        profile == null ||
+        profile.fideId <= 0 ||
+        !_looksLikeUuid(gamebasePlayerId) ||
+        gamebasePlayerId!.trim().toLowerCase() !=
+            profile.resolvedGamebasePlayerId?.trim().toLowerCase()) {
+      return null;
+    }
+    return profile.fideId;
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -83,6 +99,7 @@ class PlayerProfileData {
   const PlayerProfileData({
     required this.fideId,
     required this.name,
+    this.resolvedGamebasePlayerId,
     this.title,
     this.federation,
     this.classicalRating,
@@ -101,6 +118,7 @@ class PlayerProfileData {
 
   final int fideId;
   final String name;
+  final String? resolvedGamebasePlayerId;
   final String? title;
   final String? federation;
   final int? classicalRating;
@@ -356,10 +374,14 @@ PlayerProfileMetadata _profileMetadataFromData(PlayerProfileData data) {
   );
 }
 
-PlayerProfileData _profileDataFromMetadata(PlayerProfileMetadata metadata) {
+PlayerProfileData _profileDataFromMetadata(
+  PlayerProfileMetadata metadata, {
+  String? resolvedGamebasePlayerId,
+}) {
   return PlayerProfileData(
     fideId: metadata.fideId,
     name: metadata.name,
+    resolvedGamebasePlayerId: resolvedGamebasePlayerId,
     title: ChessTitleUtils.normalize(metadata.title),
     federation: metadata.federation,
     classicalRating: metadata.classicalRating,
@@ -2044,7 +2066,7 @@ final playerProfileDataKeyProvider = FutureProvider.family
         if (playerId != null && playerId.isNotEmpty) {
           final player = await repo.getPlayerById(playerId);
           if (player != null) {
-            final fideInt = int.tryParse(player.fideId);
+            final fideInt = int.tryParse(player.fideId.trim());
             final resolvedFideId = (fideInt != null && fideInt > 0)
                 ? fideInt
                 : (playerKey.hasFideId ? playerKey.fideId : null);
@@ -2068,6 +2090,7 @@ final playerProfileDataKeyProvider = FutureProvider.family
                     ? null
                     : _profileMetadataFromData(supabaseProfile),
               ),
+              resolvedGamebasePlayerId: player.id,
             );
           }
         }

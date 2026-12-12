@@ -6,6 +6,7 @@ import 'package:chessever2/screens/gamebase/providers/gamebase_explorer_state.da
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart'
     show formatPlayerDisplayName;
 
+import 'package:chessever2/screens/my_prep/data/prep_favorites.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_access.dart';
 import 'package:chessever2/screens/my_prep/prep_source_actions.dart';
@@ -53,7 +54,9 @@ final playerUnifiedSourcesProvider = Provider.autoDispose
     .family<PlayerOnlineSources, int>((ref, fideId) {
       final saved = ref.watch(prepProfilesProvider).valueOrNull ?? const [];
       final known =
-          ref.watch(prepKnownAccountsNowProvider)['$fideId'] ?? const [];
+          ref.watch(prepPlayerAccountsProvider(fideId)).valueOrNull ??
+          kPrepBundledAccounts['$fideId'] ??
+          const [];
       return resolvePlayerOnlineSources(
         fideId,
         saved,
@@ -61,6 +64,31 @@ final playerUnifiedSourcesProvider = Provider.autoDispose
         preferredProfileId: playerOpenedPrepProfiles[fideId],
       );
     });
+
+/// Keep an unavailable directory distinct from a player with no accounts.
+class PlayerAccountLookupStatus extends ConsumerWidget {
+  const PlayerAccountLookupStatus({super.key, required this.fideId});
+
+  final int fideId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = prepPlayerAccountsProvider(fideId);
+    final lookup = ref.watch(provider);
+    if (lookup.isLoading) {
+      return const LinearProgressIndicator(
+        semanticsLabel: 'Loading online accounts',
+      );
+    }
+    if (lookup.hasError) {
+      return TextButton(
+        onPressed: () => ref.invalidate(provider),
+        child: const Text('Could not load online accounts · Retry'),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}
 
 /// A single FIDE profile's chosen game pool. The remote database is null;
 /// every other key resolves to the exact account/workspace that owns it.
@@ -222,6 +250,7 @@ Future<void> managePlayerProfileSources(
                       pool: pool,
                     ),
                   ),
+              PlayerAccountLookupStatus(fideId: fideId),
             ];
           },
           ensureProfileForSource: () =>

@@ -1586,6 +1586,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a failed player lookup can be retried from Sources without '
+      'saving or downloading', (tester) async {
+    const fideId = 2001993;
+    var calls = 0;
+    final retry = Completer<List<(PrepSource, String)>>();
+    final container = await pump(
+      tester,
+      Consumer(
+        builder: (context, ref, _) => Scaffold(
+          body: TextButton(
+            onPressed: () => managePlayerProfileSources(
+              context,
+              ref,
+              fideId: fideId,
+              playerName: 'Doug Eckert',
+            ),
+            child: const Text('Open source list'),
+          ),
+        ),
+      ),
+      overrides: [
+        prepPlayerAccountsProvider(fideId).overrideWith((ref) async {
+          if (++calls == 1) throw StateError('offline');
+          return retry.future;
+        }),
+      ],
+    );
+    await tester.tap(find.text('Open source list'));
+    await tester.pumpAndSettle();
+    final button = find.text('Could not load online accounts · Retry');
+    await tester.tap(button);
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    retry.complete([
+      (PrepSource.chesscom, 'dougeckert'),
+      (PrepSource.chesscom, 'dougie47'),
+      (PrepSource.lichess, 'dougie47'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    expect(find.text('dougeckert'), findsOneWidget);
+    expect(find.text('dougie47'), findsNWidgets(2));
+    expect(container.read(prepProfilesProvider).requireValue, isEmpty);
+    expect(repo.syncCalls, 0);
+    expect(calls, 2);
+  });
+
   testWidgets('unsaved player opens source options on first tap', (
     tester,
   ) async {

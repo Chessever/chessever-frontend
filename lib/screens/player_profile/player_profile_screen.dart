@@ -1077,14 +1077,14 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           openingStats.isLoading ||
           filteredStats.isLoading;
     }
-    final fideId = widget.fideId;
+    final fideId = activePlayerKey.sourceFideId(activeProfile);
     final onlinePrepId = widget.onlinePrepProfileId;
     final onlinePrep = onlinePrepId == null
         ? null
         : ref.watch(prepProfileProvider(onlinePrepId));
     final sources = onlinePrepId != null
         ? savedOnlinePrepSources(onlinePrep)
-        : !_isMemorial && fideId != null && fideId > 0
+        : fideId != null
         ? ref.watch(playerUnifiedSourcesProvider(fideId))
         : null;
     final pools = sources == null
@@ -1457,6 +1457,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                         child: _buildTabContent(
                           effectiveTitle: effectiveTitle,
                           effectiveFederation: effectiveFederation,
+                          sourceFideId: fideId,
                           pool: pool,
                           sourcePicker: sourcePicker,
                           databasePool: databasePool,
@@ -1887,6 +1888,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   Widget _buildTabContent({
     String? effectiveTitle,
     String? effectiveFederation,
+    required int? sourceFideId,
     PlayerPrepPool? pool,
     Widget? sourcePicker,
     PlayerPrepPool? databasePool,
@@ -1903,7 +1905,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         pool: active,
         filter: _prepFilter,
         onFilterChanged: (filter) => setState(() => _prepFilter = filter),
-        fideId: widget.fideId,
+        fideId: sourceFideId,
         playerName: widget.playerName,
         games: games,
         gamesController: games ? _prepGamesController : null,

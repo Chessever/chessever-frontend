@@ -12,6 +12,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/providers/prep_known_accounts_provider.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
     show PrepPhotoSourceMark;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -169,6 +170,9 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     final profileData = widget.accountOnly
         ? null
         : ref.watch(playerProfileDataKeyProvider(_playerKey)).valueOrNull;
+    final sourceFideId = widget.accountOnly
+        ? null
+        : _playerKey.sourceFideId(profileData);
     final memorialIdentity = widget.memorialSourceIdentity?.trim();
     final memorialOverviewAsync = memorialIdentity?.isNotEmpty == true
         ? ref.watch(memorialPlayerOverviewProvider(memorialIdentity!))
@@ -242,6 +246,9 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
           }
           return;
         }
+        if (sourceFideId != null) {
+          ref.invalidate(prepPlayerAccountsProvider(sourceFideId));
+        }
         ref.invalidate(playerProfileDataKeyProvider(_playerKey));
         ref.invalidate(playerGamesDataKeyProvider(_playerKey));
         if (memorialIdentity?.isNotEmpty == true) {
@@ -308,6 +315,8 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
             if (widget.sourcePicker case final picker?) ...[
               SizedBox(height: 8.h),
               picker,
+              if (databaseAnalysis && sourceFideId != null)
+                PlayerAccountLookupStatus(fideId: sourceFideId),
             ],
             SizedBox(height: 24.h),
 
