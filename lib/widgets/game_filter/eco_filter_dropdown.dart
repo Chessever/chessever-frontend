@@ -207,6 +207,11 @@ Map<String, List<EcoBrowseNode>> ecoFilterBrowseTree({
   bool exactCodesOnly = false,
 }) => _ecoFilterTrees[exactCodesOnly] ??= _ecoFilterTree(exactCodesOnly);
 
+/// [ecoFilterBrowseTree] when it is already built, without building it.
+Map<String, List<EcoBrowseNode>>? ecoFilterBrowseTreeIfReady({
+  bool exactCodesOnly = false,
+}) => _ecoFilterTrees[exactCodesOnly];
+
 final Map<bool, Map<String, List<EcoBrowseNode>>> _ecoFilterTrees = {};
 final Map<bool, Future<void>> _ecoFilterTreeWarmups = {};
 

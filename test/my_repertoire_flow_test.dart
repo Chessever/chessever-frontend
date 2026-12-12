@@ -24,12 +24,15 @@ import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dar
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_opening_tree.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/date_time_provider.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
+    show ecoFilterBrowseTree;
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
@@ -60,6 +63,19 @@ class _ReaderAuth extends AuthController {
 const _positionAccount = 'repertoire-position-test-user';
 
 const _gateAccount = 'repertoire-gate-test-user';
+
+const _multiAccount = 'repertoire-multi-test-user';
+
+class _ReaderAuthForMulti extends AuthController {
+  @override
+  Future<AppAuthState> build() async => AppAuthState.authenticated(
+    AppUser(
+      id: _multiAccount,
+      displayName: 'Multi Test',
+      createdAt: DateTime(2026),
+    ),
+  );
+}
 
 class _ReaderAuthForGate extends AuthController {
   @override
@@ -280,19 +296,42 @@ Future<void> _capture(WidgetTester tester, String name) async {
   });
 }
 
+/// The picker's one scroll: board, search and the opening tree under it.
+Finder get _pickerList => find
+    .descendant(
+      of: find.byKey(const ValueKey('repertoire-opening-tree')),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
+/// Scrolls the picker to [target], built lazily below the board.
+Future<void> _reach(WidgetTester tester, Finder target, {double by = 300}) =>
+    tester.scrollUntilVisible(target, by, scrollable: _pickerList);
+
+/// Searches the picker's tree and ticks the row [id].
 Future<void> _pick(WidgetTester tester, String search, String id) async {
   final field = find.byKey(const ValueKey('smart-builder-opening-search'));
+  await _reach(tester, field, by: -300);
   await tester.enterText(field, search);
   await tester.pump(const Duration(milliseconds: 350));
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(ValueKey('result:$id')));
+  final row = find.byKey(ValueKey('repertoire-tree:$id'));
+  await _reach(tester, row);
   await tester.pumpAndSettle();
-  expect(find.byType(Chessboard), findsOneWidget);
-  expect(
-    tester.widget<Chessboard>(find.byType(Chessboard)).controller.lastMove,
-    isNotNull,
-  );
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+  expect(_ticked(tester, id), isTrue);
 }
+
+/// Whether the tree row [id] shows its tick.
+bool _ticked(WidgetTester tester, String id) => tester
+    .widget<Checkbox>(
+      find.descendant(
+        of: find.byKey(ValueKey('repertoire-tree:$id')),
+        matching: find.byType(Checkbox),
+      ),
+    )
+    .value!;
 
 OpeningLineMatches _matches(List<String> moves) {
   Position position = Chess.initial;
@@ -840,7 +879,9 @@ void main() {
       await _add(tester, 'Add Opening');
       final board = find.byKey(const ValueKey('repertoire-opening-board'));
       expect(board, findsOneWidget);
-      expect(find.text('Flank Openings'), findsNothing);
+      // Never empty: the whole catalog stands under the search, folded.
+      expect(find.text('All openings'), findsOneWidget);
+      expect(find.text('Flank Openings'), findsOneWidget);
       expect(find.text('Play moves'), findsOneWidget);
       expect(
         find.text('Play moves or search by opening name or ECO.'),
@@ -1505,6 +1546,245 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Openings'), findsNothing);
     expect(asked, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('the catalog tree opens folded; a search opens down to its answers', () {
+    final tree = ecoFilterBrowseTree();
+    final rows = openingTreeRows(tree: tree, query: '');
+    expect(rows.whereType<OpeningTreeVolume>().map((volume) => volume.letter), [
+      'A',
+      'B',
+      'C',
+      'D',
+      'E',
+    ]);
+    final entries = rows.whereType<OpeningTreeEntry>().toList();
+    // Every family shows, folded: nothing below the top of any volume.
+    expect(entries.every((row) => row.depth == 0 && !row.expanded), isTrue);
+    final sicilian = entries.singleWhere(
+      (row) => row.suggestion.id == 'B20-B99',
+    );
+    expect(sicilian.hasChildren, isTrue);
+    final opened = openingTreeRows(
+      tree: tree,
+      query: '',
+      expanded: {'B20-B99'},
+    );
+    expect(
+      opened.whereType<OpeningTreeEntry>().where((row) => row.depth == 1),
+      isNotEmpty,
+    );
+    expect(
+      openingTreeRows(tree: tree, query: '', collapsedVolumes: {'A'}).length,
+      lessThan(rows.length),
+    );
+
+    final najdorf = openingTreeRows(tree: tree, query: 'najdorf');
+    expect(
+      najdorf.whereType<OpeningTreeVolume>().map((volume) => volume.letter),
+      ['B'],
+    );
+    final hits = najdorf.whereType<OpeningTreeEntry>().toList();
+    final branch = hits.singleWhere((row) => row.suggestion.id == 'B20-B99');
+    expect(branch.expanded, isTrue, reason: 'the branch opens to its answer');
+    expect(branch.matched, isFalse);
+    expect(
+      hits.singleWhere((row) => row.suggestion.id == 'B9').matched,
+      isTrue,
+    );
+    // Today's search results stay: the named lines hang under their code.
+    expect(
+      hits.where(
+        (row) =>
+            row.matched &&
+            !row.suggestion.isAggregate &&
+            row.suggestion.hierarchyLabel.contains('Adams attack'),
+      ),
+      hasLength(1),
+    );
+    final code = openingTreeRows(tree: tree, query: 'B90');
+    expect(
+      code
+          .whereType<OpeningTreeEntry>()
+          .singleWhere((row) => row.suggestion.id == 'B90')
+          .matched,
+      isTrue,
+    );
+    expect(openingTreeRows(tree: tree, query: 'zzzzqq'), isEmpty);
+    expect(openingTreeHighlight('Sicilian defence', 'DEF'), (9, 12));
+  });
+
+  for (final (name, size) in [
+    ('phone', const Size(786, 1704)),
+    ('tablet', const Size(2048, 2732)),
+  ]) {
+    testWidgets('an empty query shows the whole tree, folded ($name)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [boardSettingsProviderNew.overrideWith(_Settings.new)],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const RepertoireOpeningPicker();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('All openings'), findsOneWidget);
+      final sicilian = find.byKey(const ValueKey('repertoire-tree:B20-B99'));
+      await _reach(tester, sicilian);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('repertoire-tree:B9')), findsNothing);
+      expect(tester.getSize(sicilian).height, greaterThanOrEqualTo(48));
+      expect(_ticked(tester, 'B20-B99'), isFalse);
+      // The chevron folds, the row picks: opening a family ticks nothing.
+      await tester.tap(
+        find.byKey(const ValueKey('repertoire-tree-expand:B20-B99')),
+      );
+      await tester.pumpAndSettle();
+      expect(_ticked(tester, 'B20-B99'), isFalse);
+      await _reach(tester, find.byKey(const ValueKey('repertoire-tree:B9')));
+      expect(_ticked(tester, 'B9'), isFalse);
+
+      // A search keeps only its answers, opened down to them.
+      final field = find.byKey(const ValueKey('smart-builder-opening-search'));
+      await _reach(tester, field, by: -300);
+      await tester.enterText(field, 'najdorf');
+      await tester.pumpAndSettle();
+      expect(find.text('Flank Openings'), findsNothing);
+      await _reach(tester, find.byKey(const ValueKey('repertoire-tree:B9')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('repertoire-tree:B9')), findsOneWidget);
+      // The match is set apart in its own name.
+      final highlighted = tester
+          .widgetList<RichText>(
+            find.descendant(
+              of: find.byKey(const ValueKey('repertoire-tree:B9')),
+              matching: find.byType(RichText),
+            ),
+          )
+          .any(
+            (text) =>
+                text.text.toPlainText() == 'Najdorf' &&
+                (text.text as TextSpan).children != null,
+          );
+      expect(highlighted, isTrue);
+      // Cleared, the tree is whole again and folded as it was left.
+      await _reach(tester, field, by: -300);
+      await tester.enterText(field, '');
+      await tester.pumpAndSettle();
+      expect(find.text('All openings'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('ticked openings are added together in one tap', (tester) async {
+    tester.view.physicalSize = const Size(786, 1704);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final repo = _Repository();
+    final scope = ProviderContainer(
+      overrides: [
+        authStateProvider.overrideWith(_ReaderAuthForMulti.new),
+        subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+        gameRepositoryProvider.overrideWithValue(repo),
+        dateTimeProvider.overrideWith((_) => Stream.value(repo.today)),
+        boardSettingsProviderNew.overrideWith(_Settings.new),
+        engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+        eventNoSpoilersProvider.overrideWith(
+          (ref, tourId) => _NoSpoilers(ref: ref, tourId: tourId),
+        ),
+      ],
+    );
+    addTearDown(scope.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const MyRepertoireScreen();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _add(tester, 'Add Opening');
+    final save = find.byKey(const ValueKey('repertoire-save-opening'));
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(find.text('Add openings'), findsOneWidget);
+
+    final irregular = find.byKey(const ValueKey('repertoire-tree:A00'));
+    await _reach(tester, irregular);
+    await tester.tap(irregular);
+    await tester.pumpAndSettle();
+    final sicilian = find.byKey(const ValueKey('repertoire-tree:B20-B99'));
+    await _reach(tester, sicilian);
+    await tester.pumpAndSettle();
+    await tester.tap(sicilian);
+    await tester.pumpAndSettle();
+    expect(find.text('Add 2 openings'), findsOneWidget);
+
+    final petrov = searchOpeningSuggestions('C42').first;
+    await _pick(tester, 'C42', petrov.id);
+    expect(find.text('Add 3 openings'), findsOneWidget);
+    // The picks outlive the search.
+    final field = find.byKey(const ValueKey('smart-builder-opening-search'));
+    await _reach(tester, field, by: -300);
+    await tester.enterText(field, '');
+    await tester.pumpAndSettle();
+    await _reach(tester, sicilian);
+    await tester.pumpAndSettle();
+    expect(_ticked(tester, 'B20-B99'), isTrue);
+    expect(find.text('Add 3 openings'), findsOneWidget);
+
+    await tester.tap(save);
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(RepertoireOpeningPicker), findsNothing);
+    expect(find.text('3 openings added'), findsOneWidget);
+    await tester.pumpAndSettle();
+    final saved = scope.read(myRepertoireProvider(_multiAccount)).openings;
+    expect(saved.map((opening) => opening.selection.filter.code), [
+      'A00',
+      'B20-B99',
+      'C42',
+    ]);
+
+    // Opened again, what is saved stays ticked and cannot be picked twice.
+    await _add(tester, 'Add Opening');
+    await _reach(tester, sicilian);
+    await tester.pumpAndSettle();
+    expect(_ticked(tester, 'B20-B99'), isTrue);
+    expect(
+      tester
+          .widget<Checkbox>(
+            find.descendant(of: sicilian, matching: find.byType(Checkbox)),
+          )
+          .onChanged,
+      isNull,
+    );
+    expect(
+      find.descendant(of: sicilian, matching: find.text('In Repertoire')),
+      findsOneWidget,
+    );
+    await tester.tap(sicilian);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
     expect(tester.takeException(), isNull);
   });
 }

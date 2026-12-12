@@ -32,6 +32,8 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
+    show warmEcoFilterBrowseTree;
 import 'package:chessever2/widgets/game_filter/game_filter_dialog.dart';
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
@@ -184,7 +186,12 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _openPushedEntry());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openPushedEntry();
+      // The opening picker shows the whole catalog tree: build it off the
+      // UI isolate now, so the picker opens with it ready.
+      if (mounted) unawaited(warmEcoFilterBrowseTree());
+    });
   }
 
   /// A repertoire push named the entry its standout game matched: open
@@ -269,42 +276,58 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
         await _upgrade();
         return;
       }
-      final opening = await Navigator.of(context).push<OpeningSearchSelection>(
-        MaterialPageRoute(builder: (_) => const RepertoireOpeningPicker()),
-      );
-      if (opening == null || !_sameAccount) return;
+      final savedIds = {
+        for (final opening in ref.read(_provider).openings) opening.id,
+      };
+      final picks = await Navigator.of(context)
+          .push<List<OpeningSearchSelection>>(
+            MaterialPageRoute(
+              builder: (_) => RepertoireOpeningPicker(savedIds: savedIds),
+            ),
+          );
+      if (picks == null || picks.isEmpty || !_sameAccount) return;
       final result = await ref
           .read(_provider.notifier)
-          .save(opening, premium: ref.read(subscriptionProvider).isSubscribed);
+          .saveAll(picks, premium: ref.read(subscriptionProvider).isSubscribed);
       if (!mounted || !_sameAccount) return;
-      switch (result) {
-        case RepertoireSave.saved:
-          setState(() => _selectedTab = _repertoire);
-          _jumpToTab(_repertoire);
-          final id = RepertoireOpening(opening).id;
-          final saved = ref
-              .read(_provider)
-              .openings
-              .where((item) => item.id == id)
-              .firstOrNull;
-          showAppSnack(
-            context,
-            'Opening added',
-            tone: AppSnackTone.success,
-            actionLabel: 'See games',
-            onAction: () =>
-                saved == null ? _select(_games) : _showOpening(saved),
-          );
-        case RepertoireSave.duplicate:
-          _showMessage(
-            'That opening is already in your repertoire.',
-            tone: AppSnackTone.neutral,
-          );
-        case RepertoireSave.limit:
-          await _upgrade();
-        case RepertoireSave.unavailable:
-          _showMessage('Couldn’t save this opening. Try again.');
+      final single = picks.length == 1;
+      if (result.failed) {
+        _showMessage(
+          single
+              ? 'Couldn’t save this opening. Try again.'
+              : 'Couldn’t save these openings. Try again.',
+        );
+        return;
       }
+      final added = result.added;
+      if (added.isNotEmpty) {
+        setState(() => _selectedTab = _repertoire);
+        _jumpToTab(_repertoire);
+        final one = added.length == 1
+            ? ref
+                  .read(_provider)
+                  .openings
+                  .where((item) => item.id == added.single.id)
+                  .firstOrNull
+            : null;
+        showAppSnack(
+          context,
+          added.length == 1
+              ? 'Opening added'
+              : '${added.length} openings added',
+          tone: AppSnackTone.success,
+          actionLabel: 'See games',
+          onAction: () => one == null ? _select(_games) : _showOpening(one),
+        );
+      } else if (result.duplicates > 0 && !result.limited) {
+        _showMessage(
+          single
+              ? 'That opening is already in your repertoire.'
+              : 'Those openings are already in your repertoire.',
+          tone: AppSnackTone.neutral,
+        );
+      }
+      if (result.limited) await _upgrade();
     } finally {
       _editing = false;
     }

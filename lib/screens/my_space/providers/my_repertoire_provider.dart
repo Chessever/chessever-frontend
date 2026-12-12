@@ -29,6 +29,23 @@ bool repertoireFull({required int openings, required int positions}) =>
 
 enum RepertoireSave { saved, duplicate, limit, unavailable }
 
+/// What one multi-opening add did: the openings it [added], how many were
+/// already saved, whether the free limit stopped it, and whether the write
+/// failed (nothing added then).
+class RepertoireAddAll {
+  const RepertoireAddAll({
+    required this.added,
+    required this.duplicates,
+    required this.limited,
+    this.failed = false,
+  });
+
+  final List<RepertoireOpening> added;
+  final int duplicates;
+  final bool limited;
+  final bool failed;
+}
+
 class RepertoireOpening {
   RepertoireOpening(OpeningSearchSelection selection)
     : selection = OpeningSearchSelection(
@@ -379,6 +396,62 @@ class MyRepertoireNotifier extends FamilyNotifier<RepertoireState, String?> {
     final saved = await _write(next);
     _logEdit(replaceIndex >= 0 ? 'replace_opening' : 'add_opening', saved);
     return saved ? RepertoireSave.saved : RepertoireSave.unavailable;
+  }
+
+  /// Adds [selections] in one write, in their order, through the path
+  /// [save] takes (so the account sync records them). Openings already
+  /// saved are skipped; a free reader's adds stop at the limit.
+  Future<RepertoireAddAll> saveAll(
+    List<OpeningSearchSelection> selections, {
+    required bool premium,
+  }) async {
+    final items = state.openings.toList();
+    final ids = {for (final item in items) item.id};
+    final positions = ref.read(repertoirePositionsProvider(arg)).length;
+    final added = <RepertoireOpening>[];
+    var duplicates = 0;
+    var limited = false;
+    for (final selection in selections) {
+      if (selection.filter.code == null) continue;
+      final opening = RepertoireOpening(selection);
+      if (ids.contains(opening.id)) {
+        duplicates++;
+        continue;
+      }
+      if (!premium &&
+          repertoireFull(openings: items.length, positions: positions)) {
+        limited = true;
+        break;
+      }
+      ids.add(opening.id);
+      items.add(opening);
+      added.add(opening);
+    }
+    if (added.isEmpty) {
+      return RepertoireAddAll(
+        added: const [],
+        duplicates: duplicates,
+        limited: limited,
+      );
+    }
+    final saved = await _write(
+      RepertoireState(
+        openings: items,
+        star: state.star,
+        filters: state.filters,
+      ),
+    );
+    if (saved) {
+      for (var i = 0; i < added.length; i++) {
+        _logEdit('add_opening', true);
+      }
+    }
+    return RepertoireAddAll(
+      added: saved ? added : const [],
+      duplicates: duplicates,
+      limited: limited,
+      failed: !saved,
+    );
   }
 
   Future<bool> remove(String id) async {

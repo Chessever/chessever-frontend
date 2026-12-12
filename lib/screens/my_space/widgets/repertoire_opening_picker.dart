@@ -3,7 +3,10 @@ import 'dart:math' as math;
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/screens/chessboard/notation/notation_token_builder.dart';
 import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart';
+import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart'
+    show RepertoireOpening;
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_opening_tree.dart';
 import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
     show DiscoverySectionHeader, DiscoveryType, discoveryType;
@@ -12,6 +15,12 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
+    show
+        EcoBrowseNode,
+        ecoFilterBrowseTree,
+        ecoFilterBrowseTreeIfReady,
+        warmEcoFilterBrowseTree;
 import 'package:chessever2/widgets/home_top_bar.dart'
     show HomeSearchFieldSurface, HomeTopBarMetrics;
 import 'package:chessever2/widgets/search/opening_position_preview.dart'
@@ -30,17 +39,28 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
-/// One selection flow: play a line or look up a named opening.
+/// One selection flow: play a line, or tick any number of openings in the
+/// catalog tree (searchable by name, ECO code or moves). Pops the picked
+/// openings as a list; [RepertoireOpeningPicker.position] pops one
+/// [RepertoirePosition].
 class RepertoireOpeningPicker extends ConsumerStatefulWidget {
-  const RepertoireOpeningPicker({super.key, this.initial})
-    : followedEcoCodes = null;
+  const RepertoireOpeningPicker({
+    super.key,
+    this.initial,
+    this.savedIds = const {},
+  }) : followedEcoCodes = null;
 
   const RepertoireOpeningPicker.position({
     super.key,
     required Set<String> this.followedEcoCodes,
-  }) : initial = null;
+  }) : initial = null,
+       savedIds = const {};
 
   final OpeningSearchSelection? initial;
+
+  /// [RepertoireOpening.id]s already in the repertoire: shown ticked, and
+  /// never picked again.
+  final Set<String> savedIds;
   final Set<String>? followedEcoCodes;
   bool get savingPosition => followedEcoCodes != null;
 
@@ -111,8 +131,20 @@ class _RepertoireOpeningPickerState
   /// Whether the tilt is past the edge, where the far side is the one shown.
   bool _pastEdge = false;
   bool _returning = false;
-  List<OpeningSearchSuggestion> _results = const [];
   late final ChessboardController _board;
+
+  /// The catalog tree, once built (off the UI isolate when it can be).
+  Map<String, List<EcoBrowseNode>>? _tree;
+  Animation<double>? _routeAnimation;
+  List<OpeningTreeRow> _rows = const [];
+
+  /// Ticked openings by [RepertoireOpening.id], in the order ticked. Kept
+  /// through searches and folds.
+  final _picked = <String, OpeningSearchSelection>{};
+  final _expanded = <String>{};
+  final _collapsedVolumes = <String>{};
+  final _searchExpanded = <String>{};
+  final _searchCollapsed = <String>{};
 
   _Ply _startLine() => _Ply(
     position: Chess.initial,
@@ -144,10 +176,113 @@ class _RepertoireOpeningPickerState
     super.initState();
     if (widget.initial case final opening?) _load(opening);
     _board = ChessboardController(game: _game);
+    if (!widget.savingPosition) {
+      _tree = ecoFilterBrowseTreeIfReady();
+      if (_tree == null) {
+        warmEcoFilterBrowseTree().then((_) {
+          _adoptTree(ecoFilterBrowseTreeIfReady());
+        });
+      } else {
+        _refreshTree();
+      }
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.savingPosition || _tree != null || _routeAnimation != null) {
+      return;
+    }
+    // Still building off the isolate once the page has slid in (or no
+    // isolate at all): build it here, after the transition, not during it.
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || animation.isCompleted) {
+      _routeAnimation = kAlwaysCompleteAnimation;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _adoptTree(ecoFilterBrowseTree()),
+      );
+    } else {
+      _routeAnimation = animation..addStatusListener(_onRouteStatus);
+    }
+  }
+
+  void _onRouteStatus(AnimationStatus status) {
+    if (!status.isCompleted) return;
+    _routeAnimation?.removeStatusListener(_onRouteStatus);
+    _adoptTree(ecoFilterBrowseTree());
+  }
+
+  void _adoptTree(Map<String, List<EcoBrowseNode>>? tree) {
+    if (!mounted || _tree != null || tree == null) return;
+    setState(() {
+      _tree = tree;
+      _refreshTree();
+    });
+  }
+
+  bool get _searching => _search.text.trim().isNotEmpty;
+
+  /// Recomputes the visible rows: on a new query, a fold or the tree's
+  /// arrival, never on a board frame.
+  void _refreshTree() {
+    final tree = _tree;
+    _rows = tree == null
+        ? const []
+        : openingTreeRows(
+            tree: tree,
+            query: _search.text,
+            expanded: _expanded,
+            collapsedVolumes: _collapsedVolumes,
+            searchExpanded: _searchExpanded,
+            searchCollapsed: _searchCollapsed,
+          );
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    _searchExpanded.clear();
+    _searchCollapsed.clear();
+    _refreshTree();
+  }
+
+  void _togglePick(OpeningSearchSelection selection) {
+    final id = RepertoireOpening(selection).id;
+    if (widget.savedIds.contains(id)) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_picked.remove(id) == null) _picked[id] = selection;
+    });
+  }
+
+  void _toggleBranch(OpeningTreeEntry row) {
+    final id = row.suggestion.id;
+    setState(() {
+      if (_searching) {
+        if (row.expanded) {
+          _searchExpanded.remove(id);
+          _searchCollapsed.add(id);
+        } else {
+          _searchCollapsed.remove(id);
+          _searchExpanded.add(id);
+        }
+      } else if (!_expanded.add(id)) {
+        _expanded.remove(id);
+      }
+      _refreshTree();
+    });
+  }
+
+  void _toggleVolume(String letter) {
+    setState(() {
+      if (!_collapsedVolumes.add(letter)) _collapsedVolumes.remove(letter);
+      _refreshTree();
+    });
   }
 
   @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_onRouteStatus);
     _focus.dispose();
     _search.dispose();
     _scroll.dispose();
@@ -281,10 +416,10 @@ class _RepertoireOpeningPickerState
     }
   }
 
-  void _save(OpeningSearchSelection opening) {
+  void _save(List<OpeningSearchSelection> openings) {
     if (_returning) return;
     _returning = true;
-    Navigator.of(context).pop(opening);
+    Navigator.of(context).pop(openings);
   }
 
   void _savePosition(OpeningSearchSuggestion? label) {
@@ -308,8 +443,7 @@ class _RepertoireOpeningPickerState
     if (!_current.position.isLegal(move)) return;
     _focus.unfocus();
     setState(() {
-      _search.clear();
-      _results = const [];
+      _clearSearch();
       _append(move);
       _board.updatePosition(_game);
     });
@@ -343,8 +477,7 @@ class _RepertoireOpeningPickerState
   void _jump(_Ply node) {
     _focus.unfocus();
     setState(() {
-      _search.clear();
-      _results = const [];
+      _clearSearch();
       _current = node;
       _board.updatePosition(_game, animate: false);
     });
@@ -454,12 +587,11 @@ class _RepertoireOpeningPickerState
   }
 
   void _choose(OpeningSearchSelection opening) {
-    final wasSearching = _search.text.trim().isNotEmpty;
+    final wasSearching = _searching;
     final before = _current.position.fen;
     _focus.unfocus();
     setState(() {
-      _search.clear();
-      _results = const [];
+      _clearSearch();
       if (_current.matches.retained && !wasSearching) {
         _selectCurrent(opening);
       } else {
@@ -513,33 +645,52 @@ class _RepertoireOpeningPickerState
         break;
       }
     }
+    // The catalog tree stands where the board's matches would: before a
+    // move is played, and under any search.
+    final showTree = !savingPosition && (searching || _root.children.isEmpty);
     final visibleCount = savingPosition
         ? 0
-        : searching
-        ? _results.length
+        : showTree
+        ? _rows.length
         : matching.length;
     bool isSelected(OpeningSearchSelection selection) =>
         opening != null &&
         opening.filter == selection.filter &&
         opening.hierarchyLabel == selection.hierarchyLabel &&
         listEquals(opening.movePath, selection.movePath);
+    bool isSaved(OpeningSearchSelection selection) =>
+        widget.savedIds.contains(RepertoireOpening(selection).id);
+    // What the button adds: every ticked opening, and the board's own line
+    // while it is on screen.
+    final picks = {..._picked};
+    if (!savingPosition && !searching && opening != null) {
+      final id = RepertoireOpening(opening).id;
+      if (!widget.savedIds.contains(id)) picks.putIfAbsent(id, () => opening);
+    }
     final meta = discoveryType(context, DiscoveryType.meta);
     final String? note = savingPosition
         ? null
         : searching
-        ? (_results.isEmpty && query.length >= minimumOpeningSearchCharacters
-              ? 'No openings found'
+        ? (_rows.isEmpty && _tree != null
+              ? (query.replaceAll(RegExp(r'\s+'), '').length <
+                        minimumOpeningSearchCharacters
+                    ? 'Type at least $minimumOpeningSearchCharacters letters'
+                    : 'No openings found')
               : null)
         : (matching.length == 0 && _current.ply > 0 && selectedOpening == null
               ? 'No named opening yet. Keep playing or search.'
               : null);
     final String saveLabel = savingPosition
         ? 'Add Position'
-        : opening == null && matching.length > 1 && !searching
-        ? 'Choose an opening'
         : editing
         ? 'Save Change'
-        : 'Add Opening';
+        : picks.isEmpty
+        ? (opening == null && matching.length > 1 && !searching
+              ? 'Choose an opening'
+              : 'Add openings')
+        : picks.length == 1
+        ? 'Add 1 opening'
+        : 'Add ${picks.length} openings';
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
@@ -626,12 +777,25 @@ class _RepertoireOpeningPickerState
                                   if (visibleCount > 0) ...[
                                     SizedBox(height: 16.h),
                                     DiscoverySectionHeader(
-                                      title: searching
-                                          ? 'Openings'
+                                      title: showTree
+                                          ? (searching
+                                                ? 'Openings'
+                                                : 'All openings')
                                           : matches.retained
                                           ? 'Last matching openings'
                                           : 'Matching openings',
-                                      count: visibleCount,
+                                      count: showTree
+                                          ? (searching
+                                                ? _rows
+                                                      .whereType<
+                                                        OpeningTreeEntry
+                                                      >()
+                                                      .where(
+                                                        (row) => row.matched,
+                                                      )
+                                                      .length
+                                                : null)
+                                          : visibleCount,
                                       gutter: 0,
                                     ),
                                   ],
@@ -649,11 +813,20 @@ class _RepertoireOpeningPickerState
                             sliver: SliverList.builder(
                               itemCount: visibleCount,
                               itemBuilder: (context, index) {
-                                final result = searching
-                                    ? _results[index]
-                                    : matching[index];
+                                if (showTree) {
+                                  return switch (_rows[index]) {
+                                    final OpeningTreeVolume volume =>
+                                      _volumeRow(volume),
+                                    final OpeningTreeEntry entry => _treeRow(
+                                      entry,
+                                      query,
+                                    ),
+                                  };
+                                }
+                                final result = matching[index];
                                 final selection = result.selection;
                                 final selected = isSelected(selection);
+                                final saved = isSaved(selection);
                                 final end = openingLineEnd(
                                   moves: result.movePath,
                                 );
@@ -668,7 +841,9 @@ class _RepertoireOpeningPickerState
                                       result.codeLabel,
                                       ?openingAfterLine(result.movePath),
                                     ].join(' · '),
-                                    trailing: selected
+                                    trailing: saved
+                                        ? Text('In Repertoire', style: meta)
+                                        : selected
                                         ? Icon(
                                             Icons.check_rounded,
                                             size: 20.sp,
@@ -726,9 +901,9 @@ class _RepertoireOpeningPickerState
                         ? (canSavePosition
                               ? () => _savePosition(positionLabel)
                               : null)
-                        : opening == null || searching
+                        : picks.isEmpty
                         ? null
-                        : () => _save(opening),
+                        : () => _save(picks.values.toList()),
                     child: Text(saveLabel),
                   ),
                 ),
@@ -737,6 +912,270 @@ class _RepertoireOpeningPickerState
           ),
         ),
       ),
+    );
+  }
+
+  /// The chevron's place at the end of every tree row, held even when the
+  /// row has nothing under it so the ECO codes stand in one column. Its ink
+  /// ends on the gutter, as the header's last glyph does.
+  Widget _branchSlot({
+    required bool expanded,
+    required String label,
+    Key? key,
+    VoidCallback? onPressed,
+  }) {
+    final colors = context.colors;
+    return Transform.translate(
+      offset: Offset(SearchHeaderMetrics.trailingReach, 0),
+      child: SizedBox.square(
+        dimension: 48,
+        child: onPressed == null
+            ? null
+            : IconButton(
+                key: key,
+                onPressed: onPressed,
+                tooltip: '${expanded ? 'Collapse' : 'Expand'} $label',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                icon: AnimatedRotation(
+                  turns: expanded ? .5 : 0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  child: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 22.sp,
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+
+  /// The width a tick takes at the start of a tree row; a volume's letter
+  /// stands centred over the same column.
+  static const double _tickSlot = 24;
+
+  /// An ECO volume: its letter over the ticks' column and its name over the
+  /// openings', folding everything under it while browsing.
+  Widget _volumeRow(OpeningTreeVolume volume) {
+    final colors = context.colors;
+    final style = discoveryType(context, DiscoveryType.body);
+    return Padding(
+      key: ValueKey('repertoire-tree-volume:${volume.letter}'),
+      padding: EdgeInsets.only(top: 12.h),
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              button: volume.collapsible,
+              expanded: volume.collapsible ? volume.expanded : null,
+              label: 'ECO ${volume.letter}, ${volume.name}',
+              excludeSemantics: true,
+              onTap: volume.collapsible
+                  ? () => _toggleVolume(volume.letter)
+                  : null,
+              child: InkWell(
+                onTap: volume.collapsible
+                    ? () => _toggleVolume(volume.letter)
+                    : null,
+                borderRadius: BorderRadius.circular(12.br),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: _tickSlot,
+                        child: Text(
+                          volume.letter,
+                          textAlign: TextAlign.center,
+                          style: style.copyWith(color: colors.textSecondary),
+                        ),
+                      ),
+                      SizedBox(width: 12.w),
+                      Expanded(
+                        child: Text(
+                          volume.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          _branchSlot(
+            key: ValueKey('repertoire-tree-volume-fold:${volume.letter}'),
+            expanded: volume.expanded,
+            label: volume.name,
+            onPressed: volume.collapsible
+                ? () => _toggleVolume(volume.letter)
+                : null,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One opening in the tree: the row (and its tick) picks it, the chevron
+  /// folds what is under it. An opening already saved stays ticked and
+  /// cannot be picked again.
+  Widget _treeRow(OpeningTreeEntry row, String query) {
+    final colors = context.colors;
+    final suggestion = row.suggestion;
+    final selection = suggestion.selection;
+    final id = RepertoireOpening(selection).id;
+    final saved = widget.savedIds.contains(id);
+    final ticked = saved || _picked.containsKey(id);
+    final parts = suggestion.hierarchyLabel.isEmpty
+        ? [suggestion.fullTitle]
+        : suggestion.hierarchyLabel.split(' › ');
+    final title = parts.last;
+    // The rest of the name only where the tree does not already say it. A
+    // line, and a code inside a family (often named as the family is), is
+    // told apart by the move that makes it.
+    final after = openingAfterLine(suggestion.movePath);
+    final String? detail = saved
+        ? 'In Repertoire'
+        : !suggestion.isAggregate || (!suggestion.isFamily && row.depth > 0)
+        // A line named by its move ("6.f4") needs no "After 6.f4".
+        ? (after != null && after.endsWith(title) ? null : after)
+        : row.depth == 0 && parts.length > 1
+        ? parts.take(parts.length - 1).join(' › ')
+        : null;
+    final searching = query.isNotEmpty;
+    final base = discoveryType(
+      context,
+      DiscoveryType.label,
+      color: searching && !row.matched
+          ? colors.textSecondary
+          : colors.textPrimary,
+      weight: row.matched ? FontWeight.w600 : null,
+    );
+    final hit = row.matched ? openingTreeHighlight(title, query) : null;
+    final meta = discoveryType(context, DiscoveryType.meta);
+    final toggle = saved ? null : () => _togglePick(selection);
+    final tick = SizedBox(
+      width: _tickSlot,
+      child: Checkbox(
+        value: ticked,
+        onChanged: toggle == null ? null : (_) => toggle(),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: const VisualDensity(
+          horizontal: VisualDensity.minimumDensity,
+          vertical: VisualDensity.minimumDensity,
+        ),
+        checkColor: colors.textInverse,
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => !states.contains(WidgetState.selected)
+              ? Colors.transparent
+              : states.contains(WidgetState.disabled)
+              ? colors.textSecondary
+              : colors.textPrimary,
+        ),
+        side: WidgetStateBorderSide.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? BorderSide.none
+              : BorderSide(color: colors.textSecondary, width: 1.5),
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      ),
+    );
+    final body = Semantics(
+      container: true,
+      checked: ticked,
+      enabled: !saved,
+      label: [
+        suggestion.fullTitle,
+        'ECO ${suggestion.codeLabel}',
+        if (saved) 'in Repertoire',
+      ].join(', '),
+      onTap: toggle,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: toggle,
+        borderRadius: BorderRadius.circular(12.br),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: math.min(row.depth, 4) * 20.w,
+              top: 6.h,
+              bottom: 6.h,
+            ),
+            child: Row(
+              children: [
+                tick,
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text.rich(
+                        hit == null
+                            ? TextSpan(text: title)
+                            : TextSpan(
+                                children: [
+                                  TextSpan(text: title.substring(0, hit.$1)),
+                                  TextSpan(
+                                    text: title.substring(hit.$1, hit.$2),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      color: colors.textPrimary,
+                                    ),
+                                  ),
+                                  TextSpan(text: title.substring(hit.$2)),
+                                ],
+                              ),
+                        style: base,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (detail != null)
+                        Text(
+                          detail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: meta,
+                        ),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 8.w),
+                Text(
+                  suggestion.codeLabel,
+                  maxLines: 1,
+                  style: discoveryType(
+                    context,
+                    DiscoveryType.meta,
+                    tabular: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Row(
+      key: ValueKey('repertoire-tree:${suggestion.id}'),
+      children: [
+        Expanded(child: body),
+        _branchSlot(
+          key: ValueKey('repertoire-tree-expand:${suggestion.id}'),
+          expanded: row.expanded,
+          label: suggestion.fullTitle,
+          onPressed: row.hasChildren ? () => _toggleBranch(row) : null,
+        ),
+      ],
     );
   }
 
@@ -872,13 +1311,13 @@ class _RepertoireOpeningPickerState
         controller: _search,
         focusNode: _focus,
         textInputAction: TextInputAction.search,
-        onChanged: (value) => setState(() {
-          _results = searchOpeningSuggestions(value, limit: 24);
+        onChanged: (_) => setState(() {
+          // A new query opens its own answers.
+          _searchExpanded.clear();
+          _searchCollapsed.clear();
+          _refreshTree();
         }),
-        onCloseTap: () => setState(() {
-          _search.clear();
-          _results = const [];
-        }),
+        onCloseTap: () => setState(_clearSearch),
       ),
     ),
     builder: (context, child) => ParkedMotionBuilder(
