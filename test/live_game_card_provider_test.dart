@@ -463,6 +463,62 @@ void main() {
       expect(sub.read()?.activePlayer, Side.white);
     });
 
+    for (final clockFirst in [false, true]) {
+      test(
+        'final snapshot keeps both clocks (clock first: $clockFirst)',
+        () async {
+          final updates = StreamController<Map<String, dynamic>?>();
+          addTearDown(updates.close);
+          final container = ProviderContainer(
+            overrides: [
+              gameStreamRepositoryProvider.overrideWithValue(
+                _FakeGameStreamRepository(updates.stream),
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          final base = baseGameProvider('game-1');
+          container.read(base.notifier).state = _game(
+            id: 'game-1',
+            status: GameStatus.ongoing,
+            fen: afterE4,
+            lastMove: 'e2e4',
+            whiteClockSeconds: 120,
+            blackClockSeconds: 130,
+          );
+          final params = LiveGameWatchParams(
+            gameId: 'game-1',
+            batchKey: _batchKey(),
+          );
+          final position = liveGamePositionProvider(params);
+          final clock = liveGameClockProvider(params);
+          for (final provider
+              in clockFirst ? [clock, position] : [position, clock]) {
+            container.listen(provider, (_, __) {});
+          }
+
+          // Both projections queue a write to the same base. Once the result is
+          // stored the stream closes, so it cannot supply the final clocks again.
+          updates.add({
+            'fen': afterE4E5,
+            'last_move': 'e7e5',
+            'last_clock_white': 100,
+            'last_clock_black': 110,
+            'status': '1/2-1/2',
+          });
+          await container.pump();
+          expect(container.read(position)?.fen, afterE4E5);
+          expect(container.read(clock)?.gameStatus, GameStatus.draw);
+          await container.pump();
+          final saved = container.read(base)!;
+          expect(saved.lastMove, 'e7e5');
+          expect(saved.gameStatus, GameStatus.draw);
+          expect(saved.whiteClockSeconds, 100);
+          expect(saved.blackClockSeconds, 110);
+        },
+      );
+    }
+
     test('clock updates carry the matching side-to-move anchor', () async {
       final controller = StreamController<Map<String, dynamic>?>();
       addTearDown(controller.close);
