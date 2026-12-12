@@ -64,9 +64,13 @@ class ChessSvgBottomNavbar extends StatelessWidget {
     final bool showDepth = depthText != null && depthText!.isNotEmpty;
     final isTabletLandscape = isTablet && ResponsiveHelper.isLandscape;
 
-    // On tablet, use a column layout to avoid overlap
-    // On phone, use the original positioned layout
+    // Tablet: the icon stays centred like every other button in the bar, and
+    // the depth hangs just under it, painted past the row into the bar's
+    // padding. Centring icon and depth as one column lifted this icon above
+    // its neighbours (iPhone Duo, 40.3.2).
+    // Phone: the original positioned layout below.
     if (isTablet && showDepth) {
+      final iconHeight = 24.h;
       return GestureDetector(
         onTap: onPressed != null
             ? () {
@@ -83,25 +87,32 @@ class ChessSvgBottomNavbar extends StatelessWidget {
         child: SizedBox(
           width: width,
           height: double.infinity,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 2.0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SvgWidget(
-                    svgPath,
-                    height: 24.h,
-                    width: 24.w,
-                    colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
-                  ),
-                  SizedBox(height: 2.h),
-                  Text(depthText!, style: depthStyle),
-                ],
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              Center(
+                child: SvgWidget(
+                  svgPath,
+                  height: iconHeight,
+                  width: 24.w,
+                  colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
+                ),
               ),
-            ),
+              // Its top sits 2 px under the icon's bottom edge, whatever the
+              // row's height.
+              Center(
+                child: Transform.translate(
+                  offset: Offset(0, iconHeight / 2 + 2),
+                  child: FractionalTranslation(
+                    translation: const Offset(0, 0.5),
+                    child: CappedTextScale(
+                      child: Text(depthText!, style: depthStyle),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
