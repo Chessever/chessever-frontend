@@ -189,7 +189,7 @@ GamesTourModel? _watchMergedLiveGame({
     mode: mode,
   );
   if (_hasLiveFieldChanges(baseGame, mergedGame)) {
-    _storeLatestBaseGame(ref, params.gameId, mergedGame);
+    _storeLatestBaseGame(ref, mergedGame, mode);
   }
   return mergedGame;
 }
@@ -664,19 +664,31 @@ void _ensureBaseGame(WidgetRef ref, GamesTourModel game) {
   });
 }
 
-void _storeLatestBaseGame(Ref ref, String gameId, GamesTourModel game) {
+void _storeLatestBaseGame(
+  Ref ref,
+  GamesTourModel game,
+  _LiveGameMergeMode mode,
+) {
+  // A sibling position/clock write can invalidate this ref before the
+  // microtask runs. Keep the original controller and check freshness then.
+  final base = ref.read(baseGameProvider(game.gameId).notifier);
   Future.microtask(() {
-    try {
-      final current = ref.read(baseGameProvider(gameId));
-      if (_shouldUseIncomingGame(
-        current,
-        game,
-        allowEqualFreshnessUpdate: true,
-      )) {
-        ref.read(baseGameProvider(gameId).notifier).state = game;
-      }
-    } on StateError {
-      // Provider/card was disposed while a stream event was being delivered.
+    if (!base.mounted) return;
+    final current = base.state;
+    // The clock projection also carries the position. If it won the race,
+    // don't restore the old clocks copied by the position-only projection.
+    if (mode == _LiveGameMergeMode.position &&
+        current != null &&
+        current.gameStatus == game.gameStatus &&
+        !_hasPositionFieldChanges(current, game)) {
+      return;
+    }
+    if (_shouldUseIncomingGame(
+      current,
+      game,
+      allowEqualFreshnessUpdate: true,
+    )) {
+      base.state = game;
     }
   });
 }
