@@ -12,8 +12,5 @@ app_id: b14b4d03-902e-48ec-96be-f138b5e7d02e
 flavors:
   production: b14b4d03-902e-48ec-96be-f138b5e7d02e
 
-# auto_update controls if Shorebird should automatically update in the background on launch.
-# If auto_update: false, you will need to use package:shorebird_code_push to trigger updates.
-# https://pub.dev/packages/shorebird_code_push
-# Uncomment the following line to disable automatic updates.
-auto_update: false
+# Download stable patches in the background for the next cold start.
+auto_update: true

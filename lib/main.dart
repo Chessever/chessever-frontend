@@ -70,7 +70,6 @@ import 'package:chessever2/repository/local_storage/sesions_manager/session_mana
 import 'package:chessever2/repository/local_storage/supabase_safe_storage.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:terminate_restart/terminate_restart.dart';
 import 'package:clarity_flutter/clarity_flutter.dart';
 import 'package:chessever2/services/clarity_identity.dart';
 import 'package:heroine/heroine.dart';
@@ -905,9 +904,6 @@ void _initializePostStartupServices(WidgetRef ref) {
       _initializeRevenueCat(),
     ]),
   );
-
-  // Initialize TerminateRestart (for user-triggered Shorebird updates only)
-  TerminateRestart.instance.initialize();
 
   ForegroundTaskScheduler.schedule(
     key: 'startup_audio_assets',

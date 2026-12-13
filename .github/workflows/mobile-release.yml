@@ -164,6 +164,22 @@ jobs:
             android/app/*.gradle*
             android/gradle/wrapper/gradle-wrapper.properties
 
+      - name: Check Shorebird availability
+        if: inputs.source_run == ''
+        id: shorebird
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [[ -n "$SHOREBIRD_TOKEN" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No SHOREBIRD_TOKEN. This Flutter build cannot receive patches."
+          fi
+
+      - name: Set up Shorebird
+        if: steps.shorebird.outputs.enabled == 'true'
+        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1
+
       - name: Set up Flutter (stable)
         if: inputs.source_run == ''
         background: true
@@ -230,6 +246,7 @@ jobs:
         timeout-minutes: 45
         if: inputs.source_run == ''
         env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
@@ -328,6 +345,22 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -iE "iphoneos|macosx" || true
 
+      - name: Check Shorebird availability
+        if: inputs.source_run == ''
+        id: shorebird
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          if [[ -n "$SHOREBIRD_TOKEN" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No SHOREBIRD_TOKEN. This Flutter build cannot receive patches."
+          fi
+
+      - name: Set up Shorebird
+        if: steps.shorebird.outputs.enabled == 'true'
+        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1
+
       - name: Set up Flutter (stable)
         if: inputs.source_run == ''
         background: true
@@ -425,6 +458,8 @@ jobs:
             --create
           keychain add-certificates --path "$RUNNER_TEMP/signing.keychain-db"
           xcode-project use-profiles --export-options-plist "$RUNNER_TEMP/export_options.plist"
+          # Keep the exported build number identical to the Shorebird release.
+          plutil -replace manageAppVersionAndBuildNumber -bool NO "$RUNNER_TEMP/export_options.plist"
 
       - name: Sign Apple Watch app
         if: inputs.watch && inputs.source_run == ''
@@ -437,6 +472,7 @@ jobs:
         timeout-minutes: 40
         if: inputs.source_run == ''
         env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}

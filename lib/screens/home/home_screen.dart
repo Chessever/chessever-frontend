@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:chessever2/services/collection_purchase/collection_purchase_recovery.dart';
 import 'package:chessever2/chat/chat_api.dart';
 import 'package:chessever2/chat/chat_screen.dart';
@@ -26,11 +25,9 @@ import 'package:chessever2/screens/search/search_tab_screen.dart'
     show keepSearchLandingWarm;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/paywall/billing_issue_sheet.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
-import 'package:chessever2/widgets/shorebird_update_dialog.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
@@ -38,7 +35,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'widget/bottom_nav_bar.dart';
 import 'widget/home_nav_dock.dart';
@@ -139,7 +135,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             BottomNavBarItem.forYou;
       }
       _trackSection(ref.read(selectedBottomNavBarItemProvider), 'launch');
-      _checkForShorebirdUpdate();
       // Safety net: fire system ATT dialog without explainer sheet for users
       // already past onboarding. Onboarding triggers it with the sheet.
       if (mounted) {
@@ -201,34 +196,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       BottomNavBarItem.profile => 'section_profile',
     };
     Telemetry.screenTab(context, screen, method: method);
-  }
-
-  Future<void> _checkForShorebirdUpdate() async {
-    // Skip update check in Debug Mode
-    if (kDebugMode) return;
-
-    // Shorebird is only supported on Android and iOS
-    if (!(Platform.isAndroid || Platform.isIOS)) return;
-
-    try {
-      final updater = ShorebirdUpdater();
-      final status = await updater.checkForUpdate();
-
-      if (status == UpdateStatus.outdated ||
-          status == UpdateStatus.restartRequired) {
-        if (mounted) {
-          unawaited(
-            showAlertModal<void>(
-              context: context,
-              barrierDismissible: false,
-              child: ShorebirdUpdateDialog(initialStatus: status),
-            ),
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('Shorebird update check failed: $e');
-    }
   }
 
   void _listenForFavoriteSignals() {

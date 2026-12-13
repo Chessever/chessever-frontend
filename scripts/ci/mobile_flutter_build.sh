@@ -57,4 +57,15 @@ if [[ "$BOARD_FEED_URL" != https://* ]]; then
 fi
 python3 scripts/ci/validate_client_config.py --mobile
 
-flutter build "$target" --release --flavor production --target lib/main.dart "$@" "${args[@]}"
+if [[ -n "${SHOREBIRD_TOKEN:-}" ]]; then
+  case "$target" in
+    appbundle) platform=android ;;
+    ipa) platform=ios ;;
+    *) echo "::error::Unsupported mobile target: $target"; exit 1 ;;
+  esac
+  # A failed Shorebird release must never silently ship a different binary.
+  shorebird release "$platform" --flutter-version=latest --flavor production \
+    --target lib/main.dart "$@" "${args[@]}"
+else
+  flutter build "$target" --release --flavor production --target lib/main.dart "$@" "${args[@]}"
+fi

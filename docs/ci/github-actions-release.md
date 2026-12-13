@@ -78,6 +78,21 @@ does not block Android; two submissions for the same platform stay serialized.
 | Store upload | `scripts/ci/mobile_store_submit.sh <platform> <testing\|review>`: `testing` uploads Android to the `internal` track and iOS to TestFlight (`scripts/ci/testflight_upload.py`); `review` submits Android production with Managed publishing confirmed and iOS App Store review with explicit `--release-type MANUAL` |
 | Email to info@, brky29cn@, flutterdev77@ | Not ported. GitHub emails the person who started a failed run. |
 
+### Automatic Shorebird updates
+
+Set the production Shorebird Developer service account API key as the GitHub Actions secret
+`SHOREBIRD_TOKEN` in the `release` environment. Fresh Android and iOS builds
+then use `shorebird release` with the production flavor. Without the secret,
+CI warns and keeps the plain Flutter build path. Those binaries cannot take
+patches. If Shorebird fails with a configured token, the build fails.
+
+Use a fresh version and build number. Promote the exact tested artifacts via
+`source_run`. Reusing an older Flutter artifact cannot add Shorebird. Confirm
+the matching Android and iOS releases in the Shorebird console before patching.
+On a test device, launch the installed release online after publishing a patch,
+allow the download to finish, then fully quit and relaunch to verify the patch.
+There is no prompt or forced restart.
+
 ### Testing builds (the default)
 
 - **Android:** the bundle goes to the `internal` track as a completed release.
