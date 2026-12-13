@@ -765,6 +765,10 @@ class _GamesAppBarNotifier
           final stageStartsAt = _resolveStageStartDate(
             tour: tour,
             stageRoundModels: stageRoundModels,
+            gameRoundIds:
+                stageKnockoutState.allGames
+                    .map((game) => game.roundId)
+                    .toSet(),
           );
 
           // Show only the logical stage name. Parallel lane labels (Men,
@@ -838,50 +842,20 @@ class _GamesAppBarNotifier
         '📋 Extracted ${logicalStageGroups.length} logical knockout stages: '
         '${logicalStageGroups.map((group) => group.stage.label).toList()}',
       );
-      final stageModels = <GamesAppBarModel>[];
-
-      for (final group in logicalStageGroups) {
-        final stage = group.stage;
-        final stageName = stage.label;
-        final stageRounds = group.roundModels;
-        final stageStatus = _aggregateRoundStatus(stageRounds);
-        final stageStartsAt = _latestDate(
-          stageRounds.map((round) => round.startsAt),
-        );
-        final stageCreatedAt =
-            _latestDate(group.sourceRounds.map((round) => round.createdAt)) ??
-            DateTime.now();
-        final stageId =
-            '$kKnockoutStagePrefix-${tourId ?? 'stage'}-${stage.key}';
-
-        _roundSortMeta[stageId] = _RoundSortMeta(
-          slug: stage.key,
-          createdAt: stageCreatedAt,
-          startsAt: stageStartsAt,
-          roundNumber: _parseRoundNumber(stageName),
+      final stageRows = buildSingleTourKnockoutStageRows(
+        logicalStageGroups,
+        tourId: tourId ?? 'stage',
+      );
+      for (final row in stageRows) {
+        _roundSortMeta[row.model.id] = _RoundSortMeta(
+          slug: row.stageKey,
+          createdAt: row.createdAt,
+          startsAt: row.model.startsAt,
+          roundNumber: _parseRoundNumber(row.model.name),
           gameNumber: null,
         );
-
-        print(
-          '    ✅ Stage "$stageName": ${stageRounds.length} rounds, '
-          '${group.gameRoundIds.length} published game rounds, '
-          'status: $stageStatus',
-        );
-
-        stageModels.add(
-          GamesAppBarModel(
-            id: stageId,
-            name: stageName,
-            startsAt: stageStartsAt,
-            roundStatus: stageStatus,
-            sourceRoundIds: group.sourceRounds
-                .map((round) => round.id)
-                .toList(growable: false),
-          ),
-        );
       }
-
-      return stageModels;
+      return [for (final row in stageRows) row.model];
     }
 
     // Ultimate fallback: aggregate all rounds into one
@@ -1176,6 +1150,22 @@ class _GamesAppBarNotifier
     return meta?.startsAt ?? model.startsAt ?? meta?.createdAt;
   }
 
+  /// [roundEventDate] for this event's rows: a stray round the feed added
+  /// with no start and no boards must not read as started when it was
+  /// created and sit above the round being played (Turkish Championship 2026,
+  /// "Tiebreak 1 | Game 2").
+  RoundDateResolver _eventDateResolver(Map<String, int> counts) {
+    return (model) {
+      final meta = _roundSortMeta[model.id];
+      return roundEventDate(
+        model,
+        metaStartsAt: meta?.startsAt,
+        createdAt: meta?.createdAt,
+        hasGames: _hasGames(model.id, counts),
+      );
+    };
+  }
+
   bool _hasConfiguredStartTime(GamesAppBarModel model) {
     final meta = _roundSortMeta[model.id];
     return meta?.startsAt != null || model.startsAt != null;
@@ -1188,7 +1178,7 @@ class _GamesAppBarNotifier
     final progress = _buildRoundProgress(models);
     return pickPreferredRoundForSelection(
       models,
-      resolveDate: _roundEventDateTime,
+      resolveDate: _eventDateResolver(counts),
       hasGames: (model) => _hasGames(model.id, counts),
       isRoundFullyPlayed: (model) => progress.completion[model.id] ?? false,
       hasStartedActivity: (model) => progress.activity[model.id] ?? false,
@@ -1200,7 +1190,7 @@ class _GamesAppBarNotifier
     final progress = _buildRoundProgress(models);
     final sorted = sortRoundsForDisplay(
       models,
-      resolveDate: _roundEventDateTime,
+      resolveDate: _eventDateResolver(counts),
       hasGames: (model) => _hasGames(model.id, counts),
       isRoundFullyPlayed: (model) => progress.completion[model.id] ?? false,
       hasStartedActivity: (model) => progress.activity[model.id] ?? false,
@@ -1364,7 +1354,7 @@ class _GamesAppBarNotifier
       currentSelectedId: current.selectedId,
       stickySelection: sticky,
       hasGames: (roundId) => _hasGames(roundId, counts),
-      resolveDate: _roundEventDateTime,
+      resolveDate: _eventDateResolver(counts),
     );
     final selectedIsSticky =
         sticky?.userSelected == true &&
@@ -1425,9 +1415,10 @@ class _GamesAppBarNotifier
     // The next round, once every started round is played out and its boards
     // are published, sits on top of the list; land on it whether or not the
     // rounds carry start times ("start after previous" rounds have none).
-    final allHaveStartTimes = models.every(
-      (m) => _roundEventDateTime(m) != null,
-    );
+    final resolveDate = _eventDateResolver(counts);
+    final allHaveStartTimes = models
+        .where((m) => _hasGames(m.id, counts))
+        .every((m) => resolveDate(m) != null);
     final progress = _buildRoundProgress(models);
     bool hasGames(GamesAppBarModel model) => _hasGames(model.id, counts);
     bool isRoundFullyPlayed(GamesAppBarModel model) =>
@@ -1438,14 +1429,14 @@ class _GamesAppBarNotifier
         allHaveStartTimes
             ? pickPreferredRoundForSelection(
               models,
-              resolveDate: _roundEventDateTime,
+              resolveDate: resolveDate,
               hasGames: hasGames,
               isRoundFullyPlayed: isRoundFullyPlayed,
               hasStartedActivity: hasStartedActivity,
             )
             : pickUpcomingRoundForPromotion(
               models,
-              resolveDate: _roundEventDateTime,
+              resolveDate: resolveDate,
               hasGames: hasGames,
               isRoundFullyPlayed: isRoundFullyPlayed,
               hasStartedActivity: hasStartedActivity,
@@ -1702,27 +1693,82 @@ int _compareResolvedDate(
   return ascending ? compare : -compare;
 }
 
+/// The time the round picker and selection order a round by: its start, else
+/// (only when it has games) the time its row was created. A round with no
+/// start and no games has no time, so it can never sit above a real round.
+@visibleForTesting
+DateTime? roundEventDate(
+  GamesAppBarModel model, {
+  required DateTime? metaStartsAt,
+  required DateTime? createdAt,
+  required bool hasGames,
+}) {
+  return metaStartsAt ?? model.startsAt ?? (hasGames ? createdAt : null);
+}
+
+/// The time a sibling-tour stage row sorts by ([knockoutStageSortTime]),
+/// falling back to the tour's first day. Neither the tour's last day nor the
+/// day its row was created says when its games were played.
 DateTime? _resolveStageStartDate({
   required Tour tour,
   required List<GamesAppBarModel> stageRoundModels,
+  required Set<String> gameRoundIds,
 }) {
-  final candidates = <DateTime>[];
-  candidates.addAll(tour.dates);
-  for (final model in stageRoundModels) {
-    final start = model.startsAt;
-    if (start != null) {
-      candidates.add(start);
-    }
-  }
-  candidates.add(tour.createdAt);
+  return knockoutStageSortTime([
+        for (final model in stageRoundModels)
+          (
+            startsAt: model.startsAt,
+            hasGames: gameRoundIds.contains(model.id),
+          ),
+      ]) ??
+      (tour.dates.isEmpty ? null : tour.dates.first);
+}
 
-  if (candidates.isEmpty) {
-    return null;
-  }
+/// One logical stage row of a single-tour knockout, with what its sort
+/// metadata needs.
+typedef SingleTourKnockoutStageRow =
+    ({GamesAppBarModel model, String stageKey, DateTime createdAt});
 
-  return candidates.reduce(
-    (latest, date) => date.isAfter(latest) ? date : latest,
-  );
+/// Builds the Games-tab rows of a single-tour knockout from its stage groups.
+///
+/// A row's time is [knockoutStageSortTime]: the latest round in it that has
+/// games, never a scheduled slot with no boards. Turkish Championship 2026
+/// (tour `iSldnVU7`): the Finals tiebreak slot set for 16:00 lifted a row of
+/// old tiebreaks above the final being played at 11:15.
+@visibleForTesting
+List<SingleTourKnockoutStageRow> buildSingleTourKnockoutStageRows(
+  List<SingleTourKnockoutStageGroup> groups, {
+  required String tourId,
+}) {
+  return [
+    for (final group in groups)
+      (
+        model: GamesAppBarModel(
+          id: '$kKnockoutStagePrefix-$tourId-${group.stage.key}',
+          name: group.stage.label,
+          startsAt: knockoutStageSortTime([
+            for (final round in group.roundModels)
+              (
+                startsAt: round.startsAt,
+                hasGames: group.gameRoundIds.contains(round.id),
+              ),
+          ]),
+          roundStatus: _aggregateRoundStatus(group.roundModels),
+          sourceRoundIds: group.sourceRounds
+              .map((round) => round.id)
+              .toList(growable: false),
+        ),
+        stageKey: group.stage.key,
+        createdAt:
+            _latestDate(
+              group.sourceRounds
+                  .where((round) => group.gameRoundIds.contains(round.id))
+                  .map((round) => round.createdAt),
+            ) ??
+            _latestDate(group.sourceRounds.map((round) => round.createdAt)) ??
+            DateTime.now(),
+      ),
+  ];
 }
 
 @visibleForTesting

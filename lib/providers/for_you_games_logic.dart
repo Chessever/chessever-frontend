@@ -500,10 +500,19 @@ List<GamesAppBarModel> _buildProcessedRounds({
         continue;
       }
 
-      final stageStartsAt = _resolveStageStartDate(
-        tour: tour,
-        stageRoundModels: stageRoundModels,
-      );
+      // Same rule as the Games tab's sibling-tour stages
+      // (knockoutStageSortTime): the latest round with games, never the
+      // tour's last day or its creation.
+      final tourGameRoundIds = {for (final game in tourGames) game.roundId};
+      final stageStartsAt =
+          knockoutStageSortTime([
+            for (final round in stageRoundModels)
+              (
+                startsAt: round.startsAt,
+                hasGames: tourGameRoundIds.contains(round.id),
+              ),
+          ]) ??
+          (tour.dates.isEmpty ? null : tour.dates.first);
       final stageName =
           tour.name.contains('|')
               ? tour.name.split('|').last.trim()

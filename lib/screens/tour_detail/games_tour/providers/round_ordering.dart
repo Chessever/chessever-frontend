@@ -10,6 +10,19 @@ typedef RoundHasStartedActivity = bool Function(GamesAppBarModel model);
 /// window; see [pickUpcomingRoundForPromotion].
 const Duration upcomingRoundPromotionWindow = Duration(hours: 2);
 
+/// Orders an event's rounds (or knockout stage rows) for the Games tab, the
+/// round picker and Combined. The contract:
+///
+/// * The live, or else the most recent, round is on top: started rounds
+///   newest first by their real time. The next round is pinned above them
+///   once every started round is played out ([pickUpcomingRoundForPromotion]).
+/// * Rounds that have not started follow, soonest first.
+/// * A round with no games and no time never moves a real round: with
+///   [hasGames] given, it goes last whatever its status says (a stray round
+///   a feed left behind, Turkish Championship 2026). A live round keeps its
+///   place even before its boards load.
+/// * Names never decide the order between dated rounds; only plain
+///   "Round N" names break a tie or a jump in dates.
 List<GamesAppBarModel> sortRoundsForDisplay(
   List<GamesAppBarModel> models, {
   required RoundDateResolver resolveDate,
@@ -19,6 +32,28 @@ List<GamesAppBarModel> sortRoundsForDisplay(
   DateTime? now,
 }) {
   if (models.length <= 1) return List<GamesAppBarModel>.from(models);
+
+  if (hasGames != null) {
+    bool isVoid(GamesAppBarModel model) =>
+        model.roundStatus != RoundStatus.live &&
+        !hasGames(model) &&
+        !(hasStartedActivity?.call(model) ?? false) &&
+        resolveDate(model) == null;
+    final voids = models.where(isVoid).toList();
+    if (voids.isNotEmpty && voids.length < models.length) {
+      return <GamesAppBarModel>[
+        ...sortRoundsForDisplay(
+          models.where((model) => !isVoid(model)).toList(),
+          resolveDate: resolveDate,
+          hasGames: hasGames,
+          isRoundFullyPlayed: isRoundFullyPlayed,
+          hasStartedActivity: hasStartedActivity,
+          now: now,
+        ),
+        ...voids,
+      ];
+    }
+  }
 
   final effectiveNow = now ?? DateTime.now();
   final allHaveStartTimes = models.every((m) => resolveDate(m) != null);
@@ -310,4 +345,36 @@ int? _genericRoundNumber(String name) {
     caseSensitive: false,
   ).firstMatch(name.trim());
   return match == null ? null : int.tryParse(match.group(1)!);
+}
+
+/// One source round of a synthetic knockout stage row, as its time reads it.
+typedef StageSourceRoundTime = ({DateTime? startsAt, bool hasGames});
+
+/// The time a synthetic knockout stage row is ordered by.
+///
+/// A stage is as recent as the latest of its rounds that has games. A slot
+/// scheduled for later with no boards yet never lifts it: Turkish
+/// Championship 2026 put a row of old tiebreaks above the final being played
+/// because that row also held the final's 16:00 tiebreak slot. A stage with
+/// no games yet is as far off as its first scheduled round. Rounds that have
+/// games but no time give null; callers fill it from the games themselves.
+DateTime? knockoutStageSortTime(Iterable<StageSourceRoundTime> rounds) {
+  DateTime? latestPlayed;
+  DateTime? earliestScheduled;
+  var anyGames = false;
+  for (final round in rounds) {
+    final startsAt = round.startsAt;
+    if (round.hasGames) {
+      anyGames = true;
+      if (startsAt != null &&
+          (latestPlayed == null || startsAt.isAfter(latestPlayed))) {
+        latestPlayed = startsAt;
+      }
+    }
+    if (startsAt != null &&
+        (earliestScheduled == null || startsAt.isBefore(earliestScheduled))) {
+      earliestScheduled = startsAt;
+    }
+  }
+  return anyGames ? latestPlayed : earliestScheduled;
 }

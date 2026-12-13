@@ -43,6 +43,17 @@ LogicalKnockoutStage? resolveLogicalKnockoutStage(
       return _stageFromDisplayText(piped.group(1)!);
     }
 
+    // "<Stage> | <anything>": a known stage before the pipe is the stage,
+    // whatever language the leg after it is written in. Turkish
+    // Championship 2026 named its tiebreaks "Finals | Eşitlik Bozma
+    // Maçları"; unread, all five fell out of their stages into one
+    // "Other pairings" row.
+    final pipe = cleanName.indexOf('|');
+    if (pipe > 0) {
+      final pipedStage = _recognizedStage(cleanName.substring(0, pipe));
+      if (pipedStage != null) return pipedStage;
+    }
+
     final numberedRound = RegExp(
       r'^round\s+(\d+)(?:[._]\d+)?(?:\s*(?:\||[-–—])?\s*(?:game|leg|tie[ -]?breaks?|rapid|blitz|armageddon)\b.*)?$',
       caseSensitive: false,

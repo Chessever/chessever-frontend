@@ -770,6 +770,29 @@ classical event, a forfeit was rated, and both were multiplied by K 40.
   (`chessever_data_hub_monorepo/models/group_broadcast.py`) stops misreading
   the clock and the stored labels are corrected.
 
+## Games tab round order: newest real round on top (40.5.8)
+
+Turkish Championship 2026 (tour `iSldnVU7`, 13 Dec): the Games tab opened on
+an "Other pairings" row of old tiebreaks with the live Final below it. Its
+tiebreaks were named "<Stage> | Eşitlik Bozma Maçları", the parser did not
+read them, and that row took the Final's empty 16:00 tiebreak slot as its time.
+The contract, in `round_ordering.dart` (`sortRoundsForDisplay`), which the
+Games tab, the round picker and Combined all go through:
+
+- **Newest real round on top.** Started rounds sort newest first by start;
+  the next round is pinned above them only once everything started is played.
+- **A knockout stage row's time is `knockoutStageSortTime`:** the latest of
+  its rounds that has games, else its first scheduled round. Never the latest
+  slot of the stage, the tour's last day, or a creation time.
+- **A round with no games and no start never moves a real round.** It sorts
+  last whatever its status; the round picker drops the `created_at` fallback
+  for it (`roundEventDate`). A live round keeps the top before its boards load.
+- **A known stage before a pipe is the stage**, whatever the leg after it is
+  called, in any language (`resolveLogicalKnockoutStage`). Never add a word
+  list per language.
+- The regression is `test/tour_detail_knockout_stage_order_test.dart`, with
+  this event's rounds and the four stray null-start rounds it carried.
+
 ## Combined categories: three copies, one rule
 
 Combined (every category of an event in one Games list) lives in three repos:
