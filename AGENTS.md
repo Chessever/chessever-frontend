@@ -784,6 +784,11 @@ Games tab, the round picker and Combined all go through:
 - **A knockout stage row's time is `knockoutStageSortTime`:** the latest of
   its rounds that has games, else its first scheduled round. Never the latest
   slot of the stage, the tour's last day, or a creation time.
+- **Every round comparison is `compareRoundsByStart`** (Games tab, round
+  picker, For You, Combined; the watch mirrors it): a live round leads, and a
+  round with no time sorts last in both directions. Never flip a whole
+  comparison for newest-first; that lifted undated rounds to the top. A
+  round with games but no start takes its boards' time first.
 - **A round with no games and no start never moves a real round.** It sorts
   last whatever its status; the round picker drops the `created_at` fallback
   for it (`roundEventDate`). A live round keeps the top before its boards load.

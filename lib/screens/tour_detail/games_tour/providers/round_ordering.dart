@@ -293,25 +293,42 @@ int _compareByStart(
   GamesAppBarModel b,
   bool ascending,
   RoundDateResolver resolveDate,
-) {
+) => compareRoundsByStart(
+  a,
+  b,
+  ascending: ascending,
+  resolveDate: resolveDate,
+);
+
+/// Compares two rounds of an event by start, for every round list of the
+/// phone (Games tab, round picker, For You). Same rule as desktop.
+///
+/// A live round leads. A round with no time goes last whichever way the list
+/// runs: flipping the whole comparison for newest-first used to lift every
+/// undated round to the top (2026 Turkish Championship's four stray rounds,
+/// "Armageddon" and "Tiebreak 1 | Game 2", above the Final). Ties, and rounds
+/// that both lack a time, fall back to the "Round N" number in the list's
+/// direction, then the name.
+int compareRoundsByStart(
+  GamesAppBarModel a,
+  GamesAppBarModel b, {
+  required bool ascending,
+  required RoundDateResolver resolveDate,
+}) {
+  final aLive = a.roundStatus == RoundStatus.live;
+  final bLive = b.roundStatus == RoundStatus.live;
+  if (aLive != bLive) return aLive ? -1 : 1;
+
   final aStart = resolveDate(a);
   final bStart = resolveDate(b);
-
-  int compare;
-  if (aStart == null && bStart == null) {
-    compare = _compareByGenericRoundNumber(a, b, ascending: true);
-  } else if (aStart == null) {
-    compare = 1;
-  } else if (bStart == null) {
-    compare = -1;
-  } else {
-    compare = aStart.compareTo(bStart);
-    if (compare == 0) {
-      compare = _compareByGenericRoundNumber(a, b, ascending: true);
-    }
+  if (aStart == null || bStart == null) {
+    if (aStart != null) return -1;
+    if (bStart != null) return 1;
+    return _compareByGenericRoundNumber(a, b, ascending: ascending);
   }
-
-  return ascending ? compare : -compare;
+  final compare = aStart.compareTo(bStart);
+  if (compare != 0) return ascending ? compare : -compare;
+  return _compareByGenericRoundNumber(a, b, ascending: ascending);
 }
 
 bool _shouldUseGenericRoundOrder(List<GamesAppBarModel> models) {

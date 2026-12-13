@@ -370,6 +370,51 @@ void main() {
     });
   });
 
+  group('compareRoundsByStart (Games tab, round picker, For You)', () {
+    // Every round of the event plus the four stray rounds with no start, as
+    // the For You and round lists sort them. Sorting newest first used to
+    // flip the whole comparison and lift the undated rounds to the top.
+    final strayIds = {for (final round in _strayRounds) round.id};
+    List<GamesAppBarModel> models({bool finalIsLive = false}) => [
+      for (final round in [..._strayRounds, ..._publishedRounds].reversed)
+        _model(round, finalIsLive: finalIsLive),
+    ];
+    List<String> sorted({required bool ascending, bool finalIsLive = false}) =>
+        [
+          for (final model
+              in models(finalIsLive: finalIsLive)..sort(
+                (a, b) => compareRoundsByStart(
+                  a,
+                  b,
+                  ascending: ascending,
+                  resolveDate: (round) => round.startsAt,
+                ),
+              ))
+            model.id,
+        ];
+    final byStart = [for (final round in _publishedRounds) round.id];
+
+    test('newest first: the Final leads, undated rounds last', () {
+      final order = sorted(ascending: false);
+      expect(order.take(byStart.length), byStart.reversed);
+      expect(order.skip(byStart.length).toSet(), strayIds);
+    });
+
+    test('oldest first: Round 1 leads, undated rounds still last', () {
+      final order = sorted(ascending: true);
+      expect(order.take(byStart.length), byStart);
+      expect(order.skip(byStart.length).toSet(), strayIds);
+    });
+
+    test('a live round leads both ways', () {
+      for (final ascending in [true, false]) {
+        final order = sorted(ascending: ascending, finalIsLive: true);
+        expect(order.first, _liveFinalGame, reason: 'ascending: $ascending');
+        expect(order.skip(order.length - 4).toSet(), strayIds);
+      }
+    });
+  });
+
   group('knockoutStageSortTime', () {
     test('is the latest round that has games', () {
       expect(

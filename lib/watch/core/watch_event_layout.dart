@@ -262,6 +262,10 @@ List<WatchSection> _inRegularOrder(List<WatchSection> sections, DateTime now) {
       models.every((s) => _genericRoundNumber(s.round.name) != null);
   final startedRounds = models.where(started).toList()
     ..sort((a, b) {
+      // A live round leads (the phone's `compareRoundsByStart`).
+      final aLive = status[a.id] == _Status.live;
+      final bLive = status[b.id] == _Status.live;
+      if (aLive != bLive) return aLive ? -1 : 1;
       if (generic) {
         final byNumber = _byRoundNumber(a, b);
         if (byNumber != 0) return byNumber;
@@ -302,23 +306,35 @@ int _byStartThenName(WatchSection a, WatchSection b) {
   return byStart != 0 ? byStart : a.round.name.compareTo(b.round.name);
 }
 
-/// The phone's `_compareByStart`: by schedule, ties and undated pairs by
-/// round number; the whole result flips when descending.
+/// The phone's `compareRoundsByStart`: by schedule, a round with no time
+/// last whichever way the list runs, ties and undated pairs by round number
+/// in the list's direction.
 int _byStart(WatchSection a, WatchSection b, {required bool ascending}) {
-  final aStart = a.round.startsAt;
-  final bStart = b.round.startsAt;
-  int compare;
-  if (aStart == null && bStart == null) {
-    compare = _byRoundNumber(a, b, ascending: true);
-  } else if (aStart == null) {
-    compare = 1;
-  } else if (bStart == null) {
-    compare = -1;
-  } else {
-    compare = aStart.compareTo(bStart);
-    if (compare == 0) compare = _byRoundNumber(a, b, ascending: true);
+  final aStart = _sectionTime(a);
+  final bStart = _sectionTime(b);
+  if (aStart == null || bStart == null) {
+    if (aStart != null) return -1;
+    if (bStart != null) return 1;
+    return _byRoundNumber(a, b, ascending: ascending);
   }
-  return ascending ? compare : -compare;
+  final compare = aStart.compareTo(bStart);
+  if (compare != 0) return ascending ? compare : -compare;
+  return _byRoundNumber(a, b, ascending: ascending);
+}
+
+/// A round's start, else its boards' latest move: a round the feed left
+/// undated but already played still has a time.
+DateTime? _sectionTime(WatchSection section) {
+  final start = section.round.startsAt;
+  if (start != null) return start;
+  DateTime? latest;
+  for (final game in section.games) {
+    final played = game.lastMoveTime;
+    if (played != null && (latest == null || played.isAfter(latest))) {
+      latest = played;
+    }
+  }
+  return latest;
 }
 
 int _byRoundNumber(WatchSection a, WatchSection b, {bool ascending = false}) {

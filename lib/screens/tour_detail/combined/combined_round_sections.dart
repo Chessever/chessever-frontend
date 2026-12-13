@@ -369,7 +369,15 @@ List<CombinedRoundSection> _inRegularOrder(
   final byRoundId = <String, CombinedRoundSection>{
     for (final section in sections) section.round.id: section,
   };
-  final rounds = [for (final section in sections) section.round];
+  // A round the schedule has not returned yet has no start of its own; it
+  // sorts by its boards' latest activity ([CombinedRoundSection.startsAt]).
+  // An undated round always sorts last (`compareRoundsByStart`).
+  final rounds = [
+    for (final section in sections)
+      section.round.startsAt == null && section.startsAt != null
+          ? section.round.copyWith(startsAt: section.startsAt)
+          : section.round,
+  ];
   final ordered = selectGamesTourDisplayRounds(
     rounds: rounds,
     effectiveRounds: rounds,

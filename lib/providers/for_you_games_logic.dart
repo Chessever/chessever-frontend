@@ -945,26 +945,12 @@ int _compareByStart(
   GamesAppBarModel b,
   bool ascending,
   Map<String, _RoundSortMeta> roundSortMeta,
-) {
-  final aStart = _roundEventDateTime(a, roundSortMeta);
-  final bStart = _roundEventDateTime(b, roundSortMeta);
-
-  int compare;
-  if (aStart == null && bStart == null) {
-    compare = a.name.compareTo(b.name);
-  } else if (aStart == null) {
-    compare = 1;
-  } else if (bStart == null) {
-    compare = -1;
-  } else {
-    compare = aStart.compareTo(bStart);
-    if (compare == 0) {
-      compare = a.name.compareTo(b.name);
-    }
-  }
-
-  return ascending ? compare : -compare;
-}
+) => compareRoundsByStart(
+  a,
+  b,
+  ascending: ascending,
+  resolveDate: (round) => _roundEventDateTime(round, roundSortMeta),
+);
 
 DateTime? _roundEventDateTime(
   GamesAppBarModel round,

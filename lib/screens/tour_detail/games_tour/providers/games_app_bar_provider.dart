@@ -1124,26 +1124,13 @@ class _GamesAppBarNotifier
     return candidates.first;
   }
 
-  int _compareByStart(GamesAppBarModel a, GamesAppBarModel b, bool ascending) {
-    final aStart = _roundEventDateTime(a);
-    final bStart = _roundEventDateTime(b);
-
-    int compare;
-    if (aStart == null && bStart == null) {
-      compare = a.name.compareTo(b.name);
-    } else if (aStart == null) {
-      compare = 1;
-    } else if (bStart == null) {
-      compare = -1;
-    } else {
-      compare = aStart.compareTo(bStart);
-      if (compare == 0) {
-        compare = a.name.compareTo(b.name);
-      }
-    }
-
-    return ascending ? compare : -compare;
-  }
+  int _compareByStart(GamesAppBarModel a, GamesAppBarModel b, bool ascending) =>
+      compareRoundsByStart(
+        a,
+        b,
+        ascending: ascending,
+        resolveDate: _roundEventDateTime,
+      );
 
   DateTime? _roundEventDateTime(GamesAppBarModel model) {
     final meta = _roundSortMeta[model.id];
@@ -1672,26 +1659,12 @@ int _compareResolvedDate(
   GamesAppBarModel b,
   bool ascending,
   RoundDateResolver resolveDate,
-) {
-  final aStart = resolveDate(a);
-  final bStart = resolveDate(b);
-
-  int compare;
-  if (aStart == null && bStart == null) {
-    compare = a.name.compareTo(b.name);
-  } else if (aStart == null) {
-    compare = 1;
-  } else if (bStart == null) {
-    compare = -1;
-  } else {
-    compare = aStart.compareTo(bStart);
-    if (compare == 0) {
-      compare = a.name.compareTo(b.name);
-    }
-  }
-
-  return ascending ? compare : -compare;
-}
+) => compareRoundsByStart(
+  a,
+  b,
+  ascending: ascending,
+  resolveDate: resolveDate,
+);
 
 /// The time the round picker and selection order a round by: its start, else
 /// (only when it has games) the time its row was created. A round with no
