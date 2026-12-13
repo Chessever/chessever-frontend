@@ -1,5 +1,7 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
+import 'package:chessever2/utils/event_location.dart';
+import 'package:chessever2/utils/location_service_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -61,6 +63,25 @@ final eventImageProvider = FutureProvider.autoDispose
       }
     });
 
+/// The cover of an online database event whose game `Site` is a chess.com
+/// event URL, read from the ChessEver tour that event was relayed as
+/// ([chessComEventTourSlug]). Null when no such tour or no image exists: the
+/// card then draws its neutral artwork, never a flag.
+final onlineEventCoverProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, tourSlug) async {
+      try {
+        final tours = await ref.read(tourRepositoryProvider).getToursBySlugs([
+          tourSlug,
+        ]);
+        final image = _firstImageUrl(tours);
+        if (image != null) ref.keepAlive();
+        return image;
+      } catch (e) {
+        debugPrint('[EventImageProvider] No cover for $tourSlug: $e');
+        return null;
+      }
+    });
+
 String? _firstImageUrl(List<Tour> tours) {
   for (final tour in tours) {
     final image = tour.image?.trim();
@@ -74,6 +95,8 @@ String? _firstImageUrl(List<Tour> tours) {
 /// Extracts a 2-letter country code from location string
 String? _extractCountryFromLocation(String? location) {
   if (location == null || location.trim().isEmpty) return null;
+  // "Online" or a site URL has no country to show.
+  if (isOnlineEventLocation(location)) return null;
 
   final trimmed = location.trim();
 
@@ -86,7 +109,7 @@ String? _extractCountryFromLocation(String? location) {
 
     // Check if it's already a 2 or 3 letter code
     final upper = cleaned.toUpperCase();
-    if (upper.length == 2) {
+    if (upper.length == 2 && RegExp(r'^[A-Z]{2}$').hasMatch(upper)) {
       return upper;
     }
     if (upper.length == 3) {
@@ -134,7 +157,12 @@ String? _getDominantFederation(List players) {
   if (dominant != null && maxCount / totalWithFed > 0.5) {
     // Convert 3-letter FIDE code to 2-letter ISO if needed
     if (dominant.length == 3) {
-      return _fideToIso2[dominant.toUpperCase()] ?? dominant.substring(0, 2);
+      // Unknown to the short table: ask the full federation map, never
+      // guess from the first two letters (FIDE's own "FID" read as Finland).
+      final upper = dominant.toUpperCase();
+      final mapped =
+          _fideToIso2[upper] ?? LocationService().getValidCountryCode(upper);
+      return mapped.isEmpty ? null : mapped;
     }
     return dominant.toUpperCase();
   }

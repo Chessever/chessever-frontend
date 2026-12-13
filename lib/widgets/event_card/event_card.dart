@@ -13,6 +13,7 @@ import 'package:chessever2/widgets/hub_tile.dart' show kHubTileInk;
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/event_location.dart';
 import 'package:chessever2/utils/location_service_provider.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
@@ -334,9 +335,8 @@ class EventCard extends ConsumerWidget {
                 showLocation:
                     tourEventCardModel.eventSource ==
                         EventSource.communityEvent &&
-                    tourEventCardModel.location != null &&
-                    tourEventCardModel.location!.isNotEmpty,
-                location: tourEventCardModel.location,
+                    eventLocationLabel(tourEventCardModel.location) != null,
+                location: eventLocationLabel(tourEventCardModel.location),
                 showElo:
                     tourEventCardModel.eventSource !=
                         EventSource.communityEvent &&
@@ -750,9 +750,13 @@ class _EventImage extends ConsumerWidget {
 
     if (isCommunity) {
       final countryCode = _extractCountryCode(ref, event.location);
+      final coverSlug = chessComEventTourSlug(event.location);
       final flag = _FlagEventImage(
         countryCode: countryCode,
         fallbackTitle: event.title,
+        coverUrl: coverSlug == null
+            ? null
+            : ref.watch(onlineEventCoverProvider(coverSlug)).valueOrNull,
       );
       if (!shouldUseHero) return flag;
       return Heroine(
@@ -864,43 +868,32 @@ class _EventImage extends ConsumerWidget {
     return EventFallbackArtwork(title: event.title);
   }
 
-  String? _extractCountryCode(WidgetRef ref, String? location) {
-    if (location == null || location.trim().isEmpty) return null;
-    final locationService = ref.read(locationServiceProvider);
-
-    // Try direct matches first
-    final direct = locationService.getValidCountryCode(location.trim());
-    if (direct.isNotEmpty) return direct.toUpperCase();
-
-    // Try breaking down the location parts
-    for (final part in location.split(RegExp(r'[,|/]'))) {
-      final trimmed = part.trim();
-      if (trimmed.isEmpty) continue;
-
-      final fromCode = locationService.getValidCountryCode(trimmed);
-      if (fromCode.isNotEmpty) return fromCode.toUpperCase();
-
-      final fromName = locationService.getValidCountryCodeFromName(trimmed);
-      if (fromName.isNotEmpty) return fromName.toUpperCase();
-    }
-
-    return null;
-  }
+  // An online event (a chess.com or Lichess URL, "Online") has no country:
+  // never read a round number in its URL as one (Trello: 3+0 Thursday).
+  String? _extractCountryCode(WidgetRef ref, String? location) =>
+      eventLocationCountryCode(ref.read(locationServiceProvider), location);
 }
 
 class _FlagEventImage extends StatelessWidget {
   const _FlagEventImage({
     required this.countryCode,
     required this.fallbackTitle,
+    this.coverUrl,
   });
 
   final String? countryCode;
   final String fallbackTitle;
 
+  /// The event's own cover, when one is known (an online event matched to
+  /// its relayed tour). Wins over the flag; the flag or artwork stays under
+  /// it while it loads and if it fails.
+  final String? coverUrl;
+
   @override
   Widget build(BuildContext context) {
     final imageWidth = _EventImage.phoneImageWidth(context);
     final imageHeight = _EventImage.phoneImageHeight(context);
+    final cover = coverUrl;
 
     return SizedBox(
       width: imageWidth,
@@ -927,6 +920,16 @@ class _FlagEventImage extends StatelessWidget {
               ),
             ),
             if (countryCode == null) EventFallbackArtwork(title: fallbackTitle),
+            if (cover != null)
+              CachedNetworkImage(
+                imageUrl: cover,
+                fit: BoxFit.cover,
+                memCacheWidth:
+                    (imageWidth * MediaQuery.devicePixelRatioOf(context))
+                        .toInt(),
+                fadeInDuration: const Duration(milliseconds: 300),
+                errorWidget: (context, url, error) => const SizedBox.shrink(),
+              ),
           ],
         ),
       ),
@@ -1044,7 +1047,27 @@ class _TabletEventBackground extends ConsumerWidget {
 
     if (isCommunity) {
       final countryCode = _extractCountryCode(ref, event.location);
-      return _buildFlagBackground(countryCode, fallbackTitle: event.title);
+      final coverSlug = chessComEventTourSlug(event.location);
+      final cover = coverSlug == null
+          ? null
+          : ref.watch(onlineEventCoverProvider(coverSlug)).valueOrNull;
+      final flag = _buildFlagBackground(
+        countryCode,
+        fallbackTitle: event.title,
+      );
+      if (cover == null) return flag;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          flag,
+          CachedNetworkImage(
+            imageUrl: cover,
+            fit: BoxFit.cover,
+            fadeInDuration: const Duration(milliseconds: 300),
+            errorWidget: (context, url, error) => const SizedBox.shrink(),
+          ),
+        ],
+      );
     }
 
     final imageAsync = ref.watch(eventImageProvider(event.id));
@@ -1127,26 +1150,10 @@ class _TabletEventBackground extends ConsumerWidget {
     );
   }
 
-  String? _extractCountryCode(WidgetRef ref, String? location) {
-    if (location == null || location.trim().isEmpty) return null;
-    final locationService = ref.read(locationServiceProvider);
-
-    final direct = locationService.getValidCountryCode(location.trim());
-    if (direct.isNotEmpty) return direct.toUpperCase();
-
-    for (final part in location.split(RegExp(r'[,|/]'))) {
-      final trimmed = part.trim();
-      if (trimmed.isEmpty) continue;
-
-      final fromCode = locationService.getValidCountryCode(trimmed);
-      if (fromCode.isNotEmpty) return fromCode.toUpperCase();
-
-      final fromName = locationService.getValidCountryCodeFromName(trimmed);
-      if (fromName.isNotEmpty) return fromName.toUpperCase();
-    }
-
-    return null;
-  }
+  // An online event (a chess.com or Lichess URL, "Online") has no country:
+  // never read a round number in its URL as one (Trello: 3+0 Thursday).
+  String? _extractCountryCode(WidgetRef ref, String? location) =>
+      eventLocationCountryCode(ref.read(locationServiceProvider), location);
 }
 
 /// "LIVE" label shown on the third line of the card while an event is

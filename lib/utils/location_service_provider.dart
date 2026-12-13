@@ -7,6 +7,9 @@ final locationServiceProvider = AutoDisposeProvider<LocationService>((ref) {
 });
 
 class LocationService {
+  static final RegExp _digit = RegExp(r'\d');
+  static bool _hasDigit(String value) => _digit.hasMatch(value);
+
   static const Map<String, String> _federationToCountryCodeMap = {
     // Chess federation codes to ISO country codes mapping
     'GER': 'DE',
@@ -272,6 +275,10 @@ class LocationService {
 
   String getValidCountryCode(String countryCode) {
     if (countryCode.isEmpty) return '';
+    // `CountryCode.tryParse` also takes ISO numeric codes, so a round number
+    // such as "04" became Afghanistan (004). Federations, ISO codes and
+    // country names never hold a digit.
+    if (_hasDigit(countryCode)) return '';
 
     // First try direct ISO country code parsing
     try {
@@ -312,6 +319,7 @@ class LocationService {
 
   String getValidCountryCodeFromName(String name) {
     if (name.trim().isEmpty) return '';
+    if (_hasDigit(name)) return '';
 
     try {
       // Normalize input
