@@ -1103,6 +1103,28 @@ class KnockoutMatchDetector {
       );
     }
 
+    // A stage-prefixed leg ("finals-game-2", "round-of-16-game-1") is the
+    // same game N; a decider named in another language or style
+    // ("finals-esitlik-bozma-maclar", "semifinals-playoff", "armageddon")
+    // comes after every game of the match.
+    final stageGame = RegExp(r'(?:^|-)game-(\d+)$').firstMatch(lower);
+    if (stageGame != null) {
+      return _RoundSlugInfo(
+        typePriority: 0,
+        mainNumber: int.parse(stageGame.group(1)!),
+        subNumber: 0,
+      );
+    }
+    if (RegExp(
+      r'esitlik|playoff|play-off|armageddon|rapid|blitz|sudden-death',
+    ).hasMatch(lower)) {
+      return _RoundSlugInfo(
+        typePriority: lower.contains('armageddon') ? 30 : 10,
+        mainNumber: 0,
+        subNumber: 0,
+      );
+    }
+
     // Fallback
     return _RoundSlugInfo(typePriority: 999, mainNumber: 0, subNumber: 0);
   }

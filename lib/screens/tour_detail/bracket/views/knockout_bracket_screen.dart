@@ -215,7 +215,15 @@ class _KnockoutBracketScreenState extends ConsumerState<KnockoutBracketScreen>
     _hasAppliedInitialCamera = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _cameraScopeKey != scopeKey) return;
-      _focusCurrentStage(animate: false);
+      final openingBracket = _bracket;
+      if (openingBracket == null || _viewportSize.isEmpty) return;
+      _setCamera(
+        bracketOpeningCamera(
+          bracket: openingBracket,
+          viewport: _viewportSize,
+        ),
+        animate: false,
+      );
     });
   }
 
@@ -305,7 +313,9 @@ class _KnockoutBracketScreenState extends ConsumerState<KnockoutBracketScreen>
 
   void _zoomBy(double factor) {
     if (_viewportSize.isEmpty) return;
-    final currentScale = _transformationController.value.getMaxScaleOnAxis();
+    // The x scale, not getMaxScaleOnAxis: z stays 1, so the max reads 1 for
+    // every zoom below 1x, and zooming out of a fitted bracket zoomed in.
+    final currentScale = _transformationController.value.entry(0, 0);
     final minimumScale = _minimumScaleFor(_layout, _viewportSize);
     final targetScale =
         (currentScale * factor).clamp(minimumScale, _maximumScale).toDouble();
@@ -443,4 +453,53 @@ class _KnockoutBracketScreenState extends ConsumerState<KnockoutBracketScreen>
     }
   }
   return (games: List.unmodifiable(converted), selectedIndex: selectedIndex);
+}
+
+/// Smallest opening zoom at which a card's names and scores stay readable.
+const double kBracketReadableMinimumScale = 0.72;
+
+/// The camera a bracket opens with: the whole tree scaled to the pane width,
+/// never below [kBracketReadableMinimumScale] and never past 1x. Same rule as
+/// desktop and app.chessever.com (`tournament_bracket_view.dart`).
+///
+/// On each axis the tree is centred when it fits. When it does not, the
+/// current stage's live (or middle) card is centred, held inside the canvas,
+/// so the reader opens on the stage in play and pans for the rest.
+@visibleForTesting
+Matrix4 bracketOpeningCamera({
+  required KnockoutBracket bracket,
+  required Size viewport,
+}) {
+  final layout = buildBracketGraphLayout(bracket);
+  final content = layout.size;
+  const gutter = 16.0;
+  final scale =
+      ((viewport.width - gutter * 2) / content.width)
+          .clamp(kBracketReadableMinimumScale, 1.0)
+          .toDouble();
+
+  final currentStage =
+      bracket.stages
+          .where((stage) => stage.key == bracket.currentStageKey)
+          .firstOrNull;
+  final focus =
+      (currentStage == null
+              ? null
+              : layout.readableFocusRectForStage(currentStage))
+          ?.center ??
+      content.center(Offset.zero);
+
+  double axis(double viewportExtent, double contentExtent, double focus) {
+    final scaled = contentExtent * scale;
+    if (scaled <= viewportExtent) return (viewportExtent - scaled) / 2;
+    return (viewportExtent / 2 - focus * scale)
+        .clamp(viewportExtent - scaled, 0.0)
+        .toDouble();
+  }
+
+  return Matrix4.diagonal3Values(scale, scale, 1)..setTranslationRaw(
+    axis(viewport.width, content.width, focus.dx),
+    axis(viewport.height, content.height, focus.dy),
+    0,
+  );
 }

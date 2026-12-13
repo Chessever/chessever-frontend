@@ -789,7 +789,15 @@ Games tab, the round picker and Combined all go through:
   for it (`roundEventDate`). A live round keeps the top before its boards load.
 - **A known stage before a pipe is the stage**, whatever the leg after it is
   called, in any language (`resolveLogicalKnockoutStage`). Never add a word
-  list per language.
+  list per language. A bare leg before the pipe ("Tiebreak 1 | Game 2")
+  is no stage, and a round with no stage, no games and no start opens no row
+  or bracket column. Named future stages without games stay (SCC).
+- **The knockout rule is one rule with desktop and app.chessever.com**
+  (`chessever_frontend_desktop` 23.6.14, 0bf8ce8c): the stage parser, the
+  bracket's Final / Third place split, the untangled bracket columns, the
+  fit-to-width opening camera (never below 0.72x) and the game order inside a
+  match. Change one, change both, each with
+  `test/screens/tour_detail/bracket/turkish_championship_2026_test.dart`.
 - The regression is `test/tour_detail_knockout_stage_order_test.dart`, with
   this event's rounds and the four stray null-start rounds it carried.
 

@@ -33,25 +33,32 @@ LogicalKnockoutStage? resolveLogicalKnockoutStage(
   String? tourName,
 }) {
   final cleanName = _clean(name);
+  var nameIsBareLeg = false;
 
   if (cleanName.isNotEmpty) {
+    // "<Stage> | <leg>": a recognized stage before the pipe owns the round,
+    // whatever the leg is called. Organizers name deciders in their own
+    // language ("Round 1 | Eşitlik Bozma Maçları", Turkish for tiebreak
+    // games), so the leg text is never a stage boundary of its own.
+    final pipe = cleanName.indexOf('|');
+    if (pipe > 0) {
+      final prefix = _clean(cleanName.substring(0, pipe));
+      final prefixStage = _recognizedStage(prefix);
+      if (prefixStage != null) return prefixStage;
+      // A bare leg before the pipe ("Tiebreak 1 | Game 2", "Armageddon |
+      // Game 1") says nothing about which stage it decides; only the tour
+      // name below can place it.
+      nameIsBareLeg = _isGenericLegName(prefix);
+    }
+  }
+
+  if (cleanName.isNotEmpty && !nameIsBareLeg) {
     final piped = RegExp(
       r'^(.+?)\s*\|\s*(?:game|leg|tie[ -]?breaks?|rapid|blitz|armageddon)\b.*$',
       caseSensitive: false,
     ).firstMatch(cleanName);
     if (piped != null) {
       return _stageFromDisplayText(piped.group(1)!);
-    }
-
-    // "<Stage> | <anything>": a known stage before the pipe is the stage,
-    // whatever language the leg after it is written in. Turkish
-    // Championship 2026 named its tiebreaks "Finals | Eşitlik Bozma
-    // Maçları"; unread, all five fell out of their stages into one
-    // "Other pairings" row.
-    final pipe = cleanName.indexOf('|');
-    if (pipe > 0) {
-      final pipedStage = _recognizedStage(cleanName.substring(0, pipe));
-      if (pipedStage != null) return pipedStage;
     }
 
     final numberedRound = RegExp(
@@ -265,12 +272,14 @@ List<Tour> filterKnockoutSiblingTours({
 }
 
 bool _isIndividualKnockoutCandidate(Tour tour) {
+  if (tour.info.teamTable == true) return false;
   final format = tour.info.format?.trim().toLowerCase() ?? '';
+  final normalizedFormat = format.replaceAll(RegExp(r'[-_]'), ' ');
   if (format.contains('team')) return false;
-  if (format.contains('swiss') ||
-      format.contains('round robin') ||
-      format.contains('round-robin') ||
-      format.contains('league')) {
+  if (normalizedFormat.contains('swiss') ||
+      normalizedFormat.contains('round robin') ||
+      normalizedFormat.contains('all play all') ||
+      normalizedFormat.contains('league')) {
     return false;
   }
   // Stage names and exact broadcast-group identity remain the primary signal
@@ -411,14 +420,14 @@ bool _isGenericLegSlug(String value) => RegExp(
   caseSensitive: false,
 ).hasMatch(value);
 
-/// A deciding-leg suffix appended to a stage label. Lichess tacks the tiebreak
-/// or speed-chess playoff that resolves a match onto the stage round name
-/// ("Round 4.Tiebreaks", "Semifinals - Rapid 2", "round-4tiebreaks"). These are
-/// additional games within the stage, so they are stripped before stage
-/// recognition rather than treated as a separate bracket column.
+/// A match/deciding-leg suffix appended to a stage label. Lichess tacks either
+/// a match number ("Semifinals Match 2") or the tiebreak/speed-chess playoff
+/// that resolves it onto the stage round name. These remain inside the parent
+/// stage, so strip the suffix before stage recognition rather than treating a
+/// match number as a separate bracket column.
 final RegExp _trailingLegQualifier = RegExp(
   r'[\s.|:_/–—-]*'
-  r'(?:tie[ -]?breaks?|play[ -]?offs?|sudden[ -]?death|armageddon|rapid|blitz|bullet|game|leg)'
+  r'(?:tie[ -]?breaks?|play[ -]?offs?|sudden[ -]?death|armageddon|rapid|blitz|bullet|match(?:es)?|game|leg)'
   r'(?:[\s.|:_/–—-]*\d+)*$',
   caseSensitive: false,
 );

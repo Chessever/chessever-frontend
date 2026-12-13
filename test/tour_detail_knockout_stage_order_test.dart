@@ -319,13 +319,16 @@ void main() {
       test('puts the live Final on top, newest first, $variant', () {
         final event = _Event(withStrayRounds: withStrayRounds);
 
-        // Only the stray "Armageddon" (no start, no games) is left
-        // unresolved; every tiebreak is in its own stage.
-        final unresolved = event.groups
-            .where((group) => group.stage.key == 'other-pairings')
-            .expand((group) => group.sourceRounds)
-            .map((round) => round.name);
-        expect(unresolved, withStrayRounds ? ['Armageddon'] : isEmpty);
+        // Every tiebreak is in its own stage, and the stray rounds (no
+        // stage, no start, no games) open no row at all.
+        expect(
+          event.groups.map((group) => group.stage.key),
+          isNot(contains('other-pairings')),
+        );
+        expect(
+          event.groups.expand((group) => group.sourceRounds).length,
+          _publishedRounds.length,
+        );
         final finals = event.groups.singleWhere(
           (group) => group.stage.key == 'finals',
         );
@@ -352,19 +355,11 @@ void main() {
       });
     }
 
-    test(
-      'sends rounds with no games and no start to the end of the picker',
-      () {
-        final event = _Event(withStrayRounds: true, finalIsLive: false);
+    test('gives rounds with no stage, no games and no start no picker row', () {
+      final event = _Event(withStrayRounds: true, finalIsLive: false);
 
-        final picker = event.roundPicker();
-        expect(picker.take(_newestFirst.length), _newestFirst);
-        expect(
-          picker.skip(_newestFirst.length),
-          unorderedEquals(['Tiebreak 1', 'Tiebreak 2', 'Other pairings']),
-        );
-      },
-    );
+      expect(event.roundPicker(), _newestFirst);
+    });
 
     test('times the Final by its played games, not its empty 16:00 slot', () {
       final event = _Event(withStrayRounds: false);

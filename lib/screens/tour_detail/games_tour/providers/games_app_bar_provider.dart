@@ -1852,6 +1852,14 @@ List<SingleTourKnockoutStageGroup> groupSingleTourKnockoutSourceRounds({
       round.slug,
       tourName: tourName,
     );
+    // Same rule as the bracket (`_singleTourStageSeeds`): a round no stage
+    // owns, with no game and no start, is a leftover the feed abandoned
+    // (Turkish Championship 2026, "Tiebreak 1 | Game 2"). It opens no row.
+    if (stage == null &&
+        round.startsAt == null &&
+        !publishedGameRoundIds.contains(round.id)) {
+      continue;
+    }
     if (stage == null) {
       unresolvedRounds.add(round);
       unresolvedModels.add(model);

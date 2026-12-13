@@ -147,8 +147,10 @@ BracketGraphLayout buildBracketGraphLayout(KnockoutBracket bracket) {
         .putIfAbsent(edge.destinationMatchKey, () => [])
         .add(edge.sourceMatchKey);
   }
+  final columnMatches = _untangledColumns(mainStages, incomingSources);
   for (var column = 0; column < mainStages.length; column++) {
     final stage = mainStages[column];
+    final matches = columnMatches[column];
     final x =
         BracketGraphMetrics.canvasPadding +
         column * BracketGraphMetrics.stageStride;
@@ -159,8 +161,8 @@ BracketGraphLayout buildBracketGraphLayout(KnockoutBracket bracket) {
       BracketGraphMetrics.headerHeight,
     );
     final desired = <double>[];
-    for (var index = 0; index < stage.matches.length; index++) {
-      final match = stage.matches[index];
+    for (var index = 0; index < matches.length; index++) {
+      final match = matches[index];
       // Both feeders determine a reserved slot's position, including the one
       // that has not played. Qualifying a player cannot move the bracket.
       final feeders = match.feederMatchKeys.isNotEmpty
@@ -173,7 +175,7 @@ BracketGraphLayout buildBracketGraphLayout(KnockoutBracket bracket) {
       final center = centers.isNotEmpty
           ? centers.reduce((a, b) => a + b) / centers.length
           : BracketGraphMetrics.contentTop +
-                ((index + 0.5) / stage.matches.length) * contentHeight;
+                ((index + 0.5) / matches.length) * contentHeight;
       desired.add(center - BracketGraphMetrics.matchHeight / 2);
     }
     final tops = _spaceCards(
@@ -181,8 +183,8 @@ BracketGraphLayout buildBracketGraphLayout(KnockoutBracket bracket) {
       contentTop: BracketGraphMetrics.contentTop,
       contentBottom: BracketGraphMetrics.contentTop + contentHeight,
     );
-    for (var index = 0; index < stage.matches.length; index++) {
-      matchRects[stage.matches[index].key] = Rect.fromLTWH(
+    for (var index = 0; index < matches.length; index++) {
+      matchRects[matches[index].key] = Rect.fromLTWH(
         x,
         tops[index],
         BracketGraphMetrics.matchWidth,
@@ -264,6 +266,51 @@ BracketGraphLayout buildBracketGraphLayout(KnockoutBracket bracket) {
     matchRects: Map.unmodifiable(matchRects),
     connections: List.unmodifiable(connections.values),
   );
+}
+
+/// Each column's cards in drawing order, so no route crosses another.
+///
+/// The last column keeps the builder's order. Walking back from it, a card
+/// sits next to the card its winner plays next (by that card's place in its
+/// own, already ordered, column); cards whose next match is not known keep
+/// their order after those. Without this, a first round listed by board
+/// number sends its winners criss-crossing into a round of 16 that is listed
+/// by its own boards (2026 Turkish Championship: 10 first-round matches
+/// feeding 8 round-of-16 matches).
+List<List<KnockoutMatch>> _untangledColumns(
+  List<KnockoutStage> stages,
+  Map<String, List<String>> incomingSources,
+) {
+  final columns = [for (final stage in stages) List.of(stage.matches)];
+  for (var column = columns.length - 2; column >= 0; column--) {
+    final nextOrder = <String, int>{};
+    final next = columns[column + 1];
+    for (var index = 0; index < next.length; index++) {
+      final destination = next[index];
+      for (final source in {
+        ...destination.feederMatchKeys,
+        ...?incomingSources[destination.key],
+      }) {
+        final current = nextOrder[source];
+        if (current == null || index < current) nextOrder[source] = index;
+      }
+    }
+    if (nextOrder.isEmpty) continue;
+    final original = {
+      for (var index = 0; index < columns[column].length; index++)
+        columns[column][index].key: index,
+    };
+    columns[column].sort((a, b) {
+      final aNext = nextOrder[a.key];
+      final bNext = nextOrder[b.key];
+      if (aNext != null && bNext != null && aNext != bNext) {
+        return aNext.compareTo(bNext);
+      }
+      if ((aNext == null) != (bNext == null)) return aNext == null ? 1 : -1;
+      return original[a.key]!.compareTo(original[b.key]!);
+    });
+  }
+  return columns;
 }
 
 List<double> _spaceCards(

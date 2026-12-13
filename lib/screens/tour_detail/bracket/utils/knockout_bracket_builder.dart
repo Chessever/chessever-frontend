@@ -136,9 +136,10 @@ KnockoutBracket buildKnockoutBracket({
     );
   }
 
+  final placedStages = _splitThirdPlaceFromFinals(baseStages);
   final publishedStages = _withKnownWinners(
-    baseStages,
-    _inferEdges(baseStages),
+    placedStages,
+    _inferEdges(placedStages),
   );
   final progressedStages = applyMatchPlayAdvancement(publishedStages, {
     for (final tour in [...siblingTours, selectedTour])
@@ -191,6 +192,86 @@ KnockoutBracket buildKnockoutBracket({
     currentStageKey: currentStageKey,
     isPartial: isPartial,
   );
+}
+
+/// A "Finals" stage that also holds the third-place match, split in two.
+///
+/// Some feeds put both deciding matches in the final rounds (2026 Turkish
+/// Championship, "Finals | Game 1": Tarhan–Sanal on board 1, the semifinal
+/// losers Kuru–Biçer on board 2). Read as one column, each semifinal feeds
+/// both cards, so the routes cross and a semifinal settled on armageddon odds
+/// gets no winner, because both its players "advance". The shape is exact:
+/// two final cards, two semifinals, and each card takes one player from each
+/// semifinal. The card holding a semifinal leader is the final; with no
+/// leader to tell, the lower board is. The other card becomes the Third place
+/// stage, which the layout hangs below the final with loser routes.
+List<KnockoutStage> _splitThirdPlaceFromFinals(List<KnockoutStage> stages) {
+  if (stages.length < 2 || stages.any(_isPlacementStage)) return stages;
+  final finalIndex = stages.lastIndexWhere(
+    (stage) => resolveLogicalKnockoutStage(stage.label, '')?.key == 'finals',
+  );
+  if (finalIndex < 1) return stages;
+  final finals = stages[finalIndex];
+  final semifinals = stages[finalIndex - 1];
+  if (finals.matches.length != 2 || semifinals.matches.length != 2) {
+    return stages;
+  }
+  bool takesOneFromEach(KnockoutMatch card) => semifinals.matches.every(
+    (semifinal) =>
+        (semifinal.containsParticipant(card.participant1.id) ? 1 : 0) +
+            (semifinal.containsParticipant(card.participant2.id) ? 1 : 0) ==
+        1,
+  );
+  if (!finals.matches.every(takesOneFromEach)) return stages;
+
+  final leaders = {
+    for (final semifinal in semifinals.matches)
+      if (semifinal.leader != null) semifinal.leader!.id,
+  };
+  int leadersIn(KnockoutMatch card) =>
+      (leaders.contains(card.participant1.id) ? 1 : 0) +
+      (leaders.contains(card.participant2.id) ? 1 : 0);
+  final first = finals.matches.first;
+  final second = finals.matches.last;
+  final championship = leadersIn(second) > leadersIn(first) ? second : first;
+  final thirdPlace = identical(championship, first) ? second : first;
+
+  KnockoutStage restage(
+    KnockoutStage source, {
+    String? key,
+    String? label,
+    required int order,
+    List<KnockoutMatch>? matches,
+  }) {
+    final stageMatches = matches ?? source.matches;
+    return KnockoutStage(
+      key: key ?? source.key,
+      label: label ?? source.label,
+      sourceTourIds: source.sourceTourIds,
+      sourceRoundIds: source.sourceRoundIds,
+      order: order,
+      state: source.state,
+      isLive:
+          matches == null
+              ? source.isLive
+              : stageMatches.any((match) => match.isLive),
+      matches: stageMatches,
+    );
+  }
+
+  return [
+    ...stages.take(finalIndex),
+    restage(finals, order: finals.order, matches: [championship]),
+    restage(
+      finals,
+      key: '${finals.key}:third-place',
+      label: 'Third place',
+      order: finals.order + 1,
+      matches: [thirdPlace],
+    ),
+    for (final stage in stages.skip(finalIndex + 1))
+      restage(stage, order: stage.order + 1),
+  ];
 }
 
 List<KnockoutStage> _withKnownWinners(
@@ -269,14 +350,27 @@ _StageSeedResult _singleTourStageSeeds(
   required List<Round> rounds,
   required List<Games> games,
 }) {
-  final sortedRounds = List<Round>.from(rounds)..sort(_compareRounds);
+  final roundIdsWithGames = {for (final game in games) game.roundId};
+  final sortedRounds = <Round>[];
   final resolved = <String, _ResolvedRound>{};
-  for (final round in sortedRounds) {
+  for (final round in List<Round>.from(rounds)..sort(_compareRounds)) {
     final stage = resolveLogicalKnockoutStage(
       round.name,
       round.slug,
       tourName: tour.name,
     );
+    // A round no stage owns, with no game and no schedule, is a leftover the
+    // source feed created and abandoned (2026 Turkish Championship:
+    // "Armageddon", "Tiebreak 1 | Game 2", stamped at the epoch, never
+    // played). It proves nothing, so it opens no column and never joins
+    // "Other pairings". A named stage published ahead of its games stays: it
+    // is the reserved slot of a future round.
+    if (stage == null &&
+        round.startsAt == null &&
+        !roundIdsWithGames.contains(round.id)) {
+      continue;
+    }
+    sortedRounds.add(round);
     if (stage != null) resolved[round.id] = _ResolvedRound(round, stage);
   }
 
@@ -306,7 +400,7 @@ _StageSeedResult _singleTourStageSeeds(
           games: games,
         ),
       ],
-      ambiguousEvidence: rounds.isNotEmpty || games.isNotEmpty,
+      ambiguousEvidence: sortedRounds.isNotEmpty || games.isNotEmpty,
     );
   }
 
