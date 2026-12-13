@@ -825,12 +825,17 @@ desktop/app.chessever.com and chessever.com implement it too. The parser is
 - **Double elimination** (Upper/Lower, Winners/Losers, Grand Final Reset) is
   one stage per lane, and the Bracket tab shows a stage list
   (`KnockoutBracket.isStageList`), never a broken tree.
-- **Game order in a match** (`[Round "A.B"]`): when a match's games carry
-  different A, A is the game: it orders and labels them ("Game 6 ·
-  Tiebreak"). When every game shares A (Speed Chess Championship `05.01`), A is
-  the stage and B the game. Never order by B alone.
-- **The corpus** `test/fixtures/knockout_round_names_corpus.json` is
-  byte-identical in all three repos and in the hub's contracts folder. Change
+- **Game order in a match** (`[Round "A.B"]`, contract §5): within one
+  match, when A varies across its games, A is the game: it orders and labels
+  them ("Game 6 · Tiebreak"). Only when A is the same for all of them is B
+  the game (chess.com match files: SCC `04.01` ... `04.21`, Women's SCC `2.1`
+  ... `2.14`). This holds in the bracket, the match sheet, the Games tab and
+  match play.
+- **The corpus** `test/fixtures/knockout_round_names_corpus.json` (111 cases,
+  the `semantics` block defines every field) is byte-identical in all three
+  repos and in the hub's contracts folder. A grand final reset is the leg
+  kind `reset` (a stage of its own, `reset:finals`); a custom stage's key is
+  its folded prefix (`group-a`); `legIndex` is the game number first. Change
   it everywhere at once; `test/knockout_round_names_corpus_test.dart` runs the
   real parser, stage resolution, ordering and Games-tab grouping over it.
 

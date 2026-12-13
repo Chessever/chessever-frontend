@@ -505,18 +505,19 @@ String _scoreLabel(double score) {
 
 /// A match leg's label in the sheet (contract §5).
 ///
-/// When the match's `[Round "A.B"]` tags number its games (their first
-/// parts differ), the label is "Game A", with the leg kind after it for a
-/// tiebreak or decider ("Game 5 · Tiebreak"). Otherwise legs are counted by
-/// kind: "Game 2", "Tiebreak 1", "Rapid tiebreak 2". The kind is read from
-/// the round slug in any language ("esitlik-bozma-maclar", "desempate").
+/// When the match's `[Round "A.B"]` tags number its games, the label is
+/// "Game N": N is A when A varies across the match, else B (chess.com match
+/// files, SCC `04.01` ... `04.21`), with the leg kind after it for a tiebreak
+/// or decider ("Game 5 · Tiebreak"). Otherwise legs are counted by kind:
+/// "Game 2", "Tiebreak 1", "Rapid tiebreak 2". The kind is read from the
+/// round slug in any language ("esitlik-bozma-maclar", "desempate").
 @visibleForTesting
 String knockoutMatchLegLabel(List<Games> games, int index) {
   final kinds = [for (final game in games) _legKindOf(game)];
   final kind = kinds[index];
   final tags = roundTagGameOrder(games.map((game) => game.pgn));
-  if (tags.firstPartIsGame) {
-    final gameNumber = tags.byPgn[games[index].pgn];
+  if (tags.gameNumbers.isNotEmpty) {
+    final gameNumber = tags.gameNumbers[games[index].pgn];
     if (gameNumber != null) {
       final suffix = _legSuffix(kind);
       return suffix == null ? 'Game $gameNumber' : 'Game $gameNumber · $suffix';
@@ -564,6 +565,8 @@ _LegKind _legKindOf(Games game) {
           return _LegKind.blitz;
         }
         return _LegKind.tiebreak;
+      // A reset is a stage of its own; inside it, its legs are games.
+      case KnockoutLegKind.reset:
       case KnockoutLegKind.game:
       case KnockoutLegKind.none:
         continue;

@@ -623,10 +623,11 @@ _MatchBuildResult _buildMatches(
   for (final matchGames in grouped.values) {
     final isMatchPlay =
         stageIsMatchPlay || _hasRepeatedGamesInOneRound(matchGames);
-    // Contract §5: `[Round "A.B"]` is game A, board B, when a match's games
-    // carry different A (2026 Turkish Championship: 3.2, 4.2, 5.2, 6.2,
-    // 7.1). Sorting by B put 7.1 first. When every game shares A (Speed
-    // Chess Championship, `05.01`, `05.02`), A is the stage and B the game.
+    // Contract §5, within one match: when A varies across its games, A is
+    // the game and B the board (2026 Turkish Championship: 3.2, 4.2, 5.2,
+    // 6.2, 7.1; sorting by B put 7.1 first). Only when A is the same for all
+    // of them is B the game (chess.com match files: SCC `04.01` ...
+    // `04.21`, Women's SCC `2.1` ... `2.14`).
     final tagOrder = roundTagGameOrder(matchGames.map((game) => game.pgn));
     matchGames.sort((a, b) {
       final aTag = tagOrder.byPgn[a.pgn];
@@ -639,8 +640,15 @@ _MatchBuildResult _buildMatches(
         roundOrder[b.roundId] ?? 1 << 30,
       );
       if (round != 0) return round;
-      if (isMatchPlay && !tagOrder.firstPartIsGame) {
-        final order = compareMatchPlayGames(a, b);
+      // A shared A (chess.com match files, SCC `04.01` ... `04.21`): B is
+      // the game, in any stage.
+      if (!tagOrder.firstPartIsGame) {
+        final order =
+            isMatchPlay
+                ? compareMatchPlayGames(a, b)
+                : (aTag != null && bTag != null
+                    ? compareMatchPlayGameIndex(a.pgn, b.pgn)
+                    : 0);
         if (order != 0) return order;
       }
       final date = isMatchPlay ? 0 : _gameDate(a).compareTo(_gameDate(b));
@@ -898,15 +906,45 @@ final _pgnRoundTag = RegExp(r'\[Round\s+"([^"]*)"\]');
 /// When the match's tags carry more than one first part, A is the game
 /// (`firstPartIsGame`) and [byPgn] maps each tagged PGN to its A. When they
 /// all share A, A is the stage and B the game ([compareMatchPlayGames]).
-({bool firstPartIsGame, Map<String?, int> byPgn}) roundTagGameOrder(
-  Iterable<String?> pgns,
-) {
+/// [gameNumbers] is the game number of each tagged PGN under that rule (A,
+/// else B), empty when the tags do not number every tagged game once.
+({bool firstPartIsGame, Map<String?, int> byPgn, Map<String?, int> gameNumbers})
+roundTagGameOrder(Iterable<String?> pgns) {
   final byPgn = <String?, int>{};
+  final second = <String?, int?>{};
   for (final pgn in pgns) {
     final first = roundTagFirstPart(pgn);
-    if (first != null) byPgn[pgn] = first;
+    if (first == null) continue;
+    byPgn[pgn] = first;
+    second[pgn] = _roundTagSecondPart(pgn);
   }
-  return (firstPartIsGame: byPgn.values.toSet().length > 1, byPgn: byPgn);
+  final firstPartIsGame = byPgn.values.toSet().length > 1;
+  Map<String?, int> gameNumbers;
+  if (firstPartIsGame) {
+    gameNumbers = byPgn;
+  } else if (byPgn.length > 1 && second.values.every((b) => b != null)) {
+    gameNumbers = {for (final entry in second.entries) entry.key: entry.value!};
+  } else {
+    gameNumbers = const {};
+  }
+  if (gameNumbers.values.toSet().length != gameNumbers.length) {
+    gameNumbers = const {};
+  }
+  return (
+    firstPartIsGame: firstPartIsGame,
+    byPgn: byPgn,
+    gameNumbers: gameNumbers,
+  );
+}
+
+/// B in a two-part `[Round "A.B"]`, else null.
+int? _roundTagSecondPart(String? pgn) {
+  if (pgn == null) return null;
+  final head = pgn.length > 4096 ? pgn.substring(0, 4096) : pgn;
+  final parts = (_pgnRoundTag.firstMatch(head)?.group(1)?.trim() ?? '').split(
+    '.',
+  );
+  return parts.length == 2 ? int.tryParse(parts[1].trim()) : null;
 }
 
 /// A in a PGN's `[Round "A.B"]` (or `[Round "A"]`), else null.

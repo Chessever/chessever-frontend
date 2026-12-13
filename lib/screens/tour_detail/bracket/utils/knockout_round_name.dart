@@ -14,11 +14,12 @@ class KnockoutStageName {
     required this.key,
     required this.label,
     required this.sortOrder,
+    this.isCustom = false,
   });
 
   /// The contract's stage key: `final`, `third-place`, `semifinal`,
-  /// `quarterfinal`, `round-of-N`, `round-N`, or `custom:<prefix>` for a
-  /// prefix no vocabulary knows (contract §4.2).
+  /// `quarterfinal`, `round-of-N`, `round-N`, or the folded prefix for one no
+  /// vocabulary knows (contract §4.2, `group-a` for "Group A | Game 1").
   final String key;
 
   /// English label for a recognised stage; the prefix as written for a
@@ -28,7 +29,8 @@ class KnockoutStageName {
   /// Bracket order, earliest stage first.
   final int sortOrder;
 
-  bool get isCustom => key.startsWith('custom:');
+  /// An unknown prefix, labelled as written (contract §4.2).
+  final bool isCustom;
 }
 
 /// What kind of leg a round is inside its stage (contract §3).
@@ -46,7 +48,10 @@ enum KnockoutLegKind {
   decider('decider'),
 
   /// Rapid, Blitz, Hızlı, Блиц: a time control named as the leg.
-  timeControl('time-control');
+  timeControl('time-control'),
+
+  /// The grand final played again ("Grand Final Reset").
+  reset('reset');
 
   const KnockoutLegKind(this.id);
 
@@ -57,10 +62,7 @@ enum KnockoutLegKind {
 /// A double-elimination lane (contract §4.5).
 enum KnockoutLane {
   upper('upper', 'Upper Bracket'),
-  lower('lower', 'Lower Bracket'),
-
-  /// The grand final played again when the lower-bracket player wins it.
-  reset('reset', 'Grand Final Reset');
+  lower('lower', 'Lower Bracket');
 
   const KnockoutLane(this.id, this.label);
 
@@ -91,7 +93,29 @@ class KnockoutRoundName {
 
 /// Parses one round name (contract §1-§4). [name] is read as written; it is
 /// normalised here.
-KnockoutRoundName parseKnockoutRoundName(String name) {
+///
+/// [slug] is read only when the name gives no stage
+/// ("quarter-finals--game-1"); the name's legs still win when it has text.
+KnockoutRoundName parseKnockoutRoundName(String name, {String slug = ''}) {
+  final fromName = _parseName(name);
+  final cleanSlug = slug.trim().toLowerCase();
+  if (fromName.stage != null || cleanSlug.isEmpty) return fromName;
+  final fromSlug = _parseName(
+    cleanSlug
+        .replaceAll(RegExp(r'--+'), ' | ')
+        .replaceAll(RegExp(r'[-_]+'), ' '),
+  );
+  if (fromSlug.stage == null) return fromName;
+  if (name.trim().isEmpty) return fromSlug;
+  return KnockoutRoundName(
+    stage: fromSlug.stage,
+    lane: fromName.lane ?? fromSlug.lane,
+    legKind: fromName.legKind,
+    legIndex: fromName.legIndex,
+  );
+}
+
+KnockoutRoundName _parseName(String name) {
   final parts = splitKnockoutRoundName(name);
   if (parts.isEmpty) return _empty;
 
@@ -116,10 +140,6 @@ KnockoutRoundName parseKnockoutRoundName(String name) {
     legs.addPhrase(laned.text);
   }
 
-  if (stage == null && lane == KnockoutLane.reset) {
-    stage = _finalStage;
-  }
-
   if (stage == null && parts.length > 1) {
     // §4.2: an unknown prefix before a separator is a stage of its own,
     // labelled as written. A bare leg before the separator is not.
@@ -127,9 +147,10 @@ KnockoutRoundName parseKnockoutRoundName(String name) {
     final laned = _stripLane(first.folded);
     if (laned.text.isNotEmpty && _legPhrase(laned.text) == null) {
       stage = KnockoutStageName(
-        key: 'custom:${_slug(first.folded)}',
+        key: _slug(first.folded),
         label: first.original,
         sortOrder: 2000,
+        isCustom: true,
       );
       stagePartIndex = 0;
       final rest = _LegAccumulator();
@@ -255,6 +276,7 @@ bool _isLetter(String char) =>
 /// (`finals`, `semifinals`, `quarterfinals`), lane prefix kept
 /// (`lower:finals` → `lower:final`).
 String knockoutContractStageKey(String key) {
+  if (key.startsWith('custom:')) return key.substring('custom:'.length);
   final colon = key.lastIndexOf(':');
   final lane = colon < 0 || key.startsWith('custom:')
       ? ''
@@ -358,7 +380,7 @@ final List<_StageRule> _stageRules = [
   (
     pattern: RegExp(
       r'^(?:(?:grand[ -]?)?finals?|grandfinal|finales?|final match|finale match'
-      r'|finali|финал[а-я]*)$',
+      r'|finali|sampiyonluk(?: mac\w*)?|финал[а-я]*)$',
     ),
     of: (m) => _finalStage,
   ),
@@ -366,6 +388,12 @@ final List<_StageRule> _stageRules = [
     pattern: RegExp(r'^(?:round of|last|son|top) (\d+)$'),
     of: (m) => _roundOfStage(int.parse(m[1]!)),
   ),
+  // "R16" is the round of 16; "R1" … "R7" are rounds.
+  (
+    pattern: RegExp(r'^(?:r ?(16|32|64|128)|ro ?(\d+))$'),
+    of: (m) => _roundOfStage(int.parse(m[1] ?? m[2]!)),
+  ),
+  (pattern: RegExp(r'^last sixteen$'), of: (m) => _roundOfStage(16)),
   (
     pattern: RegExp(
       r'^(?:round|r|tur|тур|ronda|rodada|ronde|runde|turno|raund|раунд|tour)'
@@ -408,6 +436,13 @@ KnockoutStageName? _stageOfPhrase(String phrase) {
     if (_legPhrase(rest) != null) return (stage: stage, remainder: rest);
     if (_pairing.hasMatch(' $rest ')) return (stage: stage, remainder: '');
   }
+  // A stage after the leg: "Тай-брейк 2 тур" is the tiebreak of round 2.
+  for (var skip = 1; skip < words.length; skip++) {
+    final stage = _stageOfPhrase(words.skip(skip).join(' '));
+    if (stage == null) continue;
+    final head = words.take(skip).join(' ');
+    if (_legPhrase(head) != null) return (stage: stage, remainder: head);
+  }
   return null;
 }
 
@@ -417,10 +452,6 @@ final RegExp _pairing = RegExp(r'\s(?:vs?\.?|versus|contra|против)\s');
 // Lanes (contract §4.5)
 
 ({KnockoutLane? lane, String text}) _stripLane(String phrase) {
-  final reset = RegExp(r'^grand[ -]?finals? (?:bracket )?reset$');
-  if (reset.hasMatch(phrase) || phrase == 'bracket reset') {
-    return (lane: KnockoutLane.reset, text: '');
-  }
   final match = RegExp(
     r'^(upper|winners?|lower|losers?)(?:\x27)?(?: bracket)?(?: |$)',
   ).firstMatch(phrase);
@@ -439,6 +470,10 @@ typedef _LegWord = ({RegExp pattern, KnockoutLegKind kind});
 
 // Each pattern matches leg words at the start of the remaining text.
 final List<_LegWord> _legWords = [
+  (
+    pattern: RegExp(r'^(?:bracket )?reset(?=\s|$)'),
+    kind: KnockoutLegKind.reset,
+  ),
   (
     pattern: RegExp(
       r'^(?:armageddon|armagedon|armagedao|армагеддон|altin puan(?: oyunu)?'
@@ -497,19 +532,18 @@ class _LegAccumulator {
     return best;
   }
 
+  /// The game number when a game leg names one ("Game 2", "2a Partida",
+  /// "1. Oyun"), else the number on the strongest leg ("Tiebreak 2").
   int? get index {
     final best = kind;
     if (best == KnockoutLegKind.none) return null;
-    for (final leg in _seen) {
-      if (leg.kind == best && leg.index != null) return leg.index;
-    }
     for (final leg in _seen) {
       if (leg.kind == KnockoutLegKind.game && leg.index != null) {
         return leg.index;
       }
     }
     for (final leg in _seen) {
-      if (leg.index != null) return leg.index;
+      if (leg.kind == best && leg.index != null) return leg.index;
     }
     return null;
   }
@@ -520,6 +554,7 @@ class _LegAccumulator {
     KnockoutLegKind.timeControl => 2,
     KnockoutLegKind.tiebreak => 3,
     KnockoutLegKind.decider => 4,
+    KnockoutLegKind.reset => 5,
   };
 }
 

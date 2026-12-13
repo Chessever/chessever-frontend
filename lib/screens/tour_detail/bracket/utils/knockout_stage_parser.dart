@@ -39,10 +39,14 @@ LogicalKnockoutStage? resolveLogicalKnockoutStage(
   // known stage in any part owns the round, an unknown prefix before a
   // separator is a stage of its own, and a name that is only a leg
   // ("Tiebreak 1 | Game 2", "1a Partida") places no stage.
-  final parsed = parseKnockoutRoundName(name);
+  final parsed = parseKnockoutRoundName(name, slug: slug);
   final parsedStage = parsed.stage;
   if (parsedStage != null) {
-    return logicalStageFromRoundName(parsedStage, lane: parsed.lane);
+    return logicalStageFromRoundName(
+      parsedStage,
+      lane: parsed.lane,
+      isReset: parsed.legKind == KnockoutLegKind.reset,
+    );
   }
   final nameIsBareLeg = parsed.isBareLeg || parsed.lane != null;
 
@@ -379,7 +383,10 @@ LogicalKnockoutStage? _recognizedStage(String value) {
   // a recognised stage here.
   final parsed = parseKnockoutRoundName(cleanValue);
   final parsedStage = parsed.stage;
-  if (parsedStage != null && !parsedStage.isCustom && parsed.lane == null) {
+  if (parsedStage != null &&
+      !parsedStage.isCustom &&
+      parsed.lane == null &&
+      parsed.legKind != KnockoutLegKind.reset) {
     return logicalStageFromRoundName(parsedStage);
   }
   return null;
@@ -388,17 +395,27 @@ LogicalKnockoutStage? _recognizedStage(String value) {
 /// The bracket's stage for a parsed round name. Recognised stages keep the
 /// keys the bracket code uses (`finals`, `semifinals`, `quarterfinals`); a
 /// double-elimination lane prefixes its key and label ("lower:finals",
-/// "Lower Bracket Finals"), so each lane is a stage of its own.
+/// "Lower Bracket Finals") and a grand final reset is `reset:finals`, so each
+/// is a stage of its own. A custom prefix is keyed `custom:<folded>`.
 LogicalKnockoutStage logicalStageFromRoundName(
   KnockoutStageName stage, {
   KnockoutLane? lane,
+  bool isReset = false,
 }) {
   final key = switch (stage.key) {
+    _ when stage.isCustom => 'custom:${stage.key}',
     'final' => 'finals',
     'semifinal' => 'semifinals',
     'quarterfinal' => 'quarterfinals',
     _ => stage.key,
   };
+  if (isReset) {
+    return LogicalKnockoutStage(
+      key: 'reset:$key',
+      label: 'Grand Final Reset',
+      sortOrder: stage.sortOrder + 1,
+    );
+  }
   if (lane == null) {
     return LogicalKnockoutStage(
       key: key,
@@ -408,8 +425,8 @@ LogicalKnockoutStage logicalStageFromRoundName(
   }
   return LogicalKnockoutStage(
     key: '${lane.id}:$key',
-    label: lane == KnockoutLane.reset ? lane.label : '${lane.label} ${stage.label}',
-    sortOrder: stage.sortOrder + (lane == KnockoutLane.reset ? 1 : 0),
+    label: '${lane.label} ${stage.label}',
+    sortOrder: stage.sortOrder,
   );
 }
 

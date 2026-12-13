@@ -210,22 +210,39 @@ class KnockoutMatchDetector {
     return indexById;
   }
 
-  /// Game numbers from the `[Round "A.B"]` tags of one match, when A
-  /// numbers its games: at least two tagged games, each with its own A
-  /// (contract §5). Empty otherwise: one shared A is a stage (Speed Chess
-  /// Championship `05.01`, `05.02`), not a game.
+  /// Game numbers from the `[Round "A.B"]` tags of one match (contract §5):
+  /// A when it varies across the match's games (2026 Turkish Championship
+  /// `1.8`, `2.8`, `3.2` ... `7.1`), B when A is the same for all of them
+  /// (chess.com match files: Speed Chess Championship `04.01` ... `04.21`,
+  /// Women's SCC `2.1` ... `2.14`). Empty when the tags do not number every
+  /// tagged game once (fewer than two, or a number claimed twice).
   static Map<String, int> roundTagGameNumbers(List<GamesTourModel> games) {
-    final numbers = <String, int>{};
+    final parts = <String, ({int a, int? b})>{};
     for (final game in games) {
       final pgn = game.pgn;
       if (pgn == null || pgn.isEmpty) continue;
       final head = pgn.length > 4096 ? pgn.substring(0, 4096) : pgn;
       final value = _pgnRoundTagPattern.firstMatch(head)?.group(1)?.trim();
-      final first = int.tryParse((value ?? '').split('.').first.trim());
-      if (first != null) numbers[game.gameId] = first;
+      final pieces = (value ?? '').split('.');
+      final a = int.tryParse(pieces.first.trim());
+      if (a == null) continue;
+      parts[game.gameId] = (
+        a: a,
+        b: pieces.length == 2 ? int.tryParse(pieces[1].trim()) : null,
+      );
     }
-    final distinct = numbers.values.toSet();
-    if (numbers.length < 2 || distinct.length != numbers.length) {
+    if (parts.length < 2) return const <String, int>{};
+    final firstParts = parts.values.map((part) => part.a).toSet();
+    final Map<String, int> numbers;
+    if (firstParts.length > 1) {
+      numbers = {for (final entry in parts.entries) entry.key: entry.value.a};
+    } else {
+      if (parts.values.any((part) => part.b == null)) {
+        return const <String, int>{};
+      }
+      numbers = {for (final entry in parts.entries) entry.key: entry.value.b!};
+    }
+    if (numbers.values.toSet().length != numbers.length) {
       return const <String, int>{};
     }
     return numbers;

@@ -16,13 +16,16 @@ import 'package:flutter_test/flutter_test.dart';
 class _Case {
   _Case(Map<String, dynamic> json)
     : name = json['name'] as String,
+      slug = json['slug'] as String? ?? '',
       lang = json['lang'] as String,
-      stageKey = json['stageKey'] as String?,
-      lane = json['lane'] as String?,
-      legKind = json['legKind'] as String,
-      legIndex = json['legIndex'] as int?;
+      stageKey =
+          (json['expect'] as Map<String, dynamic>)['stageKey'] as String?,
+      lane = (json['expect'] as Map<String, dynamic>)['lane'] as String?,
+      legKind = (json['expect'] as Map<String, dynamic>)['legKind'] as String,
+      legIndex = (json['expect'] as Map<String, dynamic>)['legIndex'] as int?;
 
   final String name;
+  final String slug;
   final String lang;
   final String? stageKey;
   final String? lane;
@@ -49,13 +52,16 @@ void main() {
 
   test('the corpus is not empty and every case is unique', () {
     expect(corpus.length, greaterThanOrEqualTo(100));
-    expect(corpus.map((entry) => entry.name).toSet(), hasLength(corpus.length));
+    expect(
+      corpus.map((entry) => '${entry.name}|${entry.slug}').toSet(),
+      hasLength(corpus.length),
+    );
   });
 
   group('parseKnockoutRoundName', () {
     for (final entry in corpus) {
-      test('${entry.lang}: ${entry.name}', () {
-        final parsed = parseKnockoutRoundName(entry.name);
+      test('${entry.lang}: ${entry.name} ${entry.slug}', () {
+        final parsed = parseKnockoutRoundName(entry.name, slug: entry.slug);
         expect(
           (
             stageKey: parsed.stage?.key,
@@ -76,18 +82,16 @@ void main() {
 
   group('resolveLogicalKnockoutStage', () {
     for (final entry in corpus) {
-      test('${entry.lang}: ${entry.name}', () {
-        final stage = resolveLogicalKnockoutStage(entry.name, '');
+      test('${entry.lang}: ${entry.name} ${entry.slug}', () {
+        final stage = resolveLogicalKnockoutStage(entry.name, entry.slug);
         final expected = entry.stageKey;
         if (expected == null) {
           expect(stage, isNull);
           return;
         }
-        final key = knockoutContractStageKey(stage!.key);
-        final lane = entry.lane;
-        expect(key, lane == null ? expected : '$lane:$expected');
+        expect(knockoutContractStageKey(stage!.key), _bracketKey(entry));
         // A custom prefix is labelled as written.
-        if (expected.startsWith('custom:')) {
+        if (stage.key.startsWith('custom:')) {
           expect(entry.name.startsWith(stage.label), isTrue);
         }
       });
@@ -163,7 +167,7 @@ void main() {
         for (var index = 0; index < corpus.length; index++)
           Round(
             id: 'r$index',
-            slug: '',
+            slug: corpus[index].slug,
             tourId: 'tour',
             tourSlug: 'tour',
             name: corpus[index].name,
@@ -198,13 +202,23 @@ void main() {
       for (var index = 0; index < corpus.length; index++) {
         final expected = corpus[index].stageKey;
         if (expected == null) continue;
-        final lane = corpus[index].lane;
         expect(
           knockoutContractStageKey(placed['r$index']!.key),
-          lane == null ? expected : '$lane:$expected',
-          reason: corpus[index].name,
+          _bracketKey(corpus[index]),
+          reason: '${corpus[index].name} ${corpus[index].slug}',
         );
       }
     },
   );
+}
+
+/// The stage a corpus case lands in on the phone's bracket and Games tab, in
+/// contract spelling: a lane or a grand final reset is a stage of its own
+/// (`lower:final`, `reset:final`).
+String? _bracketKey(_Case entry) {
+  final expected = entry.stageKey;
+  if (expected == null) return null;
+  if (entry.legKind == 'reset') return 'reset:$expected';
+  final lane = entry.lane;
+  return lane == null ? expected : '$lane:$expected';
 }
