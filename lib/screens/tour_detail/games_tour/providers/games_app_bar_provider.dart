@@ -9,6 +9,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_scroll_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
+import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_stage_round_resolver.dart';
@@ -1854,14 +1855,36 @@ List<SingleTourKnockoutStageGroup> groupSingleTourKnockoutSourceRounds({
     roundsByStage[soleKey]!.addAll(unresolvedRounds);
     modelsByStage[soleKey]!.addAll(unresolvedModels);
   } else if (stages.length > 1 && unresolvedRounds.isNotEmpty) {
-    const fallback = LogicalKnockoutStage(
-      key: 'other-pairings',
-      label: 'Other pairings',
-      sortOrder: 6500,
-    );
-    stages[fallback.key] = fallback;
-    roundsByStage[fallback.key] = unresolvedRounds;
-    modelsByStage[fallback.key] = unresolvedModels;
+    // Never an "Other pairings" pile (contract §4.2-4.3). A bare leg
+    // ("Armageddon", "Tiebreak 1 | Game 2") joins the stage whose time
+    // window holds it; any other name is a stage of its own, as written.
+    final stageTimes = {
+      for (final entry in roundsByStage.entries)
+        entry.key: [
+          for (final round in entry.value) round.startsAt ?? round.createdAt,
+        ],
+    };
+    for (var index = 0; index < unresolvedRounds.length; index++) {
+      final round = unresolvedRounds[index];
+      final model = unresolvedModels[index];
+      final isBareLeg = parseKnockoutRoundName(round.name).isBareLeg;
+      final key =
+          isBareLeg
+              ? stageForBareLegByTime(
+                round.startsAt ?? round.createdAt,
+                stageTimes,
+              )
+              : null;
+      if (key != null) {
+        roundsByStage[key]!.add(round);
+        modelsByStage[key]!.add(model);
+        continue;
+      }
+      final own = unplacedRoundStage(round.name);
+      stages[own.key] = own;
+      roundsByStage.putIfAbsent(own.key, () => <Round>[]).add(round);
+      modelsByStage.putIfAbsent(own.key, () => <GamesAppBarModel>[]).add(model);
+    }
   }
 
   final keys =

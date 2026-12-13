@@ -1,0 +1,958 @@
+{
+  "contract": "_hubs/chessever/contracts/knockout-round-names-contract.md",
+  "version": 1,
+  "notes": [
+    "Byte-identical in chessever-frontend, chessever_frontend_desktop and chessever_web_frontend. Change it in one, copy it to the others.",
+    "stageKey: final, third-place, semifinal, quarterfinal, round-of-N, round-N; custom:<slug> for an unknown prefix before a separator (contract 4.2), where slug is the folded prefix with every run of characters outside a-z, 0-9 and Cyrillic replaced by one '-'; null when the name names no stage (a bare leg, or a lane alone).",
+    "lane: upper (Upper/Winners), lower (Lower/Losers), reset (Grand Final Reset), else null.",
+    "legKind: none, game, time-control, tiebreak, decider. With several legs the strongest wins (decider > tiebreak > time-control > game).",
+    "legIndex: the number written with the winning leg word, else the game number, else null."
+  ],
+  "cases": [
+    {
+      "name": "Тур 1",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-1",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 2",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-2",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 3",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-3",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 4",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-4",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 5",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-5",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 6",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-6",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 7",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-7",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 8",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-8",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 9",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-9",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 10",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-10",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 11",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-11",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 12",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-12",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тур 13",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": "round-13",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Тай - Брейк 1 тур",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 1
+    },
+    {
+      "name": "Тай - Брейк 2 тур",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 2
+    },
+    {
+      "name": "Тай - Брейк 3 тур",
+      "lang": "ru",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 3
+    },
+    {
+      "name": "Finale - Départages",
+      "lang": "fr",
+      "source": "production",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Demi-Finales - Départages",
+      "lang": "fr",
+      "source": "production",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Armagedón Desempate",
+      "lang": "es",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "Final match - Armagedão",
+      "lang": "pt",
+      "source": "production",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "Blitz Playoff 1 — Game 1",
+      "lang": "en",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 1
+    },
+    {
+      "name": "Rapid Playoff — Game 2",
+      "lang": "en",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 2
+    },
+    {
+      "name": "Round 1 | Eşitlik Bozma Maçları",
+      "lang": "tr",
+      "source": "production",
+      "stageKey": "round-1",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Round of 16 | Eşitlik Bozma Maçları",
+      "lang": "tr",
+      "source": "production",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Quarterfinals | Eşitlik Bozma Maçları",
+      "lang": "tr",
+      "source": "production",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Semifinals | Eşitlik Bozma Maçları",
+      "lang": "tr",
+      "source": "production",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Finals | Eşitlik Bozma Maçları",
+      "lang": "tr",
+      "source": "production",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Finals | Game 1",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Finals | Game 2",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Tiebreak 1 | Game 2",
+      "lang": "en",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 1
+    },
+    {
+      "name": "Tiebreak 2 | Game 1",
+      "lang": "en",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 2
+    },
+    {
+      "name": "Armageddon",
+      "lang": "en",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "QF",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "QFs",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "SF",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "SFs",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "R1",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-1",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "R2",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-2",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "R3",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-3",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Upper Bracket Round 1",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-1",
+      "lane": "upper",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Lower Bracket Round 2",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-2",
+      "lane": "lower",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Upper Bracket Final",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": "upper",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Lower Bracket Final",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": "lower",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Upper Bracket",
+      "lang": "en",
+      "source": "production",
+      "stageKey": null,
+      "lane": "upper",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Lower Bracket",
+      "lang": "en",
+      "source": "production",
+      "stageKey": null,
+      "lane": "lower",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Winners Final",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": "upper",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Losers Final",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": "lower",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Grand Final",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Grand Final Reset",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "final",
+      "lane": "reset",
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Duel for 3rd place",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "third-place",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "1a Partida",
+      "lang": "es",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "2a Partida",
+      "lang": "es",
+      "source": "production",
+      "stageKey": null,
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Ronda 10 Mollet Vs Barberà",
+      "lang": "es",
+      "source": "production",
+      "stageKey": "round-10",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Round 4.Tiebreaks",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-4",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Round 3.1",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-3",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Round of 16: Ju Wenjun vs Pham Le Thao Nguyen",
+      "lang": "en",
+      "source": "production",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Çeyrek Final - 1. Oyun",
+      "lang": "tr",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Yarı Final | Hızlı",
+      "lang": "tr",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "time-control",
+      "legIndex": null
+    },
+    {
+      "name": "Final - Altın Puan Oyunu",
+      "lang": "tr",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "3.lük Maçı",
+      "lang": "tr",
+      "source": "synthetic",
+      "stageKey": "third-place",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Son 16 - 2. Oyun",
+      "lang": "tr",
+      "source": "synthetic",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Tur 3",
+      "lang": "tr",
+      "source": "synthetic",
+      "stageKey": "round-3",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "2. Tur",
+      "lang": "tr",
+      "source": "synthetic",
+      "stageKey": "round-2",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Cuartos de final - Partida 2",
+      "lang": "es",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Semifinal - Desempate",
+      "lang": "es",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Octavos de final",
+      "lang": "es",
+      "source": "synthetic",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Tercer puesto",
+      "lang": "es",
+      "source": "synthetic",
+      "stageKey": "third-place",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Ronda 5",
+      "lang": "es",
+      "source": "synthetic",
+      "stageKey": "round-5",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Final - Armagedón",
+      "lang": "es",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "Quartas de final - Partida 1",
+      "lang": "pt",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Oitavas de final",
+      "lang": "pt",
+      "source": "synthetic",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Rodada 2",
+      "lang": "pt",
+      "source": "synthetic",
+      "stageKey": "round-2",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Semifinal - Desempate | Partida 2",
+      "lang": "pt",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 2
+    },
+    {
+      "name": "Final - Armagedão",
+      "lang": "pt",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "Quarts de finale - Partie 2",
+      "lang": "fr",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Huitièmes de finale",
+      "lang": "fr",
+      "source": "synthetic",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Ronde 3",
+      "lang": "fr",
+      "source": "synthetic",
+      "stageKey": "round-3",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Petite finale",
+      "lang": "fr",
+      "source": "synthetic",
+      "stageKey": "third-place",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Finale - Partie 1",
+      "lang": "fr",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Viertelfinale - Spiel 2",
+      "lang": "de",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Halbfinale - Stichkampf",
+      "lang": "de",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Achtelfinale",
+      "lang": "de",
+      "source": "synthetic",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Runde 4",
+      "lang": "de",
+      "source": "synthetic",
+      "stageKey": "round-4",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "1. Runde",
+      "lang": "de",
+      "source": "synthetic",
+      "stageKey": "round-1",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Spiel um Platz 3",
+      "lang": "de",
+      "source": "synthetic",
+      "stageKey": "third-place",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Finale | Blitz",
+      "lang": "de",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "time-control",
+      "legIndex": null
+    },
+    {
+      "name": "Quarti di finale - Partita 1",
+      "lang": "it",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Semifinale - Spareggio",
+      "lang": "it",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Ottavi di finale",
+      "lang": "it",
+      "source": "synthetic",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Turno 2",
+      "lang": "it",
+      "source": "synthetic",
+      "stageKey": "round-2",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Finale - Armageddon",
+      "lang": "it",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "Четвертьфинал - Игра 2",
+      "lang": "ru",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Полуфинал - Тай-брейк",
+      "lang": "ru",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": null
+    },
+    {
+      "name": "Полуфинал - Партия 1",
+      "lang": "ru",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "1/8 финала",
+      "lang": "ru",
+      "source": "synthetic",
+      "stageKey": "round-of-16",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "Финал - Армагеддон",
+      "lang": "ru",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "decider",
+      "legIndex": null
+    },
+    {
+      "name": "Финал - Блиц",
+      "lang": "ru",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "time-control",
+      "legIndex": null
+    },
+    {
+      "name": "Матч за 3 место",
+      "lang": "ru",
+      "source": "synthetic",
+      "stageKey": "third-place",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    },
+    {
+      "name": "1/4 - Game 1",
+      "lang": "en",
+      "source": "synthetic",
+      "stageKey": "quarterfinal",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Semi-Final – Tie-break 2",
+      "lang": "en",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": null,
+      "legKind": "tiebreak",
+      "legIndex": 2
+    },
+    {
+      "name": "Group A | Game 1",
+      "lang": "en",
+      "source": "synthetic",
+      "stageKey": "custom:group-a",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Play-in - Game 2",
+      "lang": "en",
+      "source": "synthetic",
+      "stageKey": "custom:play-in",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Upper Bracket - Semifinal | Game 2",
+      "lang": "en",
+      "source": "synthetic",
+      "stageKey": "semifinal",
+      "lane": "upper",
+      "legKind": "game",
+      "legIndex": 2
+    },
+    {
+      "name": "Grand Final - Game 1",
+      "lang": "en",
+      "source": "synthetic",
+      "stageKey": "final",
+      "lane": null,
+      "legKind": "game",
+      "legIndex": 1
+    },
+    {
+      "name": "Last 32",
+      "lang": "en",
+      "source": "synthetic",
+      "stageKey": "round-of-32",
+      "lane": null,
+      "legKind": "none",
+      "legIndex": null
+    }
+  ]
+}

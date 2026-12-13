@@ -188,11 +188,47 @@ class KnockoutMatchDetector {
       growable: false,
     );
     final stages = indexed.map((index) => index.stage).toSet();
+    if (stages.length > 1) {
+      // Feeds that number each game of a match by its first part (2026
+      // Turkish Championship: game 1 `1.8`, game 2 `2.8`, tiebreaks `3.2`,
+      // `4.2`, `5.2`, `6.2`, `7.1`; the second part is the board): A is the
+      // game when every indexed game has its own (contract §5).
+      if (stages.length != indexed.length) {
+        return <String, _GameIndex?>{for (final game in games) game.gameId: null};
+      }
+      return <String, _GameIndex?>{
+        for (final entry in indexById.entries)
+          entry.key: entry.value == null
+              ? null
+              : (stage: 0, set: 0, game: entry.value!.stage),
+      };
+    }
     final claimed = indexed.map((index) => (index.set, index.game)).toSet();
-    if (stages.length > 1 || claimed.length != indexed.length) {
+    if (claimed.length != indexed.length) {
       return <String, _GameIndex?>{for (final game in games) game.gameId: null};
     }
     return indexById;
+  }
+
+  /// Game numbers from the `[Round "A.B"]` tags of one match, when A
+  /// numbers its games: at least two tagged games, each with its own A
+  /// (contract §5). Empty otherwise: one shared A is a stage (Speed Chess
+  /// Championship `05.01`, `05.02`), not a game.
+  static Map<String, int> roundTagGameNumbers(List<GamesTourModel> games) {
+    final numbers = <String, int>{};
+    for (final game in games) {
+      final pgn = game.pgn;
+      if (pgn == null || pgn.isEmpty) continue;
+      final head = pgn.length > 4096 ? pgn.substring(0, 4096) : pgn;
+      final value = _pgnRoundTagPattern.firstMatch(head)?.group(1)?.trim();
+      final first = int.tryParse((value ?? '').split('.').first.trim());
+      if (first != null) numbers[game.gameId] = first;
+    }
+    final distinct = numbers.values.toSet();
+    if (numbers.length < 2 || distinct.length != numbers.length) {
+      return const <String, int>{};
+    }
+    return numbers;
   }
 
   static final RegExp _pgnRoundTagPattern = RegExp(
@@ -631,12 +667,26 @@ class KnockoutMatchDetector {
       matches.putIfAbsent(key, () => []).add(game);
     }
 
-    // Sort games within each match by round slug (game-1, game-2, tiebreak-1, etc.)
     for (final matchGames in matches.values) {
-      matchGames.sort((a, b) => _compareRoundSlugs(a.roundSlug, b.roundSlug));
+      _sortMatchGamesInOrder(matchGames);
     }
 
     return matches;
+  }
+
+  /// A match's games in game order: by `[Round]` game number when the tags
+  /// number them (contract §5), else by round slug (game-1, game-2,
+  /// tiebreak-1, etc.).
+  static void _sortMatchGamesInOrder(List<GamesTourModel> matchGames) {
+    final numbers = roundTagGameNumbers(matchGames);
+    matchGames.sort((a, b) {
+      final aNumber = numbers[a.gameId];
+      final bNumber = numbers[b.gameId];
+      if (aNumber != null && bNumber != null && aNumber != bNumber) {
+        return aNumber.compareTo(bNumber);
+      }
+      return _compareRoundSlugs(a.roundSlug, b.roundSlug);
+    });
   }
 
   /// Groups games by MATCHES first (same player pairs across ALL rounds/games)
@@ -661,9 +711,8 @@ class KnockoutMatchDetector {
       matches.putIfAbsent(key, () => []).add(game);
     }
 
-    // Sort games within each match by round slug (game-1, game-2, tiebreak-1, etc.)
     for (final matchGames in matches.values) {
-      matchGames.sort((a, b) => _compareRoundSlugs(a.roundSlug, b.roundSlug));
+      _sortMatchGamesInOrder(matchGames);
     }
 
     return matches;
@@ -690,6 +739,10 @@ class KnockoutMatchDetector {
     Set<String> inPlayGameIds = const {},
   }) {
     if (games.length < 2) return games;
+    // `[Round]` game numbers, when the tags number this match's games: they
+    // order played games before any move time does (the feed's move times
+    // are the minute it read the file).
+    final tagNumbers = roundTagGameNumbers(games);
     // effectiveGameStatus parses the FEN for clock-flagged boards; resolve it
     // once per game instead of once per comparison.
     final sortKeyByGameId = <String, ({int tier, DateTime? playedAt})>{
@@ -712,6 +765,11 @@ class KnockoutMatchDetector {
         final bySlug = _compareRoundSlugs(a.roundSlug, b.roundSlug);
         if (bySlug != 0) return bySlug;
         return _compareBoardThenId(a, b);
+      }
+      final aNumber = tagNumbers[a.gameId];
+      final bNumber = tagNumbers[b.gameId];
+      if (aNumber != null && bNumber != null && aNumber != bNumber) {
+        return bNumber.compareTo(aNumber);
       }
       final aPlayedAt = aKey.playedAt;
       final bPlayedAt = bKey.playedAt;

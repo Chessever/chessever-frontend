@@ -7,6 +7,7 @@ import 'package:chessever2/screens/tour_detail/bracket/providers/bracket_share_p
 import 'package:chessever2/screens/tour_detail/bracket/providers/knockout_bracket_provider.dart';
 import 'package:chessever2/screens/tour_detail/bracket/widgets/bracket_camera_controls.dart';
 import 'package:chessever2/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
+import 'package:chessever2/screens/tour_detail/bracket/widgets/bracket_stage_list.dart';
 import 'package:chessever2/screens/tour_detail/bracket/widgets/bracket_states.dart';
 import 'package:chessever2/screens/tour_detail/bracket/widgets/knockout_bracket_canvas.dart';
 import 'package:chessever2/screens/tour_detail/bracket/widgets/knockout_match_sheet.dart';
@@ -79,6 +80,17 @@ class _KnockoutBracketScreenState extends ConsumerState<KnockoutBracketScreen>
 
     if (bracket != null) {
       if (bracket.isEmpty) return const BracketEmptyView();
+      if (bracket.isStageList) {
+        // Share captures the visible list, as it captures the canvas.
+        return RepaintBoundary(
+          key: ref.watch(bracketShareBoundaryKeyProvider),
+          child: BracketStageListView(
+            bracket: bracket,
+            onMatchTap: _showMatch,
+            bottomInset: MediaQuery.viewPaddingOf(context).bottom,
+          ),
+        );
+      }
       return _buildBracket(context, bracket);
     }
 

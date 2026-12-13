@@ -537,6 +537,46 @@ void main() {
       );
     });
 
+    test('an unscheduled round sorts by when its row was created', () {
+      // Contract: a section's time is its schedule, else its row's creation,
+      // else its boards' activity (desktop 23.6.15).
+      final unscheduled = Round(
+        id: 'Group A-tb',
+        slug: 'tiebreaks',
+        tourId: 'Group A',
+        tourSlug: 'group a',
+        name: 'Tiebreaks',
+        createdAt: DateTime.utc(2026, 11, 11, 17),
+        startsAt: null,
+        url: 'https://example.test/Group A-tb',
+      );
+      final sections = buildCombinedRoundSections(
+        categories: categories.take(1).toList(),
+        gamesByTourId: {
+          'Group A': [
+            _game('r1', tourId: 'Group A', roundId: 'Group A-r1'),
+            _game('r2', tourId: 'Group A', roundId: 'Group A-r2'),
+            _game('tb', tourId: 'Group A', roundId: 'Group A-tb'),
+          ],
+        },
+        roundsByTourId: {
+          'Group A': [...rounds()['Group A']!.take(2), unscheduled],
+        },
+        liveRoundIds: const <String>[],
+        now: _now,
+      );
+
+      final tiebreaks = sections.singleWhere(
+        (section) => section.round.id == 'Group A-tb',
+      );
+      expect(tiebreaks.startsAt, DateTime.utc(2026, 11, 11, 17));
+      expect(_order(sections), [
+        'Group A Tiebreaks',
+        'Group A Round 2',
+        'Group A Round 1',
+      ]);
+    });
+
     test('a round the schedule has not returned yet still lists', () {
       final sections = buildCombinedRoundSections(
         categories: categories.take(1).toList(),

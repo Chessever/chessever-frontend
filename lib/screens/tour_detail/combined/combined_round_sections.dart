@@ -29,8 +29,8 @@ class CombinedRoundSection {
   /// Pinned boards first, then board order.
   final List<GamesTourModel> games;
 
-  /// When the round was played: its scheduled start, or the latest activity
-  /// of its boards when the schedule is missing.
+  /// The section's own time: its scheduled start, else its round row's
+  /// creation, else the latest activity of its boards.
   final DateTime? startsAt;
 
   /// Whether play is under way or over, as opposed to published pairings.
@@ -133,7 +133,10 @@ List<CombinedRoundSection> buildCombinedRoundSections({
           category: category,
           round: model,
           games: roundGames,
-          startsAt: scheduled ?? _latestActivity(roundGames),
+          // Its own time: the schedule, else the row's creation, else its
+          // boards' latest activity (desktop 23.6.15, the shared contract).
+          startsAt:
+              scheduled ?? known?.createdAt ?? _latestActivity(roundGames),
           hasStarted:
               hasActivity ||
               liveRoundIds.contains(entry.key) ||

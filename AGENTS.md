@@ -806,6 +806,34 @@ Games tab, the round picker and Combined all go through:
 - The regression is `test/tour_detail_knockout_stage_order_test.dart`, with
   this event's rounds and the four stray null-start rounds it carried.
 
+## Knockout round names: every language, one corpus (40.5.11)
+
+The shared contract is `_hubs/chessever/contracts/knockout-round-names-contract.md`;
+desktop/app.chessever.com and chessever.com implement it too. The parser is
+`lib/screens/tour_detail/bracket/utils/knockout_round_name.dart` (pure Dart);
+`resolveLogicalKnockoutStage` reads it first.
+
+- **Never English-only.** Names are folded (diacritics, `ё`, case) and split at
+  `|`, `:`, a spaced dash, an en/em dash and a `.` before a word. Stage and leg
+  words cover EN/TR/ES/PT/FR/DE/IT/RU and abbreviations (QF, SF, R1, 1/4).
+  Extend the vocabulary there, never with a per-event special case.
+- **Never "Other pairings".** An unknown prefix before a separator is a stage
+  of its own, labelled as written. A bare leg ("Armageddon", "Tiebreak 1 |
+  Game 2") joins a stage: in the bracket the one its players met in, else
+  (and in the Games tab) the one whose time window holds it. A round with no
+  stage, no games and no start opens nothing.
+- **Double elimination** (Upper/Lower, Winners/Losers, Grand Final Reset) is
+  one stage per lane, and the Bracket tab shows a stage list
+  (`KnockoutBracket.isStageList`), never a broken tree.
+- **Game order in a match** (`[Round "A.B"]`): when a match's games carry
+  different A, A is the game: it orders and labels them ("Game 6 ·
+  Tiebreak"). When every game shares A (Speed Chess Championship `05.01`), A is
+  the stage and B the game. Never order by B alone.
+- **The corpus** `test/fixtures/knockout_round_names_corpus.json` is
+  byte-identical in all three repos and in the hub's contracts folder. Change
+  it everywhere at once; `test/knockout_round_names_corpus_test.dart` runs the
+  real parser, stage resolution, ordering and Games-tab grouping over it.
+
 ## Combined categories: three copies, one rule
 
 Combined (every category of an event in one Games list) lives in three repos:

@@ -185,6 +185,7 @@ class KnockoutBracket {
     required this.selectedStageKey,
     required this.currentStageKey,
     required this.isPartial,
+    this.isStageList = false,
   }) : stages = UnmodifiableListView(stages),
        edges = UnmodifiableListView(edges);
 
@@ -193,6 +194,11 @@ class KnockoutBracket {
   final String? selectedStageKey;
   final String? currentStageKey;
   final bool isPartial;
+
+  /// No confident single tree (double elimination, or games no stage can
+  /// hold): shown as a clean list of stages and their matches instead of a
+  /// bracket (knockout round-name contract §4.5).
+  final bool isStageList;
 
   bool get isEmpty => stages.every((stage) => stage.matches.isEmpty);
 

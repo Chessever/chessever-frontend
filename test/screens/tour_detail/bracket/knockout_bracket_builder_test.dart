@@ -845,7 +845,7 @@ void main() {
       },
     );
 
-    test('keeps ambiguous pairings without inventing connector paths', () {
+    test('puts a bare armageddon with the stage its players met in', () {
       final tour = _tour('ambiguous', 'Ambiguous Cup', day: 1);
       final bracket = buildKnockoutBracket(
         selectedTour: tour,
@@ -880,18 +880,19 @@ void main() {
         },
       );
 
-      final other = bracket.stages.singleWhere(
-        (stage) => stage.label == 'Other pairings',
-      );
-      expect(other.matches.single.games.single.id, 'arm-game');
+      // Never an "Other pairings" column (knockout round-name contract §4):
+      // the armageddon between Alpha and Beta decides their Round 3 match.
       expect(
-        bracket.edges.where(
-          (edge) =>
-              edge.sourceMatchKey.startsWith(other.key) ||
-              edge.destinationMatchKey.startsWith(other.key),
-        ),
-        isEmpty,
+        bracket.stages.map((stage) => stage.label),
+        isNot(contains('Other pairings')),
       );
+      final round3 = bracket.stages.singleWhere(
+        (stage) => stage.label == 'Round 3',
+      );
+      expect(round3.matches.single.games.map((game) => game.id), [
+        'r3-game',
+        'arm-game',
+      ]);
       final semifinal = bracket.stages.singleWhere(
         (stage) => stage.label == 'Semifinals',
       );
@@ -934,11 +935,19 @@ void main() {
         },
       );
 
-      final other = bracket.stages.singleWhere(
-        (stage) => stage.label == 'Other pairings',
+      // Its round row is not loaded: the game is kept under its own round
+      // name, never in "Other pairings", and the tab shows a stage list
+      // rather than a tree it cannot build.
+      expect(
+        bracket.stages.map((stage) => stage.label),
+        isNot(contains('Other pairings')),
       );
-      expect(other.matches.single.games.single.id, 'unknown-game');
+      final unplaced = bracket.stages.singleWhere(
+        (stage) => stage.label == 'not yet fetched',
+      );
+      expect(unplaced.matches.single.games.single.id, 'unknown-game');
       expect(bracket.isPartial, isTrue);
+      expect(bracket.isStageList, isTrue);
     });
 
     test('omits advancement when a player has multiple source matches', () {

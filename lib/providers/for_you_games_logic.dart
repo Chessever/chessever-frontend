@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -554,13 +555,18 @@ List<GamesAppBarModel> _buildProcessedRounds({
       continue;
     }
 
-    final stagePart = slug.contains('--') ? slug.split('--').first : slug;
-    final stageName = _formatStageName(stagePart);
     final matchingRound =
         baseRounds.where((round) => round.id == game.roundId).firstOrNull;
     if (matchingRound == null) {
       continue;
     }
+    // The round name decides, in any language, through the same resolver as
+    // the Games tab and the bracket ("Finals | Eşitlik Bozma Maçları" is
+    // Finals); the slug split stays for names it cannot place.
+    final stagePart = slug.contains('--') ? slug.split('--').first : slug;
+    final stageName =
+        resolveLogicalKnockoutStage(matchingRound.name, slug)?.label ??
+        _formatStageName(stagePart);
     stageGamesMap.putIfAbsent(stageName, () => []).add(matchingRound);
   }
 

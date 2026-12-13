@@ -1,4 +1,6 @@
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
+import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart'
     show showGameShareOverlay;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
@@ -156,7 +158,7 @@ class _KnockoutMatchSheet extends StatelessWidget {
 
                     final tile = _LegTile(
                       game: game,
-                      label: _legLabel(match.games, index),
+                      label: knockoutMatchLegLabel(match.games, index),
                       isLive: game.id == liveGameId,
                       onTap: open,
                     );
@@ -501,46 +503,71 @@ String _scoreLabel(double score) {
   return score.toStringAsFixed(1);
 }
 
-String _legLabel(List<Games> games, int index) {
-  final game = games[index];
-  final marker = '${game.roundSlug} ${game.name ?? ''}'.toLowerCase();
-  final isRapid = marker.contains('rapid');
-  final isBlitz = marker.contains('blitz');
-  final isTiebreak =
-      marker.contains('tiebreak') ||
-      marker.contains('tie-break') ||
-      marker.contains('playoff');
-
-  if (isRapid || isBlitz || isTiebreak) {
-    final sameKindBefore =
-        games.take(index).where((candidate) {
-          final candidateMarker =
-              '${candidate.roundSlug} ${candidate.name ?? ''}'.toLowerCase();
-          if (isRapid) return candidateMarker.contains('rapid');
-          if (isBlitz) return candidateMarker.contains('blitz');
-          return candidateMarker.contains('tiebreak') ||
-              candidateMarker.contains('tie-break') ||
-              candidateMarker.contains('playoff');
-        }).length;
-    final prefix =
-        isRapid
-            ? 'Rapid tiebreak'
-            : isBlitz
-            ? 'Blitz tiebreak'
-            : 'Tiebreak';
-    return '$prefix ${sameKindBefore + 1}';
+/// A match leg's label in the sheet (contract §5).
+///
+/// When the match's `[Round "A.B"]` tags number its games (their first
+/// parts differ), the label is "Game A", with the leg kind after it for a
+/// tiebreak or decider ("Game 5 · Tiebreak"). Otherwise legs are counted by
+/// kind: "Game 2", "Tiebreak 1", "Rapid tiebreak 2". The kind is read from
+/// the round slug in any language ("esitlik-bozma-maclar", "desempate").
+@visibleForTesting
+String knockoutMatchLegLabel(List<Games> games, int index) {
+  final kinds = [for (final game in games) _legKindOf(game)];
+  final kind = kinds[index];
+  final tags = roundTagGameOrder(games.map((game) => game.pgn));
+  if (tags.firstPartIsGame) {
+    final gameNumber = tags.byPgn[games[index].pgn];
+    if (gameNumber != null) {
+      final suffix = _legSuffix(kind);
+      return suffix == null ? 'Game $gameNumber' : 'Game $gameNumber · $suffix';
+    }
   }
+  final sameKindBefore = kinds
+      .take(index)
+      .where((candidate) => candidate == kind)
+      .length;
+  return switch (kind) {
+    _LegKind.game => 'Game ${sameKindBefore + 1}',
+    _LegKind.rapid => 'Rapid tiebreak ${sameKindBefore + 1}',
+    _LegKind.blitz => 'Blitz tiebreak ${sameKindBefore + 1}',
+    _LegKind.tiebreak => 'Tiebreak ${sameKindBefore + 1}',
+    _LegKind.decider => 'Armageddon',
+  };
+}
 
-  final mainGameNumber =
-      games.take(index).where((candidate) {
-        final candidateMarker =
-            '${candidate.roundSlug} ${candidate.name ?? ''}'.toLowerCase();
-        return !candidateMarker.contains('rapid') &&
-            !candidateMarker.contains('blitz') &&
-            !candidateMarker.contains('tiebreak') &&
-            !candidateMarker.contains('tie-break') &&
-            !candidateMarker.contains('playoff');
-      }).length +
-      1;
-  return 'Game $mainGameNumber';
+enum _LegKind { game, rapid, blitz, tiebreak, decider }
+
+String? _legSuffix(_LegKind kind) => switch (kind) {
+  _LegKind.game => null,
+  _LegKind.rapid => 'Rapid tiebreak',
+  _LegKind.blitz => 'Blitz tiebreak',
+  _LegKind.tiebreak => 'Tiebreak',
+  _LegKind.decider => 'Armageddon',
+};
+
+_LegKind _legKindOf(Games game) {
+  for (final text in [
+    game.roundSlug.replaceAll(RegExp(r'[-_]+'), ' '),
+    game.name ?? '',
+  ]) {
+    final parsed = parseKnockoutRoundName(text);
+    switch (parsed.legKind) {
+      case KnockoutLegKind.decider:
+        return _LegKind.decider;
+      case KnockoutLegKind.tiebreak:
+      case KnockoutLegKind.timeControl:
+        final folded = foldKnockoutRoundName(text);
+        if (RegExp(r'\b(?:rapid|hizli|rapida|rapide)\b').hasMatch(folded)) {
+          return _LegKind.rapid;
+        }
+        if (RegExp(r'\bblitz\b').hasMatch(folded) || folded.contains('блиц')) {
+          return _LegKind.blitz;
+        }
+        return _LegKind.tiebreak;
+      case KnockoutLegKind.game:
+      case KnockoutLegKind.none:
+        continue;
+    }
+  }
+  return _LegKind.game;
 }

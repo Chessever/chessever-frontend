@@ -996,7 +996,7 @@ void main() {
       expect(groups.last.sourceRounds.single.id, 'r4-1');
     });
 
-    test('attaches an unresolved leg only when one stage is trustworthy', () {
+    test('places an unresolved leg by time, never in Other pairings', () {
       final oneStageRounds = [
         _sourceRound('r3-1', 'Round 3.1', 'round-31', day: 1),
         _sourceRound('arm', 'Armageddon', 'armageddon', day: 2),
@@ -1044,13 +1044,15 @@ void main() {
         tourName: 'Turkish Cup',
       );
 
-      expect(multipleStageGroups, hasLength(3));
-      final otherPairings = multipleStageGroups.singleWhere(
-        (group) => group.stage.key == 'other-pairings',
+      // Never an "Other pairings" row (knockout round-name contract §4.3):
+      // the armageddon (day 2) joins the stage whose time it falls in,
+      // Round 3 (day 1), not Round 4 (day 3).
+      expect(multipleStageGroups, hasLength(2));
+      final round3 = multipleStageGroups.singleWhere(
+        (group) => group.stage.key == 'round-3',
       );
-      expect(otherPairings.stage.label, 'Other pairings');
-      expect(otherPairings.sourceRounds.single.id, 'arm');
-      expect(otherPairings.hasGames, isTrue);
+      expect(round3.sourceRounds.map((round) => round.id), ['r3-1', 'arm']);
+      expect(round3.hasGames, isTrue);
     });
   });
 
