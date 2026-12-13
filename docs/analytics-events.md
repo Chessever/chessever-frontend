@@ -39,7 +39,7 @@ fill Amplitude's data catalogue. The event plan this follows is the hub's
 
 ## Clarity
 
-- **Screen names.** `Clarity.setCurrentScreenName` runs on every route change and every tracked tab change, with the same `screen` id Amplitude gets, so heatmaps group by screen. `lib/services/analytics/screen_tracker.dart` builds the id from:
+- **Screen names.** Clarity uses its default screen names. Custom names started a new replay page on every route and tab change, causing frequent loading transitions. Amplitude still receives the screen IDs that `lib/services/analytics/screen_tracker.dart` derives from these rules.
   - the route name, when it names a screen (`/home_screen`);
   - otherwise the first screen-like widget inside the route (`ChessBoardScreenNew` becomes `chess_board_screen_new`);
   - an item route such as `/news/<slug>` never becomes one screen per item.

@@ -1,12 +1,11 @@
-import 'package:chessever2/services/analytics/clarity_bridge.dart';
 import 'package:flutter/widgets.dart';
 
 /// Knows which screen the reader is on, as a stable snake_case id.
 ///
 /// Routes are named by [screenIdForRoute] (the route's name, else the screen
 /// widget it shows), and a route may carry a tab-level screen on top
-/// ([setTab]: the home pager, a bottom-nav section). Every change is handed to
-/// Clarity as its current screen name so heatmaps group by screen.
+/// ([setTab]: the home pager, a bottom-nav section). Amplitude uses these IDs.
+/// Sending them to Clarity would start a new replay page on every change.
 ///
 /// Everything here runs once per navigation, never per frame.
 class ScreenTracker {
@@ -55,7 +54,6 @@ class ScreenTracker {
   void _apply(String screen) {
     if (_current == screen) return;
     _current = screen;
-    ClarityBridge.instance.setScreen(screen);
   }
 
   @visibleForTesting

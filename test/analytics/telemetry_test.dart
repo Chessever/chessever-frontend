@@ -195,7 +195,7 @@ void main() {
       expect(ScreenTracker.instance.current, 'foo_screen');
 
       ClarityBridge.instance.markStarted();
-      expect(clarity, contains('setCurrentScreenName(foo_screen)'));
+      expect(clarity, isEmpty);
 
       showModalBottomSheet<void>(
         context: navigator.currentContext!,
@@ -203,11 +203,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(ScreenTracker.instance.current, 'bar_sheet');
-      expect(clarity.last, 'setCurrentScreenName(bar_sheet)');
+      expect(clarity, isEmpty);
 
       navigator.currentState!.pop();
       await tester.pumpAndSettle();
       expect(ScreenTracker.instance.current, 'foo_screen');
+      expect(clarity, isEmpty);
     });
 
     testWidgets('item routes never become one screen per item', (tester) async {
@@ -238,6 +239,7 @@ void main() {
     });
 
     testWidgets('a tab inside a route becomes the screen', (tester) async {
+      ClarityBridge.instance.markStarted();
       late BuildContext inner;
       await tester.pumpWidget(
         MaterialApp(
@@ -260,18 +262,17 @@ void main() {
       expect(views.single.properties['screen'], 'home_today');
       expect(views.single.properties['screen_kind'], 'tab');
       expect(views.single.properties['method'], 'swipe');
+      expect(clarity, isEmpty);
     });
   });
 
   group('ClarityBridge', () {
-    test('buffers until Clarity starts, then applies screen and tags', () {
-      ClarityBridge.instance.setScreen('home_today');
+    test('buffers tags until Clarity starts', () {
       ClarityBridge.instance.setTag('premium_tier', 'free');
       ClarityBridge.instance.setTag('engine_mode', 'toby');
       expect(clarity, isEmpty);
       ClarityBridge.instance.markStarted();
       expect(clarity, [
-        'setCurrentScreenName(home_today)',
         'setCustomTag(premium_tier, free)',
         'setCustomTag(engine_mode, toby)',
       ]);
@@ -286,7 +287,6 @@ void main() {
       ClarityBridge.instance.markStarted();
       ClarityBridge.instance.setTag('a', null);
       ClarityBridge.instance.setTag('a', '  ');
-      ClarityBridge.instance.setScreen(' ');
       expect(clarity, isEmpty);
       ClarityBridge.instance.setTag('b', 'x' * 300);
       expect(clarity.single, 'setCustomTag(b, ${'x' * 255})');

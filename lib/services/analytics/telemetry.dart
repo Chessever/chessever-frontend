@@ -92,9 +92,8 @@ abstract final class Telemetry {
   }
 
   /// A tab, pager page or section inside the current route became the
-  /// visible screen (`home_today`, `event_standings`). Updates Clarity's
-  /// screen name and logs `Screen Viewed` with `screen_kind: tab` when it
-  /// changed. [method] is how: `tap`, `swipe`, `deep_link`, `restore`...
+  /// visible screen (`home_today`, `event_standings`). Logs `Screen Viewed`
+  /// with `screen_kind: tab` when it changes. [method] records how it changed.
   static void screenTab(
     BuildContext context,
     String screen, {

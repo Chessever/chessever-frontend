@@ -212,9 +212,8 @@ class ForYouScreen extends HookConsumerWidget {
       ScrollChromeScope.maybeOf(context)?.show();
     }
 
-    // The page shown is the analytics screen (Clarity's screen name and a
-    // `Screen Viewed` of kind `tab`), only while Home is the section. Runs
-    // once per page change, whoever changed it (a tap, a swipe, a link).
+    // Track each page change as a tab in Amplitude while Home is visible,
+    // whether the change came from a tap, a swipe or a link.
     ref.listen<ForYouTab>(selectedForYouTabProvider, (previous, next) {
       final method = tabChangeMethod.value ?? 'link';
       tabChangeMethod.value = null;

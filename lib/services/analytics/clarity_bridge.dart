@@ -6,14 +6,14 @@ import 'package:clarity_flutter/clarity_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// The one place that hands screen names, tags and session links to Clarity.
+/// The one place that hands tags and session links to Clarity.
 ///
 /// Values set before Clarity starts (it starts late, and never in debug) are
 /// kept and applied when it starts, and again on every new Clarity session,
 /// because Clarity scopes tags to a session. Every call is synchronous, cheap
 /// and wrapped, so nothing here can throw into the caller.
 ///
-/// Masking and sampling are untouched: this only names and tags.
+/// Masking and sampling are untouched: this only links and tags.
 class ClarityBridge {
   ClarityBridge._();
 
@@ -22,7 +22,6 @@ class ClarityBridge {
   static const String _anonymousIdKey = 'analytics.clarity_anonymous_id.v1';
 
   bool _started = false;
-  String? _screen;
   final Map<String, String> _tags = <String, String>{};
   String? _anonymousId;
   Future<String?>? _anonymousIdLoad;
@@ -36,18 +35,11 @@ class ClarityBridge {
   /// Clarity is running. Applies everything set so far.
   void markStarted() {
     _started = true;
-    _applyAll();
+    _applyTags();
   }
 
   /// Clarity stopped (app shell disposed).
   void markStopped() => _started = false;
-
-  /// The screen heatmaps should group under.
-  void setScreen(String screen) {
-    if (screen.trim().isEmpty) return;
-    _screen = screen;
-    if (_started) _call('setCurrentScreenName', [screen]);
-  }
 
   /// A session tag (premium tier, engine mode, form factor, app version...).
   void setTag(String key, Object? value) {
@@ -63,7 +55,7 @@ class ClarityBridge {
   /// them again, and link it with Amplitude.
   void onClaritySession() {
     if (!_started) return;
-    _applyAll();
+    _applyTags();
     unawaited(linkAmplitude());
   }
 
@@ -137,9 +129,7 @@ class ClarityBridge {
     }
   }
 
-  void _applyAll() {
-    final screen = _screen;
-    if (screen != null) _call('setCurrentScreenName', [screen]);
+  void _applyTags() {
     for (final entry in _tags.entries) {
       _call('setCustomTag', [entry.key, entry.value]);
     }
@@ -153,8 +143,6 @@ class ClarityBridge {
         return;
       }
       switch (call) {
-        case 'setCurrentScreenName':
-          Clarity.setCurrentScreenName(args[0] as String);
         case 'setCustomTag':
           Clarity.setCustomTag(args[0] as String, args[1] as String);
         case 'setCustomSessionId':
@@ -168,7 +156,6 @@ class ClarityBridge {
   @visibleForTesting
   void debugReset() {
     _started = false;
-    _screen = null;
     _tags.clear();
     _anonymousId = null;
     _anonymousIdLoad = null;

@@ -182,8 +182,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.dispose();
   }
 
-  /// The visible section as the analytics screen (Clarity's screen name and
-  /// `Screen Viewed`, kind `tab`). Home reads as its For You page.
+  /// Tracks the visible section as a tab in Amplitude. Home uses its For You page.
   void _trackSection(BottomNavBarItem item, String method) {
     if (!mounted) return;
     final screen = switch (item) {

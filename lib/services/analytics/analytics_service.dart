@@ -356,8 +356,7 @@ class AnalyticsService {
   }
 }
 
-/// Sends `Screen Viewed` for every route change and keeps [ScreenTracker]
-/// (and through it Clarity's screen name) on the visible screen.
+/// Sends `Screen Viewed` on route changes and updates [ScreenTracker].
 ///
 /// `screen_name` keeps its old value (the route name, else the route's type)
 /// so saved charts and in-app message filters keep working; `screen` adds the
