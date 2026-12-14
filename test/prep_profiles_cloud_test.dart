@@ -269,6 +269,38 @@ void main() {
     expect(repo.synced, ['chesscom:hikaru']);
   });
 
+  test('a PGN-only My Games keeps its file and downloads the new desktop '
+      'source once', () async {
+    const mine = PrepProfile(
+      id: 'mine-local',
+      kind: PrepKind.mine,
+      name: 'Me',
+      createdAtMs: 1,
+      accounts: [_pgn],
+    );
+    final file = await repo.gamesFile(_pgn);
+    const pgn = '[Event "Club"]\n\n1. e4 e5 *\n';
+    await file.writeAsString(pgn);
+    server.rows['desktop'] = PrepCloudRow(
+      id: 'desktop',
+      profile: _desktopRow('Me', [
+        _desktopAccount('chesscom', 'me_cc'),
+      ], own: true),
+    );
+    await phone(profiles: [mine]);
+    await resume();
+    final own = held().single;
+    expect(own.id, mine.id);
+    expect(own.accounts.map((a) => a.key), [_pgn.key, 'chesscom:me_cc']);
+    expect(await repo.readGames(_pgn), pgn);
+    expect(repo.synced, ['chesscom:me_cc']);
+    expect(server.rows.keys, ['desktop']);
+    expect(
+      jsonEncode(server.rows['desktop']!.profile),
+      isNot(contains('club.pgn')),
+    );
+  });
+
   test('your own profile from the desktop app joins the one here', () async {
     const mine = PrepProfile(
       id: 'mine-1-0',

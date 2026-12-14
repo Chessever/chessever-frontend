@@ -667,7 +667,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Games'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Download games').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('OnlinePlayer on Chess.com'), findsOneWidget);
     expect(find.text('Download'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 
@@ -2606,13 +2611,17 @@ void main() {
       );
       profiles = container.read(prepProfilesProvider.notifier);
       profile = (await tester.runAsync(() async {
+        // A refresh starts with a completed download for this exact scope.
+        final source = PrepAccount.fromPlayer(databasePlayer);
         final created = profiles.create(
           kind: PrepKind.opponent,
           name: 'Club Player',
           accounts: [
-            PrepAccount.fromPlayer(
-              databasePlayer,
-            ).copyWith(gameCount: 12, lastSyncAtMs: 1),
+            source.copyWith(
+              gameCount: 12,
+              lastSyncAtMs: 1,
+              syncedScope: source.downloadScope(DateTime.now()),
+            ),
           ],
         );
         await profiles.debugDrainWrites();

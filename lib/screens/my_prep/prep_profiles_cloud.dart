@@ -342,15 +342,20 @@ final prepCloudSyncProvider = Provider<void>((ref) {
     final engine = sync;
     final here = device;
     if (engine == null || here == null || disposed) return;
-    await engine.pass();
-    if (disposed) return;
+    try {
+      await engine.pass();
+    } catch (error) {
+      debugPrint('[MyPrep] sync pass failed: $error');
+      return;
+    }
+    if (disposed || engine != sync) return;
     // The games of what was rebuilt, one source after another.
     final downloads = [...here.downloads];
     here.downloads.clear();
     final downloader = ref.read(prepSyncProvider.notifier);
     final profiles = ref.read(prepProfilesProvider.notifier);
     for (final (profileId, key) in downloads) {
-      if (disposed) return;
+      if (disposed || engine != sync) return;
       final account = profiles
           .byId(profileId)
           ?.accounts
@@ -369,6 +374,7 @@ final prepCloudSyncProvider = Provider<void>((ref) {
   }
 
   Future<void> start(String? userId) async {
+    sync?.stop();
     sync = null;
     device = null;
     if (userId == null) return;
@@ -419,6 +425,7 @@ final prepCloudSyncProvider = Provider<void>((ref) {
   final lifecycle = AppLifecycleListener(onResume: () => unawaited(run()));
   ref.onDispose(() {
     disposed = true;
+    sync?.stop();
     soon?.cancel();
     tick.cancel();
     lifecycle.dispose();

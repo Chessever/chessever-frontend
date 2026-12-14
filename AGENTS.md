@@ -633,6 +633,15 @@ never sent; each device downloads them. Imported PGN files stay local.
 - A deleted profile keeps its row with `deleted_at` set. Never delete rows.
 - A profile holding imported PGN files is never removed by a deletion made
   on another device.
+- A profile holding only imported PGN files has no row and is never written
+  as an empty one. When its row already exists (the same id, or the reader's
+  own profile made on another device) it takes that row's sources and keeps
+  its id and its files.
+- A source's download options keep the keys this app does not know when the
+  reader changes them here.
+- The sync of the account that was signed in is stopped
+  (`PrepCloudSync.stop`) before the next one starts: a read still in flight
+  claims no profile and applies no row.
 - `PrepKind.favorite` profiles (players opened from Players) have no row.
 - The table is additive: builds before 38.5.11 never read or write it.
 

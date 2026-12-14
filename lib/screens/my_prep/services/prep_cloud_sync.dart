@@ -181,6 +181,11 @@ class PrepCloudSync {
 
   Future<void>? _running;
   bool _again = false;
+  bool _stopped = false;
+
+  /// The account changed or the host closed. An outstanding read must never
+  /// claim new local profiles or apply its rows to the next reader's roster.
+  void stop() => _stopped = true;
 
   /// What [profile] is, as this app compares it.
   String core(PrepJson profile) {
@@ -238,7 +243,7 @@ class PrepCloudSync {
         do {
           _again = false;
           await _pass();
-        } while (_again);
+        } while (_again && !_stopped);
       } finally {
         _running = null;
       }
@@ -248,15 +253,16 @@ class PrepCloudSync {
   }
 
   Future<void> _pass() async {
-    if (device.profiles() == null) return;
+    if (_stopped || device.profiles() == null) return;
     final rows = await remote.fetch();
-    if (rows == null) return;
+    if (_stopped || rows == null) return;
     final before = device.profiles();
     if (before == null) return;
     final byId = {for (final row in rows) row.id: row};
 
     // Deletions the server has not heard.
     for (final id in state.deletes.toList()) {
+      if (_stopped) return;
       final profile = byId[id]?.profile ?? const <String, dynamic>{};
       if (await remote.write(id, profile, deleted: true)) {
         state.deletes.remove(id);
@@ -276,14 +282,18 @@ class PrepCloudSync {
     state.base.removeWhere((id, _) => !state.rowOf.containsKey(id));
 
     for (final entry in before.entries) {
+      if (_stopped) return;
       await _settle(entry.key, entry.value, byId);
     }
 
     // Rows no profile here is kept in: profiles made on another device.
-    final here = device.profiles() ?? before;
+    if (_stopped) return;
+    final here = device.profiles();
+    if (here == null) return;
     final kept = state.rowOf.values.toSet();
     final ids = byId.keys.toList()..sort();
     for (final id in ids) {
+      if (_stopped) return;
       final row = byId[id]!;
       if (row.deleted || kept.contains(id) || state.deletes.contains(id)) {
         continue;
@@ -297,6 +307,7 @@ class PrepCloudSync {
         continue;
       }
       if (!await device.create(id, row.profile)) continue;
+      if (_stopped) return;
       final created = device.profiles()?[id];
       state.rowOf[id] = id;
       state.base[id] = core(created ?? row.profile);
@@ -313,7 +324,6 @@ class PrepCloudSync {
     final hasSources = prepCloudAccounts(profile).isNotEmpty;
     final rowId = state.rowOf[id];
     if (rowId == null) {
-      if (!hasSources) return;
       // First time: the row of the same id, or the first row of the same
       // player (added on two devices before they synced).
       final taken = state.rowOf.values.toSet();
@@ -332,6 +342,25 @@ class PrepCloudSync {
             break;
           }
         }
+      }
+      if (!hasSources) {
+        // My Games may already exist here with only imported files. The
+        // same is true of an opponent whose row was restored elsewhere.
+        // Keep the local id and files, and pull the linked sources. Never
+        // publish an empty profile or claim a source we could not attach.
+        if (row == null ||
+            row.deleted ||
+            state.deletes.contains(row.id) ||
+            prepCloudAccounts(row.profile).isEmpty) {
+          return;
+        }
+        await device.apply(id, row.profile);
+        if (_stopped) return;
+        final applied = device.profiles()?[id];
+        if (applied == null || prepCloudAccounts(applied).isEmpty) return;
+        state.rowOf[id] = row.id;
+        state.base[id] = core(applied);
+        return;
       }
       if (row == null || row.deleted) {
         await _write(id, row?.id ?? id, profile, row?.profile, byId);
@@ -387,6 +416,7 @@ class PrepCloudSync {
       state.base[id] = here;
     } else if (here == base) {
       await device.apply(id, row.profile);
+      if (_stopped) return;
       final applied = device.profiles()?[id];
       state.base[id] = core(applied ?? profile);
     } else if (there == base) {
@@ -419,6 +449,7 @@ class PrepCloudSync {
     var now = profile;
     if (core(both) != core(profile)) {
       await device.apply(id, both);
+      if (_stopped) return;
       now = device.profiles()?[id] ?? profile;
     }
     await _write(id, row.id, now, row.profile, byId);
@@ -461,10 +492,15 @@ class PrepCloudSync {
             final same =
                 device.preferencesCore(other['preferences']) ==
                 device.preferencesCore(account['preferences']);
+            final previous = other['preferences'];
+            final current = account['preferences'];
             return <String, dynamic>{
               ...other,
               ...account,
-              if (same) 'preferences': other['preferences'],
+              if (same)
+                'preferences': previous
+              else if (previous is Map && current is Map)
+                'preferences': {...previous, ...current},
             };
           }(),
       ],
