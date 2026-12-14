@@ -126,6 +126,7 @@ class DirectPushService with WidgetsBindingObserver {
               importance: Importance.high,
             ),
           );
+      await _createDownloadsChannel();
       await FirebaseMessaging.instance
           .setForegroundNotificationPresentationOptions(
             alert: true,
@@ -416,6 +417,81 @@ class DirectPushService with WidgetsBindingObserver {
       'direct_push_event_${id}_$event',
       jsonEncode({'deliveryId': id, 'event': event}),
     );
+  }
+
+  static const _downloadsChannel = AndroidNotificationChannel(
+    'chessever_downloads',
+    'Downloads',
+    description: 'When games you asked for are ready',
+  );
+
+  Future<void> _createDownloadsChannel() =>
+      _local
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
+          ?.createNotificationChannel(_downloadsChannel) ??
+      Future.value();
+
+  /// Tells the reader that a download this device finished while the app
+  /// was away (import contract 6.1). Its own Android channel, so downloads
+  /// can be muted apart from alerts. The tap goes through the same router
+  /// as every push ([_open]); [payload] is the server's
+  /// `prep_download_finished` shape.
+  Future<void> showDownloadNotice({
+    required String id,
+    required String title,
+    required String body,
+    required Map<String, Object?> payload,
+  }) async {
+    if (kIsWeb ||
+        ![
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        ].contains(defaultTargetPlatform)) {
+      return;
+    }
+    try {
+      await initialize();
+      if (!_ready) {
+        // The push service could not start (no Firebase in this build):
+        // the plugin still draws, and a tap still opens the profile.
+        await _local.initialize(
+          const InitializationSettings(
+            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+            iOS: DarwinInitializationSettings(
+              requestAlertPermission: false,
+              requestBadgePermission: false,
+              requestSoundPermission: false,
+            ),
+          ),
+          onDidReceiveNotificationResponse: (response) {
+            final data = response.payload;
+            if (data != null) {
+              _open(Map<String, dynamic>.from(jsonDecode(data) as Map));
+            }
+          },
+        );
+      }
+      await _createDownloadsChannel();
+      await _local.show(
+        id.hashCode & 0x7fffffff,
+        title,
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            _downloadsChannel.id,
+            _downloadsChannel.name,
+            channelDescription: _downloadsChannel.description,
+            icon: '@mipmap/ic_launcher',
+          ),
+          iOS: const DarwinNotificationDetails(),
+        ),
+        payload: jsonEncode(payload),
+      );
+    } catch (error) {
+      debugPrint('[DirectPush] download notice not shown: $error');
+    }
   }
 
   /// Android's channel for every push the app draws itself.

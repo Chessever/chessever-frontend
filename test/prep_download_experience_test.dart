@@ -134,13 +134,13 @@ void main() {
 
       expect(
         message(const PrepSyncProgress(PrepSyncStage.preparing)),
-        'Preparing games on our server…',
+        'Collecting games from Lichess',
       );
       expect(
         message(
           const PrepSyncProgress(PrepSyncStage.preparing, preparedGames: 1240),
         ),
-        'Preparing games · 1,240 received',
+        'Collecting games from Lichess · 1,240 so far',
       );
       expect(
         message(
@@ -151,7 +151,7 @@ void main() {
           ),
           rate: 10,
         ),
-        'Preparing games · 120 received',
+        'Collecting games from Lichess · 120 so far',
       );
       expect(
         message(
@@ -162,7 +162,7 @@ void main() {
           ),
           rate: 12,
         ),
-        'Preparing games · 50 of about 110 · about 5 sec left',
+        'Collecting games from Lichess · 50 of 110 · about 10 sec left',
       );
       // No measured rate yet: counts without an invented finish time.
       expect(
@@ -173,7 +173,7 @@ void main() {
             expectedGames: 110,
           ),
         ),
-        'Preparing games · 50 of about 110',
+        'Collecting games from Lichess · 50 of 110',
       );
     });
 
@@ -274,7 +274,7 @@ void main() {
     expect(running.pendingForceRefresh, isTrue);
     expect(
       container.read(prepSyncProvider)[account.key]?.message,
-      'Checking Lichess…',
+      'Collecting games from Lichess',
     );
 
     gate.complete();

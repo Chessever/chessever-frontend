@@ -9,6 +9,10 @@ import 'dart:math' as math;
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_downloaded_photo.dart';
+import 'package:chessever2/services/import_jobs/import_eta.dart';
+import 'package:chessever2/services/import_jobs/import_job_model.dart';
+import 'package:chessever2/services/import_jobs/import_jobs_provider.dart';
+import 'package:chessever2/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
@@ -17,6 +21,7 @@ import 'package:chessever2/services/game_tree/game_tree_registry.dart';
 import 'package:chessever2/services/game_tree/game_tree_service.dart';
 import 'package:chessever2/services/game_tree/game_tree_store.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -614,6 +619,7 @@ class PrepProfilesNotifier
       for (final p in _profiles)
         if (p.id != profileId) p,
     ]);
+    _ref.read(importJobsProvider.notifier).forget(profileId);
     final kept = _profiles;
     for (final account in profile.accounts) {
       await _ref.read(prepSyncProvider.notifier).cancelAndWait(account);
@@ -740,40 +746,75 @@ String prepEtaText(Duration eta) {
   return 'about $hours hour${hours == 1 ? '' : 's'} left';
 }
 
-/// The progress line for one repository report. [gamesPerSecond] is the
-/// rate this download measured itself, when it has one.
+/// The progress line for one repository report, in the shared import
+/// copy (`import_progress_copy.dart`). [eta] is a settled estimate;
+/// [gamesPerSecond] a measured rate to estimate from, for callers that have
+/// one.
 String prepSyncProgressMessage({
   required PrepSource source,
   required PrepSyncProgress progress,
   double? gamesPerSecond,
+  Duration? eta,
 }) {
-  switch (progress.stage) {
-    case PrepSyncStage.checking:
-      return 'Checking ${source.label}…';
-    case PrepSyncStage.downloading:
-      return source == PrepSource.chessever
-          ? 'Downloading ChessEver games…'
-          : 'Downloading games…';
-    case PrepSyncStage.saving:
-      return 'Saving games…';
-    case PrepSyncStage.preparing:
-      final prepared = progress.preparedGames;
-      if (prepared == null) return 'Preparing games on our server…';
-      final expected = progress.expectedGames;
-      if (expected == null || prepared >= expected) {
-        return 'Preparing games · ${prepProgressCount(prepared)} received';
-      }
-      final eta = prepEtaEstimate(
-        preparedGames: prepared,
-        expectedGames: expected,
-        gamesPerSecond: gamesPerSecond,
-      );
-      final head =
-          'Preparing games · ${prepProgressCount(prepared)} of about '
-          '${prepProgressCount(expected)}';
-      return eta == null ? head : '$head · ${prepEtaText(eta)}';
-  }
+  final prepared = progress.preparedGames;
+  // A total the count has already passed is no total.
+  final expected = prepSyncExpectedAhead(progress);
+  final task = ImportTask(
+    id: '',
+    source: importSourceOf(source),
+    accountKey: '',
+    label: '',
+    phase: progress.stage == PrepSyncStage.saving
+        ? ImportPhase.parsing
+        : ImportPhase.fetching,
+    fetchStep: source == PrepSource.chessever
+        ? ImportFetchStep.gathering
+        : progress.queued
+        ? ImportFetchStep.serverQueue
+        : ImportFetchStep.serverPreparing,
+    counts: ImportCounts(
+      prepared: prepared,
+      expected: expected,
+      expectedKind: expected == null
+          ? ImportExpectedKind.unknown
+          : progress.expectedIsEstimate
+          ? ImportExpectedKind.about
+          : ImportExpectedKind.exact,
+      monthsDone: progress.monthsDone,
+      monthsTotal: progress.monthsTotal,
+      queueAhead: progress.queueAhead,
+    ),
+  );
+  final estimate =
+      eta ??
+      (prepared == null
+          ? null
+          : prepEtaEstimate(
+              preparedGames: prepared,
+              expectedGames: expected,
+              gamesPerSecond: gamesPerSecond,
+            ));
+  return importTaskLine(
+    task,
+    nowMs: 0,
+    eta: estimate,
+    buildLine: kImportBuildLinePhone,
+  );
 }
+
+/// The server's expected total while the prepared count is still behind
+/// it; null once passed (the server's estimate fell short) or unknown.
+int? prepSyncExpectedAhead(PrepSyncProgress progress) {
+  final expected = progress.expectedGames;
+  final prepared = progress.preparedGames;
+  if (expected == null) return null;
+  return prepared != null && prepared >= expected ? null : expected;
+}
+
+/// Whether a download's answer says the server is still collecting the
+/// games: never a failure, so never shown as one (contract 3.6).
+bool prepSyncStillPreparing(String? message) =>
+    message?.startsWith('Still preparing on our server') ?? false;
 
 /// The line for a download the server is still preparing after the longest
 /// wait worth polling through. It keeps going on the server; the pending
@@ -803,7 +844,17 @@ final prepSyncProvider =
 class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
   PrepSyncController(this._ref) : super(const {}) {
     _lifecycle = AppLifecycleListener(
-      onHide: () => _hides++,
+      onHide: () {
+        _hides++;
+        // iOS suspends the app within seconds: let go of the leases, so the
+        // server's push takes over from its next run (contract 6.2).
+        if (defaultTargetPlatform == TargetPlatform.iOS) {
+          final remote = _ref.read(prepDownloadRemoteProvider);
+          for (final (profile, account) in _leases.values) {
+            unawaited(remote.heartbeat(profile, account, release: true));
+          }
+        }
+      },
       onResume: () {
         final resumed = _resumed;
         _resumed = null;
@@ -821,6 +872,11 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
   Completer<void>? _resumed;
 
   final Map<String, Completer<void>> _running = {};
+
+  ImportJobsNotifier get _jobs => _ref.read(importJobsProvider.notifier);
+
+  /// Downloads this device is doing for a server row, by account key.
+  final Map<String, (PrepProfile, PrepAccount)> _leases = {};
 
   /// Background refreshes waiting their turn, as (profile id, account key).
   /// They run one at a time, so a launch with many stale accounts sends
@@ -843,6 +899,25 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
   }
 
   bool isSyncing(PrepAccount account) => state.containsKey(account.key);
+
+  /// Asks for [accountKey]'s games again now, past any wait: the job's
+  /// retry timer, or the reader's Try now ([reader]).
+  Future<String?> retry(
+    String profileId,
+    String accountKey, {
+    bool reader = false,
+  }) async {
+    final live = _ref
+        .read(prepProfilesProvider.notifier)
+        ._attached(profileId, accountKey);
+    if (live == null) return null;
+    return syncAccount(
+      profileId,
+      live,
+      force: live.pendingForceRefresh,
+      background: !reader,
+    );
+  }
 
   /// Downloads new games for one account. Returns the error text, or null.
   ///
@@ -887,6 +962,14 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
       return background ? null : 'The download was deleted. Try again.';
     }
     if (isSyncing(account)) return null;
+    final jobs = _jobs;
+    // The reader's downloads, the pending ones resumed after a restart and
+    // any source of a running job report to a job; quiet refreshes of games
+    // already held do not (contract 1: invisible jobs).
+    final tracked =
+        !background ||
+        live.hasPendingDownload ||
+        jobs.tracks(profileId, account.key);
     account = live;
     // A download of games this device does not hold yet (first download,
     // reinstall, changed scope) is the reader's pending download: stamped
@@ -918,53 +1001,82 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     }
     final done = Completer<void>();
     _running[account.key] = done;
-    final cancel = CancelToken();
-    // (when, prepared) polls of this download, for its own measured rate.
-    final samples = <(DateTime, int)>[];
-    double? measuredRate() {
-      if (samples.length < 2) return null;
-      final last = samples.last;
-      var base = samples.first;
-      for (final sample in samples) {
-        if (last.$1.difference(sample.$1) >= const Duration(seconds: 20)) {
-          base = sample;
-        } else {
-          break;
-        }
-      }
-      final spanMs = last.$1.difference(base.$1).inMilliseconds;
-      final gained = last.$2 - base.$2;
-      if (spanMs < 10000 || gained <= 0) return null;
-      return gained / (spanMs / 1000);
+    if (needsGames && account.source.online) {
+      _leases[account.key] = (profile, account);
     }
+    final cancel = CancelToken();
+    // This download's own polls: an estimate of time left is shown only
+    // once it has settled (contract 3.3), never one that jumps.
+    final eta = ImportEtaTracker();
 
     void report(PrepSyncProgress progress) {
       if (!mounted) return;
-      if (progress.stage == PrepSyncStage.preparing &&
-          progress.preparedGames != null) {
-        samples.add((DateTime.now(), progress.preparedGames!));
-      } else if (progress.stage != PrepSyncStage.preparing) {
-        samples.clear();
-      }
       final prepared = progress.preparedGames;
-      final expected = progress.expectedGames;
+      final expected = prepSyncExpectedAhead(progress);
+      Duration? left;
+      final months = progress.monthsTotal != null;
+      if (progress.stage == PrepSyncStage.preparing &&
+          (months ||
+              (prepared != null &&
+                  expected != null &&
+                  !progress.expectedIsEstimate))) {
+        // The step's own fraction feeds the estimate (contract 3.3).
+        left = eta.add(
+          DateTime.now().millisecondsSinceEpoch,
+          months ? progress.monthsDone! : prepared!,
+          months ? progress.monthsTotal! : expected!,
+        );
+      } else if (progress.stage != PrepSyncStage.preparing) {
+        eta.reset();
+      }
+      final message = prepSyncProgressMessage(
+        source: account.source,
+        progress: progress,
+        eta: left,
+      );
+      if (_leases.containsKey(account.key)) {
+        unawaited(
+          remote.heartbeat(
+            profile,
+            account,
+            stage: progress.stage.name,
+            games: prepared,
+          ),
+        );
+      }
+      if (tracked) {
+        jobs.taskProgress(
+          profileId,
+          account.key,
+          fetchStep: account.source == PrepSource.chessever
+              ? ImportFetchStep.gathering
+              : progress.queued
+              ? ImportFetchStep.serverQueue
+              : ImportFetchStep.serverPreparing,
+          parsing: progress.stage == PrepSyncStage.saving,
+          prepared: prepared,
+          expected: expected,
+          expectedIsEstimate: progress.expectedIsEstimate,
+          monthsDone: progress.monthsDone,
+          monthsTotal: progress.monthsTotal,
+          queueAhead: progress.queueAhead,
+        );
+      }
       state = {
         ...state,
         account.key: PrepSyncStatus(
-          message: prepSyncProgressMessage(
-            source: account.source,
-            progress: progress,
-            gamesPerSecond: measuredRate(),
-          ),
+          message: message,
           cancel: cancel,
           stage: progress.stage,
           preparedGames: prepared,
           expectedGames: expected,
-          fraction:
-              prepared != null &&
-                  expected != null &&
-                  expected > 0 &&
-                  prepared < expected
+          fraction: progress.monthsTotal != null
+              ? progress.monthsDone! / progress.monthsTotal!
+              : prepared != null &&
+                    expected != null &&
+                    !progress.expectedIsEstimate &&
+                    expected > 0 &&
+                    prepared < expected
               ? prepared / expected
               : null,
         ),
@@ -979,7 +1091,19 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
       };
     }
 
-    reportMessage('Checking ${account.source.label}…');
+    reportMessage(
+      prepSyncProgressMessage(
+        source: account.source,
+        progress: const PrepSyncProgress(PrepSyncStage.checking),
+      ),
+    );
+    if (tracked) {
+      jobs.taskStarted(
+        profile,
+        account,
+        kind: needsGames ? ImportJobKind.download : ImportJobKind.refresh,
+      );
+    }
     var refresh = force;
     // `Games Imported` for downloads the reader asked for; quiet background
     // refreshes are not their action.
@@ -1036,12 +1160,31 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           });
           if (needsGames && account.source.online) {
             unawaited(
-              remote.finish(
-                profile,
-                account,
-                status: 'done',
-                gameCount: synced.gameCount,
-              ),
+              remote
+                  .finish(
+                    profile,
+                    account,
+                    status: 'done',
+                    gameCount: synced.gameCount,
+                  )
+                  .then((closed) {
+                    // Already claimed by the server: its push is on the
+                    // way, so this device posts none of its own (6.4).
+                    if (closed == false && mounted) {
+                      _jobs.serverWillPush(profileId);
+                    }
+                  }),
+            );
+          }
+          if (tracked) {
+            jobs.taskCommitted(
+              profileId,
+              account.key,
+              committed: synced.gameCount,
+              newGames: needsGames
+                  ? synced.gameCount
+                  : math.max(0, synced.gameCount - account.gameCount),
+              sinceMs: synced.lastSyncAtMs,
             );
           }
           logImport('success', games: synced.gameCount);
@@ -1051,6 +1194,17 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           // Not a failure: the server keeps preparing and the pending
           // download resumes the wait shortly (see resumePendingDownloads).
           _waitForServer(profileId, account);
+          // Still collecting, never a failure (contract 3.6): the task stays
+          // in Collect with the count it reached, and asks again shortly.
+          if (tracked) {
+            jobs.taskProgress(
+              profileId,
+              account.key,
+              fetchStep: ImportFetchStep.serverPreparing,
+              prepared: waiting.preparedGames,
+              expected: waiting.expectedGames,
+            );
+          }
           logImport('waiting');
           return prepSyncWaitingMessage(
             preparedGames: waiting.preparedGames,
@@ -1064,12 +1218,33 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           final failure = _failureOf(error);
           if (_hides != hides && !failure.permanent && mounted) {
             reportMessage('Paused · continues when you are back');
+            if (tracked) {
+              jobs.taskPaused(
+                profileId,
+                account.key,
+                ImportPauseReason.appHidden,
+              );
+            }
             if (!await _untilResumed(cancel)) return null;
             if (!_stillAttached(profileId, account)) return null;
             // The server kept preparing while the app was away; asking for
             // a fresh job again would only restart it.
             refresh = false;
-            reportMessage('Checking ${account.source.label}…');
+            reportMessage(
+              prepSyncProgressMessage(
+                source: account.source,
+                progress: const PrepSyncProgress(PrepSyncStage.checking),
+              ),
+            );
+            if (tracked) {
+              jobs.taskProgress(
+                profileId,
+                account.key,
+                fetchStep: account.source == PrepSource.chessever
+                    ? ImportFetchStep.gathering
+                    : ImportFetchStep.serverPreparing,
+              );
+            }
             continue;
           }
           if (failure.permanent) {
@@ -1090,7 +1265,7 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
             }
           }
           logImport(failure.permanent ? 'failed_permanent' : 'failed');
-          return _fail(
+          _fail(
             profileId,
             account,
             failure.message,
@@ -1098,10 +1273,45 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
             permanent: failure.permanent,
             retryAfter: failure.retryAfter,
           );
+          if (tracked) {
+            if (failure.permanent) {
+              jobs.taskFailed(
+                profileId,
+                account.key,
+                ImportTaskError(
+                  code: failure.status == 404
+                      ? ImportErrorCode.notFound
+                      : failure.status == 413
+                      ? ImportErrorCode.tooLarge
+                      : ImportErrorCode.unknown,
+                  message: failure.message,
+                ),
+              );
+            } else {
+              final retryAfter = failure.retryAfter;
+              jobs.taskPaused(
+                profileId,
+                account.key,
+                failure.offline
+                    ? ImportPauseReason.offline
+                    : failure.rateLimited
+                    ? ImportPauseReason.rateLimited
+                    : (failure.status ?? 0) >= 500
+                    ? ImportPauseReason.serverBusy
+                    : ImportPauseReason.retryWait,
+                nextTryAtMs: retryAfter == null
+                    ? null
+                    : DateTime.now().add(retryAfter).millisecondsSinceEpoch,
+                failedAttempt: true,
+              );
+            }
+          }
+          return failure.message;
         }
       }
     } finally {
       if (mounted) state = {...state}..remove(account.key);
+      _leases.remove(account.key);
       _running.remove(account.key);
       done.complete();
     }
@@ -1126,14 +1336,25 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
     });
   }
 
-  /// What a failed download tells the reader, and whether it may pass.
-  ({String message, bool permanent, Duration? retryAfter}) _failureOf(
-    Object error,
-  ) {
+  /// What a failed download tells the reader, and whether it may pass:
+  /// [offline] when no answer came at all, [rateLimited] when the provider
+  /// asked to be left alone for a while.
+  ({
+    String message,
+    bool permanent,
+    Duration? retryAfter,
+    bool offline,
+    bool rateLimited,
+    int? status,
+  })
+  _failureOf(Object error) {
     const generic = 'Could not download games. Try again.';
     if (error is DioException) {
       final code = error.response?.statusCode;
       return (
+        offline: code == null,
+        rateLimited: code == 429,
+        status: code,
         // No answer at all is the connection being gone: a pending
         // download keeps trying on its own when the reader is back.
         message: code == null
@@ -1157,10 +1378,30 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
         message: error.message,
         permanent: error.permanent,
         retryAfter: error.retryAfter,
+        offline: error.offline,
+        rateLimited: error.rateLimited,
+        status: error.status,
+      );
+    }
+    if (error is SocketException) {
+      return (
+        message: 'No connection. It keeps trying when you are back online.',
+        permanent: false,
+        retryAfter: null,
+        offline: true,
+        rateLimited: false,
+        status: null,
       );
     }
     debugPrint('[MyPrep] sync failed: $error');
-    return (message: generic, permanent: false, retryAfter: null);
+    return (
+      message: generic,
+      permanent: false,
+      retryAfter: null,
+      offline: false,
+      rateLimited: false,
+      status: null,
+    );
   }
 
   /// Waits until the app is on screen again. False when the download was
@@ -1181,7 +1422,8 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           .any((a) => a.key == account.key) ??
       false;
 
-  String _fail(
+  /// Records a failed attempt and returns when the next one is due.
+  int _fail(
     String profileId,
     PrepAccount account,
     String message, {
@@ -1191,26 +1433,34 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
   }) {
     if (background) debugPrint('[MyPrep] background refresh failed: $message');
     final now = DateTime.now().millisecondsSinceEpoch;
+    var retryAt =
+        now +
+        prepRetryDelay(
+          account.failedAttempts + 1,
+          permanent: permanent,
+          retryAfter: retryAfter,
+        ).inMilliseconds;
     _ref.read(prepProfilesProvider.notifier).edit(profileId, (p) {
       // Detached while it ran: nothing to record.
       final live = p.accounts.where((a) => a.key == account.key).firstOrNull;
       if (live == null) return p;
       final failures = live.failedAttempts + 1;
+      retryAt =
+          now +
+          prepRetryDelay(
+            failures,
+            permanent: permanent,
+            retryAfter: retryAfter,
+          ).inMilliseconds;
       return p.replaceAccount(
         live.copyWith(
           error: background ? null : message,
           failedAttempts: failures,
-          retryAtMs:
-              now +
-              prepRetryDelay(
-                failures,
-                permanent: permanent,
-                retryAfter: retryAfter,
-              ).inMilliseconds,
+          retryAtMs: retryAt,
         ),
       );
     });
-    return message;
+    return retryAt;
   }
 
   /// Syncs every account of a profile at once. The server serializes
@@ -1270,6 +1520,29 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           ),
         );
       }
+    }
+  }
+
+  /// Resumes [profileId]'s pending downloads now, whatever their backoff:
+  /// a "ready" push was tapped (contract 6.4), so the snapshot is waiting.
+  void resumeProfile(String profileId) {
+    final profile = _ref.read(prepProfilesProvider.notifier).byId(profileId);
+    if (profile == null) return;
+    for (final account in profile.accounts) {
+      if (account.source == PrepSource.manual ||
+          !account.hasPendingDownload ||
+          account.downloadDeleted ||
+          isSyncing(account)) {
+        continue;
+      }
+      unawaited(
+        syncAccount(
+          profileId,
+          account,
+          force: account.pendingForceRefresh,
+          background: true,
+        ),
+      );
     }
   }
 
@@ -1358,7 +1631,9 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
       final live = profile.accounts
           .where((a) => a.key == account.key)
           .firstOrNull;
-      if (live == null || !live.hasPendingDownload) continue;
+      if (live == null) continue;
+      _jobs.taskCancelled(profile.id, account.key);
+      if (!live.hasPendingDownload) continue;
       notifier.edit(
         profile.id,
         (p) => p.replaceAccount(live.copyWith(clearPendingDownload: true)),

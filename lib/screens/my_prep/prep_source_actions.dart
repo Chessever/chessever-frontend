@@ -19,6 +19,7 @@ import 'package:chessever2/screens/my_prep/services/prep_pgn_intake.dart';
 import 'package:chessever2/screens/my_prep/services/prep_pgn_player.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_options_dialog.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_source_picker.dart';
+import 'package:chessever2/services/import_jobs/import_jobs_provider.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:file_picker/file_picker.dart';
@@ -265,7 +266,11 @@ Future<void> prepReinstallSource(
     showAppSnackOn(
       messenger,
       error ?? 'Games downloaded again',
-      tone: error == null ? AppSnackTone.success : AppSnackTone.danger,
+      tone: error == null
+          ? AppSnackTone.success
+          : prepSyncStillPreparing(error)
+          ? AppSnackTone.neutral
+          : AppSnackTone.danger,
     );
   }
 }
@@ -508,6 +513,14 @@ Future<void> prepImportSource(
           await repo.deleteGames(account);
         }
         rethrow;
+      }
+      // The imported games go on to the opening tree as a job of their own,
+      // shown wherever the reader goes (import contract 5.1).
+      final imported = profiles.byId(profileId);
+      if (imported != null) {
+        container
+            .read(importJobsProvider.notifier)
+            .pgnImported(imported, accounts);
       }
       // A shortcut failure must never roll back an imported source's files.
       unawaited(pinProfile(profileId));

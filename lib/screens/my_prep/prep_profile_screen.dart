@@ -21,6 +21,7 @@ import 'package:chessever2/screens/my_prep/prep_sources_screen.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_accounts_menu.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
+import 'package:chessever2/screens/my_prep/widgets/import_progress.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart'
@@ -961,6 +962,18 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
                 CollapsingChrome(
                   controller: _chrome,
                   child: SearchModeHeaderSlot(header: bars, search: search),
+                ),
+                // The download, above the games and never over them
+                // (contract 5.1): the list fills in as sources land.
+                ImportJobPanel(
+                  profileId: profile.id,
+                  padding: EdgeInsets.fromLTRB(
+                    ResponsiveHelper.adaptive(phone: 16.sp, tablet: 32.sp),
+                    4.h,
+                    ResponsiveHelper.adaptive(phone: 16.sp, tablet: 32.sp),
+                    8.h,
+                  ),
+                  onOptions: (_) => PrepSourcesScreen.open(context, profile.id),
                 ),
                 Expanded(
                   child: ScrollChromeRegion(

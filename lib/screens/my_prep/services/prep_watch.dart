@@ -182,6 +182,18 @@ final prepWatchRemoteProvider = Provider<PrepWatchRemote>(
 class PrepDownloadRemote {
   const PrepDownloadRemote();
 
+  /// Registrations still on their way, by row. A warm snapshot downloads in
+  /// seconds, and `finish` used to reach the server before `register` had
+  /// inserted the row: it closed nothing, the row stayed pending, and the
+  /// cron claimed it "ready" and pushed about games already on the phone
+  /// (37 of 38 production rows on 2026-12-14, none `done`). `finish` now
+  /// waits for its row's registration first.
+  static final Map<String, Future<bool>> _registering = {};
+
+  static String _row(PrepProfile profile, PrepAccount account) =>
+      '${profile.id}|${account.source.name}|'
+      '${account.username.toLowerCase()}';
+
   SupabaseClient? get _client {
     try {
       final client = Supabase.instance.client;
@@ -205,7 +217,17 @@ class PrepDownloadRemote {
 
   /// Tells the server [profile]'s [account] download is under way. True
   /// when the row stood (or already stood) on the server.
-  Future<bool> register(PrepProfile profile, PrepAccount account) async {
+  Future<bool> register(PrepProfile profile, PrepAccount account) {
+    final row = _row(profile, account);
+    final registering = _register(profile, account);
+    _registering[row] = registering;
+    registering.whenComplete(() {
+      if (identical(_registering[row], registering)) _registering.remove(row);
+    });
+    return registering;
+  }
+
+  Future<bool> _register(PrepProfile profile, PrepAccount account) async {
     final client = _client;
     if (client == null || !account.source.online) return false;
     try {
@@ -227,17 +249,32 @@ class PrepDownloadRemote {
 
   /// Closes [profile]'s [account] download row: `done` when its games are
   /// on this device, `failed` when asking again cannot help, `cancelled`
-  /// when the reader stopped it. A missing row is a no-op server-side.
-  Future<bool> finish(
+  /// when the reader stopped it, after its registration has landed.
+  ///
+  /// True when it closed the pending row, so no server push follows. False
+  /// when there was no pending row: the cron already claimed it, and its
+  /// push is queued (contract 6.4: the device then posts no notification of
+  /// its own). Null when the server was not reached or the row was never
+  /// registered, so nothing will push either.
+  Future<bool?> finish(
     PrepProfile profile,
     PrepAccount account, {
     required String status,
     int? gameCount,
   }) async {
     final client = _client;
-    if (client == null || !account.source.online) return false;
+    if (client == null || !account.source.online) return null;
+    var registered = true;
+    final registering = _registering[_row(profile, account)];
+    if (registering != null) {
+      try {
+        registered = await registering;
+      } catch (_) {
+        registered = false;
+      }
+    }
     try {
-      await client.rpc(
+      final closed = await client.rpc(
         'finish_prep_download',
         params: {
           ..._key(profile, account),
@@ -245,10 +282,62 @@ class PrepDownloadRemote {
           'p_game_count': gameCount,
         },
       );
-      return true;
+      debugPrint('[MyPrep] download row $status: closed=$closed');
+      if (!registered) return null;
+      return closed == true;
     } catch (error) {
       debugPrint('[MyPrep] download not finished server-side: $error');
-      return false;
+      return null;
+    }
+  }
+}
+
+extension PrepDownloadLease on PrepDownloadRemote {
+  static final Map<String, int> _beatAtMs = {};
+  static bool _unsupported = false;
+
+  /// Says this device is working on [profile]'s [account] download, so the
+  /// server's cron leaves the row alone and pushes nothing while the app
+  /// does the work (import contract 6.4, the lease). At most every 60 s; a
+  /// [release] lets go at once (iOS hide). Best effort: a server without
+  /// the lease yet (PGRST202, 42883) turns it off for the session.
+  Future<void> heartbeat(
+    PrepProfile profile,
+    PrepAccount account, {
+    String? stage,
+    int? games,
+    bool release = false,
+  }) async {
+    if (_unsupported || !account.source.online) return;
+    final client = _client;
+    if (client == null) return;
+    final row = PrepDownloadRemote._row(profile, account);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (!release && now - (_beatAtMs[row] ?? 0) < 60000) return;
+    if (release) {
+      _beatAtMs.remove(row);
+    } else {
+      _beatAtMs[row] = now;
+    }
+    try {
+      await PrepDownloadRemote._registering[row];
+    } catch (_) {}
+    try {
+      await client.rpc(
+        'heartbeat_prep_download',
+        params: {
+          ..._key(profile, account),
+          'p_stage': stage,
+          'p_games': games,
+          'p_release': release,
+        },
+      );
+    } catch (error) {
+      final text = '$error';
+      if (text.contains('PGRST202') || text.contains('42883')) {
+        _unsupported = true;
+      }
+      debugPrint('[MyPrep] download lease not sent: $error');
     }
   }
 }

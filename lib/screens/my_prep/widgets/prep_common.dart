@@ -162,10 +162,10 @@ class PrepPhotoSourceMark extends StatelessWidget {
   }
 }
 
-/// Text for work in progress. A band of the primary ink travels across the
-/// label, so "Downloading games…" reads as running rather than as a caption.
-/// With animations disabled it is plain text.
-class PrepShimmerText extends StatefulWidget {
+/// Text for work in progress. It no longer shimmers (import contract 5.5:
+/// a sweep lowers the contrast of the one line people read); motion lives
+/// in the step track. The name stays for its callers.
+class PrepShimmerText extends StatelessWidget {
   const PrepShimmerText(
     this.text, {
     super.key,
@@ -185,66 +185,14 @@ class PrepShimmerText extends StatefulWidget {
   final TextAlign textAlign;
 
   @override
-  State<PrepShimmerText> createState() => _PrepShimmerTextState();
-}
-
-class _PrepShimmerTextState extends State<PrepShimmerText>
-    with SingleTickerProviderStateMixin {
-  // Constant motion, so the sweep is linear and never eases.
-  late final _sweep = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1500),
+  Widget build(BuildContext context) => Text(
+    text,
+    maxLines: maxLines,
+    overflow: TextOverflow.ellipsis,
+    textAlign: textAlign,
+    semanticsLabel: semanticsLabel,
+    style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
   );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _sweep.stop();
-    } else if (!_sweep.isAnimating) {
-      _sweep.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _sweep.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Text(
-      widget.text,
-      maxLines: widget.maxLines,
-      overflow: TextOverflow.ellipsis,
-      textAlign: widget.textAlign,
-      semanticsLabel: widget.semanticsLabel,
-      style: widget.style,
-    );
-    if (MediaQuery.disableAnimationsOf(context)) return text;
-    final base = widget.style.color ?? context.colors.textSecondary;
-    final highlight = context.colors.textPrimary;
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _sweep,
-        child: text,
-        builder: (context, child) {
-          // The band starts fully off the left edge and leaves off the right.
-          final center = -2 + 4 * _sweep.value;
-          return ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: Alignment(center - 1, 0),
-              end: Alignment(center + 1, 0),
-              colors: [base, highlight, base],
-            ).createShader(bounds),
-            child: child,
-          );
-        },
-      ),
-    );
-  }
 }
 
 /// How far preparation has come, shown only when the server reported both

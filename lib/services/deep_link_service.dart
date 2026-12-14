@@ -2312,10 +2312,13 @@ class DeepLinkService {
           // The snapshot is ready on the server; this device still fetches
           // and stores it. Resume its pending download now rather than
           // leaving the opened profile empty until the next tick.
+          // Whatever its backoff (import contract 6.4): the tap says the
+          // games are waiting.
           unawaited(
             Future.microtask(
-              () =>
-                  ref.read(prepSyncProvider.notifier).resumePendingDownloads(),
+              () => ref
+                  .read(prepSyncProvider.notifier)
+                  .resumeProfile(prepProfileId),
             ),
           );
         } else {

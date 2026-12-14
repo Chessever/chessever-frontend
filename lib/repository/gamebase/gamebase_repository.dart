@@ -613,6 +613,30 @@ class GamebaseRepository {
     }
   }
 
+  /// What a full download of [playerId]'s games holds, before downloading
+  /// (gamebase 1.36.0, `GET /api/player/{id}/download-preview`): the
+  /// download's exact count, first and last year, per time control, peak
+  /// game rating, current ratings and top openings. Null when the server
+  /// does not have it yet (an older gamebase answers 404), is busy (503) or
+  /// cannot be reached.
+  Future<Map<String, dynamic>?> getPlayerDownloadPreview(
+    String playerId,
+  ) async {
+    try {
+      final response = await _dio.get(
+        '$_baseUrl/api/player/$playerId/download-preview',
+        options: Options(
+          headers: _headers,
+          receiveTimeout: const Duration(seconds: 12),
+        ),
+      );
+      final data = response.data is Map ? response.data['data'] : null;
+      return data is Map ? Map<String, dynamic>.from(data) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<MemorialPlayer>> getMemorialPlayers({
     String? name,
     String? federation,
@@ -2515,6 +2539,11 @@ class GamebaseRepository {
           retryAfter: Duration(seconds: retryAfterSeconds.clamp(1, 60)),
           preparedGameCount: progress.preparedGameCount,
           expectedGameCount: progress.expectedGameCount,
+          expectedIsEstimate: progress.expectedIsEstimate,
+          monthsDone: progress.monthsDone,
+          monthsTotal: progress.monthsTotal,
+          queueAhead: progress.queueAhead,
+          queued: progress.queued,
         );
       }
 
@@ -2559,21 +2588,69 @@ class GamebasePlayerPgnExport {
   final String? filterVersion;
 }
 
-({int? preparedGameCount, int? expectedGameCount})
-_parseExternalPlayerPgnWarmProgress(String? body) {
+typedef ExternalPlayerPgnWarmProgress = ({
+  int? preparedGameCount,
+  int? expectedGameCount,
+  bool expectedIsEstimate,
+  int? monthsDone,
+  int? monthsTotal,
+  int? queueAhead,
+  bool queued,
+});
+
+const ExternalPlayerPgnWarmProgress _noWarmProgress = (
+  preparedGameCount: null,
+  expectedGameCount: null,
+  expectedIsEstimate: false,
+  monthsDone: null,
+  monthsTotal: null,
+  queueAhead: null,
+  queued: false,
+);
+
+/// A 202's counts. Gamebase 1.x adds, all optional: `progress.monthsDone`
+/// and `monthsTotal`, `progress.expectedGameCountKind: "about"`, and a
+/// top-level `queueAhead` (0 running, null unknown). `progress: null` is a
+/// job still waiting in the server's queue.
+@visibleForTesting
+ExternalPlayerPgnWarmProgress parseExternalPlayerPgnWarmProgress(
+  String? body,
+) => _parseExternalPlayerPgnWarmProgress(body);
+
+ExternalPlayerPgnWarmProgress _parseExternalPlayerPgnWarmProgress(
+  String? body,
+) {
   try {
     final decoded = jsonDecode(body ?? '');
-    final progress = decoded is Map ? decoded['progress'] : null;
-    if (progress is! Map) {
-      return (preparedGameCount: null, expectedGameCount: null);
-    }
+    if (decoded is! Map) return _noWarmProgress;
     int? count(Object? value) => value is int && value >= 0 ? value : null;
+    final progress = decoded['progress'];
+    final queueAhead = count(decoded['queueAhead']);
+    if (progress is! Map) {
+      return (
+        preparedGameCount: null,
+        expectedGameCount: null,
+        expectedIsEstimate: false,
+        monthsDone: null,
+        monthsTotal: null,
+        queueAhead: queueAhead,
+        queued: decoded.containsKey('progress'),
+      );
+    }
+    final done = count(progress['monthsDone']);
+    final total = count(progress['monthsTotal']);
+    final months = done != null && total != null && total > 0 && done <= total;
     return (
       preparedGameCount: count(progress['preparedGameCount']),
       expectedGameCount: count(progress['expectedGameCount']),
+      expectedIsEstimate: progress['expectedGameCountKind'] == 'about',
+      monthsDone: months ? done : null,
+      monthsTotal: months ? total : null,
+      queueAhead: queueAhead,
+      queued: false,
     );
   } on FormatException {
-    return (preparedGameCount: null, expectedGameCount: null);
+    return _noWarmProgress;
   }
 }
 
@@ -2584,11 +2661,27 @@ class GamebaseExternalPlayerPgnPreparingException implements Exception {
     required this.retryAfter,
     this.preparedGameCount,
     this.expectedGameCount,
+    this.expectedIsEstimate = false,
+    this.monthsDone,
+    this.monthsTotal,
+    this.queueAhead,
+    this.queued = false,
   });
 
   final Duration retryAfter;
   final int? preparedGameCount;
   final int? expectedGameCount;
+
+  /// The server marked [expectedGameCount] as an estimate.
+  final bool expectedIsEstimate;
+  final int? monthsDone;
+  final int? monthsTotal;
+
+  /// Downloads ahead of this one on the server; 0 while it runs.
+  final int? queueAhead;
+
+  /// Still waiting in the server's queue (`progress: null`).
+  final bool queued;
 
   @override
   String toString() => 'External player PGN cache is being prepared.';

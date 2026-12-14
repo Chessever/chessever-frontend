@@ -23,8 +23,24 @@ const _userAgent =
 
 /// A lookup or download failure worth showing the reader as written.
 class PrepException implements Exception {
-  const PrepException(this.message, {this.retryAfter, this.permanent = false});
+  const PrepException(
+    this.message, {
+    this.retryAfter,
+    this.permanent = false,
+    this.offline = false,
+    this.rateLimited = false,
+    this.status,
+  });
   final String message;
+
+  /// The HTTP status that refused the request, when one did.
+  final int? status;
+
+  /// No answer came at all: the connection is gone.
+  final bool offline;
+
+  /// The provider asked to be left alone for a while (HTTP 429).
+  final bool rateLimited;
 
   /// How long the server asked to be left alone, when it said.
   final Duration? retryAfter;
@@ -46,11 +62,29 @@ enum PrepSyncStage { checking, preparing, downloading, saving }
 /// be missing when the server has not reported it yet.
 @immutable
 class PrepSyncProgress {
-  const PrepSyncProgress(this.stage, {this.preparedGames, this.expectedGames});
+  const PrepSyncProgress(
+    this.stage, {
+    this.preparedGames,
+    this.expectedGames,
+    this.expectedIsEstimate = false,
+    this.monthsDone,
+    this.monthsTotal,
+    this.queueAhead,
+    this.queued = false,
+  });
 
   final PrepSyncStage stage;
   final int? preparedGames;
   final int? expectedGames;
+
+  /// The server marked [expectedGames] as an estimate ("about").
+  final bool expectedIsEstimate;
+  final int? monthsDone;
+  final int? monthsTotal;
+  final int? queueAhead;
+
+  /// Waiting in the server's queue, before collecting.
+  final bool queued;
 }
 
 /// What a sync reports while it waits on the server.
@@ -281,17 +315,24 @@ class PrepRepository {
           )
           .timeout(const Duration(seconds: 15));
     } on TimeoutException {
-      throw const PrepException('The lookup timed out. Check your connection.');
+      throw const PrepException(
+        'The lookup timed out. Check your connection.',
+        offline: true,
+      );
     } on SocketException {
       throw const PrepException(
         'No connection. Try again when you are online.',
+        offline: true,
       );
     }
   }
 
   void _check(http.Response response, String provider) {
     if (response.statusCode == 429) {
-      throw PrepException('$provider is busy. Try again in a minute.');
+      throw PrepException(
+        '$provider is busy. Try again in a minute.',
+        rateLimited: true,
+      );
     }
     if (response.statusCode >= 400) {
       throw PrepException('$provider answered ${response.statusCode}.');
@@ -406,6 +447,11 @@ class PrepRepository {
             PrepSyncStage.preparing,
             preparedGames: preparing.preparedGameCount,
             expectedGames: preparing.expectedGameCount,
+            expectedIsEstimate: preparing.expectedIsEstimate,
+            monthsDone: preparing.monthsDone,
+            monthsTotal: preparing.monthsTotal,
+            queueAhead: preparing.queueAhead,
+            queued: preparing.queued,
           ),
         );
         await _sleep(preparing.retryAfter, cancelToken);
@@ -416,6 +462,7 @@ class PrepRepository {
           throw PrepException(
             '${account.source.label} has no account "${account.username}".',
             permanent: true,
+            status: 404,
           );
         }
         if (code == 413) {
@@ -423,16 +470,24 @@ class PrepRepository {
             'That selection is too large. Choose fewer time controls or a '
             'shorter period.',
             permanent: true,
+            status: 413,
           );
         }
         if (code == 429) {
           throw PrepException(
             '${account.source.label} is limiting downloads. Try again in a minute.',
             retryAfter: prepRetryAfter(error.response?.headers),
+            rateLimited: true,
+          );
+        }
+        if (code == null) {
+          throw const PrepException(
+            'No connection. It keeps trying when you are back online.',
+            offline: true,
           );
         }
         throw PrepException(
-          'Could not reach ChessEver (${code ?? 'offline'}). Try again shortly.',
+          'Could not reach ChessEver ($code). Try again shortly.',
         );
       }
     }

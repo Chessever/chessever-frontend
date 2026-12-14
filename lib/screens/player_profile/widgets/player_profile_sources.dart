@@ -19,7 +19,11 @@ import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/tabs/prep_trees_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
+import 'package:chessever2/screens/my_prep/services/prep_source_preview.dart';
+import 'package:chessever2/screens/my_prep/widgets/import_progress.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
+import 'package:chessever2/services/import_jobs/import_jobs_provider.dart';
+import 'package:chessever2/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_options_dialog.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_empty_state.dart';
@@ -1527,7 +1531,12 @@ class _PoolDownloadView {
     this.danger = false,
     this.running,
     this.action,
+    this.jobProfileId,
   });
+
+  /// A running import job of the pool's profile: the Games block shows its
+  /// panel, every source with its step track (contract 5.1).
+  final String? jobProfileId;
 
   /// The Games tab block's title.
   final String title;
@@ -1618,6 +1627,42 @@ _PoolDownloadView _poolDownloadView(
     );
   }
 
+  // The profile's running job, for this pool: every source together, or
+  // this source while it is part of the job. Combined never says "No
+  // downloaded games yet" while one runs (contract 3.6).
+  final job = profile == null
+      ? null
+      : ref.watch(
+          importJobsProvider.select(
+            (jobs) => importCurrentJob(jobs, profile.id),
+          ),
+        );
+  if (job != null &&
+      job.isOpen &&
+      (account == null || job.task(account.key)?.phase.isOpen == true)) {
+    return _PoolDownloadView(
+      title: account == null ? importJobTitle(job) : 'Downloading $games',
+      rowLine: importJobLine(
+        job,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+        buildLine: kImportBuildLinePhone,
+      ),
+      running: status,
+      jobProfileId: job.profileId,
+      action: status == null || account == null
+          ? null
+          : ({required bool compact}) => PrepActionButton(
+              key: const ValueKey('player_pool_stop'),
+              label: compact ? 'Stop' : 'Stop download',
+              compact: compact,
+              primary: false,
+              onPressed: () {
+                HapticFeedbackService.buttonPress();
+                ref.read(prepSyncProvider.notifier).cancel(account);
+              },
+            ),
+    );
+  }
   if (status != null) {
     return _PoolDownloadView(
       title: 'Downloading $games',
@@ -1714,7 +1759,26 @@ _PoolDownloadView _poolDownloadView(
   }
   // The action in the title, short enough for two lines on the Duo's
   // narrow pane; what it gives under it. ChessEver's count is the most a
-  // download can hold: the reader may narrow it in the next step.
+  // download can hold: the reader may narrow it in the next step. What the
+  // source holds is said before anything is downloaded (import contract
+  // 13): never a bare zero while games are waiting.
+  final previewKey = prepPreviewKeyOf(account);
+  final preview = previewKey == null
+      ? null
+      : ref.watch(prepSourcePreviewProvider(previewKey)).valueOrNull;
+  if (preview?.headline case final headline?) {
+    final detail = preview!.detail;
+    return _PoolDownloadView(
+      title: 'Download $games',
+      line: detail == null
+          ? '$headline. Choose dates and time controls next.'
+          : '$headline. $detail.',
+      rowLine: headline,
+      action: canDownload
+          ? download('Download games', 'Download', Icons.download_rounded)
+          : null,
+    );
+  }
   final count = account.source == PrepSource.chessever ? knownGameCount : null;
   return _PoolDownloadView(
     title: 'Download $games',
@@ -1781,7 +1845,10 @@ class PlayerPoolGamesPlaceholder extends ConsumerWidget {
       onRetryRead: onRetryRead,
     );
     final running = view.running;
-    final Widget? detail = running != null
+    final jobProfileId = view.jobProfileId;
+    final Widget? detail = jobProfileId != null
+        ? ImportJobPanel(profileId: jobProfileId, padding: EdgeInsets.zero)
+        : running != null
         ? Semantics(
             liveRegion: true,
             child: Column(

@@ -11,17 +11,22 @@ class SpacePersonalShortcut extends StatelessWidget {
     super.key,
     required this.kind,
     required this.onTap,
+    this.caption,
   });
 
   final SpacePersonalKind kind;
   final VoidCallback onTap;
+
+  /// In place of the tile's own caption: a running download's line.
+  final String? caption;
 
   @override
   Widget build(BuildContext context) {
     final games = kind == SpacePersonalKind.games;
     // Title, one short caption and its arrow, like every hub tile beside it.
     final title = games ? 'My Games' : 'Repertoire';
-    final caption = games ? 'Games you played' : 'Your openings';
+    final caption =
+        this.caption ?? (games ? 'Games you played' : 'Your openings');
     return HubTile(
       title: title,
       caption: caption,

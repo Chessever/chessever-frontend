@@ -17,7 +17,9 @@ import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_prep/widgets/import_progress.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
+import 'package:chessever2/services/import_jobs/import_jobs_provider.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/library/library_screen.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
@@ -330,6 +332,12 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
         .watch(prepProfilesOfKindProvider(PrepKind.mine))
         ?.firstOrNull;
     final editing = ref.watch(spaceEditModeProvider);
+    // A running download of My Games is its tile's caption (contract 5.1).
+    final gamesCaption = importTileCaption(
+      ref.watch(importActiveJobsProvider),
+      mine: true,
+      fallback: 'Games you played',
+    );
     bool small(String key) =>
         spaceHomeCardSizeFor(key, sizes) == SpaceHomeCardSize.small;
     void resize(String key) {
@@ -392,6 +400,7 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
             ? SpacePersonalShortcut(
                 key: gamesKey,
                 kind: SpacePersonalKind.games,
+                caption: gamesCaption,
                 onTap: () => openGames(tileContext),
               )
             : SmartEventCard(
@@ -400,7 +409,7 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
                 titleSuffix: '',
                 showMeta: false,
                 editing: editing,
-                caption: 'Games you played',
+                caption: gamesCaption,
                 minElo: 0,
                 liveCount: 0,
                 avgElo: 0,
@@ -470,18 +479,22 @@ class _MySpaceViewState extends ConsumerState<MySpaceView> {
 // Each of the page's own cards holds into the focus menu every card uses
 // (Open, Share), and opens on a tap with the cards' one press and haptic.
 
-class _MyPrepTile extends StatelessWidget {
+class _MyPrepTile extends ConsumerWidget {
   const _MyPrepTile();
 
   @override
-  Widget build(BuildContext context) => SpaceComponentShare(
+  Widget build(BuildContext context, WidgetRef ref) => SpaceComponentShare(
     component: SpaceComponent.prep,
     onOpen: () => MyPrepScreen.open(context),
     child: HubTile(
       key: const ValueKey('my_space_my_prep_tile'),
       dotId: 'my_space.tile.my_prep',
       title: 'Prep',
-      caption: 'Profiles and players',
+      caption: importTileCaption(
+        ref.watch(importActiveJobsProvider),
+        mine: false,
+        fallback: 'Profiles and players',
+      ),
       artwork: const HubSeatedSceneBackdrop(scene: HubScene.myPrep),
       onTap: () => openMyPrep(context),
     ),

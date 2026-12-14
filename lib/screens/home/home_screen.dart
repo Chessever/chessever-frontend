@@ -11,6 +11,12 @@ import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/my_profile/profile_hub_screen.dart';
 import 'package:chessever2/screens/my_space/widgets/space_add_fab.dart';
 import 'package:chessever2/screens/my_prep/prep_profiles_cloud.dart';
+import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
+import 'package:chessever2/screens/my_prep/widgets/import_progress.dart';
+import 'package:chessever2/services/import_jobs/import_job_model.dart';
+import 'package:chessever2/services/import_jobs/import_jobs_provider.dart';
+import 'package:chessever2/services/import_jobs/import_progress_copy.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_sync.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart'
@@ -247,6 +253,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _listenForFavoriteSignals();
     // My Prep players' new games arrive while the app is open.
     ref.watch(prepKeepFreshProvider);
+    // The one owner of import jobs lives as long as the shell (contract
+    // 2.1); listened to, not watched, so a ticking count never rebuilds it.
+    ref.listen(importJobsProvider, (_, _) {});
+    // A job that ended while the reader is elsewhere in the app says so in
+    // a toast with Open; on its own profile its panel says it (5.4).
+    ref.listen<ImportJobEnding?>(importJobEndingProvider, (_, ending) {
+      if (ending == null || ending.onPanel || !mounted) return;
+      final job = ending.job;
+      final failed = job.state != ImportJobState.done;
+      showAppSnack(
+        context,
+        importToastText(job),
+        tone: failed ? AppSnackTone.neutral : AppSnackTone.success,
+        actionLabel: importToastAction(job),
+        onAction: () {
+          if (failed) {
+            showImportDownloadsSheet(context);
+          } else {
+            unawaited(PrepProfileScreen.open(context, job.profileId));
+          }
+        },
+      );
+    });
     // Prep cards in My Space open on every device of the reader.
     ref.watch(prepSpaceSyncProvider);
     // Prep profiles in step with the reader's other devices and desktop.
@@ -365,8 +394,53 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           // 2026-11-26).
           compact: section == BottomNavBarItem.feed,
         ),
-        body: HomeNavScope(metrics: metrics, child: body),
+        body: HomeNavScope(
+          metrics: metrics,
+          child: _withActivityStrip(
+            body,
+            chrome: chrome,
+            // Feed lays its own deck under the dock; Botvinnik's composer
+            // owns the bottom of its page.
+            shown: underDock && section != BottomNavBarItem.feed,
+          ),
+        ),
       ),
+    );
+  }
+
+  /// The activity strip (import contract 5.1), docked just above the dock's
+  /// slot and following it with the scroll chrome, so a running download
+  /// can be checked from every section.
+  Widget _withActivityStrip(
+    Widget body, {
+    required ScrollChromeController chrome,
+    required bool shown,
+  }) {
+    if (!shown) return body;
+    return Builder(
+      builder: (context) {
+        final slot = MediaQuery.paddingOf(context).bottom;
+        final inset = MediaQuery.viewPaddingOf(context).bottom;
+        final travel = (slot - inset).clamp(0.0, double.infinity);
+        return Stack(
+          children: [
+            Positioned.fill(child: body),
+            Positioned(
+              left: 16.w,
+              right: 16.w,
+              bottom: slot + 8.h,
+              child: ValueListenableBuilder<double>(
+                valueListenable: chrome,
+                builder: (context, shownBy, child) => Transform.translate(
+                  offset: Offset(0, (1 - shownBy.clamp(0.0, 1.0)) * travel),
+                  child: child,
+                ),
+                child: const ImportActivityStrip(),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 

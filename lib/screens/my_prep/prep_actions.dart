@@ -784,7 +784,13 @@ Future<void> prepRefreshAccount(
       .read(prepSyncProvider.notifier)
       .syncAccount(profileId, account, force: true);
   if (error != null && messenger != null) {
-    showAppSnackOn(messenger, error, tone: AppSnackTone.danger);
+    showAppSnackOn(
+      messenger,
+      error,
+      tone: prepSyncStillPreparing(error)
+          ? AppSnackTone.neutral
+          : AppSnackTone.danger,
+    );
   }
 }
 
@@ -799,6 +805,12 @@ Future<void> prepRefreshProfile(
       .read(prepSyncProvider.notifier)
       .syncProfile(profileId, force: true);
   if (error != null && messenger != null) {
-    showAppSnackOn(messenger, error, tone: AppSnackTone.danger);
+    showAppSnackOn(
+      messenger,
+      error,
+      tone: prepSyncStillPreparing(error)
+          ? AppSnackTone.neutral
+          : AppSnackTone.danger,
+    );
   }
 }
