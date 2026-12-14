@@ -1136,9 +1136,15 @@ app.chessever.com implement the same.
   `BackgroundGrace` in Dart, gated on the native build number
   (`kBackgroundGraceFirstBuild`) so a Shorebird patch on an older binary never
   calls it. Off with `CHESSEVER_BACKGROUND_GRACE=false`.
-- The lease and months migration (`20261214120000_prep_download_lease.sql`),
-  `prep-download-check` and `onesignal-dispatch` copy are not applied or
-  deployed until Berkay says so.
+- **S1 is live (2026-12-14):** `20261214120000_prep_download_lease.sql` is
+  applied to production (lease, months columns, `games_known`, and the fix for
+  `finish_prep_download`, which had failed every call with 42883 since
+  20261209120000), and `onesignal-dispatch` v159 sends "ready to download" /
+  "No games matched". Rollback SQL:
+  `docs/import-progress/prep_download_lease_rollback.sql`. `prep-download-check`
+  with months is committed but not deployed yet; the live one keeps working
+  against the new `touch_prep_download_progress` (its 3 named arguments
+  resolve to the 5-argument form).
 
 ## Repertoire syncs on the account (40.3.1)
 

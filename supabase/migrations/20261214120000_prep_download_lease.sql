@@ -1,11 +1,64 @@
--- Import progress contract 6.4 (S1): a lease, so the server never pushes
--- "ready" about a download the open app is doing itself, and a truthful
--- 0-game claim.
+-- Import progress contract 6.4 (S1): finish_prep_download works again, a
+-- lease, so the server never pushes "ready" about a download the open app is
+-- doing itself, months read while it collects, and a truthful 0-game claim.
 --
--- NOT APPLIED. Production needs Berkay's go-ahead. Additive only: older
--- builds never call heartbeat_prep_download, so their rows have no lease and
--- are checked exactly as before. The client treats a missing RPC (PGRST202,
--- 42883) as "not supported" and carries on.
+-- Additive: no signature an existing build calls changes. Older builds never
+-- call heartbeat_prep_download, so their rows have no lease and are checked
+-- exactly as before. The client treats a missing RPC (PGRST202, 42883) as
+-- "not supported" and carries on. Rollback: restore the 20261209120000
+-- definitions of the replaced functions and drop the two new ones.
+
+-- Why no row was ever `done` (0 of 38 on 2026-12-14): the function stored
+-- ROW_COUNT in a boolean and returned `v_closed > 0`, boolean > integer, so
+-- every call failed with 42883 and its update rolled back. The phone logged
+-- and swallowed the error, and the cron pushed "ready" about games already
+-- on it. Same signature, same grants; only the variable's type changes.
+create or replace function public.finish_prep_download(
+  p_profile_id text,
+  p_source text,
+  p_username text,
+  p_status text,
+  p_time_controls text[] default '{}',
+  p_date_from_ms bigint default null,
+  p_until_ms bigint default null,
+  p_game_count integer default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_controls text[] := public.prep_download_controls_sorted(p_time_controls);
+  v_closed integer;
+begin
+  if v_user is null then
+    raise exception 'Sign in to download games.' using errcode = '42501';
+  end if;
+  if p_status not in ('done', 'failed', 'cancelled') then
+    raise exception 'Unknown download outcome.' using errcode = '22023';
+  end if;
+
+  update public.prep_downloads d
+     set status = p_status,
+         game_count = coalesce(p_game_count, d.game_count),
+         finished_at = now(),
+         updated_at = now()
+   where d.user_id = v_user
+     and d.profile_id = btrim(coalesce(p_profile_id, ''))
+     and d.source = p_source
+     and lower(d.username) = lower(coalesce(p_username, ''))
+     and coalesce(d.date_from_ms, -8640000000000000)
+       = coalesce(p_date_from_ms, -8640000000000000)
+     and coalesce(d.until_ms, 8640000000000000)
+       = coalesce(p_until_ms, 8640000000000000)
+     and d.time_controls = v_controls
+     and d.status = 'pending';
+  get diagnostics v_closed = row_count;
+  return v_closed > 0;
+end;
+$$;
 
 alter table public.prep_downloads
   add column if not exists client_seen_at timestamptz,
