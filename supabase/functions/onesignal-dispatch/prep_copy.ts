@@ -129,6 +129,8 @@ export type PrepDownloadPush = {
   username: string;
   /** Games in the finished snapshot; 0 when the server sent no count. */
   games: number;
+  /** The server counted the snapshot ([games] is real, even at 0). */
+  gamesKnown?: boolean;
   /** Why it failed, when it did. */
   errorCode: string | null;
   failed: boolean;
@@ -183,21 +185,25 @@ export function prepDownloadCopy(push: PrepDownloadPush): PrepGamesCopy {
     return { title: "That download didn't finish", body };
   }
 
-  const count = push.games > 0 ? `${gamesCount(push.games)} from ` : "";
-  const verb = push.games === 1 ? "is" : "are";
-  if (own) {
+  // Sent only while the app is away (the lease, import contract 6.4): the
+  // games are on our server, not on the phone yet, and the tap finishes the
+  // download. A snapshot that held nothing says so instead of "ready".
+  if (push.gamesKnown === true && push.games === 0) {
     return {
-      title: push.games > 0 ? "Your games are ready" : "Your download is ready",
-      body: push.games > 0
-        ? `${count}${from} ${verb} in Prep. Tap to open your profile.`
-        : `${from} is ready in Prep. Tap to open your profile.`,
+      title: "No games matched your download options",
+      body:
+        `Nothing from ${from} matched. Open Prep to choose other time ` +
+        "controls or dates.",
     };
   }
+  const tap = "Tap to finish the download.";
   return {
-    title: `${who(push)}'s games are ready`,
+    title: own
+      ? "Your games are ready to download"
+      : `${who(push)}'s games are ready to download`,
     body: push.games > 0
-      ? `${count}${from} ${verb} in Prep. Tap to open the profile.`
-      : `${from} is ready in Prep. Tap to open the profile.`,
+      ? `${gamesCount(push.games)} from ${from}. ${tap}`
+      : `${from} is ready on our server. ${tap}`,
   };
 }
 
@@ -214,6 +220,7 @@ export function prepDownloadPushFromPayload(
     source: typeof p.source === "string" ? p.source : "",
     username: typeof p.username === "string" ? p.username : "",
     games: Math.max(0, toInt(p.games, 0)),
+    gamesKnown: p.games_known === true,
     errorCode: typeof p.error_code === "string" ? p.error_code : null,
     failed,
   };

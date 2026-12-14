@@ -178,27 +178,40 @@ function download(overrides: Partial<PrepDownloadPush>): PrepDownloadPush {
   };
 }
 
-Deno.test("a finished download names the player, the account and the count", () => {
+Deno.test("a ready snapshot says it waits on the server, with the count", () => {
   assertEquals(prepDownloadCopy(download({})), {
-    title: "GM Magnus Carlsen's games are ready",
+    title: "GM Magnus Carlsen's games are ready to download",
     body:
-      "3,842 games from DrNykterstein on Lichess are in Prep. Tap to open the profile.",
+      "3,842 games from DrNykterstein on Lichess. Tap to finish the download.",
   });
   assertEquals(prepDownloadCopy(download({ games: 1 })).body,
-    "1 game from DrNykterstein on Lichess is in Prep. Tap to open the profile.");
+    "1 game from DrNykterstein on Lichess. Tap to finish the download.");
   // No count from the server: the words carry no invented number.
   assertEquals(prepDownloadCopy(download({ games: 0 })).body,
-    "DrNykterstein on Lichess is ready in Prep. Tap to open the profile.");
+    "DrNykterstein on Lichess is ready on our server. Tap to finish the download.");
 });
 
-Deno.test("the reader's own finished download speaks to them", () => {
+Deno.test("a snapshot the server counted at 0 says nothing matched", () => {
+  assertEquals(prepDownloadCopy(download({ games: 0, gamesKnown: true })), {
+    title: "No games matched your download options",
+    body:
+      "Nothing from DrNykterstein on Lichess matched. Open Prep to choose other time controls or dates.",
+  });
+  assertEquals(
+    prepDownloadPushFromPayload({ games: 0, games_known: true }, false)
+      .gamesKnown,
+    true,
+  );
+});
+
+Deno.test("the reader's own ready snapshot speaks to them", () => {
   assertEquals(
     prepDownloadCopy(
       download({ profileKind: "mine", profileTitle: null, games: 7 }),
     ),
     {
-      title: "Your games are ready",
-      body: "7 games from DrNykterstein on Lichess are in Prep. Tap to open your profile.",
+      title: "Your games are ready to download",
+      body: "7 games from DrNykterstein on Lichess. Tap to finish the download.",
     },
   );
 });
