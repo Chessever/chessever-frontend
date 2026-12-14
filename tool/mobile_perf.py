@@ -1,4 +1,7 @@
-"""Run only on a dedicated, explicitly selected physical test device."""
+"""Profile ChessEver on a dedicated, explicitly selected physical test device.
+
+Run steps and measurement caveats: integration_test/README.md.
+"""
 import argparse
 import json
 import os
@@ -41,7 +44,8 @@ def validate_report(data, diagnostic):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('mode', choices=['check', 'timing', 'trace', 'startup'])
     parser.add_argument('--device', required=True, help='Exact ID, not a prefix')
     parser.add_argument('--output', type=Path, help='New private directory outside checkout')
@@ -93,14 +97,25 @@ def main():
     (dest / 'run.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
     if args.mode == 'startup':
         # Keep only the benchmark markers. Never save general client logs or keys.
-        with subprocess.Popen([flutter, 'run', *flags], cwd=ROOT, stdout=subprocess.PIPE,
-                              encoding='utf-8', errors='replace') as proc:
-            assert proc.stdout is not None
+        with subprocess.Popen([flutter, 'run', *flags], cwd=ROOT, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, encoding='utf-8',
+                              errors='replace') as proc:
+            assert proc.stdin is not None and proc.stdout is not None
             for line in proc.stdout:
-                if 'MOBILE_STARTUP complete ' in line:
-                    metrics = json.loads(line.split('MOBILE_STARTUP complete ', 1)[1])
-                    (dest / 'startup.json').write_text(json.dumps(metrics), encoding='utf-8')
                 print(line, end='', flush=True)
+                marker = re.search(r'MOBILE_STARTUP (complete|incomplete) ', line)
+                if not marker:
+                    continue
+                if marker.group(1) == 'complete':
+                    metrics = json.loads(line[marker.end():])
+                    (dest / 'startup.json').write_text(json.dumps(metrics), encoding='utf-8')
+                # Either marker ends the launch: quit as the q key would, so the
+                # next repeat starts from a terminated process.
+                try:
+                    proc.stdin.write('q')
+                    proc.stdin.flush()
+                except OSError:
+                    pass
         if proc.returncode or not (dest / 'startup.json').exists():
             raise ValueError('Incomplete cold start; discard this launch.')
     else:
@@ -111,7 +126,7 @@ def main():
         report = json.loads((dest / 'integration_response_data.json').read_text(encoding='utf-8'))
         validate_report(report, args.mode == 'trace')
         for key in ['scroll200', 'broadcast', 'dragEngine']:
-            print(key, {k: v for k, v in report[key].items() if k != 'samples'})
+            print(key, json.dumps({k: v for k, v in report[key].items() if k != 'samples'}))
 
 
 if __name__ == '__main__':

@@ -16,7 +16,14 @@ import 'perf/board_drags.dart';
 import 'perf/event_grid.dart';
 import 'perf/frame_report.dart';
 
+// Trace runs record widget build events, so their frames are slower and never
+// belong in the timing cohort. The launcher keeps the two modes apart.
 const _diagnostic = bool.fromEnvironment('PERF_TRACE');
+
+// Mirrors ChessBoardScreenNotifierNew._pvApplyInterval. The app draws a
+// search's first burst at once and then the newest one on a trailing timer.
+// This drops bursts inside the interval instead: the same peak rate, no timer.
+const _pvApplyInterval = Duration(milliseconds: 90);
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized()
@@ -97,7 +104,7 @@ void main() {
                   onPvUpdate: (pvs, depth) {
                     if (board.controller.fen != fen ||
                         pvs.isEmpty ||
-                        (!first && interval.elapsedMilliseconds < 90)) {
+                        (!first && interval.elapsed < _pvApplyInterval)) {
                       return;
                     }
                     first = false;
@@ -152,7 +159,6 @@ Future<void> _capture(
   }
 
   // Callbacks are batched. Delimit by engine frame numbers, not receipt time.
-  // Keep expensive tracing out of the timing cohort.
   binding.addTimingsCallback(collect);
   try {
     await tester.pump();
@@ -160,7 +166,6 @@ Future<void> _capture(
     final hz = tester.view.display.refreshRate;
     final before = ProcessInfo.currentRss;
     if (_diagnostic) {
-      // Keep widget build events out of the timing cohort.
       final previous = debugProfileBuildsEnabled;
       debugProfileBuildsEnabled = true;
       try {

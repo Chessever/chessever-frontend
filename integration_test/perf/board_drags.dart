@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever2/screens/chessboard/provider/board_eval_restart_policy.dart';
+import 'package:chessever2/screens/chessboard/utils/engine_pv_palette.dart';
 import 'package:chessever2/screens/chessboard/widgets/engine_pv_layouts.dart';
 import 'package:chessever2/screens/chessboard/widgets/engine_pv_spans.dart';
 import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
@@ -47,22 +48,35 @@ class DragSession {
     );
     return [
       for (var i = 0; i < parsed.length; i++)
-        EnginePvItem(
-          evalText: (pvs[i].cp / 100).toStringAsFixed(2),
-          isPrimary: i == 0,
-          accentColor: Colors.cyan,
-          moveSpans: buildEnginePvMoveSpans(
-            context,
-            tokens: enginePvTokens(
-              formatEnginePvNotation(
-                parsed[i].sanMoves,
-                _pos.fullmoves,
-                _pos.turn == Side.white,
+        () {
+          // Label, colour and winning flags as the board builds its rows.
+          final pv = pvs[i];
+          final line = parsed[i].copyWith(
+            evaluation: pv.isMate ? null : pv.cp / 100,
+            mate: pv.isMate ? pv.mate : null,
+          );
+          final value = line.isMate
+              ? (line.mate ?? 0).toDouble()
+              : (line.evaluation ?? 0);
+          return EnginePvItem(
+            evalText: enginePvEvalLabel(line),
+            isPrimary: i == 0,
+            accentColor: enginePvVariantColor(i, isSelected: true),
+            isWhiteWinning: value > 0,
+            isBlackWinning: value < 0,
+            moveSpans: buildEnginePvMoveSpans(
+              context,
+              tokens: enginePvTokens(
+                formatEnginePvNotation(
+                  line.sanMoves,
+                  _pos.fullmoves,
+                  _pos.turn == Side.white,
+                ),
               ),
+              pieceAssets: PieceSet.cburnett.assets,
             ),
-            pieceAssets: PieceSet.cburnett.assets,
-          ),
-        ),
+          );
+        }(),
     ];
   }
 

@@ -32,6 +32,17 @@ void main() {
         hasLength(1),
       );
       expect(tester.getRect(find.byType(Chessboard)), rect);
+      // Rows use the board's own label, so a mate never reads as 0.00.
+      board.lines.value = [
+        Pv(moves: 'e2e4 e7e5', cp: 0, isMate: true, mate: 3),
+      ];
+      await tester.pump();
+      final mateRow = tester
+          .widget<EnginePvListView>(find.byType(EnginePvListView))
+          .items
+          .single;
+      expect(mateRow.evalText, '#+3');
+      expect(mateRow.isWhiteWinning, isTrue);
       await board.play(tester);
       expect(board.drops, (opening.length + 1) ~/ 2);
       expect(board.controller.fen, endsWith(' b KQkq - 0 13'));

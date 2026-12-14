@@ -34,14 +34,26 @@ void main() {
     dev.Timeline.instantSync('ChessEver.$key');
   }
 
+  // The observer runs on the UI thread inside the window it measures. Report
+  // its own cost so a change in the walk is not read as a change in the app.
+  final observer = Stopwatch();
+  var observedFrames = 0;
+  void report(String outcome) {
+    metrics['observerUs'] = observer.elapsedMicroseconds;
+    metrics['observerFrames'] = observedFrames;
+    debugPrint('MOBILE_STARTUP $outcome ${jsonEncode(metrics)}');
+  }
+
   var stopped = false;
   final deadline = Timer(const Duration(seconds: 60), () {
     stopped = true;
-    debugPrint('MOBILE_STARTUP incomplete ${jsonEncode(metrics)}');
+    report('incomplete');
   });
 
   void observe(Duration _) {
     if (stopped) return;
+    observer.start();
+    observedFrames++;
     EventCard? target;
     var foundGame = false;
     void visit(Element element) {
@@ -66,11 +78,12 @@ void main() {
     }
 
     binding.rootElement?.visitChildElements(visit);
+    observer.stop();
     if (foundGame) {
       mark('eventUs');
       metrics['eventLatencyUs'] = metrics['eventUs']! - metrics['openEventUs']!;
       deadline.cancel();
-      debugPrint('MOBILE_STARTUP complete ${jsonEncode(metrics)}');
+      report('complete');
       return;
     }
     if (target != null) {
