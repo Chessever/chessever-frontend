@@ -83,6 +83,9 @@ String importPossessive(String name) {
 String _provider(ImportTask task) =>
     task.source == ImportSource.chessever ? 'ChessEver' : task.source.label;
 
+/// A first download whose selection held no games (contract 6.4 item 3).
+const String kImportNoGamesMatched = 'No games matched';
+
 /// The Build line on desktop (the combined database).
 const String kImportBuildLineDesktop = 'Combining sources';
 
@@ -204,10 +207,11 @@ String importTaskLine(
       final added = counts.newGames;
       final total = counts.committed;
       if (task.reinstall || task.cursor.fields['firstDownload'] == true) {
-        if (added != null && added == 0 && total > 0) return 'No new games';
-        if (total > 0) {
-          return '${importCount(total)} ${total == 1 ? 'game' : 'games'} ready';
-        }
+        // A first download (or a reinstall) that found nothing: "No new
+        // games" is a refresh's line only.
+        if (total <= 0) return kImportNoGamesMatched;
+        if (added != null && added == 0) return 'No new games';
+        return '${importCount(total)} ${total == 1 ? 'game' : 'games'} ready';
       }
       if (added == null || added == 0) return 'No new games';
       return '${importCount(added)} new ${added == 1 ? 'game' : 'games'}';
@@ -358,10 +362,20 @@ String importJobLine(
         return _buildLine(buildLine, job.buildFraction);
       }
       if (running.length == 1 && tasks.length == 1) {
-        return importTaskLine(running.first, nowMs: nowMs, eta: eta);
+        return importTaskLine(
+          running.first,
+          nowMs: nowMs,
+          eta: eta,
+          buildLine: buildLine,
+        );
       }
       if (running.length == 1) {
-        final line = importTaskLine(running.first, nowMs: nowMs, eta: eta);
+        final line = importTaskLine(
+          running.first,
+          nowMs: nowMs,
+          eta: eta,
+          buildLine: buildLine,
+        );
         return '$ready of ${tasks.length} ready · $line';
       }
       final soFar = tasks.fold<int>(
@@ -394,7 +408,7 @@ String importJobLine(
         return 'Paused · trying again '
             '${importCountdown(Duration(milliseconds: retry - nowMs))}';
       }
-      return importTaskLine(soonest!, nowMs: nowMs);
+      return importTaskLine(soonest!, nowMs: nowMs, buildLine: buildLine);
     case ImportJobState.done:
       final total = totalGames();
       if (job.kind == ImportJobKind.refresh) {
@@ -406,6 +420,7 @@ String importJobLine(
             ? 'No new games'
             : '${importCount(added)} new ${added == 1 ? 'game' : 'games'}';
       }
+      if (total <= 0) return kImportNoGamesMatched;
       return 'Ready · ${importCount(total)} ${total == 1 ? 'game' : 'games'}';
     case ImportJobState.partial:
       final failed = tasks.firstWhere((t) => t.phase == ImportPhase.failed);
@@ -449,6 +464,12 @@ const String kImportDevicePhone = 'phone';
     case ImportJobState.done:
       final total = ready.fold<int>(0, (sum, t) => sum + t.counts.committed);
       final from = ready.length == 1 ? ' from ${_provider(ready.first)}' : '';
+      if (total <= 0) {
+        return (
+          title: importJobTitle(job),
+          body: 'No games matched your download options.',
+        );
+      }
       return (
         title: job.profileKind == ImportProfileKind.mine
             ? 'Your games are ready'

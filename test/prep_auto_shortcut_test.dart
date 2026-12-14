@@ -74,6 +74,8 @@ class _Repository extends PrepRepository {
     PrepProgress? onProgress,
     CancelToken? cancelToken,
     bool reinstall = false,
+  PrepStreamResume? resume,
+  void Function(PrepStreamCommit commit)? onBatch,
   }) async {
     synced.add(account.key);
     if (failDownload) throw const PrepException('Offline');

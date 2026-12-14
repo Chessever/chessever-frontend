@@ -229,6 +229,60 @@ import app_links
     setupAudioSessionChannel(binaryMessenger: engineBridge.applicationRegistrar.messenger())
     setupPipChannel(binaryMessenger: engineBridge.applicationRegistrar.messenger())
     setupMediaPickerChannel(binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    setupBackgroundGraceChannel(binaryMessenger: engineBridge.applicationRegistrar.messenger())
+  }
+
+  // MARK: Background grace (import progress contract 6.2)
+
+  /// The background time iOS grants after the app leaves the screen, so a
+  /// Prep download can commit its batch, checkpoint and, when it finishes
+  /// inside the grace, notify. The task always ends: on Dart's `end`, or in
+  /// the expiration handler, since iOS kills an app whose task outlives it.
+  private var backgroundGraceTask: UIBackgroundTaskIdentifier = .invalid
+  private var backgroundGraceChannel: FlutterMethodChannel?
+
+  private func setupBackgroundGraceChannel(binaryMessenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "com.chessever/background_grace",
+      binaryMessenger: binaryMessenger
+    )
+    backgroundGraceChannel = channel
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(false)
+        return
+      }
+      switch call.method {
+      case "begin":
+        result(self.beginBackgroundGrace())
+      case "end":
+        self.endBackgroundGrace()
+        result(nil)
+      case "remaining":
+        let remaining = UIApplication.shared.backgroundTimeRemaining
+        result(remaining.isFinite ? remaining : -1.0)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func beginBackgroundGrace() -> Bool {
+    if backgroundGraceTask != .invalid { return true }
+    backgroundGraceTask = UIApplication.shared.beginBackgroundTask(
+      withName: "ChessEver game download"
+    ) { [weak self] in
+      // Expiring: tell Dart to checkpoint, then end at once.
+      self?.backgroundGraceChannel?.invokeMethod("expiring", arguments: nil)
+      self?.endBackgroundGrace()
+    }
+    return backgroundGraceTask != .invalid
+  }
+
+  private func endBackgroundGrace() {
+    guard backgroundGraceTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(backgroundGraceTask)
+    backgroundGraceTask = .invalid
   }
 
   private func setupAudioSessionChannel(binaryMessenger: FlutterBinaryMessenger) {

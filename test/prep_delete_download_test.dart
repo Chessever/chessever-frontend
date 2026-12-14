@@ -103,6 +103,8 @@ class _BlockedSyncRepository extends PrepRepository {
     PrepProgress? onProgress,
     CancelToken? cancelToken,
     bool reinstall = false,
+  PrepStreamResume? resume,
+  void Function(PrepStreamCommit commit)? onBatch,
   }) async {
     downloads++;
     if (!started.isCompleted) {

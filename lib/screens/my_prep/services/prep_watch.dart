@@ -292,6 +292,29 @@ class PrepDownloadRemote {
   }
 }
 
+extension PrepDownloadRows on PrepDownloadRemote {
+  /// The caller's download rows for [profileIds], newest first: what the
+  /// server knows of each (pending with its counts, ready, failed, done),
+  /// read after the app was killed so a job shows where it really ended
+  /// (import contract 6.4). Null when the server was not reached.
+  Future<List<Map<String, dynamic>>?> rows(Set<String> profileIds) async {
+    final client = _client;
+    if (client == null || profileIds.isEmpty) return null;
+    try {
+      final rows = await client
+          .from('prep_downloads')
+          .select()
+          .inFilter('profile_id', profileIds.toList())
+          .order('requested_at', ascending: false)
+          .limit(100);
+      return [for (final row in rows) Map<String, dynamic>.from(row)];
+    } catch (error) {
+      debugPrint('[MyPrep] download rows not read: $error');
+      return null;
+    }
+  }
+}
+
 extension PrepDownloadLease on PrepDownloadRemote {
   static final Map<String, int> _beatAtMs = {};
   static bool _unsupported = false;

@@ -7,6 +7,7 @@ import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
+import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
 import 'package:chessever2/services/direct_push_service.dart';
 import 'package:chessever2/services/game_tree/game_tree_service.dart';
 import 'package:chessever2/services/import_jobs/import_job_model.dart';
@@ -107,6 +108,16 @@ final importNotifierProvider = Provider<ImportNotifier>(
               'job_id': job.id,
             },
           ),
+);
+
+/// The server's download rows for some profiles (after a kill). Tests
+/// replace it.
+typedef ImportServerRows =
+    Future<List<Map<String, dynamic>>?> Function(Set<String> profileIds);
+
+final importServerRowsProvider = Provider<ImportServerRows>(
+  (ref) =>
+      (ids) => ref.read(prepDownloadRemoteProvider).rows(ids),
 );
 
 /// Whether ChessEver may show notifications, and asking for it. Tests
@@ -225,6 +236,13 @@ class ImportJobsNotifier extends StateNotifier<List<ImportJob>> {
 
   int get _now => DateTime.now().millisecondsSinceEpoch;
 
+  /// Writes every job now, counters included (iOS is ending the grace).
+  void flushNow() {
+    _counterTimer?.cancel();
+    _counterTimer = null;
+    _persist();
+  }
+
   // ------------------------------------------------------------ store
 
   Future<void> _load() async {
@@ -250,10 +268,144 @@ class ImportJobsNotifier extends StateNotifier<List<ImportJob>> {
           if (task.phase == ImportPhase.paused) _schedule(job, task);
         }
       }
+      _afterProfiles(() => unawaited(reconcileAfterRestart()));
     } catch (error) {
       // A broken file keeps nothing back: the pending downloads on the
       // accounts still resume.
       debugPrint('[Import] jobs failed to load: $error');
+    }
+  }
+
+  /// Runs [then] once the profile store has loaded.
+  void _afterProfiles(void Function() then) {
+    if (_ref.read(prepProfilesProvider).hasValue) {
+      then();
+      return;
+    }
+    ProviderSubscription<AsyncValue<List<PrepProfile>>>? sub;
+    sub = _ref.listen(prepProfilesProvider, (_, next) {
+      if (!next.hasValue) return;
+      sub?.close();
+      then();
+    });
+  }
+
+  /// After a kill (contract 2.5, 6.4): a restored job shows where its work
+  /// really ended, not a stale pause. A source whose games this device
+  /// already holds is done. For an online source the server's row says the
+  /// rest: failed or stopped there ends the task the same way here; still
+  /// collecting restores its counts; ready keeps it held, to fetch at once.
+  @visibleForTesting
+  Future<void> reconcileAfterRestart() async {
+    final held = [
+      for (final job in state)
+        if (job.isOpen && job.userVisible)
+          for (final task in job.tasks)
+            if (task.phase == ImportPhase.paused) (job, task),
+    ];
+    if (held.isEmpty) return;
+    final profiles = _ref.read(prepProfilesProvider.notifier);
+    final online = <String>{};
+    for (final (job, task) in held) {
+      final account = profiles
+          .byId(job.profileId)
+          ?.accounts
+          .where((a) => a.key == task.accountKey)
+          .firstOrNull;
+      if (account == null) {
+        _task(
+          job.profileId,
+          task.accountKey,
+          (t) => _move(t, ImportPhase.cancelled, _now),
+        );
+        continue;
+      }
+      // Finished before the app went away (the kill came during the tree).
+      if (!account.hasPendingDownload &&
+          account.lastSyncAtMs != null &&
+          account.syncedScope == account.downloadScope(DateTime.now())) {
+        final committed = account.gameCount;
+        _task(job.profileId, task.accountKey, (t) {
+          final now = _now;
+          var next = _move(t, ImportPhase.parsing, now) ?? t;
+          next = _move(next, ImportPhase.done, now) ?? next;
+          return next.copyWith(
+            clearPauseReason: true,
+            clearNextTry: true,
+            counts: next.counts.copyWith(
+              committed: committed,
+              received: committed,
+              newGames: next.counts.newGames ?? committed,
+            ),
+          );
+        });
+        continue;
+      }
+      if (task.source == ImportSource.lichess ||
+          task.source == ImportSource.chesscom) {
+        online.add(job.profileId);
+      }
+    }
+    if (online.isEmpty) return;
+    final rows = await _ref.read(importServerRowsProvider)(online);
+    if (rows == null || !mounted) return;
+    for (final (job, task) in held) {
+      if (!online.contains(job.profileId)) continue;
+      final account = profiles
+          .byId(job.profileId)
+          ?.accounts
+          .where((a) => a.key == task.accountKey)
+          .firstOrNull;
+      if (account == null) continue;
+      final row = rows
+          .where(
+            (r) =>
+                r['profile_id'] == job.profileId &&
+                r['source'] == account.source.name &&
+                '${r['username']}'.toLowerCase() ==
+                    account.username.toLowerCase(),
+          )
+          .firstOrNull;
+      if (row == null) continue;
+      int? count(String key) =>
+          row[key] is num ? (row[key] as num).toInt() : null;
+      final current = this.task(job.profileId, task.accountKey);
+      if (current == null || current.phase != ImportPhase.paused) continue;
+      switch (row['status']) {
+        case 'failed':
+          final code = switch (row['error_code']) {
+            'not_found' => ImportErrorCode.notFound,
+            'too_large' => ImportErrorCode.tooLarge,
+            'timeout' => ImportErrorCode.serverTimeout,
+            _ => ImportErrorCode.unknown,
+          };
+          taskFailed(
+            job.profileId,
+            task.accountKey,
+            ImportTaskError(
+              code: code,
+              message: "Our server couldn't collect these games",
+            ),
+          );
+        case 'cancelled':
+          taskCancelled(job.profileId, task.accountKey);
+        case 'pending':
+        case 'ready':
+          _task(
+            job.profileId,
+            task.accountKey,
+            (t) => t.copyWith(
+              counts: t.counts.copyWith(
+                prepared: row['status'] == 'ready'
+                    ? count('game_count') ?? count('prepared_games')
+                    : count('prepared_games'),
+                monthsDone: count('months_done'),
+                monthsTotal: count('months_total'),
+              ),
+            ),
+            now: false,
+          );
+      }
     }
   }
 
@@ -471,6 +623,7 @@ class ImportJobsNotifier extends StateNotifier<List<ImportJob>> {
     String accountKey, {
     ImportFetchStep? fetchStep,
     bool parsing = false,
+    int? received,
     int? prepared,
     int? expected,
     bool expectedIsEstimate = false,
@@ -492,6 +645,7 @@ class ImportJobsNotifier extends StateNotifier<List<ImportJob>> {
       clearPauseReason: true,
       clearNextTry: true,
       counts: next.counts.copyWith(
+        received: received,
         prepared: prepared,
         expected: expected,
         expectedKind: expected == null
@@ -505,6 +659,51 @@ class ImportJobsNotifier extends StateNotifier<List<ImportJob>> {
       ),
     );
   }, now: false);
+
+  /// One batch of a streaming download is committed (contract 4.2): the
+  /// games are flushed to the file, and only then is the cursor written,
+  /// at once, so a kill loses at most the batch in flight.
+  void taskBatch(
+    String profileId,
+    String accountKey, {
+    required String mode,
+    required int consumed,
+    required int committed,
+    String? etag,
+    int? total,
+  }) {
+    final task = this.task(profileId, accountKey);
+    if (task == null) return;
+    final cursor = task.cursor.merged({
+      'mode': mode,
+      'etag': etag,
+      'gamesConsumed': consumed,
+      'committed': committed,
+    });
+    _cursors = {..._cursors, '$accountKey|${task.scopeKey}': cursor.toJson()};
+    _task(profileId, accountKey, (t) {
+      final now = _now;
+      var next = _move(t, ImportPhase.fetching, now) ?? t;
+      if (next.fetchStep != ImportFetchStep.receiving) {
+        next = next.copyWith(
+          fetchStep: ImportFetchStep.receiving,
+          phaseStartedAtMs: now,
+        );
+      }
+      return next.copyWith(
+        attempts: 0,
+        clearPauseReason: true,
+        clearNextTry: true,
+        cursor: cursor,
+        counts: next.counts.copyWith(
+          received: consumed,
+          committed: committed,
+          expected: total,
+          expectedKind: total == null ? null : ImportExpectedKind.exact,
+        ),
+      );
+    });
+  }
 
   /// A source's games are on the device: the batch is committed, then the
   /// cursor written (contract 4.2). The job builds the profile's tree once
@@ -826,6 +1025,7 @@ class ImportJobsNotifier extends StateNotifier<List<ImportJob>> {
     );
     _putJob(built);
     if (!built.isOpen) _announce(built);
+    _ref.read(prepSyncProvider.notifier).releaseGraceIfIdle();
   }
 
   /// Whether an ended job is worth a word (contract 6.1): visible, and done,

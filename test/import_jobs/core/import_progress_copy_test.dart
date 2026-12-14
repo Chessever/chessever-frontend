@@ -333,4 +333,30 @@ void main() {
       'Chess.com · @Hikaru',
     );
   });
+
+  test('the job line passes the app Build wording down', () {
+    final job = _job([_task(phase: ImportPhase.indexing)]);
+    expect(
+      importJobLine(job, nowMs: 0, buildLine: kImportBuildLinePhone),
+      'Building the opening tree',
+    );
+  });
+
+  test('a first download that found nothing is not "No new games"', () {
+    final empty = _task(
+      phase: ImportPhase.done,
+      counts: const ImportCounts(committed: 0, newGames: 0),
+    ).copyWith(cursor: const ImportCursor({'firstDownload': true}));
+    expect(importTaskLine(empty, nowMs: 0), 'No games matched');
+    expect(importJobLine(_job([empty]), nowMs: 0), 'No games matched');
+    expect(
+      importNoticeText(_job([empty]), nowMs: 0).body,
+      'No games matched your download options.',
+    );
+    final refresh = _task(
+      phase: ImportPhase.done,
+      counts: const ImportCounts(committed: 40, newGames: 0),
+    );
+    expect(importTaskLine(refresh, nowMs: 0), 'No new games');
+  });
 }

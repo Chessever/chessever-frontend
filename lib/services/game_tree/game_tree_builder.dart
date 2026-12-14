@@ -13,9 +13,17 @@ import 'package:sqlite3/sqlite3.dart';
 /// One PGN file an index reads games from. [kind] is `lichess`, `chesscom`
 /// or `pgn`; it names the provider when a game's own headers do not.
 class GameTreeSourceFile {
-  const GameTreeSourceFile({required this.path, required this.kind});
+  const GameTreeSourceFile({
+    required this.path,
+    required this.kind,
+    this.maxBytes,
+  });
   final String path;
   final String kind;
+
+  /// Read no further than this: a download is still appending to the file,
+  /// and its last committed batch ends here (import contract 4.7).
+  final int? maxBytes;
 }
 
 /// Stable across offsets, comment edits, and result corrections.
@@ -270,8 +278,7 @@ class _GameTreeBuilder {
 
     _bytesTotal = 0;
     for (final row in rows) {
-      final file = File(row.path);
-      final length = file.existsSync() ? file.lengthSync() : 0;
+      final length = _readableLength(row.path);
       _bytesTotal += math.max(0, length - row.indexedLen);
     }
     if (_bytesTotal == 0 && !rebuild) {
@@ -346,6 +353,19 @@ class _GameTreeBuilder {
       'built_at',
       '${DateTime.now().millisecondsSinceEpoch}',
     );
+  }
+
+  int _maxBytes(String path) {
+    for (final s in request.sources) {
+      if (s.path == path && s.maxBytes != null) return s.maxBytes!;
+    }
+    return 1 << 62;
+  }
+
+  int _readableLength(String path) {
+    final file = File(path);
+    if (!file.existsSync()) return 0;
+    return math.min(file.lengthSync(), _maxBytes(path));
   }
 
   List<_SourceRow> _loadSources() {
@@ -466,7 +486,7 @@ class _GameTreeBuilder {
     if (!file.existsSync()) return true;
     final raf = file.openSync();
     try {
-      final length = raf.lengthSync();
+      final length = math.min(raf.lengthSync(), _maxBytes(source.path));
       var position = source.indexedLen;
       raf.setPositionSync(position);
       var carry = Uint8List(0);

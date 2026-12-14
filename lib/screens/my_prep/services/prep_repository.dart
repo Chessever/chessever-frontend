@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:chessever2/screens/my_prep/services/prep_pgn_player.dart'
     show splitPgnGames;
@@ -12,6 +13,7 @@ import 'package:chessever2/services/game_tree/game_tree_builder.dart'
     show gameTreeExclusionKey;
 import 'package:chessever2/services/game_tree/game_tree_codec.dart';
 import 'package:chessever2/services/game_tree/time_control_classifier.dart';
+import 'package:chessever2/services/import_jobs/pgn_stream_splitter.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -71,9 +73,13 @@ class PrepSyncProgress {
     this.monthsTotal,
     this.queueAhead,
     this.queued = false,
+    this.receivedGames,
   });
 
   final PrepSyncStage stage;
+
+  /// Games read from the body so far, while it arrives.
+  final int? receivedGames;
   final int? preparedGames;
   final int? expectedGames;
 
@@ -351,6 +357,8 @@ class PrepRepository {
     PrepProgress? onProgress,
     CancelToken? cancelToken,
     bool reinstall = false,
+    PrepStreamResume? resume,
+    void Function(PrepStreamCommit commit)? onBatch,
   }) async {
     if (account.source == PrepSource.manual) return account;
     if (account.source == PrepSource.chessever) {
@@ -413,10 +421,10 @@ class PrepRepository {
     onProgress?.call(const PrepSyncProgress(PrepSyncStage.checking));
     var refresh = forceRefresh;
     final deadline = now.add(_prepareTimeout);
-    GamebasePlayerPgnExport? export;
+    GamebasePlayerPgnStream? export;
     while (true) {
       try {
-        export = await _gamebase.getExternalPlayerGamesPgn(
+        export = await _gamebase.openExternalPlayerGamesPgn(
           source: account.source.gamebase,
           username: account.username,
           refresh: refresh,
@@ -505,19 +513,121 @@ class PrepRepository {
       );
     }
 
-    onProgress?.call(const PrepSyncProgress(PrepSyncStage.saving));
     if (cancelToken?.isCancelled ?? false) throw cancelToken!.cancelError!;
-    // A delta, or a full snapshot of the same selection, only ever adds
-    // games: they are appended so every stored game keeps its place in the
-    // file, which is what lets the opening index read just the new tail.
-    final count = await compute(
-      _writeGames,
-      _WriteRequest(path: file.path, incoming: export.pgn, merge: sameScope),
+    // The body is written batch by batch as it arrives (contract 4.2). A
+    // delta, or a full snapshot of the same selection, only ever adds games
+    // to the file, so every stored game keeps its place and the opening
+    // index reads just the new tail. A first download writes straight into
+    // the file, so the library fills batch by batch. A changed selection is
+    // staged beside it and replaces it once complete.
+    final staging = '${file.path}.next.pgn';
+    final String mode;
+    if (sameScope) {
+      mode = PrepStreamCommit.merge;
+    } else if (!await file.exists() ||
+        (resume?.mode == PrepStreamCommit.direct && !reinstall)) {
+      mode = PrepStreamCommit.direct;
+    } else {
+      mode = PrepStreamCommit.staged;
+    }
+    final etag = export.etag;
+    final sameSnapshot =
+        resume != null &&
+        resume.mode == mode &&
+        etag != null &&
+        resume.etag == etag &&
+        (mode != PrepStreamCommit.staged || await File(staging).exists());
+    // A snapshot that moved on is read again from its start; dedupe drops
+    // what the file already holds (contract 4.3).
+    if (mode == PrepStreamCommit.staged && !sameSnapshot) {
+      final stale = File(staging);
+      if (await stale.exists()) await stale.delete();
+    }
+    final skip = sameSnapshot ? resume.consumed : 0;
+    final total = export.gameCount;
+    onProgress?.call(
+      PrepSyncProgress(
+        PrepSyncStage.downloading,
+        receivedGames: skip,
+        expectedGames: total,
+      ),
     );
+    final writer = await PrepStreamWriter.start(
+      path: file.path,
+      stagingPath: mode == PrepStreamCommit.staged ? staging : null,
+      mode: mode == PrepStreamCommit.merge
+          ? PrepStreamMode.merge
+          : PrepStreamMode.snapshot,
+      skip: skip,
+    );
+    void commit(PrepStreamBatch batch, {bool last = false}) {
+      if (mode != PrepStreamCommit.staged) {
+        if (last) {
+          PrepCommittedLengths.clear(file.path);
+        } else {
+          PrepCommittedLengths.set(file.path, batch.bytes);
+        }
+      }
+      onBatch?.call(
+        PrepStreamCommit(
+          mode: mode,
+          etag: etag,
+          consumed: batch.consumed,
+          committed: batch.committed,
+          total: total,
+          last: last,
+        ),
+      );
+      if (!last) {
+        onProgress?.call(
+          PrepSyncProgress(
+            PrepSyncStage.downloading,
+            receivedGames: batch.consumed,
+            expectedGames: total,
+          ),
+        );
+      }
+    }
+
+    final batches = writer.batches.listen(commit);
+    final PrepStreamBatch done;
+    try {
+      await for (final chunk in export.body) {
+        writer.add(chunk);
+      }
+      onProgress?.call(
+        PrepSyncProgress(
+          PrepSyncStage.saving,
+          receivedGames: total,
+          expectedGames: total,
+        ),
+      );
+      done = await writer.close();
+    } catch (error) {
+      final stopped =
+          (cancelToken?.isCancelled ?? false) ||
+          (error is DioException && CancelToken.isCancel(error));
+      // Committed batches stay; a staged file stays for a resume unless the
+      // reader stopped the download (contract 4.5).
+      final kept = await writer.stop(keepStaging: !stopped);
+      await batches.cancel();
+      if (kept != null) commit(kept);
+      PrepCommittedLengths.clear(file.path);
+      if (error is DioException && !CancelToken.isCancel(error)) {
+        throw const PrepException(
+          'No connection. It keeps trying when you are back online.',
+          offline: true,
+        );
+      }
+      rethrow;
+    } finally {
+      await batches.cancel();
+    }
+    commit(done, last: true);
     return account.copyWith(
       lastSyncAtMs: now.millisecondsSinceEpoch,
       syncedScope: scope,
-      gameCount: count,
+      gameCount: done.committed,
       clearError: true,
     );
   }
@@ -862,4 +972,352 @@ String? prepGameKey(String pgn) {
         (url) => url.contains('lichess.org/') || url.contains('chess.com/'),
       );
   return match.isEmpty ? null : match.last;
+}
+
+// ------------------------------------------------------------ streaming
+
+/// Where a download picks up (the job's cursor, contract 4.1): the mode it
+/// was writing in, the snapshot it was reading and how many of its games
+/// it had read.
+@immutable
+class PrepStreamResume {
+  const PrepStreamResume({required this.mode, this.etag, this.consumed = 0});
+
+  final String mode;
+  final String? etag;
+  final int consumed;
+}
+
+/// One committed batch of a download, for its cursor.
+@immutable
+class PrepStreamCommit {
+  const PrepStreamCommit({
+    required this.mode,
+    required this.consumed,
+    required this.committed,
+    this.etag,
+    this.total,
+    this.last = false,
+  });
+
+  /// Into the account's own file: a first (or resumed) download.
+  static const direct = 'direct';
+
+  /// Into a staged file that replaces the old one when complete.
+  static const staged = 'staged';
+
+  /// New games on top of a file of the same selection.
+  static const merge = 'merge';
+
+  final String mode;
+  final String? etag;
+  final int consumed;
+  final int committed;
+
+  /// `X-Game-Count`: the games the body holds.
+  final int? total;
+
+  /// The body is complete and the file final.
+  final bool last;
+}
+
+/// How a stream writer adds to its file.
+enum PrepStreamMode {
+  /// A first download (or a resumed one): every game is deduped, by its
+  /// provider URL or, without one, by its text.
+  snapshot,
+
+  /// New games on top of a file already downloaded: only games whose
+  /// provider URL the file holds are dropped, as [writePrepGames] merges.
+  merge,
+}
+
+/// What a writer has committed: games read from the body ([consumed],
+/// skipped ones included), games in the file ([committed]) and the file's
+/// length at that commit ([bytes]), which the opening index never reads
+/// past while the download runs.
+@immutable
+class PrepStreamBatch {
+  const PrepStreamBatch({
+    required this.consumed,
+    required this.committed,
+    required this.bytes,
+  });
+
+  final int consumed;
+  final int committed;
+  final int bytes;
+}
+
+/// Lengths of account files a download is still appending to: the opening
+/// index reads each only up to its last committed batch, never into one
+/// half written (contract 4.7).
+abstract final class PrepCommittedLengths {
+  static final Map<String, int> _lengths = {};
+  static int? of(String path) => _lengths[path];
+  static void set(String path, int bytes) => _lengths[path] = bytes;
+  static void clear(String path) => _lengths.remove(path);
+}
+
+/// Splits, sifts, dedupes and appends one download's body, batch by batch,
+/// in a long-lived isolate of its own (contract 4.2): the UI isolate only
+/// hands it bytes. A batch closes at 1,000 games, 4 MB or 3 s; each is
+/// flushed to the file before it is reported, so the cursor written after
+/// it never runs ahead of the games.
+///
+/// [path] is the file the games end in. With [stagingPath] they go there
+/// first and replace [path] only when the body is complete (a changed
+/// selection keeps showing the old games until then). [skip] games of the
+/// body are dropped unread: a resume against the same snapshot.
+class PrepStreamWriter {
+  PrepStreamWriter._(this._isolate, this._port, this._send, this._batches);
+
+  final Isolate _isolate;
+  final ReceivePort _port;
+  final SendPort _send;
+  final StreamController<PrepStreamBatch> _batches;
+  Completer<PrepStreamBatch>? _closing;
+  String? _failure;
+
+  /// Every committed batch, as it lands.
+  Stream<PrepStreamBatch> get batches => _batches.stream;
+
+  static Future<PrepStreamWriter> start({
+    required String path,
+    String? stagingPath,
+    required PrepStreamMode mode,
+    int skip = 0,
+  }) async {
+    final port = ReceivePort();
+    final ready = Completer<SendPort>();
+    final isolate = await Isolate.spawn(
+      _prepStreamWriterMain,
+      (port.sendPort, path, stagingPath, mode.name, skip),
+      onError: port.sendPort,
+      onExit: port.sendPort,
+      errorsAreFatal: true,
+    );
+    final batches = StreamController<PrepStreamBatch>.broadcast();
+    late final PrepStreamWriter writer;
+    port.listen((message) {
+      if (message is SendPort) {
+        ready.complete(message);
+        return;
+      }
+      if (message is (String, int, int, int)) {
+        final batch = PrepStreamBatch(
+          consumed: message.$2,
+          committed: message.$3,
+          bytes: message.$4,
+        );
+        if (message.$1 == 'batch') {
+          batches.add(batch);
+        } else {
+          // 'done' or 'stopped': every batch before it was already added.
+          writer._finish(batch: batch);
+        }
+        return;
+      }
+      // A failure the isolate sent, an uncaught error ([error, stack]), or
+      // its exit (null).
+      final failure = message is String
+          ? message
+          : message is List && message.isNotEmpty
+          ? 'Could not save games: ${message.first}'
+          : 'Could not save games.';
+      if (!ready.isCompleted) {
+        ready.completeError(PrepException(failure));
+      } else {
+        writer._finish(failure: message == 'aborted' ? null : failure);
+      }
+    });
+    try {
+      final send = await ready.future;
+      writer = PrepStreamWriter._(isolate, port, send, batches);
+      return writer;
+    } catch (_) {
+      port.close();
+      await batches.close();
+      isolate.kill(priority: Isolate.immediate);
+      rethrow;
+    }
+  }
+
+  void _finish({PrepStreamBatch? batch, String? failure}) {
+    if (_batches.isClosed) return;
+    _failure ??= failure;
+    final closing = _closing;
+    if (closing != null && !closing.isCompleted) {
+      if (batch != null) {
+        closing.complete(batch);
+      } else {
+        closing.completeError(
+          PrepException(_failure ?? 'Could not save games.'),
+        );
+      }
+    }
+    _port.close();
+    unawaited(_batches.close());
+  }
+
+  /// Hands the next bytes of the body over.
+  void add(List<int> bytes) => _send.send((
+    'chunk',
+    TransferableTypedData.fromList([
+      bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+    ]),
+  ));
+
+  /// The body is complete: the last batch is committed, a staged file
+  /// replaces the old one, and the final count comes back.
+  Future<PrepStreamBatch> close() {
+    final closing = _closing ??= Completer<PrepStreamBatch>();
+    if (_batches.isClosed) {
+      if (!closing.isCompleted) {
+        closing.completeError(
+          PrepException(_failure ?? 'Could not save games.'),
+        );
+      }
+    } else {
+      _send.send(('close', null));
+    }
+    return closing.future;
+  }
+
+  /// Stops without finishing: every whole game already received is
+  /// committed first and reported (so the cursor holds it), the trailing
+  /// half game is dropped. A staged file stays only when [keepStaging],
+  /// for a resume against the same snapshot; committed games in the
+  /// account's own file always stay (they are the reader's).
+  Future<PrepStreamBatch?> stop({bool keepStaging = false}) async {
+    if (_batches.isClosed) return null;
+    final closing = _closing ??= Completer<PrepStreamBatch>();
+    _send.send(('stop', keepStaging));
+    Future<void>.delayed(const Duration(seconds: 10), () {
+      if (!_batches.isClosed) {
+        _isolate.kill(priority: Isolate.beforeNextEvent);
+        _finish(failure: 'Could not save games.');
+      }
+    });
+    try {
+      return await closing.future;
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+void _prepStreamWriterMain((SendPort, String, String?, String, int) config) {
+  final (reply, path, stagingPath, modeName, skip) = config;
+  final inbox = ReceivePort();
+  final target = File(stagingPath ?? path);
+  final merge = modeName == PrepStreamMode.merge.name;
+  try {
+    final existing = target.existsSync() ? target.readAsStringSync() : '';
+    final known = <String>{
+      if (merge)
+        for (final m in _siteTag.allMatches(existing))
+          if (_isProviderUrl(m.group(1)!)) m.group(1)! else ...const <String>[]
+      else
+        for (final game in splitPrepPgn(existing)) _snapshotGameKey(game),
+    };
+    var committed = _countIndexed(existing);
+    final raf = target.openSync(mode: FileMode.append);
+    var length = raf.lengthSync();
+    final splitter = PgnStreamSplitter(skipGames: skip);
+    final pending = <String>[];
+    var pendingBytes = 0;
+    var openedAt = DateTime.now().millisecondsSinceEpoch;
+    var handed = 0;
+
+    void flush({required bool last}) {
+      if (pending.isNotEmpty) {
+        final fresh = <String>[];
+        for (final raw in pending) {
+          // The opening index splits stored files at `[Event`.
+          final game = raw.startsWith('[Event ') ? raw : '[Event "?"]\n$raw';
+          if (!_indexReads(game)) continue;
+          final key = merge ? prepGameKey(game) : _snapshotGameKey(game);
+          if (key == null || known.add(key)) fresh.add(game);
+        }
+        handed += pending.length;
+        pending.clear();
+        pendingBytes = 0;
+        if (fresh.isNotEmpty) {
+          raf.writeStringSync(
+            '${length == 0 ? '' : '\n\n'}${fresh.join('\n\n')}',
+          );
+          raf.flushSync();
+          length = raf.lengthSync();
+          committed += fresh.length;
+        }
+      }
+      openedAt = DateTime.now().millisecondsSinceEpoch;
+      if (!last) reply.send(('batch', skip + handed, committed, length));
+    }
+
+    void take(List<PgnStreamGame> games) {
+      for (final game in games) {
+        pending.add(game.text);
+        pendingBytes += game.text.length;
+        if (importBatchIsFull(
+          games: pending.length,
+          bytes: pendingBytes,
+          ageMs: DateTime.now().millisecondsSinceEpoch - openedAt,
+        )) {
+          flush(last: false);
+        }
+      }
+    }
+
+    inbox.listen((message) {
+      if (message is! (String, Object?)) return;
+      try {
+        switch (message.$1) {
+          case 'chunk':
+            take(
+              splitter.addBytes(
+                (message.$2! as TransferableTypedData)
+                    .materialize()
+                    .asUint8List(),
+              ),
+            );
+            if (pending.isNotEmpty &&
+                DateTime.now().millisecondsSinceEpoch - openedAt >=
+                    kImportBatchMaxAge.inMilliseconds) {
+              flush(last: false);
+            }
+          case 'close':
+            take(splitter.close());
+            flush(last: true);
+            raf.closeSync();
+            if (stagingPath != null) target.renameSync(path);
+            reply.send(('done', skip + handed, committed, length));
+            inbox.close();
+          case 'stop':
+            flush(last: true);
+            raf.closeSync();
+            if (stagingPath != null && message.$2 != true) {
+              try {
+                target.deleteSync();
+              } on FileSystemException {
+                // Already gone.
+              }
+            }
+            reply.send(('stopped', skip + handed, committed, length));
+            inbox.close();
+        }
+      } catch (error) {
+        try {
+          raf.closeSync();
+        } catch (_) {}
+        reply.send('Could not save games: $error');
+        inbox.close();
+      }
+    });
+    reply.send(inbox.sendPort);
+  } catch (error) {
+    reply.send('Could not save games: $error');
+    inbox.close();
+  }
 }

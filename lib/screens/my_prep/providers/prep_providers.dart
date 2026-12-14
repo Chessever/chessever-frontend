@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_downloaded_photo.dart';
+import 'package:chessever2/services/background_grace.dart';
 import 'package:chessever2/services/import_jobs/import_eta.dart';
 import 'package:chessever2/services/import_jobs/import_job_model.dart';
 import 'package:chessever2/services/import_jobs/import_jobs_provider.dart';
@@ -767,12 +768,9 @@ String prepSyncProgressMessage({
     phase: progress.stage == PrepSyncStage.saving
         ? ImportPhase.parsing
         : ImportPhase.fetching,
-    fetchStep: source == PrepSource.chessever
-        ? ImportFetchStep.gathering
-        : progress.queued
-        ? ImportFetchStep.serverQueue
-        : ImportFetchStep.serverPreparing,
+    fetchStep: prepSyncFetchStep(source, progress),
     counts: ImportCounts(
+      received: progress.receivedGames ?? 0,
       prepared: prepared,
       expected: expected,
       expectedKind: expected == null
@@ -811,6 +809,22 @@ int? prepSyncExpectedAhead(PrepSyncProgress progress) {
   return prepared != null && prepared >= expected ? null : expected;
 }
 
+/// The fetch step a report is in: the server's queue, its collecting, a
+/// ChessEver export being gathered, or the body arriving on this device.
+ImportFetchStep prepSyncFetchStep(
+  PrepSource source,
+  PrepSyncProgress progress,
+) {
+  if (source == PrepSource.chessever) return ImportFetchStep.gathering;
+  if (progress.stage == PrepSyncStage.downloading ||
+      progress.stage == PrepSyncStage.saving) {
+    return ImportFetchStep.receiving;
+  }
+  return progress.queued
+      ? ImportFetchStep.serverQueue
+      : ImportFetchStep.serverPreparing;
+}
+
 /// Whether a download's answer says the server is still collecting the
 /// games: never a failure, so never shown as one (contract 3.6).
 bool prepSyncStillPreparing(String? message) =>
@@ -843,6 +857,7 @@ final prepSyncProvider =
 
 class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
   PrepSyncController(this._ref) : super(const {}) {
+    _graceExpiring;
     _lifecycle = AppLifecycleListener(
       onHide: () {
         _hides++;
@@ -853,9 +868,15 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
           for (final (profile, account) in _leases.values) {
             unawaited(remote.heartbeat(profile, account, release: true));
           }
+          // The time iOS lends a leaving app: the batch in flight commits,
+          // the cursor is written, and work that ends inside it notifies.
+          if (state.isNotEmpty || _jobs.state.any((j) => j.building)) {
+            unawaited(BackgroundGrace.instance.begin());
+          }
         }
       },
       onResume: () {
+        unawaited(BackgroundGrace.instance.end());
         final resumed = _resumed;
         _resumed = null;
         resumed?.complete();
@@ -865,6 +886,19 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
 
   final Ref _ref;
   late final AppLifecycleListener _lifecycle;
+
+  /// iOS is ending the grace: every job's state is written now.
+  late final StreamSubscription<void> _graceExpiring = BackgroundGrace
+      .instance
+      .expiring
+      .listen((_) => _jobs.flushNow());
+
+  /// Ends the background grace once nothing is left to do in it.
+  void releaseGraceIfIdle() {
+    if (!BackgroundGrace.instance.held) return;
+    if (state.isNotEmpty || _jobs.state.any((j) => j.building)) return;
+    unawaited(BackgroundGrace.instance.end());
+  }
 
   /// How many times the app has left the screen. A download that fails
   /// after this moved was most likely cut off by the system, not refused.
@@ -886,6 +920,7 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
 
   @override
   void dispose() {
+    unawaited(_graceExpiring.cancel());
     _lifecycle.dispose();
     final resumed = _resumed;
     _resumed = null;
@@ -1048,12 +1083,9 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
         jobs.taskProgress(
           profileId,
           account.key,
-          fetchStep: account.source == PrepSource.chessever
-              ? ImportFetchStep.gathering
-              : progress.queued
-              ? ImportFetchStep.serverQueue
-              : ImportFetchStep.serverPreparing,
+          fetchStep: prepSyncFetchStep(account.source, progress),
           parsing: progress.stage == PrepSyncStage.saving,
+          received: progress.receivedGames,
           prepared: prepared,
           expected: expected,
           expectedIsEstimate: progress.expectedIsEstimate,
@@ -1123,6 +1155,52 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
       });
     }
 
+    // Where a download cut off by a kill, a hide or a lost connection picks
+    // up (contract 4.3): its job task's cursor, for the same selection.
+    PrepStreamResume? resumeFrom() {
+      final task = tracked ? jobs.task(profileId, account.key) : null;
+      final cursor = task?.cursor;
+      final mode = cursor?.fields['mode'];
+      if (task == null ||
+          mode is! String ||
+          task.scopeKey != account.preferences.scopeKey(DateTime.now())) {
+        return null;
+      }
+      return PrepStreamResume(
+        mode: mode,
+        etag: cursor!.etag,
+        consumed: cursor.gamesConsumed,
+      );
+    }
+
+    // Each committed batch moves the cursor; games written straight into the
+    // account's file show in the library as they land (contract 5.3), at
+    // most every 5 s so the opening index is not rebuilt per batch.
+    var shownAtMs = 0;
+    void batch(PrepStreamCommit commit) {
+      if (!mounted) return;
+      if (tracked && !commit.last) {
+        jobs.taskBatch(
+          profileId,
+          account.key,
+          mode: commit.mode,
+          etag: commit.etag,
+          consumed: commit.consumed,
+          committed: commit.committed,
+          total: commit.total,
+        );
+      }
+      if (commit.last || commit.mode == PrepStreamCommit.staged) return;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (shownAtMs != 0 && now - shownAtMs < 5000) return;
+      shownAtMs = now;
+      profiles.edit(profileId, (p) {
+        final live = p.accounts.where((a) => a.key == account.key).firstOrNull;
+        if (live == null || live.gameCount == commit.committed) return p;
+        return p.replaceAccount(live.copyWith(gameCount: commit.committed));
+      });
+    }
+
     try {
       while (true) {
         final hides = _hides;
@@ -1136,6 +1214,8 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
                 onProgress: report,
                 cancelToken: cancel,
                 reinstall: reinstall,
+                resume: resumeFrom(),
+                onBatch: batch,
               );
           profiles.edit(profileId, (p) {
             final live = p.accounts
@@ -1313,6 +1393,8 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
       if (mounted) state = {...state}..remove(account.key);
       _leases.remove(account.key);
       _running.remove(account.key);
+      // Let the frame finish (the job's own build may start from this end).
+      scheduleMicrotask(releaseGraceIfIdle);
       done.complete();
     }
   }

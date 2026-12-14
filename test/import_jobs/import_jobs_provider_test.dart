@@ -57,7 +57,10 @@ void main() {
     directory.deleteSync(recursive: true);
   });
 
-  Future<_Harness> harness({_MemoryStore? store}) async {
+  Future<_Harness> harness({
+    _MemoryStore? store,
+    List<Map<String, dynamic>>? serverRows,
+  }) async {
     final memory = store ?? _MemoryStore();
     final notices = <String>[];
     final indexed = <String>[];
@@ -65,6 +68,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         importJobStoreProvider.overrideWithValue(memory),
+        importServerRowsProvider.overrideWithValue((_) async => serverRows),
         importForegroundProvider.overrideWithValue(() => h.foreground),
         importNotifierProvider.overrideWithValue((
           job, {
@@ -157,6 +161,9 @@ void main() {
       prepared: 900,
     );
     await first.jobs.debugDrain();
+    await first.container
+        .read(prepProfilesProvider.notifier)
+        .debugDrainWrites();
     final id = first.jobs.current(profile.id)!.id;
 
     final second = await harness(store: first.store);
@@ -270,5 +277,67 @@ void main() {
     await settle();
     expect(h.indexed, [profile.id]);
     expect(importJobCommitted(h.jobs.current(profile.id)!), 8);
+  });
+
+  group('after a kill, the server row says where a download ended', () {
+    Future<(_MemoryStore, String)> killedMidCollect() async {
+      final first = await harness();
+      final profile = addProfile(first);
+      first.jobs.taskStarted(profile, lichess, kind: ImportJobKind.download);
+      first.jobs.taskProgress(
+        profile.id,
+        lichess.key,
+        fetchStep: ImportFetchStep.serverPreparing,
+        prepared: 10,
+      );
+      await first.jobs.debugDrain();
+      await first.container
+          .read(prepProfilesProvider.notifier)
+          .debugDrainWrites();
+      return (first.store, profile.id);
+    }
+
+    test('failed there: failed here, with its reason', () async {
+      final (store, id) = await killedMidCollect();
+      final h = await harness(
+        store: store,
+        serverRows: [
+          {
+            'profile_id': id,
+            'source': 'lichess',
+            'username': 'hikaru',
+            'status': 'failed',
+            'error_code': 'not_found',
+          },
+        ],
+      );
+      await h.jobs.reconcileAfterRestart();
+      final task = h.jobs.current(id)!.task(lichess.key)!;
+      expect(task.phase, ImportPhase.failed);
+      expect(task.error!.code, ImportErrorCode.notFound);
+    });
+
+    test('still collecting there: the counts it reached come back', () async {
+      final (store, id) = await killedMidCollect();
+      final h = await harness(
+        store: store,
+        serverRows: [
+          {
+            'profile_id': id,
+            'source': 'lichess',
+            'username': 'Hikaru',
+            'status': 'pending',
+            'prepared_games': 4200,
+            'months_done': 9,
+            'months_total': 12,
+          },
+        ],
+      );
+      await h.jobs.reconcileAfterRestart();
+      final task = h.jobs.current(id)!.task(lichess.key)!;
+      expect(task.phase, ImportPhase.paused, reason: 'it resumes by itself');
+      expect(task.counts.prepared, 4200);
+      expect(task.counts.monthsDone, 9);
+    });
   });
 }

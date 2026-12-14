@@ -1110,6 +1110,36 @@ bottom). The board never moves.
 - Tests: `test/engine_analysis_page_test.dart`, and "a drag on the Toby rows
   scrolls the page" in `test/board_toby_compact_widget_test.dart`.
 
+## Prep and My Games downloads are import jobs (40.5.15)
+
+Contract: `_hubs/chessever/contracts/import-progress-contract.md`; desktop and
+app.chessever.com implement the same.
+
+- **The four core files in `lib/services/import_jobs/`** (`import_job_model`,
+  `import_progress_copy`, `import_eta`, `pgn_stream_splitter`) and their tests
+  in `test/import_jobs/core/` are copied verbatim from the hub's
+  `import-progress-core/`. Never edit them here and never run `dart format`
+  on them: `shared_core_checksum_test.dart` pins `SHA256SUMS`. A change goes
+  to the hub folder first.
+- `importJobsProvider` (`import_jobs_provider.dart`) owns every visible
+  download, persisted to `prep/jobs.json`; `PrepSyncController` reports to it.
+  Background freshness refreshes stay invisible (no job).
+- Online downloads stream (`openExternalPlayerGamesPgn`) into a long-lived
+  writer isolate (`PrepStreamWriter`): batches of 1,000 games, each flushed
+  before the cursor is written. A resume with the same ETag skips by count;
+  another ETag reads again and dedupe drops what is stored. A changed
+  selection is staged (`<file>.next.pgn`). The opening index never reads past
+  a streaming file's last batch (`PrepCommittedLengths`, `maxBytes`).
+- `finish_prep_download` waits for its row's `register`; its `false` means the
+  server push is queued, so the phone posts no notification of its own.
+- iOS background grace: `com.chessever/background_grace` in `AppDelegate`,
+  `BackgroundGrace` in Dart, gated on the native build number
+  (`kBackgroundGraceFirstBuild`) so a Shorebird patch on an older binary never
+  calls it. Off with `CHESSEVER_BACKGROUND_GRACE=false`.
+- The lease and months migration (`20261214120000_prep_download_lease.sql`),
+  `prep-download-check` and `onesignal-dispatch` copy are not applied or
+  deployed until Berkay says so.
+
 ## Repertoire syncs on the account (40.3.1)
 
 Saved openings, positions, the star and the feed filters are kept per

@@ -132,6 +132,8 @@ class _PickerRepository extends PrepRepository {
     PrepProgress? onProgress,
     CancelToken? cancelToken,
     bool reinstall = false,
+  PrepStreamResume? resume,
+  void Function(PrepStreamCommit commit)? onBatch,
   }) async {
     syncCalls++;
     synced.add(account.username);

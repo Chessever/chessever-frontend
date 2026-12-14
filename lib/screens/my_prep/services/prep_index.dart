@@ -100,10 +100,13 @@ abstract final class PrepIndex {
     Iterable<PrepAccount> accounts,
   ) async => [
     for (final account in accounts)
-      GameTreeSourceFile(
-        path: (await repo.gamesFile(account)).path,
-        kind: account.source.name,
-      ),
+      if ((await repo.gamesFile(account)).path case final path)
+        GameTreeSourceFile(
+          path: path,
+          kind: account.source.name,
+          // A download still appending: read its committed batches only.
+          maxBytes: PrepCommittedLengths.of(path),
+        ),
   ];
 
   /// The profile's Combined index, brought up to date.
@@ -121,13 +124,9 @@ abstract final class PrepIndex {
     void Function(double fraction)? onProgress,
   }) {
     unawaited(_forgetLegacy(account));
-    return _ensure(
-      repo,
-      profile,
-      accountScope(profile.id, account),
-      [account],
-      onProgress,
-    );
+    return _ensure(repo, profile, accountScope(profile.id, account), [
+      account,
+    ], onProgress);
   }
 
   static Future<void> _forgetLegacy(PrepAccount account) async {

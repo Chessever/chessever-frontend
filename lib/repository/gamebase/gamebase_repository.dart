@@ -2487,6 +2487,85 @@ class GamebaseRepository {
   /// [GamebaseExternalPlayerPgnPreparingException] so the caller can poll.
   /// [cadence] `frequent` asks the server to keep this snapshot fresher than
   /// the daily default (the user's own accounts). Older servers ignore it.
+  /// [getExternalPlayerGamesPgn], with the 200's body as a byte stream:
+  /// its headers (`X-Game-Count`, `ETag`, `X-PGN-Snapshot`) are read before
+  /// the first game, and the games are written batch by batch as they
+  /// arrive (import contract 4.2). A 202 is read whole and thrown as
+  /// [GamebaseExternalPlayerPgnPreparingException], as before.
+  Future<GamebasePlayerPgnStream?> openExternalPlayerGamesPgn({
+    required GamebaseExternalPlayerSource source,
+    required String username,
+    bool refresh = false,
+    int? sinceMs,
+    int? dateFromMs,
+    int? untilMs,
+    Set<String> timeControls = const {},
+    String? cadence,
+    CancelToken? cancelToken,
+  }) async {
+    final cleanUsername = username.trim();
+    if (cleanUsername.isEmpty) return null;
+    try {
+      final response = await _dio.get<ResponseBody>(
+        '$_baseUrl/api/player/${source.apiPathSegment}/'
+        '${Uri.encodeComponent(cleanUsername)}/games.pgn',
+        cancelToken: cancelToken,
+        queryParameters: <String, dynamic>{
+          if (refresh) 'refresh': 'true',
+          'prepare': 'true',
+          if (sinceMs != null && sinceMs >= 0) 'since': sinceMs,
+          if (dateFromMs != null) 'dateFrom': dateFromMs,
+          if (untilMs != null) 'until': untilMs,
+          if (timeControls.isNotEmpty)
+            'timeControls': (timeControls.toList()..sort()).join(','),
+          if (cadence != null && cadence.isNotEmpty) 'cadence': cadence,
+        },
+        options: Options(
+          headers: <String, String>{
+            ..._headers,
+            'Accept': 'application/x-chess-pgn, text/plain, */*',
+          },
+          receiveTimeout: const Duration(minutes: 5),
+          responseType: ResponseType.stream,
+        ),
+      );
+      final body = response.data;
+      if (response.statusCode == 202 ||
+          response.headers.value('x-pgn-cache')?.toLowerCase() == 'warming') {
+        final text = body == null
+            ? ''
+            : await utf8.decodeStream(body.stream.cast<List<int>>());
+        final retryAfterSeconds =
+            int.tryParse(response.headers.value('retry-after') ?? '') ?? 15;
+        final progress = _parseExternalPlayerPgnWarmProgress(text);
+        throw GamebaseExternalPlayerPgnPreparingException(
+          retryAfter: Duration(seconds: retryAfterSeconds.clamp(1, 60)),
+          preparedGameCount: progress.preparedGameCount,
+          expectedGameCount: progress.expectedGameCount,
+          expectedIsEstimate: progress.expectedIsEstimate,
+          monthsDone: progress.monthsDone,
+          monthsTotal: progress.monthsTotal,
+          queueAhead: progress.queueAhead,
+          queued: progress.queued,
+        );
+      }
+      return GamebasePlayerPgnStream(
+        body: body?.stream.cast<List<int>>() ?? const Stream.empty(),
+        gameCount: int.tryParse(response.headers.value('x-game-count') ?? ''),
+        etag: response.headers.value('etag'),
+        cacheStatus: response.headers.value('x-pgn-cache'),
+        snapshotStatus: response.headers.value('x-pgn-snapshot'),
+        filterVersion: response.headers.value('x-pgn-filter-version'),
+      );
+    } on DioException catch (e) {
+      final statusCode = e.response?.statusCode;
+      if (statusCode == 403 || statusCode == 405 || statusCode == 501) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
   Future<GamebasePlayerPgnExport?> getExternalPlayerGamesPgn({
     required GamebaseExternalPlayerSource source,
     required String username,
@@ -2563,6 +2642,30 @@ class GamebaseRepository {
       rethrow;
     }
   }
+}
+
+/// A server PGN export whose games are still arriving.
+class GamebasePlayerPgnStream {
+  const GamebasePlayerPgnStream({
+    required this.body,
+    this.gameCount,
+    this.etag,
+    this.cacheStatus,
+    this.snapshotStatus,
+    this.filterVersion,
+  });
+
+  final Stream<List<int>> body;
+
+  /// `X-Game-Count`, sent before the body: the games the body holds.
+  final int? gameCount;
+
+  /// The snapshot's identity: a resume with the same one skips the games
+  /// it already read.
+  final String? etag;
+  final String? cacheStatus;
+  final String? snapshotStatus;
+  final String? filterVersion;
 }
 
 /// One server PGN export of a player's games.
