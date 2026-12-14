@@ -139,6 +139,13 @@ Map<String, List<MatchWithComparison>> groupTeamGamesByMatchup({
   return grouped;
 }
 
+/// Whether a matchup group from [groupTeamGamesByMatchup] names two teams.
+/// A team event whose feed carries no team tags and whose round is not named
+/// as a pairing (German 2nd Bundesliga North, tour CHQY9tmm: "Round 4", games
+/// naming players only) groups the round under an empty title; its card shows
+/// the boards alone, with no "VS" header, merged score or team links.
+bool isNamedTeamMatchup(String matchupTitle) => matchupTitle.trim().isNotEmpty;
+
 /// Flattens one round's matchup groups into the order this tab renders its
 /// cards: every board of team one vs team two, then the next pairing.
 List<GamesTourModel> orderedGamesForTeamMatchups(

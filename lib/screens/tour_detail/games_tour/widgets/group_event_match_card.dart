@@ -47,6 +47,10 @@ class GroupEventMatchCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // No team names (see [isNamedTeamMatchup]): a blank header would merge
+    // separate matches into one score and open a team score card for no team.
+    if (!isNamedTeamMatchup(roundTitle)) return _buildGamesList(context, ref);
+
     final team1Name = roundTitle.split(' vs ').first;
     final country1 = ref
         .read(locationServiceProvider)
