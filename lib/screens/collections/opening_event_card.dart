@@ -8,6 +8,7 @@ import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 String collectionOpeningName(CollectionOpening opening) =>
     opening.name ?? EcoOpenings.getOpeningName(opening.eco) ?? opening.eco;
@@ -29,6 +30,7 @@ class OpeningEventCard extends StatelessWidget {
     this.boardSize,
     this.useEventImageFrame = false,
     this.trailing,
+    this.customSemanticsActions,
   });
 
   final String name;
@@ -46,6 +48,9 @@ class OpeningEventCard extends StatelessWidget {
   /// At the row's end, top-aligned ([CollectionPlateRow.trailing]): a
   /// picker's check. Null draws the card exactly as before.
   final Widget? trailing;
+
+  /// [CollectionPlateRow.customSemanticsActions].
+  final Map<CustomSemanticsAction, VoidCallback>? customSemanticsActions;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +95,7 @@ class OpeningEventCard extends StatelessWidget {
       onTap: onTap,
       menuActions: menuActions,
       trailing: trailing,
+      customSemanticsActions: customSemanticsActions,
     );
   }
 }

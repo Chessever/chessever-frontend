@@ -4,6 +4,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:motor/motor.dart';
@@ -41,6 +42,7 @@ class SwipeActionCard extends StatefulWidget {
     this.demoExtent,
     this.demoRelease,
     this.onSwipeLeft,
+    this.actionDirectionOnly = false,
   });
 
   final Key dismissKey;
@@ -76,6 +78,12 @@ class SwipeActionCard extends StatefulWidget {
   /// flash, then [onAction]), short of it the card springs back. Turning
   /// false brings a dismissed card back at rest, so a demo can loop.
   final ValueListenable<bool>? demoRelease;
+
+  /// Take only drags toward [dismissDirection], leaving the other way to
+  /// what is around the card: a card on a swipeable page lets the page turn
+  /// back. Off, the card takes every horizontal drag, as it always has.
+  /// Ignored with [onSwipeLeft], which acts both ways.
+  final bool actionDirectionOnly;
 
   @override
   State<SwipeActionCard> createState() => _SwipeActionCardState();
@@ -298,10 +306,25 @@ class _SwipeActionCardState extends State<SwipeActionCard>
     final isRtl =
         deleting || widget.dismissDirection == DismissDirection.endToStart;
 
-    return GestureDetector(
-      onHorizontalDragUpdate: _handleDragUpdate,
-      onHorizontalDragEnd: _handleDragEnd,
-      onHorizontalDragCancel: () => setState(() => _dragExtent = 0),
+    final towardEnd = widget.dismissDirection == DismissDirection.startToEnd;
+    return RawGestureDetector(
+      gestures: <Type, GestureRecognizerFactory>{
+        _OneWayHorizontalDragRecognizer:
+            GestureRecognizerFactoryWithHandlers<
+              _OneWayHorizontalDragRecognizer
+            >(() => _OneWayHorizontalDragRecognizer(debugOwner: this), (
+              recognizer,
+            ) {
+              recognizer
+                ..sign =
+                    widget.actionDirectionOnly && widget.onSwipeLeft == null
+                    ? (towardEnd ? 1 : -1)
+                    : 0
+                ..onUpdate = _handleDragUpdate
+                ..onEnd = _handleDragEnd
+                ..onCancel = () => setState(() => _dragExtent = 0);
+            }),
+      },
       child: Stack(
         children: [
           // Background action indicator
@@ -387,5 +410,30 @@ class _SwipeActionCardState extends State<SwipeActionCard>
         ],
       ),
     );
+  }
+}
+
+/// A horizontal drag that, with a [sign], is claimed only once it has
+/// moved past the slop that way (-1 left, 1 right); the other way it never
+/// wins, so an enclosing page view takes it. A [sign] of 0 claims both ways,
+/// exactly as [HorizontalDragGestureRecognizer].
+class _OneWayHorizontalDragRecognizer extends HorizontalDragGestureRecognizer {
+  _OneWayHorizontalDragRecognizer({super.debugOwner});
+
+  int sign = 0;
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) {
+    if (sign == 0) {
+      return super.hasSufficientGlobalDistanceToAccept(
+        pointerDeviceKind,
+        deviceTouchSlop,
+      );
+    }
+    return globalDistanceMoved * sign >
+        computeHitSlop(pointerDeviceKind, gestureSettings);
   }
 }

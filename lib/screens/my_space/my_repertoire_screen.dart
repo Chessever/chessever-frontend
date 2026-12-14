@@ -11,6 +11,7 @@ import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.da
     show DiscoverySectionHeader, DiscoveryType, discoveryType;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
     show LibraryMenuAction;
+import 'package:chessever2/screens/library/widgets/swipe_action_card.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
     show prepSegmentHeight;
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart'
@@ -27,11 +28,13 @@ import 'package:chessever2/screens/my_space/widgets/repertoire_entry_games.dart'
 import 'package:chessever2/screens/my_space/widgets/repertoire_star.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart' show kRedColor;
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/card_context_menu.dart' show CardMoreButton;
 import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
     show warmEcoFilterBrowseTree;
 import 'package:chessever2/widgets/game_filter/game_filter_dialog.dart';
@@ -48,6 +51,7 @@ import 'package:chessever2/widgets/space_shortcut_drafts.dart'
     show spaceEcoMovePath, spaceFenAfter;
 import 'package:dartchess/dartchess.dart' show Move, Side;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Asks for Premium for [feature]: the paywall sheet, with the watch-an-ad
@@ -1140,10 +1144,10 @@ class _RepertoireList extends StatelessWidget {
   /// Only a paid subscription lifts [freeRepertoireEntries].
   final bool subscribed;
   final ValueChanged<RepertoireOpening> onOpenOpening;
-  final ValueChanged<RepertoireOpening> onRemoveOpening;
+  final Future<void> Function(RepertoireOpening) onRemoveOpening;
   final List<RepertoirePosition> positions;
   final ValueChanged<RepertoirePosition> onOpenPosition;
-  final ValueChanged<RepertoirePosition> onRemovePosition;
+  final Future<void> Function(RepertoirePosition) onRemovePosition;
 
   @override
   Widget build(BuildContext context) {
@@ -1173,6 +1177,8 @@ class _RepertoireList extends StatelessWidget {
           for (final opening in openings)
             card(
               _savedCard(
+                context: context,
+                id: opening.id,
                 name: opening.selection.hierarchyLabel,
                 line: _SavedLine(
                   moves: opening.selection.movePath,
@@ -1196,6 +1202,8 @@ class _RepertoireList extends StatelessWidget {
           for (final position in positions)
             card(
               _savedCard(
+                context: context,
+                id: position.id,
                 name: position.title,
                 line: _SavedLine(moves: position.moves, fen: position.fen),
                 onOpen: () => onOpenPosition(position),
@@ -1220,38 +1228,66 @@ class _RepertoireList extends StatelessWidget {
 
   /// A saved line as every opening card draws it ([OpeningEventCard]): the
   /// line's position with its last move marked, its name, its code and
-  /// where it stops. A tap opens that entry's own games; Remove sits in the
-  /// card's menu, not on its face.
+  /// where it stops. A tap opens that entry's own games. Remove is in the
+  /// card's menu, which the trailing ⋮ and a long-press open alike (as on
+  /// Prep's sources and Library's folders), behind a swipe left (as on
+  /// Likes), and among a screen reader's actions. Every way runs [onRemove],
+  /// the one removal, which offers Undo.
   Widget _savedCard({
+    required BuildContext context,
+    required String id,
     required String name,
     required _SavedLine line,
     required VoidCallback onOpen,
-    required VoidCallback onRemove,
+    required Future<void> Function() onRemove,
     required String removeLabel,
   }) {
-    return OpeningEventCard(
-      name: name,
-      eco: line.familyCode,
-      fen: line.fen,
-      lastMove: line.lastMove,
-      caption: line.caption,
-      onTap: () {
-        HapticFeedbackService.cardTap();
-        onOpen();
-      },
-      menuActions: (_) => [
-        LibraryMenuAction(
-          icon: Icons.open_in_new_rounded,
-          label: 'See games',
-          onSelected: onOpen,
+    return SwipeActionCard(
+      dismissKey: ValueKey('repertoire_remove_$id'),
+      icon: Icons.delete_outline_rounded,
+      label: 'Remove',
+      backgroundColor: context.isLightTheme ? context.colors.danger : kRedColor,
+      behavior: SwipeActionBehavior.dismiss,
+      borderRadius: 8,
+      // The Saved list is a page: a drag the other way turns back to Games.
+      actionDirectionOnly: true,
+      onAction: onRemove,
+      child: OpeningEventCard(
+        name: name,
+        eco: line.familyCode,
+        fen: line.fen,
+        lastMove: line.lastMove,
+        caption: line.caption,
+        onTap: () {
+          HapticFeedbackService.cardTap();
+          onOpen();
+        },
+        trailing: CardMoreButton(
+          key: ValueKey('repertoire_more_$id'),
+          vertical: true,
+          // The size Prep's Library gives its ⋮: found at a glance, still in
+          // the card's quiet ink.
+          size: 22.ic,
+          tooltip: 'Actions for $name',
         ),
-        LibraryMenuAction(
-          icon: Icons.delete_outline_rounded,
-          label: removeLabel,
-          destructive: true,
-          onSelected: onRemove,
-        ),
-      ],
+        customSemanticsActions: {
+          const CustomSemanticsAction(label: 'Remove from repertoire'):
+              onRemove,
+        },
+        menuActions: (_) => [
+          LibraryMenuAction(
+            icon: Icons.open_in_new_rounded,
+            label: 'See games',
+            onSelected: onOpen,
+          ),
+          LibraryMenuAction(
+            icon: Icons.delete_outline_rounded,
+            label: removeLabel,
+            destructive: true,
+            onSelected: onRemove,
+          ),
+        ],
+      ),
     );
   }
 }

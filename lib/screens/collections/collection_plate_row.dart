@@ -4,6 +4,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_button.dart' show TappableScale;
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:chessever2/widgets/card_plate_layout.dart';
 
 /// The row every collection list draws: the [plate] on the left
@@ -31,6 +32,7 @@ class CollectionPlateRow extends StatelessWidget {
     this.compactDetails = false,
     this.detailItems = const [],
     this.stacked = false,
+    this.customSemanticsActions,
   });
 
   /// An event's picture: landscape, 5:4.
@@ -67,6 +69,10 @@ class CollectionPlateRow extends StatelessWidget {
   /// A tap on the focus menu's lifted copy; [onTap] by default.
   final VoidCallback? onPreviewTap;
   final CardMenuActionsBuilder? menuActions;
+
+  /// A screen reader's actions on the whole row, beside its tap (such as
+  /// removing it). Null leaves the row's semantics as before.
+  final Map<CustomSemanticsAction, VoidCallback>? customSemanticsActions;
 
   @override
   Widget build(BuildContext context) {
@@ -253,6 +259,7 @@ class CollectionPlateRow extends StatelessWidget {
       container: trailing != null,
       explicitChildNodes: trailing != null,
       onTap: tap,
+      customSemanticsActions: customSemanticsActions,
       child: TappableScale(onTap: tap, child: card),
     );
   }

@@ -38,6 +38,7 @@ import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:dartchess/dartchess.dart' show Chess;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -1327,5 +1328,134 @@ void main() {
       tester.getTopLeft(find.byType(LibraryGameCard).first).dy,
       moreOrLessEquals(boneTop, epsilon: 0.5),
     );
+  });
+
+  group('a saved card is removed in plain sight', () {
+    Finder cardOf(String id) => find.descendant(
+      of: find.byKey(ValueKey(id)),
+      matching: find.byType(OpeningEventCard),
+    );
+
+    Future<void> undo(WidgetTester tester, String message) async {
+      expect(find.text(message), findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('its ⋮ opens the long-press menu, and Remove offers Undo', (
+      tester,
+    ) async {
+      final scene = _Scene('repertoire-more', premium: false);
+      addTearDown(scene.clear);
+      final opening = await scene.addOpening('B97');
+      final position = await scene.addPosition();
+      await scene.show(tester);
+      expect(find.text('Openings'), findsOneWidget);
+
+      final more = find.byKey(ValueKey('repertoire_more_${opening.id}'));
+      expect(more, findsOneWidget);
+      expect(
+        find.byTooltip('Actions for ${opening.selection.hierarchyLabel}'),
+        findsOneWidget,
+      );
+      // A bare glyph on the platform's minimum target, inside the card.
+      expect(tester.getSize(more), const Size(44, 44));
+      expect(
+        find.descendant(of: cardOf(opening.id), matching: more),
+        findsOneWidget,
+      );
+
+      await tester.tap(more);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('See games'), findsOneWidget);
+      await tester.tap(find.text('Remove opening'));
+      await _frames(tester);
+      expect(scene.repertoire.openings, isEmpty);
+      await undo(tester, 'Opening removed');
+      expect(scene.repertoire.openings.single.id, opening.id);
+
+      // Positions wear the same ⋮.
+      await tester.tap(find.byKey(ValueKey('repertoire_more_${position.id}')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Remove position'));
+      await _frames(tester);
+      expect(scene.saved, isEmpty);
+      await undo(tester, 'Position removed');
+      expect(scene.saved.single.id, position.id);
+
+      // The long-press still opens the same menu.
+      await tester.longPress(cardOf(opening.id));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('See games'), findsOneWidget);
+      expect(find.text('Remove opening'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a swipe left removes it with Undo', (tester) async {
+      final scene = _Scene('repertoire-swipe', premium: false);
+      addTearDown(scene.clear);
+      final opening = await scene.addOpening('B97');
+      await scene.addPosition();
+      await scene.show(tester);
+
+      // Short of the threshold the card springs back.
+      await tester.drag(cardOf(opening.id), const Offset(-40, 0));
+      await tester.pumpAndSettle();
+      expect(scene.repertoire.openings, hasLength(1));
+
+      await tester.drag(cardOf(opening.id), const Offset(-300, 0));
+      await _frames(tester);
+      expect(scene.repertoire.openings, isEmpty);
+      await undo(tester, 'Opening removed');
+      expect(scene.repertoire.openings.single.id, opening.id);
+      expect(cardOf(opening.id), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a swipe right on a card still turns back to Games', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(786, 1704);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final scene = _Scene('repertoire-swipe-page', premium: true);
+      addTearDown(scene.clear);
+      final opening = await scene.addOpening('B97');
+      await scene.show(tester);
+      await tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Openings'), findsOneWidget);
+
+      await tester.drag(cardOf(opening.id), const Offset(300, 0));
+      await tester.pumpAndSettle();
+      expect(scene.repertoire.openings, hasLength(1));
+      expect(find.text('Openings'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a screen reader finds Remove from repertoire on the card', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final scene = _Scene('repertoire-semantics', premium: false);
+      addTearDown(scene.clear);
+      final opening = await scene.addOpening('B97');
+      await scene.addPosition();
+      await scene.show(tester);
+
+      final id = CustomSemanticsAction.getIdentifier(
+        const CustomSemanticsAction(label: 'Remove from repertoire'),
+      );
+      final node = tester.getSemantics(cardOf(opening.id));
+      expect(node.getSemanticsData().customSemanticsActionIds, contains(id));
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+
+      node.owner!.performAction(node.id, SemanticsAction.customAction, id);
+      await _frames(tester);
+      expect(scene.repertoire.openings, isEmpty);
+      await undo(tester, 'Opening removed');
+      expect(scene.repertoire.openings.single.id, opening.id);
+      semantics.dispose();
+    });
   });
 }
