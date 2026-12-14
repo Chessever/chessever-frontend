@@ -108,6 +108,14 @@ async function settle(
             p_id: row.id,
             p_prepared_games: action.preparedGames,
             p_expected_games: action.expectedGames,
+            // Sent only when the server reported them, so this function
+            // also runs against a database without the months columns.
+            ...(action.monthsDone != null && action.monthsTotal != null
+              ? {
+                p_months_done: action.monthsDone,
+                p_months_total: action.monthsTotal,
+              }
+              : {}),
           },
         );
         if (error) throw new Error(error.message);
@@ -220,6 +228,8 @@ async function readProgress(
     return {
       preparedGames: count(p.preparedGameCount),
       expectedGames: count(p.expectedGameCount),
+      monthsDone: count(p.monthsDone),
+      monthsTotal: count(p.monthsTotal),
     };
   } catch {
     return null;

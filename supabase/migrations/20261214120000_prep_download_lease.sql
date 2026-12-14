@@ -10,7 +10,47 @@
 alter table public.prep_downloads
   add column if not exists client_seen_at timestamptz,
   add column if not exists client_stage text,
-  add column if not exists client_games integer;
+  add column if not exists client_games integer,
+  add column if not exists months_done integer,
+  add column if not exists months_total integer;
+
+-- One poll that found the server still preparing, now with the months read
+-- of the months selected when Gamebase reports them (1.36.0), so a phone
+-- that comes back after a kill can show where its download stands. The old
+-- three-argument form is replaced, not overloaded: PostgREST would find
+-- two candidates for one named call. The edge function sends the months
+-- only when present, so it also runs against the old form.
+drop function if exists public.touch_prep_download_progress(uuid, integer, integer);
+create or replace function public.touch_prep_download_progress(
+  p_id uuid,
+  p_prepared_games integer default null,
+  p_expected_games integer default null,
+  p_months_done integer default null,
+  p_months_total integer default null
+)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.prep_downloads d
+     set prepared_games = coalesce(p_prepared_games, d.prepared_games),
+         expected_games = coalesce(p_expected_games, d.expected_games),
+         -- Months never move backward.
+         months_done = case
+           when p_months_done is null or p_months_total is null then d.months_done
+           else greatest(coalesce(d.months_done, 0), p_months_done)
+         end,
+         months_total = coalesce(p_months_total, d.months_total),
+         attempts = d.attempts + 1,
+         last_checked_at = now(),
+         updated_at = now()
+   where d.id = p_id
+     and d.status = 'pending';
+$$;
+
+revoke execute on function public.touch_prep_download_progress(uuid, integer, integer, integer, integer) from public, anon, authenticated;
+grant execute on function public.touch_prep_download_progress(uuid, integer, integer, integer, integer) to service_role;
 
 -- The app says it is working on the caller's pending row for this account
 -- and selection, at most every 60 s while a task for it is open. With

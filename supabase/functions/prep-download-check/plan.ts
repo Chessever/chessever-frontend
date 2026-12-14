@@ -29,17 +29,40 @@ export type PollResult = {
   /** `x-game-count` on a 200, when the server sent one. */
   gameCount: number | null;
   /** The 202 body's progress counts, when it sent any. */
-  progress: { preparedGames: number | null; expectedGames: number | null } | null;
+  progress: {
+    preparedGames: number | null;
+    expectedGames: number | null;
+    /** Gamebase 1.36.0: months read of the months selected. */
+    monthsDone?: number | null;
+    monthsTotal?: number | null;
+  } | null;
 };
 
 /** After this long a pending download is agreed to have timed out. */
 export const DOWNLOAD_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type DownloadAction =
-  | { kind: "touch"; preparedGames: number | null; expectedGames: number | null }
+  | {
+    kind: "touch";
+    preparedGames: number | null;
+    expectedGames: number | null;
+    monthsDone: number | null;
+    monthsTotal: number | null;
+  }
   | { kind: "ready"; gameCount: number | null }
   | { kind: "failed"; errorCode: "not_found" | "too_large" | "timeout" | "unavailable" }
   | { kind: "later" };
+
+/** Months stored only as a pair the server could stand behind. */
+function plannedMonths(
+  poll: PollResult,
+): { monthsDone: number | null; monthsTotal: number | null } {
+  const done = poll.progress?.monthsDone ?? null;
+  const total = poll.progress?.monthsTotal ?? null;
+  return done != null && total != null && total > 0 && done <= total
+    ? { monthsDone: done, monthsTotal: total }
+    : { monthsDone: null, monthsTotal: null };
+}
 
 export function planDownloadPoll(
   row: PendingDownload,
@@ -55,6 +78,7 @@ export function planDownloadPoll(
         kind: "touch",
         preparedGames: poll.progress?.preparedGames ?? null,
         expectedGames: poll.progress?.expectedGames ?? null,
+        ...plannedMonths(poll),
       };
     case 200:
       return { kind: "ready", gameCount: poll.gameCount };

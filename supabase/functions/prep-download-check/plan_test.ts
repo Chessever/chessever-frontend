@@ -42,12 +42,24 @@ Deno.test("202 touches with the server's counts", () => {
       }),
       NOW,
     ),
-    { kind: "touch", preparedGames: 55, expectedGames: 100 },
+    {
+      kind: "touch",
+      preparedGames: 55,
+      expectedGames: 100,
+      monthsDone: null,
+      monthsTotal: null,
+    },
   );
   // A queued job reports no counts yet: touch keeps the last ones.
   assertEquals(
     planDownloadPoll(row(), poll({ status: 202 }), NOW),
-    { kind: "touch", preparedGames: null, expectedGames: null },
+    {
+      kind: "touch",
+      preparedGames: null,
+      expectedGames: null,
+      monthsDone: null,
+      monthsTotal: null,
+    },
   );
 });
 
@@ -126,4 +138,40 @@ Deno.test("rows are read defensively", () => {
     null,
   );
   assertEquals(pendingDownloadFromRow(null), null);
+});
+
+Deno.test("202 keeps the months read when the server reports a sound pair", () => {
+  const row = pendingDownloadFromRow({
+    id: "r",
+    source: "chesscom",
+    username: "hikaru",
+    requested_at: new Date(1000).toISOString(),
+  })!;
+  const touch = planDownloadPoll(row, {
+    status: 202,
+    gameCount: null,
+    progress: { preparedGames: 40, expectedGames: null, monthsDone: 14, monthsTotal: 24 },
+  }, 2000);
+  assertEquals(touch, {
+    kind: "touch",
+    preparedGames: 40,
+    expectedGames: null,
+    monthsDone: 14,
+    monthsTotal: 24,
+  });
+  // Done past total is no pair worth storing.
+  assertEquals(
+    planDownloadPoll(row, {
+      status: 202,
+      gameCount: null,
+      progress: { preparedGames: 40, expectedGames: null, monthsDone: 30, monthsTotal: 24 },
+    }, 2000),
+    {
+      kind: "touch",
+      preparedGames: 40,
+      expectedGames: null,
+      monthsDone: null,
+      monthsTotal: null,
+    },
+  );
 });
