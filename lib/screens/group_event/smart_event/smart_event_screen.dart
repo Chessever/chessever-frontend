@@ -55,7 +55,6 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -487,7 +486,9 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
                                     ),
                                     child: SegmentedSwitcher(
                                       dotScope: 'smart_event.tab',
-                                      height: context.textExtent(40.h),
+                                      height: SegmentedSwitcher.standardHeight(
+                                        context,
+                                      ),
                                       options: _tabs,
                                       initialSelection: _index,
                                       currentSelection: _index,

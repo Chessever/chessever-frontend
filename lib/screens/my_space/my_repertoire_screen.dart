@@ -12,8 +12,6 @@ import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.da
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart'
     show LibraryMenuAction;
 import 'package:chessever2/screens/library/widgets/swipe_action_card.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
-    show prepSegmentHeight;
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart'
     show SmartAggregateEvent, smartAggregateEventRepositoryProvider;
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
@@ -733,7 +731,6 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                   Padding(
                     padding: EdgeInsets.fromLTRB(gutter, 4.h, gutter, 12.h),
                     child: SegmentedSwitcher(
-                      height: prepSegmentHeight(context),
                       options: const ['Games', 'Saved'],
                       currentSelection: _selectedTab,
                       initialSelection: _selectedTab,

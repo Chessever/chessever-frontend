@@ -1549,6 +1549,76 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // The Games | Saved switch is the app's standard page switch: the height
+  // Events, a player's profile, Favorites and Library use, never taller. The
+  // short landscape window is a foldable opened sideways, where the old 44dp
+  // floor made it a third taller than every other page's tabs.
+  for (final (label, size, expected) in [
+    ('phone', const Size(393, 852), 40.0),
+    ('short landscape tablet', const Size(841, 701), 40 * 701 / 852),
+  ]) {
+    testWidgets('Games and Saved keep the standard tab height ($label)', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size * 2;
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final repo = _Repository();
+      final scope = ProviderContainer(
+        overrides: [
+          authStateProvider.overrideWith(_ReaderAuthForGate.new),
+          subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+          premiumAccessProvider.overrideWithValue(true),
+          gameRepositoryProvider.overrideWithValue(repo),
+          dateTimeProvider.overrideWith((_) => Stream.value(repo.today)),
+          boardSettingsProviderNew.overrideWith(_Settings.new),
+          engineSettingsProviderNew.overrideWith(_EngineSettings.new),
+          eventNoSpoilersProvider.overrideWith(
+            (ref, tourId) => _NoSpoilers(ref: ref, tourId: tourId),
+          ),
+        ],
+      );
+      addTearDown(scope.dispose);
+      final openings = scope.read(myRepertoireProvider(_gateAccount).notifier);
+      await openings.save(
+        OpeningSearchSelection.forFilter(GameEcoFilter.forCode('B97')),
+        premium: false,
+      );
+      addTearDown(() async {
+        for (final item
+            in scope.read(myRepertoireProvider(_gateAccount)).openings) {
+          await openings.remove(item.id);
+        }
+      });
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const MyRepertoireScreen();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tabs = find.byType(SegmentedSwitcher);
+      expect(tabs, findsOneWidget);
+      expect(tester.getSize(tabs).height, moreOrLessEquals(expected));
+      expect(
+        tester.getSize(tabs).height,
+        moreOrLessEquals(
+          SegmentedSwitcher.standardHeight(tester.element(tabs)),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   test('the catalog tree opens folded; a search opens down to its answers', () {
     final tree = ecoFilterBrowseTree();
     final rows = openingTreeRows(tree: tree, query: '');

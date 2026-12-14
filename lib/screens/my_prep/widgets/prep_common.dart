@@ -9,6 +9,7 @@ import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
+import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -26,14 +27,19 @@ const Motion kPrepToggleMotion = CupertinoMotion.smooth(
   snapToEnd: true,
 );
 
+/// Prep profile's tab switch: the standard switch height
+/// ([SegmentedSwitcher.standardHeight]), and room for two lines only when
+/// the reader's text size makes its labels wrap.
 double prepSegmentHeight(BuildContext context, {bool wrapLabels = false}) {
+  final standard = SegmentedSwitcher.standardHeight(context);
   final scaler = MediaQuery.textScalerOf(context);
-  final lines = wrapLabels && scaler.scale(12) > 15 ? 2 : 1;
-  return (scaler.scale(AppTypography.textSmMedium.fontSize ?? 14) *
-              (AppTypography.textSmMedium.height ?? 1.4) *
-              lines +
-          16.h)
-      .clamp(44.0, double.infinity);
+  if (!wrapLabels || scaler.scale(12) <= 15) return standard;
+  final twoLines =
+      scaler.scale(AppTypography.textSmMedium.fontSize ?? 14) *
+          (AppTypography.textSmMedium.height ?? 1.4) *
+          2 +
+      16.h;
+  return twoLines > standard ? twoLines : standard;
 }
 
 /// The app's own time-control mark for a clock category, as desktop draws

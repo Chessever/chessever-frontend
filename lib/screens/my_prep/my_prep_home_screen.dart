@@ -196,7 +196,6 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
                         padding: EdgeInsets.symmetric(horizontal: gutter),
                         child: SegmentedSwitcher(
                           dotScope: 'prep.tab',
-                          height: prepSegmentHeight(context),
                           options: MyPrepHomeScreen.tabs,
                           initialSelection: _tab,
                           currentSelection: _tab,

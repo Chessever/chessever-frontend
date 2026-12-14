@@ -6,7 +6,6 @@ import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_profile_card.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_watch_star.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -271,7 +270,6 @@ class _PrepStarStageState extends State<_PrepStarStage> {
                       ),
                     ),
                     child: SegmentedSwitcher(
-                      height: prepSegmentHeight(context),
                       options: MyPrepHomeScreen.tabs,
                       initialSelection: MyPrepHomeScreen.profilesTab,
                       currentSelection: MyPrepHomeScreen.profilesTab,

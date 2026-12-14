@@ -78,6 +78,12 @@ class SegmentedSwitcher extends StatefulWidget {
          'optionLabels length must match options length',
        );
 
+  /// The height every page's tab switch uses: 40 on the app's scale, grown
+  /// with the reader's text size. Pass [height] only when the labels need
+  /// more room than one line of text (Prep profile at large text sizes).
+  static double standardHeight(BuildContext context) =>
+      context.textExtent(40.h);
+
   @override
   State<SegmentedSwitcher> createState() => _SegmentedSwitcherState();
 }
@@ -209,7 +215,7 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
             (_) => _centerSelectedSegment(),
           );
           return Container(
-            height: widget.height ?? context.textExtent(40.h),
+            height: widget.height ?? SegmentedSwitcher.standardHeight(context),
             decoration: BoxDecoration(
               color: backgroundColor,
               borderRadius: BorderRadius.circular(borderRadius),
@@ -266,7 +272,7 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
     }
 
     return Container(
-      height: widget.height ?? context.textExtent(40.h),
+      height: widget.height ?? SegmentedSwitcher.standardHeight(context),
       decoration: BoxDecoration(
         color: backgroundColor,
         borderRadius: BorderRadius.circular(borderRadius),
