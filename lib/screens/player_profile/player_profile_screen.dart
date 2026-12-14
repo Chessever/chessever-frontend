@@ -87,6 +87,7 @@ import 'package:chessever2/widgets/home_top_bar.dart'
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:path_provider/path_provider.dart';
@@ -485,11 +486,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       if (tappedAt == null ||
           DateTime.now().difference(tappedAt) >
               const Duration(milliseconds: 900)) {
-        Telemetry.screenTab(
-          context,
-          'player_${nextTab.name}',
-          method: 'swipe',
-        );
+        Telemetry.screenTab(context, 'player_${nextTab.name}', method: 'swipe');
       }
       _chrome.show();
       ref.read(_tabProvider.notifier).state = nextTab;
@@ -1414,26 +1411,39 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                         6.h,
                       ),
                       child: Row(
+                        // The menu sits level with the strip, not with the
+                        // strip and the caption line the open bar adds.
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: gamesSourceBar),
                           if (!_accountOnly && pool?.hasIndex == true)
                             // Only while the list shows games, the menu's
                             // rows; its place is kept so the bar never
                             // shifts.
-                            ValueListenableBuilder<int?>(
-                              valueListenable: _prepGamesController.shownCount,
-                              builder: (context, shown, child) => Visibility(
-                                visible: (shown ?? 0) > 0,
-                                maintainSize: true,
-                                maintainAnimation: true,
-                                maintainState: true,
-                                child: child!,
-                              ),
-                              child: CardMoreButton(
-                                vertical: true,
-                                color: context.colors.iconPrimary,
-                                actions: (_) =>
-                                    prepGamesMenu(_prepGamesController),
+                            SizedBox(
+                              height: PrepSourceTabs.compactHeight(context),
+                              // Its 44dp target, centred on the strip.
+                              child: OverflowBox(
+                                maxHeight: double.infinity,
+                                fit: OverflowBoxFit.deferToChild,
+                                child: ValueListenableBuilder<int?>(
+                                  valueListenable:
+                                      _prepGamesController.shownCount,
+                                  builder: (context, shown, child) =>
+                                      Visibility(
+                                        visible: (shown ?? 0) > 0,
+                                        maintainSize: true,
+                                        maintainAnimation: true,
+                                        maintainState: true,
+                                        child: child!,
+                                      ),
+                                  child: CardMoreButton(
+                                    vertical: true,
+                                    color: context.colors.iconPrimary,
+                                    actions: (_) =>
+                                        prepGamesMenu(_prepGamesController),
+                                  ),
+                                ),
                               ),
                             ),
                         ],

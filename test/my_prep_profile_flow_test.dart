@@ -656,7 +656,7 @@ void main() {
     expect(find.text('1832'), findsOneWidget);
     expect(find.text('Account games'), findsOneWidget);
     expect(find.text('Build Tree'), findsOneWidget);
-    expect(find.byTooltip('ChessEver'), findsNothing);
+    expect(find.byTooltip('ChessEver database'), findsNothing);
     await tester.tap(find.text('Build Tree'));
     await tester.pumpAndSettle();
     expect(find.byType(PrepTreesTab), findsOneWidget);
@@ -2696,19 +2696,32 @@ void main() {
     PrepSourceTabs sourceTabs() => tester.widget<PrepSourceTabs>(sources);
     expect(find.byType(PlayerProfileScreen), findsOneWidget);
     expect(sourceTabs().tabs[sourceTabs().current].source, isNull);
-    for (final label in ['Chess.com', 'Lichess · mine-two', 'All sources']) {
-      await tester.tap(
-        find.descendant(of: sources, matching: find.byTooltip(label)),
+    for (final label in [
+      '@mine-three on Chess.com',
+      '@mine-two on Lichess',
+      'All sources',
+    ]) {
+      // The strip scrolls sideways when its segments outgrow the line.
+      final segment = find.descendant(
+        of: sources,
+        matching: find.byTooltip(label),
       );
+      await tester.ensureVisible(segment);
+      await tester.pumpAndSettle();
+      await tester.tap(segment);
       await tester.pumpAndSettle();
       expect(sourceTabs().tabs[sourceTabs().current].label, label);
     }
     expect(find.text('Stats · Premium'), findsOneWidget);
 
     // The profile plus opens the existing list even at the source limit.
-    await tester.tap(
-      find.descendant(of: sources, matching: find.byTooltip('Manage sources')),
+    final manage = find.descendant(
+      of: sources,
+      matching: find.byTooltip('Manage sources'),
     );
+    await tester.ensureVisible(manage);
+    await tester.pumpAndSettle();
+    await tester.tap(manage);
     await tester.pumpAndSettle();
     expect(find.byType(PrepSourcesScreen), findsOneWidget);
     expect(find.text('mine-one'), findsOneWidget);
@@ -3842,11 +3855,16 @@ void main() {
         expect(find.byType(PlayerProfileScreen), findsOneWidget);
         final sources = find.byType(PrepSourceTabs);
         PrepSourceTabs tabs() => tester.widget<PrepSourceTabs>(sources);
-        expect(tabs().tabs[tabs().current].label, 'Chess.com · ClubPlayer');
+        expect(tabs().tabs[tabs().current].label, '@ClubPlayer on Chess.com');
         Future<void> pick(String label, {bool settle = true}) async {
-          await tester.tap(
-            find.descendant(of: sources, matching: find.byTooltip(label)),
+          // The strip scrolls sideways when its segments outgrow the line.
+          final segment = find.descendant(
+            of: sources,
+            matching: find.byTooltip(label),
           );
+          await tester.ensureVisible(segment);
+          await tester.pumpAndSettle();
+          await tester.tap(segment);
           if (settle) {
             await tester.pumpAndSettle();
           } else {
@@ -3855,9 +3873,9 @@ void main() {
           expect(tabs().tabs[tabs().current].label, label);
         }
 
-        await pick('Chess.com · NoGames');
+        await pick('@NoGames on Chess.com');
         expect(find.text('Download'), findsOneWidget);
-        await pick('Slow', settle: false);
+        await pick('Slow, PGN file', settle: false);
         expect(find.text('Reading downloaded games…'), findsOneWidget);
         read.complete();
         await tester.pumpAndSettle();
@@ -3869,7 +3887,7 @@ void main() {
         expect(games(), hasLength(4));
         await pick('All sources');
         expect(games(), hasLength(7));
-        await pick('Lichess');
+        await pick('@ClubPlayer on Lichess');
         expect(games().single.source, PrepSource.lichess);
         expect(tester.takeException(), isNull);
       },

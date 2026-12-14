@@ -699,7 +699,46 @@ String prepCount(int n) {
 String prepGamesLabel(int n) => n == 1 ? '1 game' : '${prepCount(n)} games';
 
 /// A source's name where its mark already stands beside it: the handle
-/// online, the player's name for a database or PGN source.
-String prepAccountName(PrepAccount account) => account.source.online
-    ? account.username
-    : account.displayName ?? account.username;
+/// online, the player's name for a database source, and for a PGN source
+/// its file's name as a reader would say it ([prepPgnName]).
+String prepAccountName(PrepAccount account) => switch (account.source) {
+  PrepSource.lichess || PrepSource.chesscom => account.username,
+  PrepSource.manual => prepPgnName(account.displayName ?? account.username),
+  PrepSource.chessever => account.displayName ?? account.username,
+};
+
+/// What a PGN source is called, from the name it was imported under (a
+/// picked file's name, "Pasted PGN"): no folders, no `.pgn` / `.zst` /
+/// `.bz2` ending, underscores read as spaces. A name that is only an id
+/// (digits, a hash, a UUID) or nothing at all reads "PGN file".
+String prepPgnName(String raw) {
+  var name = raw.trim();
+  final folder = name.lastIndexOf(RegExp(r'[/\\]'));
+  if (folder >= 0) name = name.substring(folder + 1);
+  final ending = RegExp(r'\.(pgn|zst|bz2|gz|zip|txt)$', caseSensitive: false);
+  while (ending.hasMatch(name)) {
+    name = name.replaceFirst(ending, '');
+  }
+  name = name.replaceAll('_', ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (name.isEmpty || _looksLikeId.hasMatch(name)) return 'PGN file';
+  return name;
+}
+
+final _looksLikeId = RegExp(
+  r'^(\d{10,}(-\d+)?|[0-9a-f]{16,}|'
+  r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$',
+  caseSensitive: false,
+);
+
+/// A source in one phrase, for a tooltip or a screen reader: "@kai on
+/// Chess.com", "ChessEver database", "Najdorf files, PGN file".
+String prepSourceSpoken(PrepAccount account) => switch (account.source) {
+  PrepSource.lichess ||
+  PrepSource.chesscom => '@${account.username} on ${account.source.label}',
+  PrepSource.chessever => 'ChessEver database',
+  PrepSource.manual => switch (prepAccountName(account)) {
+    // "Pasted PGN" and "PGN file" already say what they are.
+    final name when name.toLowerCase().contains('pgn') => name,
+    final name => '$name, PGN file',
+  },
+};

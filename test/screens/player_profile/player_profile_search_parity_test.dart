@@ -139,7 +139,7 @@ void main() {
         playerName: 'Wesley So',
       ),
     );
-    await tester.tap(find.byTooltip('Chess.com').first);
+    await tester.tap(find.byTooltip('@GMWSO on Chess.com').first);
     await tester.pumpAndSettle();
     final tree = find.text('Build Tree');
     await tester.ensureVisible(tree);
@@ -221,7 +221,7 @@ void main() {
         expect(find.byType(PlayerProfileScreen), findsOneWidget);
         expect(find.text('About'), findsOneWidget);
         expect(find.text('Events'), findsOneWidget);
-        expect(find.byTooltip('ChessEver'), findsOneWidget);
+        expect(find.byTooltip('ChessEver database'), findsOneWidget);
         expect(find.text('ChessEver'), findsNothing);
         expect(find.byTooltip('Manage sources'), findsOneWidget);
         // "All" waits until two sources hold games to combine.
@@ -253,7 +253,7 @@ void main() {
         expect(find.text('Sicilian Defense'), findsNothing);
         expect(find.text('Avg. Opponent'), findsOneWidget);
         expect(find.text('From 3 loaded database games'), findsNothing);
-        final source = find.byTooltip('Chess.com').first;
+        final source = find.byTooltip('@GMWSO on Chess.com').first;
         await tester.ensureVisible(source);
         await tester.tap(source);
         await tester.pumpAndSettle();
@@ -299,7 +299,10 @@ void main() {
         expect(find.text('From downloaded games'), findsNothing);
         await tester.tap(find.text('Games').hitTestable().first);
         await tester.pumpAndSettle();
-        expect(find.byTooltip('Chess.com').hitTestable(), findsWidgets);
+        expect(
+          find.byTooltip('@GMWSO on Chess.com').hitTestable(),
+          findsWidgets,
+        );
         // Not downloaded yet: the centred placeholder, one primary action.
         expect(find.text("Download GMWSO's Chess.com games"), findsOneWidget);
         expect(find.text('Download games').hitTestable(), findsOneWidget);
@@ -354,8 +357,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Peak rating'), findsOneWidget);
         expect(find.text('Most played opponents'), findsOneWidget);
-        await tester.ensureVisible(find.byTooltip('Lichess'));
-        await tester.tap(find.byTooltip('Lichess'));
+        await tester.ensureVisible(find.byTooltip('@GMWSO on Lichess'));
+        await tester.tap(find.byTooltip('@GMWSO on Lichess'));
         await tester.pumpAndSettle();
         expect(find.text('2921'), findsOneWidget);
         for (final speed in ['rapid', 'blitz', 'bullet']) {
@@ -369,8 +372,8 @@ void main() {
         }
         expect(find.text('2800'), findsNothing);
         expect(find.text('2757'), findsNothing);
-        await tester.ensureVisible(find.byTooltip('ChessEver'));
-        await tester.tap(find.byTooltip('ChessEver'));
+        await tester.ensureVisible(find.byTooltip('ChessEver database'));
+        await tester.tap(find.byTooltip('ChessEver database'));
         await tester.pumpAndSettle();
         expect(find.text('2757'), findsOneWidget);
         expect(find.text('Download'), findsOneWidget);

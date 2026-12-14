@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:chessever2/services/analytics/telemetry.dart';
+
 import 'dart:math' as math;
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
@@ -1087,17 +1089,21 @@ class _SourceTabs extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = prepAccountsInOrder(profile);
     final entries = <PrepAccount?>[if (accounts.length > 1) null, ...accounts];
-    String label(PrepAccount? a) {
-      if (a == null) return 'All ${prepSourceNoun(profile, plural: true)}';
-      final shared = accounts.where((o) => o.source == a.source).length > 1;
-      return shared
-          ? '${a.source.label} · ${prepAccountName(a)}'
-          : a.source.label;
-    }
+    // The full source for its tooltip and a screen reader; the strip names
+    // only the accounts whose mark another one shares.
+    String label(PrepAccount? a) => a == null
+        ? 'All ${prepSourceNoun(profile, plural: true)}'
+        : prepSourceSpoken(a);
 
     final found = entries.indexWhere((a) => a?.key == account);
     return PrepSourceTabs(
       tabs: [for (final a in entries) (source: a?.source, label: label(a))],
+      names: [
+        for (final a in entries)
+          a == null || a.source == PrepSource.chessever
+              ? null
+              : prepAccountName(a),
+      ],
       current: found < 0 ? 0 : found,
       onSelect: (index) => onSelect(entries[index]?.key),
       addLabel: profile.kind == PrepKind.mine ? 'Add account' : 'Add source',
@@ -1144,9 +1150,8 @@ class _TopBar extends ConsumerWidget {
               if (profile.title case final title?)
                 TextSpan(
                   text: '$title ',
-                  style: PageTitle.style(
-                    context,
-                  ).copyWith(color: colors.titleAccent),
+                  style: PageTitle.style(context)
+                      .copyWith(color: colors.titleAccent),
                 ),
               TextSpan(text: profile.name, style: PageTitle.style(context)),
             ],

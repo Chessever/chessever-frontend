@@ -9,7 +9,6 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart' show CollapsingChrome;
-import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -123,75 +122,85 @@ Future<void> _pumpHarness(
 }
 
 double _barHeight(WidgetTester tester) =>
-    tester.getSize(find.byType(SegmentedSwitcher)).height;
+    tester.getSize(find.byType(PrepSourceTabs)).height;
 
-double _nameWidth(WidgetTester tester, String name) => tester
-    .getSize(
+double _nameWidth(WidgetTester tester, String name) =>
+    tester.getSize(find.byKey(ValueKey('source-name-$name'))).width;
+
+String _caption(WidgetTester tester) => tester
+    .widget<Text>(find.byKey(const ValueKey('source-caption')))
+    .textSpan!
+    .toPlainText();
+
+double _captionOpacity(WidgetTester tester) => tester
+    .widget<Opacity>(
       find
           .ancestor(
-            of: find.byKey(ValueKey('source-name-$name')),
-            matching: find.byType(SizedBox),
+            of: find.byKey(const ValueKey('source-caption')),
+            matching: find.byType(Opacity),
           )
           .first,
     )
-    .width;
+    .opacity;
 
 SourceBarCollapse _collapse(WidgetTester tester) =>
     tester.widget<PrepSourceTabs>(find.byType(PrepSourceTabs)).collapse!;
 
+/// A segment's own box: the Center its face sits in.
+Rect _segment(WidgetTester tester, Finder inside) => tester.getRect(
+  find.ancestor(of: inside, matching: find.byType(Center)).first,
+);
+
 void main() {
-  testWidgets('open at the top: every account shows its whole username, '
-      'a long one fades out at its end', (tester) async {
+  testWidgets('open at the top: the chosen source is said whole under the '
+      'strip, and two accounts on one site carry their names', (tester) async {
     await _pumpHarness(tester);
     expect(_collapse(tester).value, 1);
+    expect(_caption(tester), 'All sources · Chess.com');
+    // Both Chess.com accounts wear the same mark, so each is named.
     expect(find.text('kai'), findsOneWidget);
     expect(find.text(_long.username), findsOneWidget);
-    // The short name fits whole, unfaded; the long one is cut by a fade,
-    // never an ellipsis or a second line.
-    expect(find.byKey(const ValueKey('source-name-fade-kai')), findsNothing);
-    expect(
-      find.byKey(ValueKey('source-name-fade-${_long.username}')),
-      findsOneWidget,
-    );
+    // A long handle is cut only past a readable length, with an ellipsis,
+    // never faded down to a glimpse.
     final long = tester.widget<Text>(
       find.byKey(ValueKey('source-name-${_long.username}')),
     );
     expect(long.maxLines, 1);
-    expect(long.softWrap, isFalse);
-    expect(long.overflow, TextOverflow.clip);
+    expect(long.overflow, TextOverflow.ellipsis);
+    expect(_nameWidth(tester, _long.username), greaterThan(100));
+    expect(find.byType(ShaderMask), findsNothing);
     expect(
       _barHeight(tester),
       PrepSourceTabs.openHeight(tester.element(find.byType(PrepSourceTabs))),
     );
+
+    await tester.tap(find.text(_long.username));
+    await tester.pumpAndSettle();
+    expect(_caption(tester), '@${_long.username} · Chess.com');
   });
 
-  testWidgets('every segment is one width: All, each account and Add', (
-    tester,
-  ) async {
+  testWidgets('segments are sized to what they hold and fill the strip; '
+      'mark and name sit centred in theirs', (tester) async {
     await _pumpHarness(tester);
-    final switcher = find.byType(SegmentedSwitcher);
-    final segments = find.descendant(
-      of: switcher,
-      matching: find.byType(Expanded),
+    final strip = tester.getRect(find.byKey(const ValueKey('source-strip')));
+    final all = _segment(tester, find.text('All'));
+    final kai = _segment(tester, find.byKey(const ValueKey('source-name-kai')));
+    final long = _segment(
+      tester,
+      find.byKey(ValueKey('source-name-${_long.username}')),
     );
-    // The background row and the label row each hold one per segment.
-    final widths = [
-      for (final e in segments.evaluate())
-        (e.renderObject! as RenderBox).size.width,
-    ];
-    expect(widths, hasLength(8));
-    for (final w in widths) {
-      expect(w, moreOrLessEquals(widths.first, epsilon: .01));
+    final add = _segment(tester, find.byIcon(Icons.add_rounded));
+    // In order, side by side, the longer name in the wider segment. Too
+    // wide for the line here, the strip scrolls, the chosen All in view.
+    expect(all.left, moreOrLessEquals(strip.left, epsilon: .5));
+    expect(add.right, greaterThanOrEqualTo(strip.right - .5));
+    expect(kai.left, moreOrLessEquals(all.right, epsilon: .5));
+    expect(long.width, greaterThan(kai.width));
+    expect(kai.width, greaterThan(all.width));
+    for (final segment in [all, kai, long, add]) {
+      expect(segment.height, moreOrLessEquals(strip.height, epsilon: .5));
+      expect(segment.width, greaterThanOrEqualTo(44));
     }
-    // Mark and name sit centred as one in their segment.
-    final segment = tester.getRect(
-      find
-          .ancestor(
-            of: find.byKey(const ValueKey('source-name-kai')),
-            matching: find.byType(Expanded),
-          )
-          .first,
-    );
     final group = tester.getRect(
       find
           .ancestor(
@@ -200,17 +209,72 @@ void main() {
           )
           .first,
     );
-    expect(group.center.dx, moreOrLessEquals(segment.center.dx, epsilon: .5));
-    expect(group.center.dy, moreOrLessEquals(segment.center.dy, epsilon: .5));
+    expect(group.center.dx, moreOrLessEquals(kai.center.dx, epsilon: .5));
+    expect(group.center.dy, moreOrLessEquals(kai.center.dy, epsilon: .5));
+    // The seat under the chosen segment (All) sits inset evenly in it.
+    final seat = tester.getRect(find.byKey(const ValueKey('source-seat')));
+    expect(seat.center.dx, moreOrLessEquals(all.center.dx, epsilon: .5));
+    expect(seat.center.dy, moreOrLessEquals(all.center.dy, epsilon: .5));
   });
 
-  testWidgets('scrolled, the bar folds to the compact height and stays: '
-      'each account keeps a glimpse of its name and still filters', (
+  testWidgets('marks that fit share the spare width: the strip spans its '
+      'line edge to edge, every mark the same width', (tester) async {
+    ResponsiveHelper.initFromSize(const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: PrepSourceTabs(
+              tabs: const [
+                (source: null, label: 'All sources'),
+                (source: PrepSource.chessever, label: 'ChessEver database'),
+                (source: PrepSource.chesscom, label: '@kai on Chess.com'),
+                (source: PrepSource.lichess, label: '@roi_l on Lichess'),
+              ],
+              // One account per site: no name in the strip.
+              names: const [null, null, 'kai', 'roi_l'],
+              current: 2,
+              onSelect: (_) {},
+              onAdd: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('kai'), findsNothing);
+    expect(find.text('roi_l'), findsNothing);
+    final strip = tester.getRect(find.byKey(const ValueKey('source-strip')));
+    final marks = [
+      for (final label in [
+        'ChessEver database',
+        '@kai on Chess.com',
+        '@roi_l on Lichess',
+      ])
+        tester.getRect(find.bySemanticsLabel(label)),
+    ];
+    final all = tester.getRect(find.bySemanticsLabel('All sources'));
+    final add = tester.getRect(find.bySemanticsLabel('Add source'));
+    expect(all.left, moreOrLessEquals(strip.left, epsilon: .5));
+    expect(add.right, moreOrLessEquals(strip.right, epsilon: .5));
+    for (final mark in marks) {
+      expect(mark.width, moreOrLessEquals(marks.first.width, epsilon: .01));
+    }
+    // The seat sits under the chosen Chess.com segment, centred in it.
+    final seat = tester.getRect(find.byKey(const ValueKey('source-seat')));
+    expect(seat.center.dx, moreOrLessEquals(marks[1].center.dx, epsilon: .5));
+    expect(seat.center.dy, moreOrLessEquals(marks[1].center.dy, epsilon: .5));
+  });
+
+  testWidgets('scrolled, the bar folds to the compact height: the caption '
+      'slides away, the strip keeps every name whole and still filters', (
     tester,
   ) async {
     PlayerPrepPool? picked;
     await _pumpHarness(tester, onSelected: (pool) => picked = pool);
     final openShort = _nameWidth(tester, 'kai');
+    final openLong = _nameWidth(tester, _long.username);
     await tester.drag(
       find.byKey(const ValueKey('games')),
       const Offset(0, -400),
@@ -221,20 +285,48 @@ void main() {
       _barHeight(tester),
       PrepSourceTabs.compactHeight(tester.element(find.byType(PrepSourceTabs))),
     );
-    // Still on screen, each name a faded glimpse of its first letters.
+    expect(_captionOpacity(tester), 0);
+    // The strip is the same strip: no name shrinks as the bar folds.
     expect(find.byType(PrepSourceTabs).hitTestable(), findsOneWidget);
-    expect(find.text('kai'), findsOneWidget);
-    expect(find.text(_long.username), findsOneWidget);
-    expect(_nameWidth(tester, 'kai'), lessThan(openShort));
-    expect(_nameWidth(tester, 'kai'), greaterThan(8));
-    expect(find.byKey(const ValueKey('source-name-fade-kai')), findsOneWidget);
-    expect(
-      find.byKey(ValueKey('source-name-fade-${_long.username}')),
-      findsOneWidget,
-    );
+    expect(_nameWidth(tester, 'kai'), openShort);
+    expect(_nameWidth(tester, _long.username), openLong);
     await tester.tap(find.text(_long.username));
     await tester.pumpAndSettle();
     expect(picked?.account?.key, _long.key);
+  });
+
+  testWidgets('every segment says its source in full to a screen reader, '
+      'and which one is chosen', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _pumpHarness(tester);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('All sources')),
+      matchesSemantics(
+        label: 'All sources',
+        isButton: true,
+        hasSelectedState: true,
+        isSelected: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('@kai on Chess.com')),
+      matchesSemantics(
+        label: '@kai on Chess.com',
+        isButton: true,
+        hasSelectedState: true,
+        hasTapAction: true,
+      ),
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Manage sources')),
+      matchesSemantics(
+        label: 'Manage sources',
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
+    handle.dispose();
   });
 
   testWidgets('the bar follows the finger: the games move with the drag, '
@@ -271,10 +363,10 @@ void main() {
     await tester.longPress(find.text('kai'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Detach'), findsNothing);
-    final switcher = tester.widget<SegmentedSwitcher>(
-      find.byType(SegmentedSwitcher),
+    expect(
+      tester.widget<PrepSourceTabs>(find.byType(PrepSourceTabs)).onRemove,
+      isNull,
     );
-    expect(switcher.longPressFor, isNull);
   });
 
   testWidgets('My Games: a hold on an account asks to remove it, never on '

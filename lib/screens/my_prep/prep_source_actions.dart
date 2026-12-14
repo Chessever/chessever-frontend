@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+
 import 'dart:io';
 
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
@@ -10,6 +12,8 @@ import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
+import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
+    show prepPgnName;
 import 'package:chessever2/screens/my_prep/widgets/prep_import_dialog.dart';
 import 'package:chessever2/screens/my_prep/services/prep_pgn_intake.dart';
 import 'package:chessever2/screens/my_prep/services/prep_pgn_player.dart';
@@ -451,6 +455,9 @@ Future<void> prepImportSource(
           var account = PrepAccount(
             source: PrepSource.manual,
             username: input.label,
+            // The file's name as a reader says it; [username] keeps the
+            // name it was picked under.
+            displayName: prepPgnName(input.label),
             externalId: '${DateTime.now().microsecondsSinceEpoch}-$i',
             playerAliases: reading.names,
             preferences: const PrepDownloadPreferences(
