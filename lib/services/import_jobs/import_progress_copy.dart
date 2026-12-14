@@ -526,6 +526,10 @@ String? importPreviewBreakdown(List<(String, int)> byTimeControl) {
 String importPreviewPeak(int rating, String timeControl) =>
     'Peak $rating in ${timeControl.toLowerCase()}';
 
+/// `Peak rating 2851`: the highest rating carried into a stored game when
+/// the time control is not known (ChessEver's `peakGameRating`).
+String importPreviewPeakRating(int rating) => 'Peak rating $rating';
+
 /// `Most played: Ruy Lopez 180 · Sicilian Defense 120`.
 String? importPreviewOpenings(List<(String, int)> openings) {
   if (openings.isEmpty) return null;

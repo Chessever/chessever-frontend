@@ -319,6 +319,7 @@ void main() {
       'Blitz 1,041 · Classical 412 · Rapid 389',
     );
     expect(importPreviewPeak(3400, 'Bullet'), 'Peak 3400 in bullet');
+    expect(importPreviewPeakRating(2851), 'Peak rating 2851');
     expect(
       importPreviewOpenings([('Ruy Lopez', 180), ('Sicilian Defense', 120)]),
       'Most played: Ruy Lopez 180 · Sicilian Defense 120',
