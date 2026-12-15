@@ -120,15 +120,26 @@ double tournamentDetailSearchVisibility(
       (upperVisibility - lowerVisibility) * math.min(progress, 1.0);
 }
 
+/// The tab a link names, in the phone's words (`about`, `games`, `bracket`,
+/// `standings`, `players`) or chessever.com's event sections and coverage
+/// tabs, which have no tab of their own here and open the closest one:
+/// `home` and `news` open About, `schedule` opens Games (the rounds and
+/// their times), `results`, `roster` and `board-prizes` open Standings.
 TournamentDetailScreenMode? tournamentDetailModeFromTabQuery(String? value) {
   switch (value?.trim().toLowerCase()) {
     case 'about':
+    case 'home':
+    case 'news':
       return TournamentDetailScreenMode.about;
     case 'games':
+    case 'schedule':
       return TournamentDetailScreenMode.games;
     case 'bracket':
       return TournamentDetailScreenMode.bracket;
     case 'standings':
+    case 'results':
+    case 'roster':
+    case 'board-prizes':
       return TournamentDetailScreenMode.standings;
     case 'players':
       return TournamentDetailScreenMode.players;

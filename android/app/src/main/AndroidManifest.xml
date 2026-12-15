@@ -89,6 +89,12 @@
                <data android:host="chessever.com" />
                <data android:pathPrefix="/games/" />
                <data android:pathPrefix="/broadcast/" />
+               <data android:path="/events" />
+               <data android:path="/events/" />
+               <data android:pathPrefix="/events/" />
+               <data android:path="/event" />
+               <data android:path="/event/" />
+               <data android:pathPrefix="/event/" />
                <data android:pathPrefix="/books/" />
                <data android:pathPrefix="/databases/" />
                <data android:pathPrefix="/folders/" />
@@ -126,6 +132,12 @@
                <data android:host="www.chessever.com" />
                <data android:pathPrefix="/games/" />
                <data android:pathPrefix="/broadcast/" />
+               <data android:path="/events" />
+               <data android:path="/events/" />
+               <data android:pathPrefix="/events/" />
+               <data android:path="/event" />
+               <data android:path="/event/" />
+               <data android:pathPrefix="/event/" />
                <data android:pathPrefix="/books/" />
                <data android:pathPrefix="/databases/" />
                <data android:pathPrefix="/folders/" />

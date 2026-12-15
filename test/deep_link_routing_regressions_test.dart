@@ -44,6 +44,7 @@ import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/services/app_destination_service.dart';
@@ -619,6 +620,151 @@ void main() {
         'glass_popup',
       ]);
     });
+
+    // The website's event pages (chessever_frontend_desktop 23.8.2):
+    // /events/<slug>[/<section>]?tour=&round=, and /event/... and ?tab=.
+    for (final entry in {
+      'https://chessever.com/events/titled-tuesday~mKgqPByN/games'
+          '?tour=mKgqPByN&round=R0000001': (
+        mode: TournamentDetailScreenMode.games,
+        round: 'R0000001',
+      ),
+      'https://chessever.com/events/titled-tuesday/about?tour=mKgqPByN': (
+        mode: TournamentDetailScreenMode.about,
+        round: null,
+      ),
+      'https://chessever.com/events/titled-tuesday/players?tour=mKgqPByN': (
+        mode: TournamentDetailScreenMode.standings,
+        round: null,
+      ),
+      'https://chessever.com/events/titled-tuesday/results?tour=mKgqPByN': (
+        mode: TournamentDetailScreenMode.standings,
+        round: null,
+      ),
+      'https://chessever.com/events/titled-tuesday/schedule?tour=mKgqPByN': (
+        mode: TournamentDetailScreenMode.games,
+        round: null,
+      ),
+      'https://chessever.com/events/titled-tuesday/news?tour=mKgqPByN': (
+        mode: TournamentDetailScreenMode.about,
+        round: null,
+      ),
+      'https://chessever.com/events/titled-tuesday/games'
+          '?tour=mKgqPByN&tab=bracket': (
+        mode: TournamentDetailScreenMode.bracket,
+        round: null,
+      ),
+      'https://www.chessever.com/event/titled-tuesday?tour=mKgqPByN&tab=home': (
+        mode: TournamentDetailScreenMode.about,
+        round: null,
+      ),
+      // The slug alone, when it is one event's tour slug.
+      'https://chessever.com/events/titled-tuesday': (
+        mode: TournamentDetailScreenMode.games,
+        round: null,
+      ),
+      // The round alone finds its tour.
+      'https://chessever.com/events/anything/games?round=R0000001': (
+        mode: TournamentDetailScreenMode.games,
+        round: 'R0000001',
+      ),
+      'com.chessever.app://events/titled-tuesday~mKgqPByN/players': (
+        mode: TournamentDetailScreenMode.standings,
+        round: null,
+      ),
+    }.entries) {
+      testWidgets('${entry.key} opens the event on ${entry.value.mode.name}', (
+        tester,
+      ) async {
+        final tours = _Tours();
+        final groups = _Groups();
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(tours, groups, _Rounds()),
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(entry.key),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(groups.requested, 'gb_mKgqPByN');
+        expect(container().read(selectedTourModeProvider), entry.value.mode);
+        expect(
+          container().read(pendingRoundNavigationProvider),
+          entry.value.round,
+        );
+        expect(generated, ['/tournament_detail_screen']);
+        expect(launched, isEmpty);
+      });
+    }
+
+    for (final path in [
+      // A tour and a slug nobody knows.
+      '/events/no-such-event/games?tour=ZZZZZZZZ',
+      '/events/no-such-event',
+      // A slug two editions share: the web, not a guessed year.
+      '/events/reused-cup/about',
+      // Pages the app has no screen for.
+      '/events/chesscom/players/hikaru-nakamura',
+      '/events/calendar~fide-12345/about',
+      '/events/titled-tuesday/earnings',
+    ]) {
+      testWidgets('$path opens on the web, never a dead screen', (
+        tester,
+      ) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com$path'),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(launched, [
+          (
+            Uri.parse('https://chessever.com$path'),
+            LaunchMode.inAppBrowserView,
+          ),
+        ]);
+        expect(stack.names, ['/home_screen']);
+        expect(generated, isEmpty);
+        expect(find.text("Couldn't open that link."), findsNothing);
+      });
+    }
+
+    for (final link in [
+      'https://chessever.com/events',
+      'https://chessever.com/events?filter=fide',
+      'https://chessever.com/event',
+    ]) {
+      testWidgets('$link opens the Events list', (tester) async {
+        final tours = _Tours();
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(tours, _Groups(), _Rounds()),
+        );
+        DeepLinkService.notifyAppReady();
+        await coverHome(tester);
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(link),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(stack.names, ['/home_screen']);
+        expect(
+          container().read(selectedBottomNavBarItemProvider),
+          BottomNavBarItem.tournaments,
+        );
+        expect(launched, isEmpty);
+        expect(tours.requested, isNull);
+      });
+    }
   });
 
   // ---------------------------------------------------------------------------
@@ -2492,6 +2638,36 @@ class _Tours implements TourRepository {
         players: [],
         groupBroadcastId: 'gb_mKgqPByN',
       ),
+    ];
+  }
+
+  List<String>? slugsRequested;
+
+  /// `titled-tuesday` is one event's tours; `reused-cup` names tours of two
+  /// events (a slug a later edition took again).
+  @override
+  Future<List<Tour>> getToursBySlugs(List<String> slugs) async {
+    slugsRequested = [...?slugsRequested, ...slugs];
+    Tour tour(String id, String slug, String group) => Tour(
+      id: id,
+      name: slug,
+      slug: slug,
+      info: TourInfo(),
+      createdAt: DateTime(2026, 9, 29),
+      url: '',
+      tier: 0,
+      dates: [],
+      players: [],
+      groupBroadcastId: group,
+    );
+    if (!known) return const [];
+    return [
+      if (slugs.contains('titled-tuesday'))
+        tour('mKgqPByN', 'titled-tuesday', 'gb_mKgqPByN'),
+      if (slugs.contains('reused-cup')) ...[
+        tour('Cup2025aa', 'reused-cup', 'gb_cup_2025'),
+        tour('Cup2026aa', 'reused-cup', 'gb_cup_2026'),
+      ],
     ];
   }
 

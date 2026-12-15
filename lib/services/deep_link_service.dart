@@ -1,13 +1,17 @@
 import 'dart:async';
+
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/services/webview_link.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart'
     show publicContentRoute;
+
 import 'favorite_player_news_destination.dart';
 import 'onesignal_push_payload.dart';
+
 import 'package:chessever2/providers/event_video_provider.dart';
+
 import 'dart:io' show Platform;
 
 import 'package:app_links/app_links.dart';
@@ -291,6 +295,143 @@ final _shortIdSegment = RegExp(r'^[A-Za-z0-9]{8}$');
   return null;
 }
 
+/// Where a chessever.com event page link points
+/// (`/events/<slug>[/<section>]?tour=<tourId>&round=<roundId>`). [slug] null
+/// is the Events directory (`/events`, `/events?filter=...`). [tourSlug] is
+/// the slug without its `~<qualifier>`, the form a tour's own slug takes.
+typedef EventPageLinkTarget = ({
+  String? slug,
+  String? tourSlug,
+  String? tourId,
+  String? roundId,
+  TournamentDetailScreenMode? mode,
+});
+
+final _eventLinkId = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+final _eventSlugControl = RegExp(r'[\x00-\x1f\x7f/\\]');
+
+/// Reads a chessever.com event page link as the website's
+/// `parseEventLocation` does, plus its older forms: `/event/...` for
+/// `/events/...`, `?tab=home|about` on a bare event page, and the coverage
+/// tab (`?tab=standings`) on its Games section. The section names the tab
+/// ([tournamentDetailModeFromTabQuery]): the web's Players section is the
+/// standings table, so it opens Standings. Also reads the app scheme's
+/// `com.chessever.app://events/<slug>/...`.
+///
+/// The tour is `?tour=`, else a slug's `~<id>` qualifier when it is a tour's
+/// 8-character id. A round is kept only when it is an id (`?round=latest` is
+/// not). Null for every page the app has no screen for: chess.com events
+/// (`/events/chesscom/...`), calendar entries without a broadcast
+/// (`/events/calendar~...`), an unknown section, a deeper path. Those open
+/// on the web.
+@visibleForTesting
+EventPageLinkTarget? eventPageLinkTarget(Uri uri) {
+  final List<String> parts;
+  if (isOwnWebHost(uri)) {
+    parts = [
+      for (final s in uri.pathSegments)
+        if (s.isNotEmpty) s,
+    ];
+  } else if (uri.scheme == 'com.chessever.app' &&
+      (uri.host == 'events' || uri.host == 'event')) {
+    parts = [
+      uri.host,
+      for (final s in uri.pathSegments)
+        if (s.isNotEmpty) s,
+    ];
+  } else {
+    return null;
+  }
+  if (parts.isEmpty || (parts.first != 'events' && parts.first != 'event')) {
+    return null;
+  }
+  final query = uri.queryParameters;
+  if (parts.length == 1) {
+    return (
+      slug: null,
+      tourSlug: null,
+      tourId: null,
+      roundId: null,
+      mode: null,
+    );
+  }
+  if (parts.length > 3) return null;
+
+  final slug = parts[1].trim();
+  final lowerSlug = slug.toLowerCase();
+  if (slug.isEmpty ||
+      slug.length > 200 ||
+      _eventSlugControl.hasMatch(parts[1]) ||
+      lowerSlug == 'chesscom' ||
+      lowerSlug.startsWith('calendar~')) {
+    return null;
+  }
+
+  final String? tab;
+  if (parts.length == 2) {
+    // A bare event page: only the legacy `?tab=home|about` names a tab.
+    final legacy = query['tab']?.trim().toLowerCase();
+    tab = legacy == 'home' || legacy == 'about' ? 'about' : null;
+  } else {
+    final section = parts[2].trim().toLowerCase();
+    if (!const {
+      'home',
+      'about',
+      'games',
+      'players',
+      'results',
+      'schedule',
+      'news',
+    }.contains(section)) {
+      return null;
+    }
+    final coverage = query['tab']?.trim().toLowerCase();
+    tab = switch (section) {
+      // The Games section's coverage tab picks the panel it shows.
+      'games'
+          when const {
+            'standings',
+            'bracket',
+            'players',
+            'board-prizes',
+            'about',
+          }.contains(coverage) =>
+        coverage,
+      // The web's Players section is the standings table (and the roster).
+      'players' => 'standings',
+      _ => section,
+    };
+  }
+
+  final qualifier = slug.contains('~')
+      ? slug.substring(slug.lastIndexOf('~') + 1)
+      : null;
+  final tourSlug = slug.contains('~')
+      ? slug.substring(0, slug.indexOf('~'))
+      : slug;
+  final tourParam = query['tour']?.trim();
+  final tourId = tourParam != null && _eventLinkId.hasMatch(tourParam)
+      ? tourParam
+      : qualifier != null && _shortIdSegment.hasMatch(qualifier)
+      ? qualifier
+      : null;
+  final roundParam = query['round']?.trim();
+  final roundId =
+      roundParam != null &&
+          roundParam.toLowerCase() != 'latest' &&
+          _eventLinkId.hasMatch(roundParam)
+      ? roundParam
+      : null;
+
+  return (
+    slug: slug,
+    tourSlug: tourSlug.isEmpty ? null : tourSlug,
+    tourId: tourId,
+    roundId: roundId,
+    mode: tournamentDetailModeFromTabQuery(tab),
+  );
+}
+
 /// chessever.com pages under the app's claimed prefixes (`/broadcast/*`,
 /// `/games/*`) that are no event, game or profile: the broadcast sign-in,
 /// editor, settings and hubs index, a hub page (`/broadcast/<hub-slug>`,
@@ -349,6 +490,7 @@ String deepLinkTelemetryType(Uri uri) {
     'game': 'game',
     'broadcast': 'event',
     'events': 'event',
+    'event': 'event',
     'player': 'player',
     'books': 'book',
     'databases': 'folder',
@@ -939,6 +1081,22 @@ class DeepLinkService {
         return;
       }
 
+      // The website's event pages: /events/<slug>[/<section>]?tour=&round=
+      // and the older /event/... and ?tab= forms. The tour (or round, or
+      // the slug as a tour slug) finds the event; one that cannot be found
+      // opens on the web, never a dead screen.
+      final eventPage = eventPageLinkTarget(uri);
+      if (eventPage != null) {
+        _routeEventPageLink(
+          eventPage,
+          uri,
+          navigatorKey,
+          ref,
+          inPlace: inPlace,
+        );
+        return;
+      }
+
       // Lichess-shaped paths a host-only rebrand put on chessever.com:
       // /broadcast/<tour>/<roundSlug>/<roundId>/<gameId> is a game,
       // /broadcast/<tour>/<roundSlug>/<roundId> a round (as the web's
@@ -1250,6 +1408,73 @@ class DeepLinkService {
       );
       await openOwnWebPage(uri, mode: LaunchMode.inAppBrowserView);
     }());
+  }
+
+  /// Opens a website event page link ([eventPageLinkTarget]): the Events
+  /// list for the directory, else the event on the tab and round it names.
+  /// An event the tour, round and slug cannot find opens on the web.
+  void _routeEventPageLink(
+    EventPageLinkTarget target,
+    Uri uri,
+    GlobalKey<NavigatorState> navigatorKey,
+    WidgetRef ref, {
+    required bool inPlace,
+  }) {
+    final slug = target.slug;
+    if (slug == null) {
+      _addBreadcrumb('routing event link to the Events list');
+      final events = parseAppDestination('/app/events');
+      if (events != null) {
+        unawaited(
+          _navigateToAppDestination(
+            events,
+            navigatorKey,
+            ref,
+            generation: ++_destinationGeneration,
+            preserveCurrentRoute: inPlace,
+          ),
+        );
+      }
+      return;
+    }
+    // The web page itself, for an event the app cannot find. The app
+    // scheme's form has no page of its own.
+    final webPage = isOwnWebHost(uri)
+        ? uri
+        : Uri(
+            scheme: 'https',
+            host: 'chessever.com',
+            pathSegments: [
+              'events',
+              ...uri.pathSegments.where((s) => s.isNotEmpty),
+            ],
+            queryParameters: uri.queryParameters.isEmpty
+                ? null
+                : uri.queryParameters,
+          );
+    final mode = target.mode;
+    _addBreadcrumb(
+      'routing to event page',
+      data: {
+        'slug': slug,
+        'hasTourId': target.tourId != null,
+        'hasRoundId': target.roundId != null,
+        'tab': mode?.name,
+      },
+    );
+    final opening = _navigateToEvent(
+      null,
+      navigatorKey,
+      ref,
+      tourId: target.tourId,
+      roundId: target.roundId,
+      tourSlug: target.tourSlug,
+      tab: mode == null ? null : tournamentDetailTabQueryForMode(mode),
+      preserveCurrentRoute: inPlace,
+      gatePastEvent: false,
+      webFallback: webPage,
+    );
+    if (inPlace) _snackUnlessOpened(opening, navigatorKey);
   }
 
   /// An in-place link ([openLinkInPlace]) whose destination could not open:
@@ -2973,15 +3198,21 @@ class DeepLinkService {
   /// Returns false when the event could not be opened (or was held for
   /// sign-in). A call a newer tap superseded returns true: that tap owns the
   /// screen. [gatePastEvent] defaults to [preserveCurrentRoute].
+  ///
+  /// [tourSlug] is tried last, as a tour's slug. With [webFallback], an
+  /// event that cannot be found or loaded opens that page on the web
+  /// instead of failing (website event links).
   Future<bool> _navigateToEvent(
     String? groupBroadcastId,
     GlobalKey<NavigatorState> navigatorKey,
     WidgetRef ref, {
     String? roundId,
     String? tourId,
+    String? tourSlug,
     String? tab,
     bool preserveCurrentRoute = false,
     bool? gatePastEvent,
+    Uri? webFallback,
   }) async {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
@@ -3012,8 +3243,13 @@ class DeepLinkService {
         groupBroadcastId: groupBroadcastId,
         roundId: roundId,
         tourId: tourId,
+        tourSlug: tourSlug,
       );
       if (superseded()) return true;
+      if (routeContext == null && webFallback != null) {
+        _openUnroutedWebPage(webFallback, reason: 'event page not found');
+        return true;
+      }
       if (routeContext == null) {
         debugPrint(
           'DeepLinkService: Could not resolve event route context from '
@@ -3114,6 +3350,10 @@ class DeepLinkService {
         captureAsException: !expected,
       );
       if (superseded()) return true;
+      if (webFallback != null) {
+        _openUnroutedWebPage(webFallback, reason: 'event page failed');
+        return true;
+      }
       if (!preserveCurrentRoute) {
         _linkFailed(navigatorKey, reason: 'event_link_failed', report: false);
       }
@@ -3722,6 +3962,7 @@ class DeepLinkService {
     String? groupBroadcastId,
     String? roundId,
     String? tourId,
+    String? tourSlug,
   }) async {
     var resolvedGroupBroadcastId = _asNonEmptyString(groupBroadcastId);
     var resolvedRoundId = _asNonEmptyString(roundId);
@@ -3798,6 +4039,31 @@ class DeepLinkService {
         }
       } catch (e) {
         debugPrint('DeepLinkService: Probe id is not a round either: $e');
+      }
+    }
+
+    // A website event slug (`/events/<slug>`) that is a tour's own slug.
+    // Only when every tour with that slug is one event: a slug a later
+    // edition reused opens on the web rather than guess the year.
+    final slug = _asNonEmptyString(tourSlug);
+    if (resolvedGroupBroadcastId == null && slug != null) {
+      try {
+        final tours = await ref
+            .read(tourRepositoryProvider)
+            .getToursBySlugs([slug])
+            .timeout(_fetchTimeout);
+        final groups = <String, String>{};
+        for (final tour in tours) {
+          final group = _asNonEmptyString(tour.groupBroadcastId);
+          if (group != null) groups.putIfAbsent(group, () => tour.id);
+        }
+        if (groups.length == 1) {
+          resolvedGroupBroadcastId = groups.keys.single;
+          resolvedTourId = groups.values.single;
+          resolvedRoundId = null;
+        }
+      } catch (e) {
+        debugPrint('DeepLinkService: Failed to resolve tour by slug: $e');
       }
     }
 
