@@ -211,9 +211,8 @@ class EventVideoStream {
     for (final item in videoLanguages) {
       if (item.code == code) return item;
     }
-    // An analysis video always shows a language, as a flag like the event
-    // streams: its own, else English. Its title is the author's, not a hint.
-    if (isAnalysis) return videoLanguages.firstWhere((l) => l.code == 'en');
+    // An author's name or lesson title is not evidence of spoken language.
+    if (isAnalysis) return null;
     final text = '$title $description $label';
     for (final item in videoLanguages) {
       for (final pattern in _languagePatterns[item.code]!) {
@@ -313,9 +312,9 @@ class EventVideoStream {
                   .toSet();
         }
         final language =
-            raw.containsKey('language')
-                ? raw['language']
-                : publication['language'];
+            raw['kind'] == 'analysis' || !raw.containsKey('language')
+                ? raw['language'] ?? publication['language']
+                : raw['language'];
         if (language != null && (language is! String || language.length > 80)) {
           continue;
         }

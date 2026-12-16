@@ -122,12 +122,14 @@ void main() {
     },
   );
 
-  test('analysis videos show their language flag, English when unnamed', () {
+  test('analysis videos show only verified language flags', () {
     final streams = EventVideoStream.readList([
       for (final (id, language) in [
         ('analysis-plain', null),
         ('analysis-turkish', 'tr'),
         ('analysis-unknown', 'xx'),
+        ('analysis-english', 'en'),
+        ('analysis-provider', null),
       ])
         {
           'id': id,
@@ -136,16 +138,19 @@ void main() {
           'authorName': 'Coach One',
           'provider': 'youtube',
           'url': 'https://youtu.be/abcdefghijk',
-          'language': ?language,
+          'language': language,
+          if (id == 'analysis-provider') 'publication': {'language': 'pt-BR'},
         },
     ]);
-    expect(streams.map((s) => s.flagCode), ['GB', 'TR', 'GB']);
+    expect(streams.map((s) => s.flagCode), [null, 'TR', null, 'GB', 'PT']);
     expect(streams.map((s) => s.languageLabel), [
-      'English',
+      'Language unknown',
       'Turkish',
+      'Language unknown',
       'English',
+      'Portuguese',
     ]);
     // Each analysis keeps its own selector slot.
-    expect(streams.map((s) => s.languageKey).toSet(), hasLength(3));
+    expect(streams.map((s) => s.languageKey).toSet(), hasLength(5));
   });
 }
