@@ -3595,6 +3595,45 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// The boards in play in [tourIds]: a move within [activeSince] and a
+  /// live status. Only ids, tours and rounds, so Today's live-board check can
+  /// run every 20 s while Today is on screen. The same read desktop and
+  /// app.chessever.com make (`chessever_frontend_desktop` PR #470).
+  Future<List<({String gameId, String tourId, String roundId})>>
+  getForYouLiveBoardRefs({
+    required List<String> tourIds,
+    required DateTime activeSince,
+    int limit = 500,
+  }) async {
+    if (tourIds.isEmpty) {
+      return const <({String gameId, String tourId, String roundId})>[];
+    }
+    return handleApiCall(() async {
+      final response = await supabase
+          .from('games')
+          .select('id, tour_id, round_id')
+          .inFilter('tour_id', tourIds)
+          .eq('is_mirror', false)
+          .inFilter('status', smartEventLiveGameStatuses)
+          .gte('last_move_time', activeSince.toUtc().toIso8601String())
+          .not('last_move', 'is', null)
+          .neq('last_move', '')
+          .limit(limit);
+      return <({String gameId, String tourId, String roundId})>[
+        for (final row in response as List)
+          if (row case {
+            'id': final String gameId,
+            'tour_id': final String tourId,
+          })
+            (
+              gameId: gameId,
+              tourId: tourId,
+              roundId: (row['round_id'] as String?) ?? '',
+            ),
+      ];
+    });
+  }
+
   /// Returns matching favorite-player FIDE IDs for each For You event in one batched RPC.
   Future<Map<String, List<int>>> getForYouFavoritePlayerFideIdsByEventIds({
     required List<String> eventIds,

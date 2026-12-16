@@ -866,6 +866,29 @@ class GroupBroadcastRepository extends BaseRepository {
     });
   }
 
+  /// The tours of each of [groupBroadcastIds], in one read. Used by Today's
+  /// live-board check, once per feed load.
+  Future<Map<String, List<String>>> getTourIdsByGroupBroadcastIds(
+    List<String> groupBroadcastIds,
+  ) async {
+    if (groupBroadcastIds.isEmpty) return <String, List<String>>{};
+    return handleApiCall(() async {
+      final dynamic response = await supabase
+          .from('tours')
+          .select('id, group_broadcast_id')
+          .inFilter('group_broadcast_id', groupBroadcastIds);
+      if (response == null) return <String, List<String>>{};
+      final tourIds = <String, List<String>>{};
+      for (final row in response as List) {
+        final tourId = row['id'] as String?;
+        final groupId = row['group_broadcast_id'] as String?;
+        if (tourId == null || groupId == null || groupId.isEmpty) continue;
+        tourIds.putIfAbsent(groupId, () => <String>[]).add(tourId);
+      }
+      return tourIds;
+    });
+  }
+
   /// Get mapping from tour_id to group_broadcast_id for given tour IDs
   /// This is used to group games by their parent event (group_broadcast) in For You tab
   Future<Map<String, String>> getTourToGroupBroadcastMapping(

@@ -438,6 +438,11 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     if (!isTodayTabActive || !_isActiveOnScreen) {
       return const SizedBox.shrink();
     }
+    // A new match in an event already live (a match-play stage, an arena)
+    // changes no live id the feed listens to; this check fetches its row
+    // again. It runs only while Today is visible and the app is in the
+    // foreground ([forYouSurfaceVisibleProvider]).
+    ref.watch(forYouLiveBoardCheckProvider);
 
     final state = ref.watch(forYouEventsProvider);
     final viewMode = ref.watch(gamesListViewModeProvider);

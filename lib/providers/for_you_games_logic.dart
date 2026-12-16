@@ -1054,3 +1054,65 @@ class _RoundSortMeta {
     );
   }
 }
+
+/// What one live-board check saw for one Today event: the ids of the boards
+/// in any of its tours that are in play right now.
+typedef ForYouEventLiveBoards = ({String eventId, Set<String> liveGameIds});
+
+/// The Today events whose row must be fetched again because the boards in
+/// play changed under it.
+///
+/// A row is one round of one tour, chosen by `get_for_you_top_games`. A
+/// match-play stage (Speed Chess Championship, a knockout with one round per
+/// stage) or an arena keeps several matches in one event, so a new match can
+/// start while the row still shows a finished one, and nothing else tells
+/// the feed: the event was already live and its round already in the live
+/// set. An event needs a new pick when its row shows fewer of the boards in
+/// play than it has room for (none of Caruana–Sindarov while it shows the
+/// finished Lazavik–Praggnanandhaa), or when a board it shows as in play is
+/// no longer in play.
+///
+/// [lastRequested] holds, per event, the live set a fetch was last asked for.
+/// An event is asked for once per live set, so a server that still answers
+/// with the same row is not asked again every check; the next start or
+/// finish asks again. The server's rows are never reordered here.
+///
+/// Same rule as desktop and app.chessever.com
+/// (`chessever_frontend_desktop` 23.10.12, PR #470).
+Set<String> forYouEventsNeedingLiveRepick({
+  required Iterable<ForYouEventLiveBoards> liveBoards,
+  required Map<String, ForYouEventGamesSnapshot> snapshots,
+  required Map<String, String> lastRequested,
+  required int maxGames,
+}) {
+  final needed = <String>{};
+  if (maxGames <= 0) return needed;
+  for (final entry in liveBoards) {
+    final snapshot = snapshots[entry.eventId];
+    // An event with no row yet is loaded by the feed itself.
+    if (snapshot == null) continue;
+    final live = entry.liveGameIds;
+    final shown = snapshot.visibleGames.take(maxGames);
+    var shownLive = 0;
+    var shownFinishedElsewhere = false;
+    for (final game in shown) {
+      if (live.contains(game.gameId)) {
+        shownLive++;
+      } else if (game.gameStatus == GameStatus.ongoing) {
+        shownFinishedElsewhere = true;
+      }
+    }
+    final room = live.length < maxGames ? live.length : maxGames;
+    if (shownLive >= room && !shownFinishedElsewhere) continue;
+    final signature = forYouLiveBoardsSignature(live);
+    if (lastRequested[entry.eventId] == signature) continue;
+    needed.add(entry.eventId);
+  }
+  return needed;
+}
+
+/// Order-free key of one event's boards in play.
+String forYouLiveBoardsSignature(Iterable<String> liveGameIds) {
+  final ids = liveGameIds.toList()..sort();
+  return ids.join('|');
+}
