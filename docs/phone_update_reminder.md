@@ -4,8 +4,8 @@ Scope
 - The App Store/Play Store version prompt (`CustomUpgradeAlert`) owns the exact
   label `Remind me in 3 days`. Shorebird's separate patch download/restart dialog
   and its existing `Later` action are unchanged.
-- Android/iOS app only; no desktop/web flow, push notifications, timers,
-  background jobs, server state or new remote queries.
+- Android/iOS app only. A foreground timer checks the store at expiry.
+  There are no push notifications, background jobs or server-side reminders.
 
 Policy
 - A successful reminder click persists the offered semantic version and an
@@ -13,8 +13,8 @@ Policy
   microsecond precision and survives process restarts in local SharedPreferences
   (`phone_store_update_snooze_v1`), through the existing initialized preference
   service. No account/device identifier is stored.
-- A newer optional release does not reset or bypass the active deadline. At the
-  next safe launch/resume on or after that deadline, the latest successfully
+- A newer optional release does not reset or bypass the active deadline. At
+  expiry or the next safe launch/resume after it, the latest successfully
   checked store version is offered. Re-snoozing binds a new 72 hours to that offer.
 - Installing the snoozed version or a newer version clears the record, even when
   the current store check has no offer. A store redirect alone never clears it.
@@ -27,12 +27,14 @@ Policy
   Upgrader's platform-specific URL contract unchanged.
 - Back/barrier dismissal of an optional offer also saves a three-day snooze,
   starting when the dialog is dismissed, so it does not return on every resume.
-  Mandatory offers cannot be dismissed this way.
+  Mandatory offers cannot be dismissed this way. Navigation that clears the
+  dialog (including a startup deep link) preserves the original deadline and
+  reoffers the update on the next safe page.
 - Device wall-clock changes affect the absolute local deadline; no network clock
   or background scheduling is introduced.
 
 Safe entry
-- One automatic check is armed at launch and each foreground resume. It waits
+- One automatic check is armed at launch, resume and snooze expiry. It waits
   until a completed root-navigator page is one of `/home_screen`,
   `/group_event_screen`, `/calendar_screen`, `/library_screen`,
   `/favorites_screen` or `/player_list_screen`.

@@ -293,13 +293,10 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
       } finally {
         _dialogOffered = null;
       }
-      // No button closes a mandatory dialog, so null means navigation removed
-      // it: a deep link or sign-out clearing the stack. Show it again on the
-      // next safe route, reusing this store result.
-      final removed = choice == null && _dialogMandatory.value;
-      // Dismissing an optional offer (outside tap, back) is a "later" too.
-      // Without this it would return on every safe resume, with no cooldown.
-      if (choice == null && !removed) {
+      // Stack resets and popUntil can clear a prompt before it is seen.
+      // Only an explicit choice may start another 72 hours.
+      final removed = choice == null;
+      if (choice == _UpdateChoice.dismissed) {
         Telemetry.log(TelemetryEvents.updatePromptResolved, {
           'prompt_kind': 'soft',
           'action': 'dismissed',
@@ -378,8 +375,8 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
   }
 }
 
-/// How the dialog was closed; null when it was dismissed.
-enum _UpdateChoice { later, update }
+/// Null is reserved for navigation that removed the route.
+enum _UpdateChoice { later, update, dismissed }
 
 class _PhoneStoreUpdateDialog extends StatefulWidget {
   const _PhoneStoreUpdateDialog({
@@ -515,8 +512,15 @@ class _PhoneStoreUpdateDialogState extends State<_PhoneStoreUpdateDialog> {
       if (!mandatory) button(messages.buttonTitleLater, _later),
       button(messages.buttonTitleUpdate, _update),
     ];
-    return PopScope(
-      canPop: !mandatory && !_acting,
+    return PopScope<_UpdateChoice>(
+      // Back and barrier taps use maybePop. Give them an explicit result
+      // so a programmatic pop or route removal cannot silently snooze.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !widget.mandatory.value && !_acting) {
+          _closeDialog(_UpdateChoice.dismissed);
+        }
+      },
       child: cupertino
           // iOS keeps its native alert: it is already the system's own
           // frosted glass.

@@ -207,7 +207,7 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
     // Dismissing (outside tap, back) counts as "later", as Upgrader's own
     // alert-again window did: it must not return on every resume.
-    navigator.currentState!.pop();
+    await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
     now = now.add(const Duration(hours: 1));
     await resume(tester);
@@ -259,21 +259,72 @@ void main() {
     expect(find.text('Remind me in 3 days'), findsOneWidget);
   });
 
-  testWidgets('cold restart reads the same persisted snooze', (tester) async {
-    await reminder.snooze('35.25.4');
-    await pumpShell(tester);
-    expect(find.byType(AlertDialog), findsNothing);
+  Future<void> reopenFromSplash(
+    WidgetTester tester, {
+    String? storeVersion,
+  }) async {
+    final record = prefs.getString(PhoneUpdateReminder.preferencesKey)!;
     await tester.pumpWidget(const SizedBox.shrink());
-    updater = _FakeUpgrader();
-    observer = PhoneUpdateRouteObserver();
-    navigator = GlobalKey<NavigatorState>();
-    alert = GlobalKey<CustomUpgradeAlertState>();
+    observer.dispose();
+    SharedPreferences.setMockInitialValues({
+      PhoneUpdateReminder.preferencesKey: record,
+    });
+    prefs = await SharedPreferences.getInstance();
     reminder = PhoneUpdateReminder(
       now: () => now,
       preferences: () async => prefs,
     );
-    now = now.add(const Duration(hours: 72));
+    updater = _FakeUpgrader()..offered = storeVersion;
+    observer = PhoneUpdateRouteObserver();
+    navigator = GlobalKey<NavigatorState>();
+    alert = GlobalKey<CustomUpgradeAlertState>();
+    await pumpShell(tester, initial: '/');
+    navigator.currentState!.pushNamedAndRemoveUntil(
+      '/home_screen',
+      (_) => false,
+    );
+    await tester.pumpAndSettle();
+    expect(updater.checks, 1);
+  }
+
+  testWidgets(
+    'repeated cold launches after 72h keep a due reminder through missing store results',
+    (tester) async {
+      await pumpShell(tester);
+      await tester.tap(find.text('Remind me in 3 days'));
+      await tester.pumpAndSettle();
+      now = now.add(const Duration(hours: 75));
+      for (final version in [null, '35.25.3']) {
+        await reopenFromSplash(tester, storeVersion: version);
+        expect(find.byType(AlertDialog), findsNothing);
+      }
+      await reopenFromSplash(tester, storeVersion: '35.25.4');
+      expect(find.text('Remind me in 3 days'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a startup deep link clearing a due prompt must not snooze future launches',
+    (tester) async {
+      await reminder.snooze('35.25.4');
+      final original = prefs.getString(PhoneUpdateReminder.preferencesKey);
+      now = now.add(const Duration(hours: 75));
+      await pumpShell(tester);
+      navigator.currentState!.pushNamedAndRemoveUntil('/board', (_) => false);
+      await tester.pumpAndSettle();
+      expect(find.text('Game board'), findsOneWidget);
+      expect(prefs.getString(PhoneUpdateReminder.preferencesKey), original);
+      await reopenFromSplash(tester, storeVersion: '35.25.4');
+      expect(find.text('Remind me in 3 days'), findsOneWidget);
+    },
+  );
+
+  testWidgets('cold restart reads the same persisted snooze', (tester) async {
+    await reminder.snooze('35.25.4');
     await pumpShell(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    now = now.add(const Duration(hours: 72));
+    await reopenFromSplash(tester, storeVersion: '35.25.4');
     expect(find.byType(AlertDialog), findsOneWidget);
   });
 
