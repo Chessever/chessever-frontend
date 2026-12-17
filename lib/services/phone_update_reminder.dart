@@ -16,6 +16,10 @@ class PhoneUpdateReminder {
   static const cooldown = Duration(hours: 72);
   final DateTime Function() _now;
   final Future<SharedPreferences?> Function() _preferences;
+  DateTime? _deadline;
+
+  /// The last saved or restored snooze, measured from the original tap.
+  Duration? get remaining => _deadline?.difference(_now().toUtc());
 
   Future<bool> snooze(String offeredVersion) async {
     if (Upgrader.parseVersion(offeredVersion, 'offeredVersion', false) ==
@@ -26,13 +30,15 @@ class PhoneUpdateReminder {
     final until = _now().toUtc().add(cooldown);
     final prefs = await _preferences();
     if (prefs == null) return false;
-    return prefs.setString(
+    final saved = await prefs.setString(
       preferencesKey,
       jsonEncode({
         'version': offeredVersion,
         'until': until.microsecondsSinceEpoch,
       }),
     );
+    if (saved) _deadline = until;
+    return saved;
   }
 
   Future<bool> shouldOffer({
@@ -78,6 +84,7 @@ class PhoneUpdateReminder {
         await prefs!.remove(preferencesKey);
       }
     }
+    _deadline = until;
     if (installed == null || offered == null || offered <= installed) {
       return false;
     }

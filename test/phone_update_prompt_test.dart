@@ -217,6 +217,48 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
   });
 
+  testWidgets('foreground expiry refreshes the store without a resume', (
+    tester,
+  ) async {
+    await pumpShell(tester);
+    await tester.tap(find.text('Remind me in 3 days'));
+    await tester.pumpAndSettle();
+    updater.offered = '35.26.0';
+    const before = Duration(hours: 71, minutes: 59);
+    now = now.add(before);
+    await tester.pump(before);
+    expect(updater.checks, 1);
+    expect(find.byType(AlertDialog), findsNothing);
+    now = now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(updater.checks, 2);
+    expect(find.text('Remind me in 3 days'), findsOneWidget);
+  });
+
+  testWidgets('restored snooze expires on a board and waits for Home', (
+    tester,
+  ) async {
+    await reminder.snooze('35.25.4');
+    now = now.add(const Duration(hours: 71));
+    reminder = PhoneUpdateReminder(
+      now: () => now,
+      preferences: () async => prefs,
+    );
+    await pumpShell(tester);
+    navigator.currentState!.pushNamed('/board');
+    await tester.pumpAndSettle();
+    now = now.add(const Duration(hours: 1));
+    await tester.pump(const Duration(hours: 1));
+    await tester.pumpAndSettle();
+    expect(updater.checks, 1);
+    expect(find.byType(AlertDialog), findsNothing);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(updater.checks, 2);
+    expect(find.text('Remind me in 3 days'), findsOneWidget);
+  });
+
   testWidgets('cold restart reads the same persisted snooze', (tester) async {
     await reminder.snooze('35.25.4');
     await pumpShell(tester);

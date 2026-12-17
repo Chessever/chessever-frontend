@@ -94,6 +94,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
   /// A policy change landed mid-check, after that check read the policy.
   bool _policyRecheck = false;
   bool _entryArmed = true;
+  Timer? _snoozeTimer;
   bool _manualPending = false;
   bool _busy = false;
   bool _initialized = false;
@@ -129,6 +130,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
 
   @override
   void dispose() {
+    _snoozeTimer?.cancel();
     unawaited(_policyChanges?.cancel());
     widget.routeObserver.safeToPrompt.removeListener(_schedule);
     WidgetsBinding.instance.removeObserver(this);
@@ -213,6 +215,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
   Future<void> _evaluate() async {
     if (!mounted || !_enabled || _busy || !_entryArmed || !_safe) return;
     final generation = _generation;
+    _snoozeTimer?.cancel();
     _busy = true;
     var retry = false;
     try {
@@ -313,6 +316,12 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
       if (generation == _generation) _entryArmed = false;
     } finally {
       _busy = false;
+      // A session can span the deadline without a launch or resume. Recheck
+      // the store then, through the same foreground and safe-route gates.
+      final remaining = _reminder.remaining;
+      if (mounted && remaining != null && remaining > Duration.zero) {
+        _snoozeTimer = Timer(remaining, checkForUpdate);
+      }
       if (_policyRecheck) {
         _policyRecheck = false;
         _entryArmed = true;
