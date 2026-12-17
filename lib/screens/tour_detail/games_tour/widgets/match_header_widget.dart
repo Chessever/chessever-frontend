@@ -1,5 +1,7 @@
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/utils/match_time_controls.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_time_control_segments_view.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
@@ -37,6 +39,9 @@ class MatchHeader extends ConsumerWidget {
     final player1Flag = _playerFlag(player1Card);
     final player2Flag = _playerFlag(player2Card);
     final setScores = match.setScores;
+    // A match that changes clocks (SCC: 5+1, 3+1, 1+1): one quiet line of
+    // its segments. Empty for every other match: no extra line.
+    final timeControlSegments = watchMatchTimeControlSegments(ref, match);
 
     return Container(
       margin: EdgeInsets.zero,
@@ -235,6 +240,16 @@ class MatchHeader extends ConsumerWidget {
                           ),
                         ),
                     ],
+                  ),
+                ),
+              ],
+              if (timeControlSegments.isNotEmpty) ...[
+                SizedBox(height: 8.h),
+                Padding(
+                  padding: EdgeInsets.only(left: 3.w + 12.w),
+                  child: MatchSegmentStrip(
+                    segments: timeControlSegments,
+                    hideScores: hideScores,
                   ),
                 ),
               ],

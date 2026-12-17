@@ -17,6 +17,9 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_con
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/round_header_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_header_widget.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_time_control_segments_view.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/utils/match_time_controls.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -338,6 +341,28 @@ class GamesListView extends ConsumerWidget {
                           streamEnabled,
                         ),
                 );
+                // A match that changes clocks (SCC: 5+1, 3+1, 1+1) opens
+                // each run of its boards with a quiet divider. Card rows
+                // only: a grid row can straddle two runs.
+                final matchPlayMatch = lookup.matchPlayMatch;
+                final matchPlayGameIds = lookup.matchPlayGameIds;
+                if (matchPlayMatch != null &&
+                    matchPlayGameIds != null &&
+                    gamesListViewMode != GamesListViewMode.chessBoardGrid) {
+                  rowContent = Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      MatchSegmentDividerSlot(
+                        match: matchPlayMatch,
+                        gameId: lookup.game1.gameId,
+                        gameIds: matchPlayGameIds,
+                        hideScore: hideMatchScores,
+                      ),
+                      rowContent,
+                    ],
+                  );
+                }
                 // TABLET: Wrap with SizedBox to provide bounded width
                 if (itemWidth != null) {
                   if (gamesListViewMode != GamesListViewMode.chessBoardGrid &&
@@ -541,6 +566,37 @@ class GamesListView extends ConsumerWidget {
         curve: Curves.easeInOut,
       );
     }
+  }
+}
+
+/// The time-control divider above one board of a match-play match, when a
+/// segment starts at that board; nothing otherwise (every match that keeps
+/// one clock).
+class MatchSegmentDividerSlot extends ConsumerWidget {
+  const MatchSegmentDividerSlot({
+    super.key,
+    required this.match,
+    required this.gameId,
+    required this.gameIds,
+    this.hideScore = false,
+  });
+
+  final MatchHeaderModel match;
+  final String gameId;
+
+  /// The match's listed boards, in render order.
+  final List<String> gameIds;
+  final bool hideScore;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final segment = matchTimeControlDividerBefore(
+      gameId,
+      gameIds,
+      watchMatchTimeControlSegments(ref, match),
+    );
+    if (segment == null) return const SizedBox.shrink();
+    return MatchSegmentDivider(segment: segment, hideScore: hideScore);
   }
 }
 

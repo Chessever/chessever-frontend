@@ -125,6 +125,8 @@ final class GamesTourGameRowEntry extends GamesTourLayoutEntry {
     this.fixedBottomSide2,
     this.anchorIsWhite1,
     this.anchorIsWhite2,
+    this.matchPlayMatch,
+    this.matchPlayGameIds,
     required this.isLastInSection,
   }) : super(roundId: roundId);
 
@@ -140,6 +142,13 @@ final class GamesTourGameRowEntry extends GamesTourLayoutEntry {
   /// player's colour; null leaves the card exactly as every other event.
   final bool? anchorIsWhite1;
   final bool? anchorIsWhite2;
+
+  /// Match play only: the match this row belongs to (its header, game 1
+  /// first) and the ids of the match's listed boards in render order. The
+  /// list reads them for the match's time-control dividers
+  /// (`match_time_controls.dart`). Null for every other row.
+  final MatchHeaderModel? matchPlayMatch;
+  final List<String>? matchPlayGameIds;
   final bool isLastInSection;
 }
 
@@ -389,23 +398,20 @@ GamesTourFlattenedLayout buildGamesTourFlattenedLayout({
       final matchGames = displayMatches[matchKey]!;
       if (sequentialRounds != null && matchGames.isEmpty) continue;
       final isMatchPlay = matchPlayKeys.contains(matchKey);
+      final matchHeader = KnockoutMatchDetector.createMatchHeader(
+        matchKey,
+        chronologicalGames,
+        // Display the matchup's kickoff. Activity still orders played
+        // matches, but neither its last move nor the shared stage start is a
+        // matchup's start time.
+        playedAt: isMatchPlay
+            ? matchStarts[matchKey]
+            : matchupRecency(chronologicalGames, roundStartTimesById),
+        sourceStandingsByTourId: sourceStandingsByTourId,
+        isMatchPlay: isMatchPlay,
+      );
       entries.add(
-        GamesTourMatchHeaderEntry(
-          roundId: round.id,
-          matchHeader: KnockoutMatchDetector.createMatchHeader(
-            matchKey,
-            chronologicalGames,
-            // Display the matchup's kickoff. Activity still orders played
-            // matches, but neither its last move nor the shared stage start
-            // is a matchup's start time.
-            playedAt:
-                isMatchPlay
-                    ? matchStarts[matchKey]
-                    : matchupRecency(chronologicalGames, roundStartTimesById),
-            sourceStandingsByTourId: sourceStandingsByTourId,
-            isMatchPlay: isMatchPlay,
-          ),
-        ),
+        GamesTourMatchHeaderEntry(roundId: round.id, matchHeader: matchHeader),
       );
 
       final isMatchExpanded =
@@ -437,6 +443,7 @@ GamesTourFlattenedLayout buildGamesTourFlattenedLayout({
                     chronologicalGames,
                   )
                   : null,
+          matchPlayMatch: isMatchPlay ? matchHeader : null,
         );
       }
 
@@ -649,8 +656,12 @@ void _appendGameRows({
   required bool isGrid,
   String? fixedBottomPlayerName,
   Map<String, bool>? anchorIsWhiteByGameId,
+  MatchHeaderModel? matchPlayMatch,
 }) {
   assert(games.length == globalIndices.length);
+  final matchPlayGameIds = matchPlayMatch == null
+      ? null
+      : List<String>.unmodifiable([for (final game in games) game.gameId]);
   final step = isGrid ? 2 : 1;
   // Match play puts side A at the bottom of every board, matching the left
   // of the compact card and the top of the match header.
@@ -681,6 +692,8 @@ void _appendGameRows({
         anchorIsWhite1: anchorIsWhiteByGameId?[game1.gameId],
         anchorIsWhite2:
             game2 == null ? null : anchorIsWhiteByGameId?[game2.gameId],
+        matchPlayMatch: matchPlayMatch,
+        matchPlayGameIds: matchPlayGameIds,
         isLastInSection: index + step >= games.length,
       ),
     );

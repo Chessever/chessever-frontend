@@ -966,6 +966,24 @@ also app.chessever.com) and notifications. Change one, change all.
 - **Notifications** follow the same rule in `onesignal-dispatch`: see
   "Notifications in match-play knockout rounds" below (`match_play.ts`). A
   0-move board is never announced as live.
+- **Time-control segments** (SCC 5+1, then 3+1, then 1+1; any match that
+  changes clocks between games, 40.6.6). The rule is
+  `lib/utils/match_time_control_segments.dart`, pure Dart with no imports and
+  byte for byte the desktop copy (`chessever_frontend_desktop` 23.14.11): a
+  match's played games, game 1 first, cut into runs by their PGN
+  `TimeControl` tag, each scored for side A and side B. It is active only with
+  2+ runs and no clock coming back; a played game with an unknown clock turns
+  it off, and shells are skipped. There is no clock column and lean rows defer
+  PGN, so `games_tour/utils/match_time_controls.dart` reads the tag from a
+  row's inline PGN, else once per played game of a match on screen (one
+  request per match), and keeps it for the session. The match header adds one
+  line of segments; card rows open each run with a quiet divider (icon,
+  clock, segment score), newest run first. The two-board grid shows only the
+  header line (a grid row can straddle two runs). No Spoilers keeps the
+  clocks and drops the scores. Nothing changes for a one-clock match.
+  Fixture `test/fixtures/scc_2026_r16_caruana_sindarov.json` (3/3/2.5 vs
+  4/5/4.5), shared with desktop; tests `test/utils/match_time_control_segments_test.dart`
+  and `test/match_time_control_segments_view_test.dart`.
 
 ## Consultation pairs: four copies, one rule
 

@@ -1204,6 +1204,29 @@ class KnockoutMatchDetector {
     return _RoundSlugInfo(typePriority: 999, mainNumber: 0, subNumber: 0);
   }
 
+  /// White's and Black's points of a finished game, as the match score
+  /// counts them (the broadcast's custom points included). Null until the
+  /// game has a result.
+  static ({double white, double black})? gameResultPoints(GamesTourModel game) {
+    final (double, double) standard;
+    switch (game.effectiveGameStatus) {
+      case GameStatus.whiteWins:
+        standard = (1, 0);
+      case GameStatus.blackWins:
+        standard = (0, 1);
+      case GameStatus.draw:
+        standard = (0.5, 0.5);
+      default:
+        return null;
+    }
+    return aggregateBroadcastResultPoints(
+      standardWhitePoints: standard.$1,
+      standardBlackPoints: standard.$2,
+      whiteCustomPoints: game.whitePlayer.customPoints,
+      blackCustomPoints: game.blackPlayer.customPoints,
+    );
+  }
+
   static ({double player1Score, double player2Score}) _calculateMatchScore(
     List<GamesTourModel> games,
   ) {
@@ -1217,32 +1240,9 @@ class KnockoutMatchDetector {
     final player1Id = identities.idFor(games.first.whitePlayer);
 
     for (final game in games) {
-      final status = game.effectiveGameStatus;
       final isPlayer1White = identities.idFor(game.whitePlayer) == player1Id;
-      double standardWhitePoints;
-      double standardBlackPoints;
-      switch (status) {
-        case GameStatus.whiteWins:
-          standardWhitePoints = 1;
-          standardBlackPoints = 0;
-          break;
-        case GameStatus.blackWins:
-          standardWhitePoints = 0;
-          standardBlackPoints = 1;
-          break;
-        case GameStatus.draw:
-          standardWhitePoints = 0.5;
-          standardBlackPoints = 0.5;
-          break;
-        default:
-          continue;
-      }
-      final points = aggregateBroadcastResultPoints(
-        standardWhitePoints: standardWhitePoints,
-        standardBlackPoints: standardBlackPoints,
-        whiteCustomPoints: game.whitePlayer.customPoints,
-        blackCustomPoints: game.blackPlayer.customPoints,
-      );
+      final points = gameResultPoints(game);
+      if (points == null) continue;
       if (isPlayer1White) {
         player1Score += points.white;
         player2Score += points.black;

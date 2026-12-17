@@ -1,0 +1,226 @@
+{
+  "source": "Speed Chess Championship XI, Round of 16 (tour fqCjSUpE, round 60IswAYI), read 2026-12-17",
+  "expected": {
+    "segments": [
+      {
+        "label": "5+1",
+        "caruana": 3,
+        "sindarov": 4
+      },
+      {
+        "label": "3+1",
+        "caruana": 3,
+        "sindarov": 5
+      },
+      {
+        "label": "1+1",
+        "caruana": 2.5,
+        "sindarov": 4.5
+      }
+    ],
+    "total": {
+      "caruana": 8.5,
+      "sindarov": 13.5
+    }
+  },
+  "games": [
+    {
+      "id": "60IswAYI-um9vyy",
+      "round": "01.01",
+      "timeControl": "300+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T17:51:32.899+00:00"
+    },
+    {
+      "id": "chess.com:189850537726",
+      "round": "01.02",
+      "timeControl": "300+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "0-1",
+      "lastMoveTime": "2026-12-16T17:59:42.141+00:00"
+    },
+    {
+      "id": "chess.com:189851380754",
+      "round": "01.03",
+      "timeControl": "300+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T18:11:36.141+00:00"
+    },
+    {
+      "id": "chess.com:189852556348",
+      "round": "01.04",
+      "timeControl": "300+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T18:23:23.337+00:00"
+    },
+    {
+      "id": "chess.com:189854453158",
+      "round": "01.05",
+      "timeControl": "300+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "0-1",
+      "lastMoveTime": "2026-12-16T18:39:22.525+00:00"
+    },
+    {
+      "id": "chess.com:189855342368",
+      "round": "01.06",
+      "timeControl": "300+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1-0",
+      "lastMoveTime": "2026-12-16T18:52:21.401+00:00"
+    },
+    {
+      "id": "chess.com:189856615076",
+      "round": "01.07",
+      "timeControl": "300+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T19:04:39.726+00:00"
+    },
+    {
+      "id": "chess.com:189858946802",
+      "round": "01.08",
+      "timeControl": "180+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1-0",
+      "lastMoveTime": "2026-12-16T19:23:58.792+00:00"
+    },
+    {
+      "id": "chess.com:189859676518",
+      "round": "01.09",
+      "timeControl": "180+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "0-1",
+      "lastMoveTime": "2026-12-16T19:31:04.455+00:00"
+    },
+    {
+      "id": "chess.com:189860356746",
+      "round": "01.10",
+      "timeControl": "180+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T19:40:43.318+00:00"
+    },
+    {
+      "id": "chess.com:189861269794",
+      "round": "01.11",
+      "timeControl": "180+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "0-1",
+      "lastMoveTime": "2026-12-16T19:47:54.611+00:00"
+    },
+    {
+      "id": "chess.com:189862577172",
+      "round": "01.12",
+      "timeControl": "180+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1-0",
+      "lastMoveTime": "2026-12-16T19:59:41.758+00:00"
+    },
+    {
+      "id": "chess.com:189863099894",
+      "round": "01.13",
+      "timeControl": "180+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "1-0",
+      "lastMoveTime": "2026-12-16T20:05:56.196+00:00"
+    },
+    {
+      "id": "chess.com:189863643910",
+      "round": "01.14",
+      "timeControl": "180+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "0-1",
+      "lastMoveTime": "2026-12-16T20:12:49.92+00:00"
+    },
+    {
+      "id": "chess.com:189864242414",
+      "round": "01.15",
+      "timeControl": "180+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T20:20:26.205+00:00"
+    },
+    {
+      "id": "60IswAYI-166s5u7",
+      "round": "01.16",
+      "timeControl": "60+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T20:34:43.261+00:00"
+    },
+    {
+      "id": "chess.com:189866173202",
+      "round": "01.17",
+      "timeControl": "60+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T20:38:29.308+00:00"
+    },
+    {
+      "id": "chess.com:189866498460",
+      "round": "01.18",
+      "timeControl": "60+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "0-1",
+      "lastMoveTime": "2026-12-16T20:41:38.369+00:00"
+    },
+    {
+      "id": "chess.com:189866769556",
+      "round": "01.19",
+      "timeControl": "60+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "0-1",
+      "lastMoveTime": "2026-12-16T20:45:37.027+00:00"
+    },
+    {
+      "id": "chess.com:189867110776",
+      "round": "01.20",
+      "timeControl": "60+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1-0",
+      "lastMoveTime": "2026-12-16T20:48:26.119+00:00"
+    },
+    {
+      "id": "chess.com:189867357092",
+      "round": "01.21",
+      "timeControl": "60+1",
+      "white": "Caruana, Fabiano",
+      "black": "Sindarov, Javokhir",
+      "status": "1/2-1/2",
+      "lastMoveTime": "2026-12-16T20:51:47.27+00:00"
+    },
+    {
+      "id": "chess.com:189867634532",
+      "round": "01.22",
+      "timeControl": "60+1",
+      "white": "Sindarov, Javokhir",
+      "black": "Caruana, Fabiano",
+      "status": "1-0",
+      "lastMoveTime": "2026-12-16T20:56:19.574+00:00"
+    }
+  ]
+}
