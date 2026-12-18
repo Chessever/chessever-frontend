@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart'
     show SharedPreferencesService;
+import 'package:chessever2/services/pip_service.dart';
 import 'video_metadata_cache.dart';
 import 'video_player.dart';
 import 'video_repository.dart';
@@ -197,6 +198,7 @@ class EventVideoHostState extends State<EventVideoHost>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    PipService.instance.addListener(_onPipModeChanged);
     final config = widget.configuration;
     final prefs = SharedPreferencesService.instance.prefsOrNull;
     session =
@@ -267,10 +269,28 @@ class EventVideoHostState extends State<EventVideoHost>
   /// notification shade, iOS Control Center, a permission dialog. The stream
   /// keeps playing under it, as in the YouTube app. Clearing the document
   /// there turned a peek at the shade into a black player.
-  static bool _appOnScreen(AppLifecycleState? state) =>
-      state == null ||
-      state == AppLifecycleState.resumed ||
-      state == AppLifecycleState.inactive;
+  ///
+  /// Android picture-in-picture is the exception: the activity stays paused
+  /// (`inactive`) for the whole PiP session while the native PiP board covers
+  /// the player, so a hidden stream would keep playing its sound.
+  bool _appOnScreen(AppLifecycleState? state) =>
+      !PipService.instance.isInPip &&
+      (state == null ||
+          state == AppLifecycleState.resumed ||
+          state == AppLifecycleState.inactive);
+
+  void _syncForeground(AppLifecycleState? state) => session.setForeground(
+    _routeVisible && _appOnScreen(state),
+    // App background/return continues a stream that was live; covering the
+    // board with another route still returns paused. A return passes
+    // through `inactive` before `resumed`, so the flag must hold there too.
+    resumeAfterBackground: true,
+  );
+
+  void _onPipModeChanged(bool _) {
+    if (!mounted) return;
+    _syncForeground(WidgetsBinding.instance.lifecycleState);
+  }
 
   void setRouteVisible(bool value) {
     _routeVisible = value;
@@ -281,15 +301,10 @@ class EventVideoHostState extends State<EventVideoHost>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) =>
-      session.setForeground(
-        _routeVisible && _appOnScreen(state),
-        // App background/return continues a stream that was live; covering the
-        // board with another route still returns paused. A return passes
-        // through `inactive` before `resumed`, so the flag must hold there too.
-        resumeAfterBackground: true,
-      );
+      _syncForeground(state);
   @override
   void dispose() {
+    PipService.instance.removeListener(_onPipModeChanged);
     widget.pageObserver?.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     session.removeListener(_synchronize);
