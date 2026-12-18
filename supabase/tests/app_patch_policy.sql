@@ -10,6 +10,7 @@ create schema extensions;
 create extension pgcrypto with schema extensions;
 
 \ir ../migrations/20261218120000_app_patch_policy.sql
+\ir ../migrations/20261218120100_app_patch_policy_writer_grant.sql
 
 insert into app_patch_private.writers (token_sha256, label) values
   (encode(extensions.digest('good-token', 'sha256'), 'hex'), 'ci'),
@@ -100,6 +101,13 @@ reset role;
 \else
   select 1/0;
 \endif
+
+do $$ begin
+  assert not has_function_privilege('authenticated',
+    'public.set_app_patch_policy(text,text,text,integer,text)', 'EXECUTE'), 'authenticated cannot call it';
+  assert has_function_privilege('anon',
+    'public.set_app_patch_policy(text,text,text,integer,text)', 'EXECUTE'), 'anon (CI) can';
+end $$;
 
 \ir ../rollbacks/20261218120000_app_patch_policy_rollback.sql
 do $$ begin

@@ -143,8 +143,8 @@ version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 The plan job tries the fix on every requested release first. A release whose
 source the fix does not apply to is **skipped** and listed in the run summary
 (patch it from its own `release/<version+build>` branch); a fix that needs a
-store release fails the run. Each patch job needs the `release` environment
-approval. Phones download a silent patch in the background and run it from
+store release fails the run. Each patch job runs in the `release`
+environment (deploys from `stable` only). Phones download a silent patch in the background and run it from
 their next cold start; nothing is shown.
 
 **Force an update.** Run the same workflow with `force_update` on. After
@@ -562,8 +562,9 @@ Run on a Mac (the script uses `plutil` to check the plist).
    run afterwards.
 7. When the GitHub runs are trusted, delete the values directory, switch off
    the Codemagic workflows and revoke the credentials only Codemagic used.
-8. Forced patches (once, after migration `20261218120000_app_patch_policy`
-   is applied): make a writer token, store its hash in the database and the
+8. Forced patches (done 2026-12-18: migrations `20261218120000` and
+   `20261218120100` applied, writer `github-mobile-patch` registered, secret
+   set; repeat only to rotate): make a writer token, store its hash in the database and the
    token as the `release` environment secret. The token never touches a
    file in git or a log:
 
