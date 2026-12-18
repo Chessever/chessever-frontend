@@ -263,23 +263,30 @@ class EventVideoHostState extends State<EventVideoHost>
     }
   }
 
+  /// `inactive` is a focus loss, not leaving the app: the Android
+  /// notification shade, iOS Control Center, a permission dialog. The stream
+  /// keeps playing under it, as in the YouTube app. Clearing the document
+  /// there turned a peek at the shade into a black player.
+  static bool _appOnScreen(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
   void setRouteVisible(bool value) {
     _routeVisible = value;
     session.setForeground(
-      value &&
-          (WidgetsBinding.instance.lifecycleState == null ||
-              WidgetsBinding.instance.lifecycleState ==
-                  AppLifecycleState.resumed),
+      value && _appOnScreen(WidgetsBinding.instance.lifecycleState),
     );
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) =>
       session.setForeground(
-        _routeVisible && state == AppLifecycleState.resumed,
+        _routeVisible && _appOnScreen(state),
         // App background/return continues a stream that was live; covering the
-        // board with another route still returns paused.
-        resumeAfterBackground: state == AppLifecycleState.resumed,
+        // board with another route still returns paused. A return passes
+        // through `inactive` before `resumed`, so the flag must hold there too.
+        resumeAfterBackground: true,
       );
   @override
   void dispose() {

@@ -746,15 +746,45 @@ void main() {
     final controller = platform.controllers.single;
     h.session.reportPlayback(true, h.session.playerRevision);
     // Background the app: the document clears and playback stops.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await _flushPlayer(tester);
     expect(h.session.playing, isFalse);
     expect(controller.documents.last, isNot(contains('ChessVideo')));
-    // Returning reloads the live stream playing instead of paused.
+    // Returning reloads the live stream playing instead of paused. The
+    // platform passes through hidden and inactive on the way back.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _flushPlayer(tester);
     expect(h.session.playRequested, isTrue);
     expect(controller.documents.last, contains('autoplay:1'));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+  testWidgets('a notification-shade peek keeps the live stream', (
+    tester,
+  ) async {
+    final h = _Harness();
+    await tester.pumpWidget(h.widget);
+    await _flushPlayer(tester);
+    h.session.select('english-main');
+    await _flushPlayer(tester);
+    final controller = platform.controllers.single;
+    h.session.reportPlayback(true, h.session.playerRevision);
+    final loads = controller.documents.length;
+    // Pulling the Android notification shade down only takes window focus:
+    // the app goes inactive and straight back to resumed, never paused.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await _flushPlayer(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _flushPlayer(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await _flushPlayer(tester);
+    expect(controller.documents.last, contains('ChessVideo'));
+    expect(controller.documents.length, loads);
+    expect(h.session.playing, isTrue);
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
