@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Pick Shorebird releases to patch and rebuild each one's own source.
+
+A patch belongs to exactly one release (version+build), so it is built from
+the commit that release was built from (the `shorebird/<version+build>` tag
+mobile-release.yml pushes) plus the fix, never from the head of stable.
+
+  releases --requested latest|V[,V...]   JSON list of release versions
+  prepare --release V [--commits "A B"]  check out the tag and apply the fix
+          [--allow-dependency-changes]   commits (or origin/release/V); exit
+                                         3 on a conflict, 4 when the result
+                                         needs a store release
+  patch-number --platform P --track T    newest live patch number, from
+                                         `shorebird patches list --json` on stdin
+
+Called by .github/workflows/mobile-patch.yml; tests in
+test_shorebird_patch_source.py.
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+
+TAG_PREFIX = 'shorebird/'
+VERSION = re.compile(r'^(\d+)\.(\d+)\.(\d+)\+(\d+)$')
+
+# Paths a patch can never change: native code, native project files and the
+# watch app. pubspec.lock is checked too: a dependency can bring native code
+# (pass --allow-dependency-changes for a Dart-only package change).
+NATIVE_PATHS = ('android/', 'ios/', 'watchos/', 'macos/')
+LOCK_FILE = 'pubspec.lock'
+
+EXIT_CONFLICT = 3
+EXIT_NEEDS_STORE_RELEASE = 4
+
+
+class PatchSourceError(Exception):
+    def __init__(self, message, code=1):
+        super().__init__(message)
+        self.code = code
+
+
+def git(*args, check=True, input_text=None):
+    result = subprocess.run(
+        ['git', *args], capture_output=True, text=True, input=input_text,
+    )
+    if check and result.returncode != 0:
+        raise PatchSourceError(f'git {" ".join(args)} failed: {result.stderr.strip()}')
+    return result
+
+
+def version_key(version):
+    match = VERSION.match(version)
+    if not match:
+        raise PatchSourceError(f'{version!r} is not a release version like 40.6.11+4176.', 2)
+    return tuple(int(part) for part in match.groups())
+
+
+def released_versions():
+    tags = git('tag', '--list', f'{TAG_PREFIX}*').stdout.split()
+    versions = [tag[len(TAG_PREFIX):] for tag in tags]
+    return sorted((v for v in versions if VERSION.match(v)), key=version_key)
+
+
+def resolve_releases(requested, available):
+    requested = (requested or 'latest').strip()
+    if requested == 'latest':
+        if not available:
+            raise PatchSourceError('No shorebird/* release tag yet: make a Shorebird release first.', 2)
+        return [available[-1]]
+    wanted = [v.strip() for v in re.split(r'[,\s]+', requested) if v.strip()]
+    missing = [v for v in wanted if v not in available]
+    for version in wanted:
+        version_key(version)
+    if missing:
+        raise PatchSourceError(
+            'No Shorebird release tag for ' + ', '.join(missing)
+            + '. Patch only releases CI built (tags shorebird/<version+build>).', 2)
+    return sorted(dict.fromkeys(wanted), key=version_key)
+
+
+def _is_version_only_hunk(lines):
+    changed = [line for line in lines if line[:1] in '+-']
+    return bool(changed) and all(re.match(r'^[+-]version:\s', line) for line in changed)
+
+
+def drop_version_bumps(diff):
+    """Removes pubspec.yaml hunks that only move `version:` (every commit
+    bumps it, so it always conflicts with the release's own line)."""
+    sections = re.split(r'(?m)^(?=diff --git )', diff)
+    kept = []
+    for section in sections:
+        if not section.startswith('diff --git a/pubspec.yaml b/pubspec.yaml'):
+            kept.append(section)
+            continue
+        parts = re.split(r'(?m)^(?=@@ )', section)
+        header, hunks = parts[0], parts[1:]
+        hunks = [h for h in hunks if not _is_version_only_hunk(h.splitlines()[1:])]
+        if hunks:
+            kept.append(header + ''.join(hunks))
+    return ''.join(kept)
+
+
+def parse_commits(text):
+    return [c for c in re.split(r'[,\s]+', text or '') if c]
+
+
+def prepare(release, commits, allow_dependency_changes=False):
+    version_key(release)
+    tag = TAG_PREFIX + release
+    if git('rev-parse', '--verify', '--quiet', f'refs/tags/{tag}', check=False).returncode:
+        raise PatchSourceError(f'Tag {tag} does not exist.', 2)
+    branch = f'origin/release/{release}'
+    if commits:
+        git('checkout', '--quiet', '--detach', tag)
+        for commit in commits:
+            sha = git('rev-parse', '--verify', f'{commit}^{{commit}}').stdout.strip()
+            diff = git('diff', '--binary', f'{sha}^', sha).stdout
+            diff = drop_version_bumps(diff)
+            if not diff.strip():
+                continue
+            applied = git('apply', '--3way', '--index', '--whitespace=nowarn',
+                          check=False, input_text=diff)
+            if applied.returncode != 0:
+                git('reset', '--quiet', '--hard', tag)
+                raise PatchSourceError(
+                    f'{commit} does not apply to release {release} '
+                    f'({applied.stderr.strip()[:400]}). Skipped; patch it from '
+                    f'a release/{release} branch instead.', EXIT_CONFLICT)
+    elif git('rev-parse', '--verify', '--quiet', branch, check=False).returncode == 0:
+        git('checkout', '--quiet', '--detach', branch)
+        if git('merge-base', '--is-ancestor', tag, 'HEAD', check=False).returncode:
+            raise PatchSourceError(f'release/{release} does not start from {tag}.', 2)
+    else:
+        raise PatchSourceError(
+            f'Nothing to patch release {release} with: give fix commits, or '
+            f'push a release/{release} branch that starts from {tag}.', 2)
+
+    changed = git('diff', '--name-only', tag, '--').stdout.split()
+    changed += git('diff', '--name-only', '--cached', tag, '--').stdout.split()
+    changed = sorted(set(changed))
+    native = [p for p in changed if p.startswith(NATIVE_PATHS)]
+    if LOCK_FILE in changed and not allow_dependency_changes:
+        native.append(LOCK_FILE)
+    if native:
+        raise PatchSourceError(
+            f'This change needs a store release, not a patch: it changes '
+            + ', '.join(native) + f' since {tag}.', EXIT_NEEDS_STORE_RELEASE)
+    return changed
+
+
+def patch_number(listing, platform, track):
+    data = json.loads(listing)
+    if data.get('status') != 'success':
+        raise PatchSourceError('shorebird patches list did not succeed.')
+    numbers = [
+        p['number'] for p in data.get('data', {}).get('patches', [])
+        if p.get('platform') == platform
+        and (p.get('channel') or '') == track
+        and not p.get('is_rolled_back')
+    ]
+    if not numbers:
+        raise PatchSourceError(f'No live {platform} patch on {track}.')
+    return max(numbers)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest='command', required=True)
+    releases = sub.add_parser('releases')
+    releases.add_argument('--requested', default='latest')
+    prep = sub.add_parser('prepare')
+    prep.add_argument('--release', required=True)
+    prep.add_argument('--commits', default='')
+    prep.add_argument('--allow-dependency-changes', action='store_true')
+    number = sub.add_parser('patch-number')
+    number.add_argument('--platform', required=True, choices=['android', 'ios'])
+    number.add_argument('--track', required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'releases':
+            print(json.dumps(resolve_releases(args.requested, released_versions())))
+        elif args.command == 'prepare':
+            changed = prepare(args.release, parse_commits(args.commits),
+                              args.allow_dependency_changes)
+            print(f'Release {args.release}: {len(changed)} file(s) differ from its tag.')
+        else:
+            print(patch_number(sys.stdin.read(), args.platform, args.track))
+    except PatchSourceError as error:
+        print(f'::error::{error}', file=sys.stderr)
+        return error.code
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

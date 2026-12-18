@@ -57,6 +57,10 @@ on:
         description: Keep R8 mapping and dSYMs as run artifacts (any signed-in GitHub user can download them)
         type: boolean
         default: false
+      plain_flutter_build:
+        description: "Emergency only (Shorebird down): build with plain Flutter. The binary can never take a patch"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -76,6 +80,12 @@ env:
   ANALYSIS_API_BASE: https://chessever-analysis.young-sun-69a8.workers.dev
   # Org secret, with the old repo variable as a fallback.
   BOARD_FEED_URL: ${{ secrets.BOARD_FEED_URL || vars.BOARD_FEED_URL }}
+  # Store builds go through `shorebird release` with this CLI and Flutter
+  # (Shorebird's fork of the same Flutter stable the app ships on). Bump them
+  # together; `shorebird flutter versions list` shows what the CLI supports.
+  # Patches use the Flutter their release was built with.
+  SHOREBIRD_CLI_VERSION: "1.6.159"
+  SHOREBIRD_FLUTTER_VERSION: "3.50.3"
 
 jobs:
   preflight:
@@ -164,28 +174,32 @@ jobs:
             android/app/*.gradle*
             android/gradle/wrapper/gradle-wrapper.properties
 
-      - name: Check Shorebird availability
-        if: inputs.source_run == ''
-        id: shorebird
+      - name: Require Shorebird token
+        if: inputs.source_run == '' && !inputs.plain_flutter_build
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
-          if [[ -n "$SHOREBIRD_TOKEN" ]]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::No SHOREBIRD_TOKEN. This Flutter build cannot receive patches."
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo '::error::SHOREBIRD_TOKEN is not set in the release environment. Store builds go through Shorebird; plain_flutter_build is the emergency way round.'
+            exit 1
           fi
 
-      - name: Set up Shorebird
-        if: steps.shorebird.outputs.enabled == 'true'
-        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1
+      - name: Set up Shorebird and its Flutter
+        if: inputs.source_run == '' && !inputs.plain_flutter_build
+        background: true
+        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
+        with:
+          shorebird-version: ${{ env.SHOREBIRD_CLI_VERSION }}
+          flutter-version: ${{ env.SHOREBIRD_FLUTTER_VERSION }}
+          cache: "true"
 
-      - name: Set up Flutter (stable)
-        if: inputs.source_run == ''
+      - name: Set up Flutter (plain build)
+        if: inputs.source_run == '' && inputs.plain_flutter_build
         background: true
         uses: ./.github/actions/setup-flutter
         with:
           channel: stable
+          flutter-version: ${{ env.SHOREBIRD_FLUTTER_VERSION }}
 
       - name: Set up Python
         if: inputs.store != 'build-only'
@@ -247,6 +261,8 @@ jobs:
         if: inputs.source_run == ''
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          SHOREBIRD_FLUTTER_VERSION: ${{ env.SHOREBIRD_FLUTTER_VERSION }}
+          CHESSEVER_PLAIN_FLUTTER_BUILD: ${{ inputs.plain_flutter_build }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
@@ -345,28 +361,32 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -iE "iphoneos|macosx" || true
 
-      - name: Check Shorebird availability
-        if: inputs.source_run == ''
-        id: shorebird
+      - name: Require Shorebird token
+        if: inputs.source_run == '' && !inputs.plain_flutter_build
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
-          if [[ -n "$SHOREBIRD_TOKEN" ]]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::No SHOREBIRD_TOKEN. This Flutter build cannot receive patches."
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo '::error::SHOREBIRD_TOKEN is not set in the release environment. Store builds go through Shorebird; plain_flutter_build is the emergency way round.'
+            exit 1
           fi
 
-      - name: Set up Shorebird
-        if: steps.shorebird.outputs.enabled == 'true'
-        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1
+      - name: Set up Shorebird and its Flutter
+        if: inputs.source_run == '' && !inputs.plain_flutter_build
+        background: true
+        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
+        with:
+          shorebird-version: ${{ env.SHOREBIRD_CLI_VERSION }}
+          flutter-version: ${{ env.SHOREBIRD_FLUTTER_VERSION }}
+          cache: "true"
 
-      - name: Set up Flutter (stable)
-        if: inputs.source_run == ''
+      - name: Set up Flutter (plain build)
+        if: inputs.source_run == '' && inputs.plain_flutter_build
         background: true
         uses: ./.github/actions/setup-flutter
         with:
           channel: stable
+          flutter-version: ${{ env.SHOREBIRD_FLUTTER_VERSION }}
 
       - name: Set up Python
         background: true
@@ -473,6 +493,8 @@ jobs:
         if: inputs.source_run == ''
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          SHOREBIRD_FLUTTER_VERSION: ${{ env.SHOREBIRD_FLUTTER_VERSION }}
+          CHESSEVER_PLAIN_FLUTTER_BUILD: ${{ inputs.plain_flutter_build }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
@@ -561,6 +583,57 @@ jobs:
           rm -rf "$HOME/Library/Developer/Xcode/UserData/Certificates" ios/Runner/GoogleService-Info.plist
           # Delete, never `flutter-watchos logout`: that revokes the token.
           rm -rf "$HOME/.flutter-watchos"
+
+  # Tags the commit each Shorebird release was built from, so a patch for that
+  # release is built from its own source (mobile-patch.yml), never from the
+  # head of stable. The annotation records what the release carried.
+  tag:
+    name: Tag Shorebird release
+    needs: [android, ios]
+    if: >-
+      always() && inputs.source_run == '' && !inputs.plain_flutter_build &&
+      (needs.android.result == 'success' || needs.ios.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Push shorebird/<version+build>
+        env:
+          ANDROID_RESULT: ${{ needs.android.result }}
+          IOS_RESULT: ${{ needs.ios.result }}
+          BUILD_WATCH: ${{ inputs.watch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml | head -1)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\+[0-9]+$ ]]; then
+            echo "::error::pubspec.yaml version '$version' is not <name>+<build>."
+            exit 1
+          fi
+          tag="shorebird/$version"
+          if existing=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+            if [ "$existing" = "$GITHUB_SHA" ]; then
+              echo "$tag already marks $GITHUB_SHA."
+              exit 0
+            fi
+            echo "::error::$tag already marks $existing, not $GITHUB_SHA. A patch for $version must build from the commit its release was built from."
+            exit 1
+          fi
+          platforms=()
+          if [ "$ANDROID_RESULT" = success ]; then platforms+=(android); fi
+          if [ "$IOS_RESULT" = success ]; then platforms+=(ios); fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$tag" "$GITHUB_SHA" -m "Shorebird release $version" \
+            -m "platforms: ${platforms[*]}" -m "ios_watch: $BUILD_WATCH" -m "run: $RUN_URL"
+          git push origin "refs/tags/$tag"
+          echo "Tagged $tag at $GITHUB_SHA (${platforms[*]})." >> "$GITHUB_STEP_SUMMARY"
 
   # One live message in the team Telegram chat (General topic), edited as each
   # job above is queued, waits for approval, runs and finishes, then a reply

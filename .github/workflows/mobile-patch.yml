@@ -1,0 +1,425 @@
+# Shorebird patches for production store releases: Dart-only fixes that
+# reach phones without a store review. Silent by default (downloaded in the
+# background, applied on the next cold start). force_update makes the new
+# patch required: phones on that release download it at once and must
+# restart (public.app_patch_policy, ShorebirdPatchGate).
+#
+# A patch belongs to one release. Each release is patched from the commit it
+# was built from (tag shorebird/<version+build>, pushed by mobile-release.yml)
+# plus the fix commits, or from a release/<version+build> branch. A fix that
+# changes native code, the native projects or dependencies needs a store
+# release instead, and the run fails saying so. Guide:
+# docs/ci/github-actions-release.md ("Shorebird patches").
+name: Mobile patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Patch Android
+        type: boolean
+        default: true
+      ios:
+        description: Patch iOS
+        type: boolean
+        default: true
+      releases:
+        description: "Release(s) to patch: latest, or versions like 40.6.11+4176,40.6.12+4177"
+        type: string
+        default: latest
+      fix_commits:
+        description: "Fix commit SHAs on stable, applied in order to each release's tag (empty: use the release/<version+build> branch)"
+        type: string
+        default: ""
+      track:
+        description: "Shorebird track: staging and beta reach only builds that ask for them; stable reaches everyone"
+        type: choice
+        default: stable
+        options:
+          - stable
+          - beta
+          - staging
+      force_update:
+        description: Required update (phones on the release must restart into it). Stable track only
+        type: boolean
+        default: false
+      allow_asset_changes:
+        description: Allow asset changes (images, fonts, JSON). Shorebird refuses them otherwise
+        type: boolean
+        default: false
+      allow_dependency_changes:
+        description: I checked that every pubspec.lock change is a Dart-only package
+        type: boolean
+        default: false
+      dry_run:
+        description: Build and check the patch without publishing it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CHESSEVER_CLOUDFLARE_API_BASE: ${{ vars.CHESSEVER_CLOUDFLARE_API_BASE }}
+  GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+  GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+  ANALYSIS_API_BASE: https://chessever-analysis.young-sun-69a8.workers.dev
+  BOARD_FEED_URL: ${{ secrets.BOARD_FEED_URL || vars.BOARD_FEED_URL }}
+  # Same CLI as mobile-release.yml. A patch builds with its release's Flutter.
+  SHOREBIRD_CLI_VERSION: "1.6.159"
+  SHOREBIRD_APP_ID: b14b4d03-902e-48ec-96be-f138b5e7d02e
+
+jobs:
+  plan:
+    name: Pick releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+      - name: Check the request
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          PATCH_ANDROID: ${{ inputs.android }}
+          PATCH_IOS: ${{ inputs.ios }}
+          TRACK: ${{ inputs.track }}
+          FORCE_UPDATE: ${{ inputs.force_update }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$RELEASE_REF" != refs/heads/stable ]; then
+            echo '::error::Patches run from stable (each release is still built from its own tag).'
+            exit 1
+          fi
+          if [ "$PATCH_ANDROID" != true ] && [ "$PATCH_IOS" != true ]; then
+            echo '::error::Select at least one platform.'
+            exit 1
+          fi
+          if [ "$FORCE_UPDATE" = true ] && [ "$TRACK" != stable ]; then
+            echo '::error::force_update applies to the stable track only: phones check stable.'
+            exit 1
+          fi
+          if [ "$FORCE_UPDATE" = true ] && [ "$DRY_RUN" = true ]; then
+            echo '::error::A dry run publishes nothing to force.'
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Test patch tooling
+        run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+
+      - name: Resolve releases and try each fix
+        id: plan
+        env:
+          REQUESTED: ${{ inputs.releases }}
+          FIX_COMMITS: ${{ inputs.fix_commits }}
+          ALLOW_DEPENDENCY_CHANGES: ${{ inputs.allow_dependency_changes }}
+        run: |
+          tools="$RUNNER_TEMP/ci"
+          cp -R scripts/ci "$tools"
+          releases=$(python3 "$tools/shorebird_patch_source.py" releases --requested "$REQUESTED")
+          allow=()
+          if [ "$ALLOW_DEPENDENCY_CHANGES" = true ]; then allow=(--allow-dependency-changes); fi
+          ready=()
+          {
+            echo '### Shorebird patch plan'
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          for release in $(python3 -I -c 'import json, sys; print(" ".join(json.loads(sys.argv[1])))' "$releases"); do
+            git checkout -q --force --detach "$GITHUB_SHA"
+            set +e
+            python3 "$tools/shorebird_patch_source.py" prepare --release "$release" \
+              --commits "$FIX_COMMITS" ${allow[@]+"${allow[@]}"}
+            status=$?
+            set -e
+            case "$status" in
+              0) ready+=("$release"); echo "- $release: ready" >> "$GITHUB_STEP_SUMMARY" ;;
+              3) echo "::warning::Skipped $release: the fix does not apply to it."
+                 echo "- $release: **skipped**, the fix conflicts with this release's source" >> "$GITHUB_STEP_SUMMARY" ;;
+              4) echo "- $release: **needs a store release** (native, project or dependency change)" >> "$GITHUB_STEP_SUMMARY"
+                 exit 1 ;;
+              *) exit "$status" ;;
+            esac
+          done
+          git checkout -q --force --detach "$GITHUB_SHA"
+          if [ ${#ready[@]} -eq 0 ]; then
+            echo '::error::No release can take this patch.'
+            exit 1
+          fi
+          json=$(python3 -I -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${ready[@]}")
+          echo "releases=$json" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android patch ${{ matrix.release }}
+    needs: plan
+    if: inputs.android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.releases) }}
+    concurrency:
+      group: mobile-patch-android-${{ matrix.release }}
+      cancel-in-progress: false
+    env:
+      JAVA_TOOL_OPTIONS: -Xmx10g
+      ANDROID_KEY_ALIAS: my-key-alias
+      RELEASE_VERSION: ${{ matrix.release }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Build the release's source with the fix
+        env:
+          FIX_COMMITS: ${{ inputs.fix_commits }}
+          ALLOW_DEPENDENCY_CHANGES: ${{ inputs.allow_dependency_changes }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          APP_PATCH_POLICY_TOKEN: ${{ secrets.APP_PATCH_POLICY_TOKEN }}
+          FORCE_UPDATE: ${{ inputs.force_update }}
+        run: |
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo '::error::SHOREBIRD_TOKEN is not set in the release environment.'
+            exit 1
+          fi
+          if [ "$FORCE_UPDATE" = true ] && [ -z "$APP_PATCH_POLICY_TOKEN" ]; then
+            echo '::error::force_update needs APP_PATCH_POLICY_TOKEN in the release environment.'
+            exit 1
+          fi
+          # The tooling of this run (stable), the app source of the release.
+          cp -R scripts/ci "$RUNNER_TEMP/ci"
+          allow=()
+          if [ "$ALLOW_DEPENDENCY_CHANGES" = true ]; then allow=(--allow-dependency-changes); fi
+          python3 "$RUNNER_TEMP/ci/shorebird_patch_source.py" prepare \
+            --release "$RELEASE_VERSION" --commits "$FIX_COMMITS" ${allow[@]+"${allow[@]}"}
+
+      - name: Set up Java
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle*
+            android/app/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Shorebird
+        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
+        with:
+          shorebird-version: ${{ env.SHOREBIRD_CLI_VERSION }}
+          cache: "true"
+
+      - name: Install Android NDKs
+        run: |
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;27.0.12077973" "ndk;28.2.13676358" > /dev/null
+
+      - name: Write Firebase config and upload key
+        env:
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          for name in GOOGLE_SERVICES_JSON_B64 ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not set"
+              exit 1
+            fi
+          done
+          printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > android/app/google-services.json
+          keystore="$RUNNER_TEMP/upload-keystore.jks"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$keystore"
+          {
+            echo "storeFile=$keystore"
+            echo "storePassword=${ANDROID_KEYSTORE_PASSWORD//\\/\\\\}"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "keyPassword=${ANDROID_KEY_PASSWORD//\\/\\\\}"
+          } > android/key.properties
+
+      - name: Shorebird patch
+        timeout-minutes: 45
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          PATCH_RELEASE_VERSION: ${{ matrix.release }}
+          PATCH_TRACK: ${{ inputs.track }}
+          PATCH_DRY_RUN: ${{ inputs.dry_run }}
+          PATCH_ALLOW_ASSET_DIFFS: ${{ inputs.allow_asset_changes }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          SENTRY_FLUTTER: ${{ secrets.SENTRY_FLUTTER }}
+          AMPLITUDE: ${{ secrets.AMPLITUDE }}
+          CLARITY_PROJECT_ID: ${{ secrets.CLARITY_PROJECT_ID }}
+          APPSFLYER_DEV_KEY: ${{ secrets.APPSFLYER_DEV_KEY }}
+        run: bash "$RUNNER_TEMP/ci/mobile_flutter_build.sh" patch-android
+
+      - name: Make the patch required
+        if: inputs.force_update && !inputs.dry_run
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          APP_PATCH_POLICY_TOKEN: ${{ secrets.APP_PATCH_POLICY_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: bash "$RUNNER_TEMP/ci/set_patch_policy.sh" android "$RELEASE_VERSION"
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks" android/key.properties android/app/google-services.json
+
+  ios:
+    name: iOS patch ${{ matrix.release }}
+    needs: plan
+    if: inputs.ios
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: release
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.releases) }}
+    concurrency:
+      group: mobile-patch-ios-${{ matrix.release }}
+      cancel-in-progress: false
+    env:
+      RELEASE_VERSION: ${{ matrix.release }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Build the release's source with the fix
+        env:
+          FIX_COMMITS: ${{ inputs.fix_commits }}
+          ALLOW_DEPENDENCY_CHANGES: ${{ inputs.allow_dependency_changes }}
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          APP_PATCH_POLICY_TOKEN: ${{ secrets.APP_PATCH_POLICY_TOKEN }}
+          FORCE_UPDATE: ${{ inputs.force_update }}
+        run: |
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo '::error::SHOREBIRD_TOKEN is not set in the release environment.'
+            exit 1
+          fi
+          if [ "$FORCE_UPDATE" = true ] && [ -z "$APP_PATCH_POLICY_TOKEN" ]; then
+            echo '::error::force_update needs APP_PATCH_POLICY_TOKEN in the release environment.'
+            exit 1
+          fi
+          cp -R scripts/ci "$RUNNER_TEMP/ci"
+          allow=()
+          if [ "$ALLOW_DEPENDENCY_CHANGES" = true ]; then allow=(--allow-dependency-changes); fi
+          python3 "$RUNNER_TEMP/ci/shorebird_patch_source.py" prepare \
+            --release "$RELEASE_VERSION" --commits "$FIX_COMMITS" ${allow[@]+"${allow[@]}"}
+
+      - name: Select Xcode 27
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort -V | tail -1)
+          if [ -z "$xcode" ]; then
+            echo "::error::No Xcode 27 on this runner."
+            exit 1
+          fi
+          sudo xcode-select --switch "$xcode"
+          xcodebuild -version
+
+      - name: Set up Shorebird
+        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
+        with:
+          shorebird-version: ${{ env.SHOREBIRD_CLI_VERSION }}
+          cache: "true"
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install store CLI tools
+        run: python -m pip install --require-hashes -r "$RUNNER_TEMP/ci/release-tools.txt"
+
+      - name: Write Firebase config
+        env:
+          GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
+        run: |
+          if [ -z "${GOOGLE_SERVICE_INFO_PLIST_B64:-}" ]; then
+            echo "::error::GOOGLE_SERVICE_INFO_PLIST_B64 is not set"
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/Runner/GoogleService-Info.plist
+          plutil -lint ios/Runner/GoogleService-Info.plist
+
+      - name: Set up code signing
+        # As the release signed it: a patch built with other signing settings
+        # shows native differences that are not there.
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_KEY }}
+        run: |
+          for name in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not set"
+              exit 1
+            fi
+          done
+          keychain initialize --path "$RUNNER_TEMP/signing.keychain-db"
+          app-store-connect fetch-signing-files com.chessever.app \
+            --type IOS_APP_STORE \
+            --platform IOS \
+            --create
+          keychain add-certificates --path "$RUNNER_TEMP/signing.keychain-db"
+          xcode-project use-profiles --export-options-plist "$RUNNER_TEMP/export_options.plist"
+          plutil -replace manageAppVersionAndBuildNumber -bool NO "$RUNNER_TEMP/export_options.plist"
+
+      - name: Shorebird patch
+        timeout-minutes: 45
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          PATCH_RELEASE_VERSION: ${{ matrix.release }}
+          PATCH_TRACK: ${{ inputs.track }}
+          PATCH_DRY_RUN: ${{ inputs.dry_run }}
+          PATCH_ALLOW_ASSET_DIFFS: ${{ inputs.allow_asset_changes }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
+          SENTRY_FLUTTER: ${{ secrets.SENTRY_FLUTTER }}
+          AMPLITUDE: ${{ secrets.AMPLITUDE }}
+          CLARITY_PROJECT_ID: ${{ secrets.CLARITY_PROJECT_ID }}
+          APPSFLYER_DEV_KEY: ${{ secrets.APPSFLYER_DEV_KEY }}
+          # The patch carries the phone app's Dart code only; the watch app is
+          # never patched. Building it again would only add native noise.
+          CHESSEVER_WATCH: skip
+        run: bash "$RUNNER_TEMP/ci/mobile_flutter_build.sh" patch-ios --export-options-plist "$RUNNER_TEMP/export_options.plist"
+
+      - name: Make the patch required
+        if: inputs.force_update && !inputs.dry_run
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          APP_PATCH_POLICY_TOKEN: ${{ secrets.APP_PATCH_POLICY_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: bash "$RUNNER_TEMP/ci/set_patch_policy.sh" ios "$RELEASE_VERSION"
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          keychain delete --path "$RUNNER_TEMP/signing.keychain-db" || true
+          keychain use-login || true
+          rm -rf "$HOME/Library/Developer/Xcode/UserData/Certificates" ios/Runner/GoogleService-Info.plist

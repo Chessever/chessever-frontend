@@ -37,6 +37,7 @@ stay separate: every submitted version must wait for a person to release it.
 | `source_run` | empty | Reuse the AAB/IPA from a successful Mobile release run instead of compiling again |
 | `source_sha` | empty | Full reviewed source commit SHA; required with `source_run` |
 | `upload_symbols` | off | Keep R8 `mapping.txt` and dSYMs as run artifacts for 7 days |
+| `plain_flutter_build` | off | Emergency only (Shorebird down): build with plain Flutter; that binary can never take a patch |
 
 Codemagic built both platforms one after the other on a single Mac. Here they
 run in parallel, each on its own free runner. Independent setup steps also use
@@ -72,26 +73,129 @@ does not block Android; two submissions for the same platform stay serialized.
 | Post-clone: decode `GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST` | "Write Firebase config ..." steps |
 | Code signing: `app-store-connect fetch-signing-files com.chessever.app --type IOS_APP_STORE --create`, keystore | "Set up code signing" (same `codemagic-cli-tools` 0.70.0 command); keystore is written to the git-ignored `android/key.properties` that `build.gradle.kts` already reads |
 | Pre-build: NDK 27.0.12077973 + 28.2.13676358, required-variable check, `aps-environment` check, `xcode-project use-profiles` | "Install Android NDKs", the checks in each step, "Set up code signing" |
-| `flutter build appbundle --release <defines>` | `scripts/ci/mobile_flutter_build.sh appbundle` (public client defines; upstream Gamebase key excluded) |
-| `flutter build ipa --release --export-options-plist ... <defines>` | `scripts/ci/mobile_flutter_build.sh ipa --export-options-plist ...` |
+| `flutter build appbundle --release <defines>` | `scripts/ci/mobile_flutter_build.sh appbundle`: `shorebird release android` (public client defines; upstream Gamebase key excluded) |
+| `flutter build ipa --release --export-options-plist ... <defines>` | `scripts/ci/mobile_flutter_build.sh ipa --export-options-plist ...`: `shorebird release ios` |
 | Post-build: embedded profile must carry production APNs | "Check IPA signing" |
 | Store upload | `scripts/ci/mobile_store_submit.sh <platform> <testing\|review>`: `testing` uploads Android to the `internal` track and iOS to TestFlight (`scripts/ci/testflight_upload.py`); `review` submits Android production with Managed publishing confirmed and iOS App Store review with explicit `--release-type MANUAL` |
 | Email to info@, brky29cn@, flutterdev77@ | Not ported. GitHub emails the person who started a failed run. |
 
-### Automatic Shorebird updates
+### Shorebird: every store build can take patches
 
-Set the production Shorebird Developer service account API key as the GitHub Actions secret
-`SHOREBIRD_TOKEN` in the `release` environment. Fresh Android and iOS builds
-then use `shorebird release` with the production flavor. Without the secret,
-CI warns and keeps the plain Flutter build path. Those binaries cannot take
-patches. If Shorebird fails with a configured token, the build fails.
+Store builds go through `shorebird release` (Shorebird CLI pinned in
+`SHOREBIRD_CLI_VERSION`, Flutter in `SHOREBIRD_FLUTTER_VERSION`, both at the
+top of `mobile-release.yml`; 1.6.159 and 3.50.3, the Flutter stable the
+store builds shipped on). Same flavor (`production`), entrypoint, dart-defines,
+signing and watch embedding as before. A store build without Shorebird can
+never be patched, so:
 
-Use a fresh version and build number. Promote the exact tested artifacts via
-`source_run`. Reusing an older Flutter artifact cannot add Shorebird. Confirm
-the matching Android and iOS releases in the Shorebird console before patching.
-On a test device, launch the installed release online after publishing a patch,
-allow the download to finish, then fully quit and relaunch to verify the patch.
-There is no prompt or forced restart.
+- **No token, no build.** `SHOREBIRD_TOKEN` (a Shorebird API key) is a secret
+  of the `release` environment; a local copy for CLI checks is in
+  `~/.chessever-secrets/shorebird.env` (mode 0600; source it, never print it).
+  Without it the job fails. `plain_flutter_build` is the one way round, for a
+  Shorebird outage only: that binary never takes a patch.
+- **Bumping Flutter**: change `SHOREBIRD_FLUTTER_VERSION` only to a version in
+  `shorebird flutter versions list` for the pinned CLI, and bump the CLI with
+  it when needed. Older releases keep being patched with their own Flutter.
+- **Every release is tagged.** After a successful Shorebird release (not with
+  `source_run` or `plain_flutter_build`) the `Tag Shorebird release` job pushes
+  `shorebird/<version+build>` (e.g. `shorebird/40.6.11+4176`) on the commit it
+  built, annotated with its platforms and whether the IPA carried the watch.
+  Patches for that release are built from this tag.
+- Reusing artifacts (`source_run`) uploads the binaries of a run that already
+  made the Shorebird release; it does not make another.
+
+### Shorebird patches (`mobile-patch.yml`)
+
+A patch replaces the app's Dart code on phones without a store review. It
+belongs to exactly one release (version+build); patch numbers start at 1 for
+each release, and a phone only ever gets patches of its own release.
+
+**Can this fix be a patch?**
+
+| The fix changes | Ship it as |
+|---|---|
+| Dart code in `lib/` only | Patch |
+| Dart code plus a pure-Dart package bump in `pubspec.lock` | Patch, with `allow_dependency_changes` after checking the package has no native code |
+| Assets (images, fonts, JSON in `assets/`) | Patch only with `allow_asset_changes`, if Shorebird can carry them; else a store release |
+| Anything in `android/`, `ios/`, `watchos/`, a plugin with native code, Info.plist, entitlements, Gradle, Pods, the Stockfish net or other native libraries | **Store release** |
+| A `--dart-define` value (a rotated client key) | Store release: a patch must use the release's exact defines |
+
+The workflow enforces the table: it fails with "needs a store release" when
+the fix touches `android/`, `ios/`, `watchos/` or `pubspec.lock` (without the
+override) since the release's tag, and Shorebird itself refuses native,
+asset (without the override) and dart-define differences. Never pass
+`--allow-native-diffs`.
+
+**Patch silently (the default).** Land the fix on `stable` as usual (with its
+version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
+
+| Input | Default | Effect |
+|---|---|---|
+| `android`, `ios` | on | Platforms to patch |
+| `releases` | `latest` | `latest` (the newest `shorebird/*` tag) or a list, `40.6.11+4176,40.6.12+4177`: one job per release and platform |
+| `fix_commits` | empty | Fix commit SHAs on `stable`, applied in order to each release's tag. Their `pubspec.yaml` version bumps are dropped (the patch keeps its release's version). Empty: build from a `release/<version+build>` branch that starts at the tag |
+| `track` | `stable` | `staging` / `beta` reach only builds that ask for that track; `stable` reaches every phone on the release |
+| `force_update` | off | Make the new patch required (below). `stable` only |
+| `allow_asset_changes` | off | Let Shorebird carry asset changes |
+| `allow_dependency_changes` | off | Accept `pubspec.lock` changes you checked are Dart-only |
+| `dry_run` | off | Build and verify the patch, publish nothing |
+
+The plan job tries the fix on every requested release first. A release whose
+source the fix does not apply to is **skipped** and listed in the run summary
+(patch it from its own `release/<version+build>` branch); a fix that needs a
+store release fails the run. Each patch job needs the `release` environment
+approval. Phones download a silent patch in the background and run it from
+their next cold start; nothing is shown.
+
+**Force an update.** Run the same workflow with `force_update` on. After
+each platform's patch is published, `scripts/ci/set_patch_policy.sh` sets
+`public.app_patch_policy.required_patch` for that platform and release to
+the new patch number (Supabase RPC `set_app_patch_policy`, authorized by the
+`APP_PATCH_POLICY_TOKEN` secret of the `release` environment). Phones on that
+release below that patch (40.6.11 and later) pick it up within seconds
+(Realtime), at launch and on every resume: they download the patch at once,
+then show a blocking **Update Ready / Restart** dialog over whatever is open,
+retrying quietly (15 s up to 10 min) while the patch is still propagating.
+Phones that cannot read the row stay silent.
+
+To force an already published patch, or by hand (Supabase SQL editor, project
+`oelbsuggrzyqwzmvidju`):
+
+```sql
+insert into public.app_patch_policy (platform, release_version, required_patch, updated_by)
+values ('ios', '40.6.11+4176', 2, 'manual')
+on conflict (platform, release_version) do update
+  set required_patch = excluded.required_patch, updated_at = now(), updated_by = 'manual';
+```
+
+**Un-force** (back to silent; a downloaded patch still applies on the next
+cold start):
+
+```sql
+update public.app_patch_policy set required_patch = null, updated_at = now(), updated_by = 'manual'
+ where platform = 'ios' and release_version = '40.6.11+4176';
+```
+
+**Phones a patch cannot reach** (an older release the fix does not apply to,
+a fix that needs native code, builds before 40.6.11): raise the store
+minimum, Firebase Remote Config `min_app_version` (semver, e.g. `40.6.12`).
+Every build since 39.x reads it live and blocks below it with the store
+update dialog (`docs/phone_update_reminder.md`). For an urgent fix: patch and
+force the releases that can take it, then raise `min_app_version` for the
+rest once the new store version is live.
+
+**Roll back a patch.** Un-force it first if it is required, then
+`shorebird patches rollback --app-id b14b4d03-902e-48ec-96be-f138b5e7d02e
+--release-version 40.6.11+4176 --patch-number 2` (`rollforward` undoes it).
+Phones drop a rolled-back patch at their next check and run the release (or
+the previous patch) after a restart. `shorebird patches list --app-id ...
+--release-version ...` shows every patch, its track and state.
+
+**Checking a patch on a device.** Install the TestFlight / internal build of
+that release, open it online, wait a minute, fully quit and reopen. With
+`force_update`, the Restart dialog appears instead of the wait. Sentry tags
+every event with `shorebird_patch`, and Amplitude gets `App Patch Applied`
+on the first launch that runs a new patch.
 
 ### Testing builds (the default)
 
@@ -361,6 +465,8 @@ production values before using them.
 | `APP_STORE_CONNECT_KEY_IDENTIFIER` | Same page (key ID) |
 | `APP_STORE_CONNECT_PRIVATE_KEY` | The key's `AuthKey_<id>.p8` (downloadable once; create a new App Manager key if it is gone) |
 | `IOS_DISTRIBUTION_CERTIFICATE_KEY` | PEM private key of the Apple Distribution certificate (below) |
+| `SHOREBIRD_TOKEN` | Shorebird console -> API keys (a key with release and patch rights for the ChessEver app). Required for every store build and patch |
+| `APP_PATCH_POLICY_TOKEN` | Random token for forced patches (`openssl rand -hex 32`); only its SHA-256 is stored, in `app_patch_private.writers` (below). Only `force_update` patch runs read it |
 | `FLUTTERWATCH_TOKEN` (optional) | flutterwatch.dev account token for the Apple Watch app's release engines: run `flutter-watchos login` on a Mac, then copy `token` from `~/.flutter-watchos/credentials.json`. Only `watch` runs read it |
 
 **`IOS_DISTRIBUTION_CERTIFICATE_KEY`.** `fetch-signing-files` reuses the
@@ -456,6 +562,23 @@ Run on a Mac (the script uses `plutil` to check the plist).
    run afterwards.
 7. When the GitHub runs are trusted, delete the values directory, switch off
    the Codemagic workflows and revoke the credentials only Codemagic used.
+8. Forced patches (once, after migration `20261218120000_app_patch_policy`
+   is applied): make a writer token, store its hash in the database and the
+   token as the `release` environment secret. The token never touches a
+   file in git or a log:
+
+   ```bash
+   token=$(openssl rand -hex 32)
+   hash=$(printf '%s' "$token" | shasum -a 256 | cut -d' ' -f1)
+   printf '%s' "$token" | gh secret set APP_PATCH_POLICY_TOKEN --env release -R Chessever/chessever-frontend
+   sql=$(mktemp)   # the hash is not a secret
+   echo "insert into app_patch_private.writers (token_sha256, label) values ('$hash', 'github-mobile-patch');" > "$sql"
+   supabase db query --linked -f "$sql"
+   rm -f "$sql"; unset token
+   ```
+
+   Rotate by inserting a new hash, replacing the secret, then
+   `update app_patch_private.writers set revoked_at = now() where label = 'github-mobile-patch' and token_sha256 = '<old>'`.
 
 ## First runs
 

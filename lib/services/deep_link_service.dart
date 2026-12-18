@@ -524,6 +524,15 @@ String deepLinkTelemetrySource(Uri uri) {
   }
 }
 
+/// The bare `com.chessever.app://` terminate_restart opens on iOS to restart
+/// the app (ShorebirdPatchGate): no host, path, query or fragment.
+bool isAppRestartLink(Uri uri) =>
+    uri.scheme.toLowerCase() == 'com.chessever.app' &&
+    uri.host.isEmpty &&
+    (uri.path.isEmpty || uri.path == '/') &&
+    !uri.hasQuery &&
+    !uri.hasFragment;
+
 class DeepLinkService {
   static final DeepLinkService instance = DeepLinkService._();
   DeepLinkService._();
@@ -940,6 +949,9 @@ class DeepLinkService {
     String? linkSource,
     bool? isDeferred,
   }) {
+    // terminate_restart opens the bare `com.chessever.app://` on iOS to
+    // restart into a required Shorebird patch: not a link to anything.
+    if (isAppRestartLink(uri)) return;
     final key = inboundLinkKey(uri);
     final now = debugClock();
     final last = _lastOutsideLinkAt;

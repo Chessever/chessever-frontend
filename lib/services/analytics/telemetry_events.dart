@@ -23,6 +23,7 @@ abstract final class TelemetryEvents {
   static const feedbackSubmitted = 'Feedback Submitted';
   static const reviewPromptShown = 'Review Prompt Shown';
   static const updatePromptResolved = 'Update Prompt Resolved';
+  static const appPatchApplied = 'App Patch Applied';
   static const permissionAnswered = 'Permission Answered';
 
   // Board.
@@ -110,6 +111,7 @@ abstract final class TelemetryEvents {
     feedbackSubmitted: 'settings',
     reviewPromptShown: 'settings',
     updatePromptResolved: 'settings',
+    appPatchApplied: 'settings',
     permissionAnswered: 'notifications',
     boardOpened: 'board',
     boardSessionEnded: 'board',

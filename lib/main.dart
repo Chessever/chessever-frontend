@@ -1,15 +1,22 @@
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
+
 import 'services/direct_push_service.dart';
 import 'services/watch_companion_service.dart';
+
 import 'package:flutter_watchos/flutter_watchos.dart';
+
 import 'main_watch.dart' as watch;
+
 import 'dart:async';
+
 import 'screens/chessboard/contextual_swipe_coaching.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
+
 import 'package:chessever2/providers/event_video_provider.dart';
 import 'package:logarte/logarte.dart';
 import 'package:chessever2/e2e/e2e_config.dart';
@@ -51,6 +58,7 @@ import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/auth_state_listener.dart';
 import 'package:chessever2/widgets/board_color_dialog.dart';
 import 'package:chessever2/widgets/custom_upgrade_alert.dart';
+import 'package:chessever2/widgets/shorebird_patch_gate.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/window_orientation_scope.dart';
 import 'package:chessever2/widgets/guest_session_gate_listener.dart';
@@ -77,6 +85,7 @@ import 'package:chessever2/services/forced_update_policy.dart';
 import 'package:chessever2/services/phone_store_upgrader.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
+
 import 'revenue_cat_service/revenue_cat_service.dart';
 import 'services/analytics/analytics_service.dart';
 import 'services/analytics/telemetry_context.dart';
@@ -88,6 +97,7 @@ import 'services/pgn_file_intake_service.dart';
 import 'services/push_notifications_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/theme_provider.dart';
+
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
 
@@ -1419,18 +1429,23 @@ class MyApp extends HookConsumerWidget {
                         navigatorKey: navigatorKey,
                         routeObserver: updateRouteObserver,
                         policySource: forcedUpdatePolicy,
-                        child: RewardedAccessHost(
+                        // Required Shorebird patches (app_patch_policy);
+                        // every other patch stays silent.
+                        child: ShorebirdPatchGate(
                           navigatorKey: navigatorKey,
-                          upgrade: (context) => showPremiumPaywallSheet(
-                            context: context,
-                            allowRewarded: false,
-                          ),
-                          child: InAppMessagingHost(
+                          child: RewardedAccessHost(
                             navigatorKey: navigatorKey,
-                            reduceMotion: MediaQuery.disableAnimationsOf(
-                              context,
+                            upgrade: (context) => showPremiumPaywallSheet(
+                              context: context,
+                              allowRewarded: false,
                             ),
-                            child: child ?? const SizedBox.shrink(),
+                            child: InAppMessagingHost(
+                              navigatorKey: navigatorKey,
+                              reduceMotion: MediaQuery.disableAnimationsOf(
+                                context,
+                              ),
+                              child: child ?? const SizedBox.shrink(),
+                            ),
                           ),
                         ),
                       ),

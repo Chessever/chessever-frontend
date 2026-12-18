@@ -113,6 +113,24 @@ segment and build number move together, both by one: `34.1.15+3288` →
 The same rule holds in `chessever_frontend_desktop` (`20.27.7+277`). Shared logic
 ported to both repos — the Game Report classifier above all — bumps both.
 
+## Shorebird: releases, patches, forced patches (40.6.11)
+
+Every store build is a `shorebird release` (`mobile-release.yml`, CLI and
+Flutter pinned there); it fails without `SHOREBIRD_TOKEN` and tags its commit
+`shorebird/<version+build>`. Guide: `docs/ci/github-actions-release.md`.
+
+- **A patch belongs to one release** and is built from that release's tag
+  plus the fix commits (`mobile-patch.yml`, `scripts/ci/shorebird_patch_source.py`),
+  never from the head of `stable`. Never pass `--allow-native-diffs`; a fix
+  touching `android/`, `ios/`, `watchos/`, native plugins or dart-defines is
+  a store release.
+- **Silent by default** (`auto_update: true`). A patch is required only
+  through `public.app_patch_policy.required_patch` for one platform and
+  release (`ShorebirdPatchGate`, `shorebird_patch_policy.dart`); null is
+  silent, and an unreadable row is silent. Never add a global patch number.
+- Phones a patch cannot reach get the store minimum, Firebase Remote Config
+  `min_app_version`. Do not add a second store-minimum system.
+
 ## Stockfish in debug (DO NOT "fix")
 
 We **purposefully deactivate local Stockfish in debug mode** because its native FFI isolates hang Flutter **hot restart / hot reload** ("Performing hot restart…" never finishes).

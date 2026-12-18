@@ -62,6 +62,9 @@
 			<string>sms</string>
 			<string>tel</string>
 			<string>mailto</string>
+			<!-- terminate_restart reopens the app by its own scheme to restart
+			     into a required Shorebird patch (ShorebirdPatchGate). -->
+			<string>com.chessever.app</string>
 		</array>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>

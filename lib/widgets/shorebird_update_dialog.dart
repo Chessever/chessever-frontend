@@ -7,22 +7,44 @@ import 'package:flutter/material.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:terminate_restart/terminate_restart.dart';
 
+/// The Shorebird patch dialog. Optional (the default): Update Now / Later.
+/// [forced]: a required patch already downloaded (`ShorebirdPatchGate`), with
+/// one Restart action, no Later, and no back or barrier dismissal.
+///
+/// Patches change only the app's Dart code, so the words say "update" and
+/// "restart", never a new version or store install (App Store 3.3.2 / 2.5.2).
 class ShorebirdUpdateDialog extends StatefulWidget {
   final UpdateStatus initialStatus;
+  final bool forced;
+
+  /// Restarts into the patch; false when the platform could not. Defaults to
+  /// terminate_restart.
+  final Future<bool> Function()? onRestart;
 
   const ShorebirdUpdateDialog({
     super.key,
     this.initialStatus = UpdateStatus.outdated,
+    this.forced = false,
+    this.onRestart,
   });
+
+  static const forcedTitle = 'Update Ready';
+  static const forcedBody =
+      'A required update to ChessEver has been downloaded. '
+      'Restart the app to finish updating.';
+  static const restartFailedMessage =
+      'Close ChessEver and open it again to finish updating.';
 
   @override
   State<ShorebirdUpdateDialog> createState() => _ShorebirdUpdateDialogState();
 }
 
 class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
-  final _shorebirdCodePush = ShorebirdUpdater();
+  // Only the optional flow downloads; a forced dialog never needs it.
+  late final _shorebirdCodePush = ShorebirdUpdater();
   late bool _isDownloading;
   late bool _isReadyToRestart;
+  bool _restarting = false;
   String? _errorMessage;
 
   @override
@@ -61,10 +83,30 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
     }
   }
 
-  void _restartApp() {
-    TerminateRestart.instance.restartApp(
-      options: const TerminateRestartOptions(terminate: true),
-    );
+  Future<void> _restartApp() async {
+    if (_restarting) return;
+    setState(() {
+      _restarting = true;
+      _errorMessage = null;
+    });
+    var restarted = false;
+    try {
+      final restart = widget.onRestart;
+      restarted = restart != null
+          ? await restart()
+          : await TerminateRestart.instance.restartApp(
+              options: const TerminateRestartOptions(terminate: true),
+            );
+    } catch (_) {
+      restarted = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _restarting = false;
+      if (!restarted) {
+        _errorMessage = ShorebirdUpdateDialog.restartFailedMessage;
+      }
+    });
   }
 
   /// Fill of the one action: brand cyan to download, green once the patch
@@ -87,6 +129,10 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(canPop: !widget.forced, child: _buildCard(context));
+  }
+
+  Widget _buildCard(BuildContext context) {
     return PopupGlass(
       width: ResponsiveHelper.isTablet ? 400.w : 340.w,
       padding: EdgeInsets.all(24.sp),
@@ -106,10 +152,9 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
                   ? Icons.check_rounded
                   : Icons.system_update_rounded,
               // successStrong is kGreenColor in dark; on paper it deepens.
-              color:
-                  _isReadyToRestart
-                      ? context.colors.successStrong
-                      : context.colors.accentText,
+              color: _isReadyToRestart
+                  ? context.colors.successStrong
+                  : context.colors.accentText,
               size: 32.sp,
             ),
           ),
@@ -117,7 +162,9 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
 
           // Title
           Text(
-            _isReadyToRestart ? 'Update Ready' : 'Update Available',
+            _isReadyToRestart
+                ? ShorebirdUpdateDialog.forcedTitle
+                : 'Update Available',
             style: AppTypography.textLgMedium.copyWith(
               color: context.colors.textPrimary,
             ),
@@ -127,7 +174,9 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
 
           // Description
           Text(
-            _isReadyToRestart
+            widget.forced
+                ? ShorebirdUpdateDialog.forcedBody
+                : _isReadyToRestart
                 ? 'The update has been downloaded successfully. Restart the app to apply the changes.'
                 : 'A new version of ChessEver is available. Update now to get the latest features and improvements.',
             style: AppTypography.textSmRegular.copyWith(
@@ -178,7 +227,7 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
             Row(
               children: [
                 // Later Button
-                if (!_isReadyToRestart)
+                if (!_isReadyToRestart && !widget.forced)
                   Expanded(
                     child: TextButton(
                       onPressed: () => Navigator.of(context).pop(),
@@ -199,16 +248,22 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
                       ),
                     ),
                   ),
-                if (!_isReadyToRestart) SizedBox(width: 12.w),
+                if (!_isReadyToRestart && !widget.forced) SizedBox(width: 12.w),
 
                 // Action Button
                 Expanded(
                   child: ElevatedButton(
-                    onPressed:
-                        _isReadyToRestart ? _restartApp : _downloadUpdate,
+                    onPressed: _restarting
+                        ? null
+                        : _isReadyToRestart
+                        ? _restartApp
+                        : _downloadUpdate,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _actionFill(context),
                       foregroundColor: _actionInk(context),
+                      // Held while a restart is under way, not greyed out.
+                      disabledBackgroundColor: _actionFill(context),
+                      disabledForegroundColor: _actionInk(context),
                       padding: EdgeInsets.symmetric(vertical: 12.h),
                       elevation: 0,
                       shape: RoundedRectangleBorder(
@@ -216,7 +271,9 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
                       ),
                     ),
                     child: Text(
-                      _isReadyToRestart ? 'Restart App' : 'Update Now',
+                      _isReadyToRestart
+                          ? (widget.forced ? 'Restart' : 'Restart App')
+                          : 'Update Now',
                       style: AppTypography.textSmMedium.copyWith(
                         color: _actionInk(context),
                         fontWeight: FontWeight.w600,
