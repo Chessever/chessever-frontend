@@ -21,9 +21,21 @@ import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/push_notifications_service.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+@visibleForTesting
+bool mayRedirectAfterSignOut(PhoneUpdateRouteObserver routes) {
+  // The root Navigator's context is above its pages. A popup's name also
+  // cannot tell us whether splash or onboarding owns initial navigation.
+  final page = routes.currentPage;
+  const protectedRoutes = {'/', '/auth_screen', '/onboarding'};
+  return page != null &&
+      page.isActive &&
+      !protectedRoutes.contains(page.settings.name);
+}
 
 /// Widget that listens to auth state changes and handles navigation.
 /// Receives the root [navigatorKey] so we can interact with the app navigator
@@ -32,11 +44,13 @@ class AuthStateListener extends ConsumerWidget {
   const AuthStateListener({
     required this.child,
     required this.navigatorKey,
+    required this.routes,
     super.key,
   });
 
   final Widget child;
   final GlobalKey<NavigatorState> navigatorKey;
+  final PhoneUpdateRouteObserver routes;
 
   // Track if we've already run post-auth sync for the current user
   // This prevents duplicate runs when auth state fires multiple times
@@ -251,12 +265,19 @@ class AuthStateListener extends ConsumerWidget {
             ref.read(authScreenProvider.notifier).reset();
           }
         } else if (authState.status == AppAuthStatus.unauthenticated) {
+          bool canRedirect() =>
+              context.mounted &&
+              navigator.mounted &&
+              mayRedirectAfterSignOut(routes) &&
+              ref.read(authStateProvider).valueOrNull?.status ==
+                  AppAuthStatus.unauthenticated;
           // Clear the sync tracking when user logs out
           _lastSyncedUserId = null;
           unawaited(AnalyticsService.instance.clearUser());
           unawaited(
             Future(() async {
               await RevenueCatService().logOut();
+              if (!context.mounted) return;
               // Ensure UI reflects the logged-out RevenueCat user (anonymous) state.
               await ref.read(subscriptionProvider.notifier).refresh();
             }),
@@ -264,7 +285,9 @@ class AuthStateListener extends ConsumerWidget {
 
           // Clear favorite caches and state so the next user starts clean
           await ref.read(favoriteEventsProvider.notifier).clearCache();
+          if (!context.mounted) return;
           await ref.read(favoritePlayersProviderNew.notifier).clearCache();
+          if (!context.mounted) return;
           ref.invalidate(favoriteEventsProvider);
           ref.invalidate(favoritePlayersProviderNew);
           ref.invalidate(pendingFavoriteSelectionsProvider);
@@ -272,16 +295,17 @@ class AuthStateListener extends ConsumerWidget {
 
           // Don't redirect if we're on splash, onboarding, or already on auth screen
           // Let splash screen handle initial navigation including onboarding check
-          final protectedRoutes = {'/', '/auth_screen', '/onboarding'};
-          if (!protectedRoutes.contains(currentRoute)) {
+          if (canRedirect()) {
             // User was logged in and is now unauthenticated (e.g., signed out)
             await ref.read(sessionManagerProvider).clearLocalStorage();
+            if (!canRedirect()) return;
 
             // Check if onboarding was seen - if not, go to onboarding, otherwise auth
             final hasSeenOnboarding = await ref
                 .read(onboardingRepositoryProvider)
                 .hasSeenOnboarding();
 
+            if (!canRedirect()) return;
             navigator.pushNamedAndRemoveUntil(
               hasSeenOnboarding ? '/auth_screen' : '/onboarding',
               (route) => false,

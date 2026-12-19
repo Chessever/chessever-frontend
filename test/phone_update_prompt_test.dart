@@ -5,6 +5,8 @@ import 'package:chessever2/services/phone_store_upgrader.dart';
 import 'package:chessever2/services/phone_update_reminder.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/auth_state_listener.dart'
+    show mayRedirectAfterSignOut;
 import 'package:chessever2/widgets/custom_upgrade_alert.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:chessever2/widgets/shorebird_patch_gate.dart';
@@ -157,6 +159,8 @@ void main() {
         initialRoute: initial,
         routes: {
           '/': (_) => const Scaffold(body: Text('Splash')),
+          '/auth_screen': (_) => const Scaffold(body: Text('Auth')),
+          '/onboarding': (_) => const Scaffold(body: Text('Onboarding')),
           '/home_screen': (_) => home,
           '/board': (_) => const Scaffold(body: Text('Game board')),
           '/calendar_screen': (_) => const Scaffold(body: Text('Calendar')),
@@ -694,6 +698,35 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  group('sign-out routing', () {
+    for (final route in [
+      '/',
+      '/auth_screen',
+      '/onboarding',
+      '/board',
+      '/home_screen',
+    ]) {
+      testWidgets('respects $route even beneath a required patch', (
+        tester,
+      ) async {
+        final row = FakePatchPolicy()..required = 2;
+        await pumpShell(
+          tester,
+          initial: route,
+          enabled: false,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(next: 2),
+        );
+        expect(find.text('Restart'), findsOneWidget);
+        final shouldRedirect = route == '/board' || route == '/home_screen';
+        expect(mayRedirectAfterSignOut(observer), shouldRedirect);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(mayRedirectAfterSignOut(observer), shouldRedirect);
+      });
+    }
   });
 
   group('store and patch together', () {

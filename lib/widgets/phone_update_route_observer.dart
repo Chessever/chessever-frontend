@@ -35,6 +35,10 @@ class PhoneUpdateRouteObserver extends NavigatorObserver {
   final safeToPrompt = ValueNotifier<bool>(false);
   final List<Route<dynamic>> _routes = [];
 
+  /// The underlying page when a modal (including Restart) is on top.
+  PageRoute<dynamic>? get currentPage =>
+      _routes.reversed.whereType<PageRoute<dynamic>>().firstOrNull;
+
   bool get isSafe {
     if (_routes.isEmpty || navigator?.userGestureInProgress == true) {
       return false;

@@ -1447,6 +1447,7 @@ class MyApp extends HookConsumerWidget {
 
     return AuthStateListener(
       navigatorKey: navigatorKey,
+      routes: updateRouteObserver,
       child: GuestSessionGateListener(
         navigatorKey: navigatorKey,
         child: MaterialApp(
