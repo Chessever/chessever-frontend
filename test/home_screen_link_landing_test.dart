@@ -59,6 +59,8 @@ import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
 import 'package:chessever2/screens/my_prep/prep_profiles_cloud.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_sync.dart'
+    show repertoireSyncRunnerProvider;
 import 'package:chessever2/screens/my_space/widgets/space_add_fab.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart'
     show markOnboardingComplete;
@@ -66,6 +68,8 @@ import 'package:chessever2/screens/search/search_tab_screen.dart'
     show searchRouteName;
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
+import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/app_destination_service.dart';
 import 'package:chessever2/services/attention_policy.dart';
 import 'package:chessever2/services/deep_link_service.dart';
@@ -243,8 +247,12 @@ void main() {
   late List<Widget> pages;
   late _Stack stack;
   late WidgetRef appRef;
+  final telemetry = <TelemetryEvent>[];
 
   setUp(() {
+    telemetry.clear();
+    Telemetry.debugReset();
+    Telemetry.debugSink = telemetry.add;
     DeepLinkService.instance.detachNotificationRouter();
     DeepLinkService.instance.dispose();
     navigatorKey = GlobalKey<NavigatorState>();
@@ -255,6 +263,7 @@ void main() {
   });
 
   tearDown(() {
+    Telemetry.debugReset();
     DeepLinkService.instance.detachNotificationRouter();
     DeepLinkService.instance.dispose();
   });
@@ -269,6 +278,9 @@ void main() {
     prepKeepFreshProvider.overrideWith((ref) {}),
     prepSpaceSyncProvider.overrideWith((ref) {}),
     prepCloudSyncProvider.overrideWith((ref) {}),
+    // As with Prep, keep the real background worker and its disconnect
+    // timer out of the in-memory signed-in Home fixture.
+    repertoireSyncRunnerProvider.overrideWith((ref) {}),
     favoriteEventsProvider.overrideWith(_NoFavoriteEvents.new),
     favoritePlayersProviderNew.overrideWith(_NoFavoritePlayers.new),
     todayLiveEventCountProvider.overrideWith((ref) => 0),
@@ -730,8 +742,16 @@ void main() {
 
           // The real end of onboarding: favorites flushed, the step recorded,
           // Home alone. Home routes the held link once it is up.
+          OnboardingTelemetry()
+            ..start()
+            ..choose(OnboardingPath.guest, selected: 3);
           await tester.tap(find.text('Finish onboarding'));
           await settle(tester);
+          final arrival = telemetry.singleWhere(
+            (e) => e.name == 'Onboarding Home Reached',
+          );
+          expect(arrival.properties['path'], 'guest');
+          expect(arrival.properties['selected_count'], 3);
           expect(DeepLinkService.instance.hasPendingDestination, isFalse);
           expect(stack.names, ['/home_screen', isNull]);
           if (entry.key == 'a shared game link') {

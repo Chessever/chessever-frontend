@@ -209,6 +209,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       if (userId == null) {
         throw Exception('User must be logged in to favorite players');
       }
+      final analyticsEpoch = AnalyticsService.instance.identityEpoch;
 
       // Enforce free-tier favorite cap. The count comes from a fresh
       // server-side COUNT, NOT from `state.valueOrNull?.length`, because
@@ -280,7 +281,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       await refresh();
       // Keep legacy provider in sync for remaining consumers
       ref.invalidate(favoritePlayersNotifierProvider);
-      _syncFavoritePlayerCountAnalytics(state.valueOrNull?.length ?? 0);
+      _syncFavoritePlayerCountAnalytics(analyticsEpoch);
     } catch (e, st) {
       debugPrint('[FavoritePlayers] Error adding player: $e');
       debugPrint('[FavoritePlayers] Stack: $st');
@@ -299,6 +300,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       if (userId == null) {
         throw Exception('User must be logged in to remove favorites');
       }
+      final analyticsEpoch = AnalyticsService.instance.identityEpoch;
 
       final currentPlayers = state.valueOrNull ?? const <FavoritePlayer>[];
       FavoritePlayer? matchedFavorite;
@@ -345,7 +347,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       await refresh();
       // Keep legacy provider in sync for remaining consumers
       ref.invalidate(favoritePlayersNotifierProvider);
-      _syncFavoritePlayerCountAnalytics(state.valueOrNull?.length ?? 0);
+      _syncFavoritePlayerCountAnalytics(analyticsEpoch);
     } catch (e, st) {
       debugPrint('[FavoritePlayers] Error removing player: $e');
       debugPrint('[FavoritePlayers] Stack: $st');
@@ -426,6 +428,16 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
                   )
                   .firstOrNull
                   ?.fideId);
+    bool? membership() => state.asData?.value.any(
+      (favorite) => favoritePlayerMatchesIdentity(
+        favorite,
+        fideId: id,
+        playerName: playerName,
+        memorialSourceIdentity: memorialSourceIdentity,
+      ),
+    );
+    final before = membership();
+    final epoch = AnalyticsService.instance.identityEpoch;
     if (isFavorited) {
       await addFavorite(
         fideId: fideId,
@@ -445,6 +457,11 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
         memorialSourceIdentity: memorialSourceIdentity,
       );
     }
+    // A duplicate add, missing removal or dismissed save can return normally.
+    // Only report a toggle when the observed state supports the action.
+    if (epoch != AnalyticsService.instance.identityEpoch) return;
+    final after = membership();
+    if (before == isFavorited || after != isFavorited) return;
     AnalyticsService.instance.trackEventDetached(
       'Player Favorite Toggled',
       properties: {
@@ -455,6 +472,8 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
         'rating': rating,
         'title': title,
         'is_favorited': isFavorited,
+        'state_change_observed': before != null,
+        'favorite_player_count': state.asData?.value.length,
         'source': analyticsSource,
       },
     );
@@ -534,7 +553,10 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     }
   }
 
-  void _syncFavoritePlayerCountAnalytics(int count) {
+  void _syncFavoritePlayerCountAnalytics(int epoch) {
+    if (epoch != AnalyticsService.instance.identityEpoch) return;
+    final count = state.asData?.value.length;
+    if (count == null) return;
     unawaited(
       AnalyticsService.instance.setUserProperties({
         'favorite_player_count': count,

@@ -396,6 +396,18 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     // The list may already be searched (another route of the same player
     // shares it): on Games the field comes up with those words.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        Telemetry.log(TelemetryEvents.playerProfileViewed, {
+          'initial_tab': initialTab.name,
+          'profile_kind': _accountOnly
+              ? 'account'
+              : _isMemorial
+              ? 'memorial'
+              : (widget.fideId ?? 0) > 0
+              ? 'fide'
+              : 'other',
+        });
+      }
       if (mounted) _searchFollowTab(_currentTab);
     });
 

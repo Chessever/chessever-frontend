@@ -55,6 +55,8 @@ void main() {
     });
     expect(events, hasLength(1));
     expect(events.single.properties['source'], 'player_profile');
+    expect(events.single.properties['state_change_observed'], true);
+    expect(events.single.properties['favorite_player_count'], 1);
     expect(events.single.properties['fide_id'], '1503014');
     expect(
       message.matches(events.single.name, events.single.properties),
@@ -71,6 +73,7 @@ void main() {
     );
     await Future<void>.delayed(Duration.zero);
     expect(events, hasLength(2));
+    expect(events.last.properties['favorite_player_count'], 0);
     expect(message.matches(events.last.name, events.last.properties), isFalse);
 
     await expectLater(
@@ -85,6 +88,42 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(events, hasLength(2));
   });
+
+  test(
+    'no-op add, removal and declined save do not trigger another modal',
+    () async {
+      final container = ProviderContainer(
+        overrides: [favoritePlayersProviderNew.overrideWith(_Favorites.new)],
+      );
+      addTearDown(container.dispose);
+      await container.read(favoritePlayersProviderNew.future);
+      final favorites = container.read(favoritePlayersProviderNew.notifier);
+      final changes = <bool>[];
+      final subscription = AnalyticsService.instance.inAppEvents.listen((
+        event,
+      ) {
+        if (event.name == 'Player Favorite Toggled') {
+          changes.add(event.properties['is_favorited'] as bool);
+        }
+      });
+      addTearDown(subscription.cancel);
+      Future<void> set(bool value, {PlayerStarFlow? flow}) =>
+          favorites.setFavorite(
+            isFavorited: value,
+            playerName: 'Test Player',
+            fideId: '123',
+            starFlow: flow,
+          );
+      await set(false);
+      await set(true, flow: (_) async {});
+      await set(true);
+      await set(true);
+      await set(false);
+      await set(false);
+      await Future<void>.delayed(Duration.zero);
+      expect(changes, [true, false]);
+    },
+  );
 
   test(
     'explicit favorite actions use the same event as the profile toggle',

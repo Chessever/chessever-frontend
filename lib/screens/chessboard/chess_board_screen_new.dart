@@ -1819,6 +1819,8 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
         game: widget.games[safeIndex],
         source: widget.viewSource,
         gamesCount: widget.games.length,
+        foreground:
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
       );
       final engine = ref.read(engineSettingsProviderNew).valueOrNull;
       if (engine != null) BoardTelemetry.engineMode(engine);
@@ -3450,16 +3452,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     if (_currentPageIndex == newIndex) return;
 
     final previousIndex = _currentPageIndex;
-    _telemetry?.count('games_switched');
-    Telemetry.logThrottled(
-      'board_game_switched',
-      const Duration(seconds: 1),
-      TelemetryEvents.boardGameSwitched,
-      {
-        'method': deliberate ? 'list_tap' : 'swipe',
-        'direction': newIndex > previousIndex ? 'next' : 'prev',
-      },
-    );
 
     _lastViewedIndex = newIndex;
     // A report belongs to one game. Swiping to another closes it here, where
@@ -3472,6 +3464,12 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       _currentPageIndex = newIndex;
     });
     final selectedGame = _resolveGameForIndex(newIndex);
+    BoardTelemetry.switched(
+      _telemetry,
+      selectedGame,
+      deliberate: deliberate,
+      forward: newIndex > previousIndex,
+    );
     widget.onVisibleGameChanged?.call(selectedGame.gameId);
     _keepBoardProviderAlive(newIndex);
     unawaited(_syncPipGameSnapshot(selectedGame));
@@ -3657,6 +3655,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   @override
   void didPushNext() {
     _isRouteCovered = true;
+    _telemetry?.visibility(uncovered: false);
     if (_showTutorialOverlay) _onWalkthroughFinished();
     // A menu, a popover or the move actions hang over the board for a
     // moment: the board stays on screen and live under it. Pausing the
@@ -3684,6 +3683,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   void didPopNext() {
     // Route on top was popped — board is visible again.
     _isRouteCovered = false;
+    _telemetry?.visibility(uncovered: true);
     if (_coverIsTransient) {
       // It never paused the board: nothing to restore or resume.
       _coverIsTransient = false;
@@ -3739,6 +3739,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (!mounted) return;
+    _telemetry?.visibility(foreground: state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       final wasBackgrounded = _isLifecycleBackgrounded;
       _isLifecycleBackgrounded = false;

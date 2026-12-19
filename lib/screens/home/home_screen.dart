@@ -36,6 +36,7 @@ import 'package:chessever2/widgets/paywall/billing_issue_sheet.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
+import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -128,6 +129,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       unawaited(ReviewPromptService.instance.incrementSessionCount());
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
+        OnboardingTelemetry.homeReached();
+      }
       // A link or push that arrived while the reader was signing in or
       // onboarding was held for Home: open it now that Home is up.
       if (mounted) DeepLinkService.instance.drainPendingDestination();

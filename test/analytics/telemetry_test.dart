@@ -156,6 +156,7 @@ void main() {
       session.end();
       Telemetry.debugFlush();
       expect(sent.map((e) => e.name), [
+        'Board Interaction Started',
         'Board Panel Opened',
         'Board Session Ended',
       ]);
@@ -209,6 +210,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(ScreenTracker.instance.current, 'foo_screen');
       expect(clarity, isEmpty);
+    });
+
+    testWidgets('superseded pushes do not create a phantom route view', (
+      tester,
+    ) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          navigatorObservers: [AnalyticsRouteObserver()],
+          home: const SizedBox(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final names = <Object?>[];
+      final subscription = AnalyticsService.instance.inAppEvents.listen((
+        event,
+      ) {
+        if (event.name == 'Screen Viewed') {
+          names.add(event.properties['screen_name']);
+        }
+      });
+      addTearDown(subscription.cancel);
+      for (final name in ['/covered', '/current']) {
+        navigator.currentState!.push(
+          MaterialPageRoute<void>(
+            settings: RouteSettings(name: name),
+            builder: (_) => const _FooScreen(),
+          ),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(names, ['/current']);
+      navigator.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(names, ['/current', '/covered']);
     });
 
     testWidgets('item routes never become one screen per item', (tester) async {

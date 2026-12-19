@@ -5,6 +5,7 @@ import '../services/watch_companion_service.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/services/analytics/tournament_telemetry.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -204,6 +205,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       throw Exception('User must be logged in to favorite events');
     }
 
+    final analyticsEpoch = AnalyticsService.instance.identityEpoch;
     final resolved = await _resolveCanonicalEventId(
       eventId: eventId,
       eventName: eventName,
@@ -243,6 +245,9 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
         .where((e) => !_matchesFavorite(e, eventId, eventName: eventName))
         .where((e) => !_matchesFavorite(e, storeId, eventName: eventName))
         .toList();
+    final wasFollowed = state.asData == null
+        ? null
+        : withoutAliases.length != currentEvents.length;
     final updatedEvents = [...withoutAliases, optimisticEvent];
     state = AsyncValue.data(updatedEvents);
 
@@ -286,7 +291,15 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       final freshEvents = await _loadFavorites();
       state = AsyncValue.data(freshEvents);
       WatchCompanionService.instance.scheduleSync();
+      if (analyticsEpoch != AnalyticsService.instance.identityEpoch) return;
       _syncFavoriteCountAnalytics(freshEvents.length);
+      recordTournamentFollow(
+        requestedId: eventId,
+        storedId: storeId,
+        before: wasFollowed,
+        after: freshEvents.any((event) => event.eventId == storeId),
+        adding: true,
+      );
     } catch (e, st) {
       debugPrint('[FavoriteEvents] Error adding event: $e');
       debugPrint('[FavoriteEvents] Stack: $st');
@@ -303,6 +316,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   /// Deletes every stored row that aliases to [eventId] (GBID, cal_event_*,
   /// or metadata bridges) so Calendar / For You / Current share one unstar.
   Future<void> removeFavorite(String eventId, {String? eventName}) async {
+    final analyticsEpoch = AnalyticsService.instance.identityEpoch;
     final userId = _getCurrentUserId();
     if (userId == null) {
       throw Exception('User must be logged in to remove favorites');
@@ -313,6 +327,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     final removed = currentEvents
         .where((e) => _matchesFavorite(e, eventId, eventName: eventName))
         .toList();
+    final wasFollowed = state.asData == null ? null : removed.isNotEmpty;
     final updatedEvents = currentEvents
         .where((e) => !_matchesFavorite(e, eventId, eventName: eventName))
         .toList();
@@ -355,7 +370,15 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       // STEP 3: Fetch fresh data from Supabase (without loading state)
       final freshEvents = await _loadFavorites();
       state = AsyncValue.data(freshEvents);
+      if (analyticsEpoch != AnalyticsService.instance.identityEpoch) return;
       _syncFavoriteCountAnalytics(freshEvents.length);
+      recordTournamentFollow(
+        requestedId: eventId,
+        storedId: removed.firstOrNull?.eventId ?? eventId,
+        before: wasFollowed,
+        after: freshEvents.any((event) => idsToDelete.contains(event.eventId)),
+        adding: false,
+      );
     } catch (e, st) {
       debugPrint('[FavoriteEvents] Error removing event: $e');
       debugPrint('[FavoriteEvents] Stack: $st');

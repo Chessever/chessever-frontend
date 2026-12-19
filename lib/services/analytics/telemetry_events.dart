@@ -13,6 +13,11 @@ abstract final class TelemetryEvents {
   static const contextMenuActionSelected = 'Context Menu Action Selected';
   static const listFilterChanged = 'List Filter Changed';
   static const listViewChanged = 'List View Changed';
+  static const onboardingStepViewed = 'Onboarding Step Viewed';
+  static const onboardingPathChosen = 'Onboarding Path Chosen';
+  static const onboardingStepFailed = 'Onboarding Step Failed';
+  static const onboardingHomeReached = 'Onboarding Home Reached';
+  static const onboardingPlayersRetried = 'Onboarding Players Retried';
 
   // Search.
   static const searchPerformed = 'Search Performed';
@@ -28,6 +33,7 @@ abstract final class TelemetryEvents {
 
   // Board.
   static const boardOpened = 'Board Opened';
+  static const boardInteractionStarted = 'Board Interaction Started';
   static const boardSessionEnded = 'Board Session Ended';
   static const boardGameSwitched = 'Board Game Switched';
   static const boardFlipped = 'Board Flipped';
@@ -57,6 +63,10 @@ abstract final class TelemetryEvents {
 
   // Live events and players.
   static const roundChanged = 'Round Changed';
+  static const tournamentDetailViewed = 'Tournament Detail Viewed';
+  static const tournamentFollowChanged = 'Tournament Follow Changed';
+  static const playerProfileViewed = 'Player Profile Viewed';
+  static const starAlertChoiceResolved = 'Star Alert Choice Resolved';
 
   // Home, discovery, content.
   static const contentCardOpened = 'Content Card Opened';
@@ -105,6 +115,11 @@ abstract final class TelemetryEvents {
     contextMenuActionSelected: 'navigation',
     listFilterChanged: 'navigation',
     listViewChanged: 'navigation',
+    onboardingStepViewed: 'navigation',
+    onboardingPathChosen: 'navigation',
+    onboardingStepFailed: 'navigation',
+    onboardingHomeReached: 'navigation',
+    onboardingPlayersRetried: 'navigation',
     searchPerformed: 'search',
     searchResultSelected: 'search',
     settingChanged: 'settings',
@@ -114,6 +129,7 @@ abstract final class TelemetryEvents {
     appPatchApplied: 'settings',
     permissionAnswered: 'notifications',
     boardOpened: 'board',
+    boardInteractionStarted: 'board',
     boardSessionEnded: 'board',
     boardGameSwitched: 'board',
     boardFlipped: 'board',
@@ -135,6 +151,10 @@ abstract final class TelemetryEvents {
     likePromptShown: 'likes',
     likePromptAnswered: 'likes',
     roundChanged: 'live',
+    tournamentDetailViewed: 'live',
+    tournamentFollowChanged: 'live',
+    playerProfileViewed: 'players',
+    starAlertChoiceResolved: 'notifications',
     contentCardOpened: 'home',
     mySpaceEdited: 'home',
     storyOpened: 'stories',

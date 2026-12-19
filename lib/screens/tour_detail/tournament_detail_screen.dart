@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/tournament_telemetry.dart';
 import 'package:chessever2/chat/botvinnik_chat_button.dart';
 import 'package:chessever2/chat/chat_api.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
@@ -85,6 +86,7 @@ class TournamentDetailScreen extends ConsumerStatefulWidget {
 class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     with RouteAware, WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late PageController pageController;
+  final _detailImpression = TournamentDetailImpression();
 
   /// The header (title row and tabs) and the floating buttons scroll away
   /// with the list and come back as it scrolls up (X-style).
@@ -494,6 +496,13 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
             selectedBroadcastModelProvider,
           );
           final selectedTour = tourDetailAsync.valueOrNull?.aboutTourModel;
+          _detailImpression.observe(
+            context,
+            tournamentId:
+                selectedBroadcast?.id ?? selectedTour?.groupBroadcastId,
+            tourId: tourDetailAsync.asData?.value.aboutTourModel.id,
+            tab: effectiveMode.name,
+          );
           final combinedSelected = scopedRef.watch(
             combinedCategorySelectedProvider,
           );

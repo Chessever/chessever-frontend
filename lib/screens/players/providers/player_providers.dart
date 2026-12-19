@@ -219,6 +219,14 @@ class PlayerPaginationNotifier
     await _resetAndFetch();
   }
 
+  /// Start the picker with one request. It has a fresh, empty search field
+  /// even when the provider survived a previous visit to this page.
+  Future<void> loadOnboardingPlayers(String countryCode) async {
+    _countryCode = countryCode.toUpperCase();
+    _search = '';
+    await _resetAndFetch();
+  }
+
   Future<void> setCountry(String? countryCode) async {
     final normalized = countryCode?.toUpperCase();
     if (_countryCode == normalized) return;

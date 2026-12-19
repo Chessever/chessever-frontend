@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io' show Platform;
 
+import 'package:amplitude_flutter/constants.dart' show Constants;
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/screen_tracker.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
@@ -37,8 +38,13 @@ abstract final class Telemetry {
 
   static final Queue<TelemetryEvent> _queue = Queue<TelemetryEvent>();
   static final Set<String> _once = <String>{};
+  // Board and report keys refer to a specific object that can survive
+  // multiple sessions. A long pause does not mean the visit ended.
+  static final Set<String> _oncePerObject = <String>{};
+  static int _keyEpoch = 0;
   static final Map<String, int> _lastLoggedAt = <String, int>{};
   static Timer? _timer;
+  static int? _backgroundedAt;
 
   /// Busy retries since the queue was last emptied; bounded by
   /// [_maxDeferral] / [_busyRetry] so events are never held forever.
@@ -72,10 +78,12 @@ abstract final class Telemetry {
   /// Queue one event. Returns at once; never throws.
   static void log(String event, [Map<String, Object?>? properties]) {
     try {
-      if (event.isEmpty) return;
+      if (event.isEmpty || AnalyticsService.instance.optedOut) return;
       _queue.add(
         TelemetryEvent(
           name: event,
+          occurredAtMillis: DateTime.now().millisecondsSinceEpoch,
+          identityEpoch: AnalyticsService.instance.identityEpoch,
           properties: properties == null
               ? const <String, Object?>{}
               : Map<String, Object?>.of(properties),
@@ -114,14 +122,29 @@ abstract final class Telemetry {
     } catch (_) {}
   }
 
-  /// Queue [event] only the first time [key] is seen in this app session.
+  static void _checkIdentity() {
+    final epoch = AnalyticsService.instance.identityEpoch;
+    if (_keyEpoch == epoch) return;
+    _keyEpoch = epoch;
+    _once.clear();
+    _oncePerObject.clear();
+    _lastLoggedAt.clear();
+  }
+
+  /// Once per app session, except for explicit board and report keys.
   static void logOnce(
     String key,
     String event, [
     Map<String, Object?>? properties,
   ]) {
     try {
-      if (!_once.add(key)) return;
+      _checkIdentity();
+      final keys =
+          event == TelemetryEvents.tobyPredictionViewed ||
+              event == TelemetryEvents.gameReportInteracted
+          ? _oncePerObject
+          : _once;
+      if (!keys.add(key)) return;
     } catch (_) {
       return;
     }
@@ -136,6 +159,7 @@ abstract final class Telemetry {
     Map<String, Object?>? properties,
   ]) {
     try {
+      _checkIdentity();
       final now = DateTime.now().millisecondsSinceEpoch;
       final last = _lastLoggedAt[key];
       if (last != null && now - last < interval.inMilliseconds) return;
@@ -195,6 +219,10 @@ abstract final class Telemetry {
 
   static void _send(TelemetryEvent event) {
     try {
+      if (AnalyticsService.instance.optedOut ||
+          event.identityEpoch != AnalyticsService.instance.identityEpoch) {
+        return;
+      }
       final area = TelemetryEvents.featureArea[event.name];
       if (area == null && kDebugMode) {
         debugPrint('[Telemetry] "${event.name}" is not in TelemetryEvents');
@@ -215,6 +243,7 @@ abstract final class Telemetry {
       AnalyticsService.instance.trackEventDetached(
         event.name,
         properties: properties,
+        occurredAtMillis: event.occurredAtMillis,
         forwardToAppsFlyer: false,
       );
     } catch (error) {
@@ -235,6 +264,26 @@ abstract final class Telemetry {
       return ResponsiveHelper.isLandscape ? 'landscape' : 'portrait';
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Handoff before Dart timers can be suspended. Use the SDK's own session
+  /// events and upload policy. This creates neither an end nor a new launch.
+  static void backgrounded({int? nowMillis}) {
+    _backgroundedAt ??= nowMillis ?? DateTime.now().millisecondsSinceEpoch;
+    _flushAll();
+  }
+
+  /// Match the mobile SDK's inactivity window for local once-only keys.
+  /// A permission sheet or a second resume must not re-arm a prompt event.
+  static void resumed({int? nowMillis}) {
+    final last = _backgroundedAt;
+    _backgroundedAt = null;
+    if (last == null) return;
+    final now = nowMillis ?? DateTime.now().millisecondsSinceEpoch;
+    if (now - last >= Constants.minTimeBetweenSessionsMillisForMobile) {
+      _once.clear();
+      _lastLoggedAt.clear();
     }
   }
 
@@ -259,8 +308,10 @@ abstract final class Telemetry {
     _timer?.cancel();
     _timer = null;
     _deferrals = 0;
+    _backgroundedAt = null;
     _queue.clear();
     _once.clear();
+    _oncePerObject.clear();
     _lastLoggedAt.clear();
     debugSink = null;
     debugIsBusy = null;
@@ -274,17 +325,26 @@ class TelemetryEvent {
   const TelemetryEvent({
     required this.name,
     required this.properties,
+    required this.occurredAtMillis,
+    required this.identityEpoch,
     this.screen,
   });
 
   final String name;
   final Map<String, Object?> properties;
+  final int occurredAtMillis;
+  final int identityEpoch;
 
   /// The canonical screen when the event was logged.
   final String? screen;
 
-  TelemetryEvent withProperties(Map<String, Object?> next) =>
-      TelemetryEvent(name: name, properties: next, screen: screen);
+  TelemetryEvent withProperties(Map<String, Object?> next) => TelemetryEvent(
+    name: name,
+    properties: next,
+    screen: screen,
+    occurredAtMillis: occurredAtMillis,
+    identityEpoch: identityEpoch,
+  );
 
   @override
   String toString() => 'TelemetryEvent($name, $properties)';

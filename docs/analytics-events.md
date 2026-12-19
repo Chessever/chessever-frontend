@@ -56,15 +56,34 @@ fill Amplitude's data catalogue. The event plan this follows is the hub's
 
 1. **Logging is a queue append.** `Telemetry.log` (`lib/services/analytics/telemetry.dart`) copies a small map onto an in-memory queue and arms one timer. It does no `await`, no platform-channel call, no JSON and no I/O at the call site. A test logs 20,000 events well inside a frame budget and checks the queue stays bounded at 500.
 2. **Sending waits for animations.** The queue drains from that timer about 0.8 s later. While an animation, scroll or drag is running (`SchedulerBinding.transientCallbackCount > 0`), the drain waits in 0.5 s steps, for at most 6 s. It never runs inside a frame. It does not use `scheduleTask(Priority.idle)`: that re-posts a timer on every event-loop turn while animations run.
-3. **Gestures are counters.** Move taps and swipes, flips, engine-line taps and long-presses on the board bump an `int` in `BoardSessionTelemetry`. They are sent once, as `Board Session Ended`. Events that can repeat quickly are throttled:
+3. **Gestures are counters.** Board navigation, flips, engine-line taps and long-presses increment counters in `BoardSessionTelemetry`. The first counted action also produces one early signal. The totals are sent once in `Board Session Ended`. Events that can repeat quickly are throttled:
    - `Board Game Switched`: at most once per second;
    - `Engine Line Tapped`: at most once per 2 s;
    - `Explorer Move Played`: at most once per second;
    - `Toby Prediction Viewed`: once per board visit.
-4. **Nothing in build.** Every call sits in a tap or gesture-end handler, `onPageChanged`, `initState` or `dispose`, or a notifier method that runs on a user action. The one call reachable from a build (Toby's prediction becoming visible) runs after the frame, once per board visit.
+4. **No sending in build.** Screens defer appearance and load-error signals until after the frame. Other signals run in action handlers, page callbacks, lifecycle hooks and notifiers.
 5. **Screen naming runs once per navigation, after the first frame.** It walks at most 400 elements.
 6. **Nothing can throw into the app.** Every step catches its own errors. Clarity calls go through `ClarityBridge`, which buffers values until Clarity starts (release builds only) and catches every call.
 7. **Startup is unchanged.** Amplitude still starts in the deferred `Future.wait`, off the first frame. The premium-tier and app-version context starts with the Clarity task, after `kStartupWarmupDelay`. It only reads a provider the app has already built (`subscriptionProvider`). The engine mode is recorded from the board, not by building the engine settings provider early.
+
+## Proposed for 40.6.12
+
+These names and properties have no historical coverage before a build carrying
+them reaches users. See [measurement notes](mobile-analytics-changes.md) for
+cohort definitions, limitations, changed legacy properties and verification.
+
+| Event | What it measures | Properties and location |
+|---|---|---|
+| `Onboarding Step Viewed` | Welcome frame and page changes, including swipes back | `step`, `step_number`, `direction`, optional `previous_step`, `selected_count`, `elapsed_ms`, `flow_number` in `onboarding_flow_screen.dart` |
+| `Onboarding Path Chosen` | An explicit handoff to guest, existing session or sign-in | Step context and `path` in `onboarding_telemetry.dart` |
+| `Onboarding Step Failed` | A caught handoff, persistence or visible list-loading failure | Categorical `reason` and step context in the onboarding screens. No error strings |
+| `Onboarding Home Reached` | First Home frame after a pending onboarding choice | Choice context in `home_screen.dart` |
+| `Onboarding Players Retried` | Retry after a failed or empty list | `reason`, `search_active`, `selected_count` in `player_selection_screen.dart` |
+| `Tournament Detail Viewed` | First visible frame with resolved tournament data per route | Group `tournament_id`, child `tour_id`, `initial_tab` in `tournament_detail_screen.dart` |
+| `Tournament Follow Changed` | Observed membership change after the save flow, excluding other kinds of stars | `is_favorited`, `from_alias`, optional canonical `tournament_id` in `favorite_events_provider.dart` |
+| `Player Profile Viewed` | Visible profile route on first frame | `profile_kind`, `initial_tab` in `player_profile_screen.dart`. No profile identifier |
+| `Star Alert Choice Resolved` | Result of the initial star dialog | `subject`, `choice` (notify, just_star, dismissed) in `star_notifications.dart`. This precedes saving and OS permission |
+| `Board Interaction Started` | First counted action on one board visit | `board_visit_number`, `action`, `foreground_ms`, initial `source`, `is_live`, `game_kind` in `board_session_telemetry.dart` |
 
 ## Events added in 40.3.0
 
@@ -152,7 +171,7 @@ fill Amplitude's data catalogue. The event plan this follows is the hub's
 | `Botvinnik Response Rated` | `rating` (up, down, cleared) | Thumbs on a reply | `chat_screen.dart` |
 | `Paywall Viewed` | `paywall_kind` (rewarded_choice, sign_in_gate), `trigger`, `feature_id`, `is_expired` | A Premium gate the existing `paywall_shown` did not report | `widgets/paywall/premium_paywall_sheet.dart`, `rewarded_premium/rewarded_access_ui.dart` |
 
-## Events that already existed (unchanged)
+## Existing event names
 
 These names are triggers for in-app message publications. Never rename them.
 
@@ -171,7 +190,8 @@ These names are triggers for in-app message publications. Never rename them.
 | `Collection Favorite Toggled`, `Collection Shared`, `Collection Author Star Toggled`, `Collection Author Channel Opened` | `collections/` |
 | `Learn Opened`, `Learn Lesson Opened`, `Learn Show Me` | `learn/learn_screen.dart` |
 | `In-app Message <action>` | `services/in_app_messaging/host.dart` |
-| Revenue and purchase events, on hold and untouched: `paywall_shown`, `paywall_dismissed`, `paywall_plan_selected`, `paywall_purchase_started`, `paywall_purchase_succeeded`, `Subscription Purchased`, `Collection Purchase Popup Shown`, `Collection Purchase Started`, `Collection Purchase Completed`, `Collection Purchase Failed`, `Collection Purchased`, `Rewarded Ad` | `widgets/paywall/`, `revenue_cat_service/`, `services/collection_purchase/`, `services/rewarded_premium/` |
+| `paywall_shown`, `paywall_dismissed`, `paywall_plan_selected`, `paywall_purchase_started`, `paywall_purchase_succeeded` | Existing calls in `widgets/paywall/`. Amplitude-only context in `services/analytics/paywall_funnel.dart` |
+| `Subscription Purchased`, `Collection Purchase Popup Shown`, `Collection Purchase Started`, `Collection Purchase Completed`, `Collection Purchase Failed`, `Collection Purchased`, `Rewarded Ad` | `revenue_cat_service/`, `services/collection_purchase/`, `services/rewarded_premium/` |
 
 ## Adding an event
 

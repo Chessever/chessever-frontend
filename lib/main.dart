@@ -88,6 +88,7 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 
 import 'revenue_cat_service/revenue_cat_service.dart';
 import 'services/analytics/analytics_service.dart';
+import 'services/analytics/telemetry.dart';
 import 'services/analytics/telemetry_context.dart';
 import 'services/in_app_messaging/host.dart';
 import 'services/in_app_messaging/surface.dart';
@@ -804,6 +805,7 @@ void _initializePostStartupServices(WidgetRef ref) {
   WidgetsBinding.instance.addObserver(
     LifecycleEventHandler(
       onAppExit: () async {
+        Telemetry.backgrounded();
         StockfishSingleton().markAppBackgrounded();
         // Fully dispose the engine on background to free native resources.
         // On Android this prevents the OS from aggressively killing the app
@@ -817,6 +819,7 @@ void _initializePostStartupServices(WidgetRef ref) {
         }
       },
       onAppResume: () async {
+        Telemetry.resumed();
         StockfishSingleton().markAppForegrounded();
         if (kDebugMode) {
           unawaited(

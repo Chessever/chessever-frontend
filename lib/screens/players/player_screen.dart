@@ -30,6 +30,7 @@ class _PlayerScreenState extends ConsumerState<PlayerListScreen> {
   final ScrollController _scrollController = ScrollController();
   final double _scrollThreshold = 200.0;
   Timer? _searchAnalyticsTimer;
+  String _previousSearch = '';
 
   @override
   void initState() {
@@ -53,8 +54,11 @@ class _PlayerScreenState extends ConsumerState<PlayerListScreen> {
     final query = _searchController.text;
     ref.read(playerSearchQueryProvider.notifier).state = query;
 
-    _searchAnalyticsTimer?.cancel();
     final normalized = query.trim();
+    // Selection and focus changes also notify the text controller.
+    if (normalized == _previousSearch) return;
+    _previousSearch = normalized;
+    _searchAnalyticsTimer?.cancel();
     if (normalized.isEmpty) return;
 
     _searchAnalyticsTimer = Timer(const Duration(milliseconds: 350), () {

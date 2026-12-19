@@ -11,6 +11,9 @@ import 'package:chessever2/screens/players/providers/player_providers.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/fide_photo_service.dart';
 import 'package:chessever2/utils/favorite_constants.dart';
 import 'package:chessever2/utils/favorite_limit_guard.dart';
@@ -56,8 +59,8 @@ class PlayerSelectionScreen extends HookConsumerWidget {
         backgroundColor: context.colors.background,
         body: SafeArea(
           child: PlayerSelectionContent(
-            title: 'Follow 3 players to get started',
-            subtitle: 'Pick up to 3 now — add more after signing in.',
+            title: 'Follow $kFreeFavoriteLimit players to get started',
+            subtitle: 'Tap a player to follow. Tap again to undo.',
             actionLabel: 'Next',
             onComplete: () => _completeOnboarding(context),
           ),
@@ -77,6 +80,7 @@ class PlayerSelectionContent extends HookConsumerWidget {
     required this.subtitle,
     required this.actionLabel,
     required this.onComplete,
+    this.isCurrentStep = true,
     this.badgeLabel,
     super.key,
   });
@@ -85,6 +89,7 @@ class PlayerSelectionContent extends HookConsumerWidget {
   final String subtitle;
   final String actionLabel;
   final Future<void> Function() onComplete;
+  final bool isCurrentStep;
   final String? badgeLabel;
 
   @override
@@ -115,6 +120,7 @@ class PlayerSelectionContent extends HookConsumerWidget {
     useEffect(() {
       void listener() {
         final text = searchController.text;
+        if (text == searchQuery.value) return;
         searchQuery.value = text;
         ref.read(playerSearchQueryProvider.notifier).state = text;
 
@@ -134,19 +140,22 @@ class PlayerSelectionContent extends HookConsumerWidget {
       };
     }, [searchController]);
 
-    useEffect(() {
-      if (countryCode.isNotEmpty) {
-        ref.read(onboardingPlayerProvider.notifier).setCountry(countryCode);
-      }
-      return null;
-    }, [countryCode]);
-
+    // setCountry already refreshes the list. Avoid starting two requests
+    // during build, and never reuse a previous visit's invisible search.
+    final initialized = useRef(false);
     useEffect(() {
       Future.microtask(() async {
-        await ref.read(onboardingPlayerProvider.notifier).initFirstPage();
+        if (!context.mounted) return;
+        final notifier = ref.read(onboardingPlayerProvider.notifier);
+        if (initialized.value) {
+          await notifier.setCountry(countryCode);
+        } else {
+          initialized.value = true;
+          await notifier.loadOnboardingPlayers(countryCode);
+        }
       });
       return null;
-    }, []);
+    }, [countryCode]);
 
     // Initialize selectedIds from existing Supabase favorites (for existing users)
     // We use the sorted string representation as dependency since Set reference
@@ -203,6 +212,38 @@ class PlayerSelectionContent extends HookConsumerWidget {
     final isSearching = searchQuery.value.isNotEmpty;
     final isLoading = playerState.isLoading && players.isEmpty;
     final selectedCount = selectedIds.length;
+    final remaining = kFreeFavoriteLimit - selectedCount;
+    final loadFailed = playerState.hasError && players.isEmpty && !isLoading;
+    useEffect(() {
+      if (!isCurrentStep || !loadFailed) return null;
+      var cancelled = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (cancelled ||
+            !context.mounted ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        Telemetry.log(TelemetryEvents.onboardingStepFailed, {
+          'step': 'players',
+          'reason': 'playerLoad',
+          'search_active': isSearching,
+          'selected_count': selectedCount,
+        });
+      });
+      return () => cancelled = true;
+    }, [isCurrentStep, loadFailed]);
+
+    void retryPlayers() {
+      final notifier = ref.read(onboardingPlayerProvider.notifier);
+      if (notifier.isFetching) return;
+      debounceTimer.value?.cancel();
+      Telemetry.log(TelemetryEvents.onboardingPlayersRetried, {
+        'reason': loadFailed ? 'load_error' : 'empty',
+        'search_active': isSearching,
+        'selected_count': selectedCount,
+      });
+      unawaited(notifier.setSearchQuery(searchController.text));
+    }
 
     // Tablet-specific constraints
     final maxWidth = ResponsiveHelper.isTablet ? 600.0 : double.infinity;
@@ -235,12 +276,17 @@ class PlayerSelectionContent extends HookConsumerWidget {
                         ).animate(),
                         SizedBox(height: 4.h),
                         // Selection counter
-                        Text(
-                          'Selected: $selectedCount of $kFreeFavoriteLimit',
-                          style: AppTypography.textSmRegular.copyWith(
-                            color: context.textInk(0.6),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            remaining > 0
+                                ? '$selectedCount of $kFreeFavoriteLimit selected · Pick $remaining more'
+                                : '$selectedCount selected · Ready to continue',
+                            style: AppTypography.textSmRegular.copyWith(
+                              color: context.textInk(0.6),
+                            ),
                           ),
-                        ).animate(),
+                        ),
                         SizedBox(height: 16.h),
                         // Search, in X's order: the field (the clear button
                         // in it while it holds words), then Cancel while the
@@ -367,7 +413,9 @@ class PlayerSelectionContent extends HookConsumerWidget {
                               isOnboarding: true,
                             ),
                             isSearching: isSearching,
-                            isLoading: isLoading,
+                            loadFailed: loadFailed,
+                            retry: retryPlayers,
+                            clear: cancelSearch,
                             hasMore: ref
                                 .read(onboardingPlayerProvider.notifier)
                                 .hasMore,
@@ -430,7 +478,10 @@ class PlayerSelectionContent extends HookConsumerWidget {
 /// change behind these awaits can route away and dispose the calling widget,
 /// and a disposed `ref` throws (CHESSEVER-1V1). Inside the try below that
 /// also silently skipped `markCompleted`, so onboarding came back next launch.
-Future<void> markOnboardingComplete(BuildContext context) async {
+Future<void> markOnboardingComplete(
+  BuildContext context, {
+  OnboardingTelemetry? journey,
+}) async {
   final container = ProviderScope.containerOf(context, listen: false);
   try {
     final user = Supabase.instance.client.auth.currentUser;
@@ -454,6 +505,7 @@ Future<void> markOnboardingComplete(BuildContext context) async {
         debugPrint('[Onboarding] Flushed pending favorites to Supabase');
       }
     } catch (e) {
+      journey?.failed(OnboardingFailure.favoritesFlush);
       if (kDebugMode) {
         debugPrint('[Onboarding] Failed to flush pending favorites: $e');
       }
@@ -474,6 +526,7 @@ Future<void> markOnboardingComplete(BuildContext context) async {
       },
     );
   } catch (e) {
+    journey?.failed(OnboardingFailure.markCompleted);
     if (kDebugMode) {
       debugPrint('Failed to mark onboarding complete: $e');
     }
@@ -543,22 +596,34 @@ Widget _buildPlayerList(
   required Set<String> selectedIds,
   required ValueChanged<Map<String, dynamic>> onToggle,
   required bool isSearching,
-  required bool isLoading,
+  required bool loadFailed,
+  required VoidCallback retry,
+  required VoidCallback clear,
   required bool hasMore,
   required bool isFetchingMore,
 }) {
-  if (isLoading) {
-    return Center(
-      child: CircularProgressIndicator(color: context.colors.textPrimary),
-    );
-  }
-
   if (players.isEmpty) {
     return Center(
-      child: Text(
-        isSearching ? 'No players found' : 'No players available yet.',
-        style: AppTypography.textSmRegular.copyWith(
-          color: context.textInk(0.6),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              loadFailed
+                  ? 'Could not load players.'
+                  : isSearching
+                  ? 'No players found'
+                  : 'No players available yet.',
+              textAlign: TextAlign.center,
+              style: AppTypography.textSmRegular.copyWith(
+                color: context.textInk(0.6),
+              ),
+            ),
+            if (loadFailed || !isSearching)
+              TextButton(onPressed: retry, child: const Text('Try again')),
+            if (isSearching)
+              TextButton(onPressed: clear, child: const Text('Clear search')),
+          ],
         ),
       ),
     );
@@ -723,6 +788,7 @@ void _performToggle(
       'country_code': player['fed']?.toString(),
       'rating': player['rating'],
       'is_selected': isSelected,
+      'selected_count': updated.length,
     },
   );
 

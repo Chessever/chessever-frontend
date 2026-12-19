@@ -5,6 +5,7 @@ import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
@@ -156,6 +157,17 @@ final _unstar = _labelled('Unstar Candidates 2026');
 final _question = find.text('Get notifications for this collection?');
 
 void main() {
+  final captured = <TelemetryEvent>[];
+  setUp(() {
+    captured.clear();
+    Telemetry.debugReset();
+    Telemetry.debugSink = captured.add;
+  });
+  tearDown(Telemetry.debugReset);
+  Map<String, Object?> choice() => captured
+      .singleWhere((event) => event.name == 'Star Alert Choice Resolved')
+      .properties;
+
   testWidgets('a player can be starred without opting in', (tester) async {
     final saved = <bool>[];
     await tester.pumpWidget(
@@ -185,6 +197,8 @@ void main() {
     await tester.tap(find.text('Just star'));
     await _settle(tester);
     expect(saved, [false]);
+    expect(choice()['choice'], 'just_star');
+    expect(choice()['subject'], 'player');
   });
 
   testWidgets('starring a collection asks about new games; a yes is written '
@@ -200,6 +214,8 @@ void main() {
     await _settle(tester);
 
     expect(store.added, ['collection:candidates-2026']);
+    expect(choice()['choice'], 'notify');
+    expect(choice()['subject'], 'collection');
     expect(store._rows.single.metadata[kStarNotificationsKey], true);
     expect(store.patches, isEmpty);
     expect(tester.takeException(), isNull);

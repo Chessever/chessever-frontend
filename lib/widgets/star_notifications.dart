@@ -8,6 +8,8 @@ import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/push_notifications_service.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
@@ -43,13 +45,21 @@ Future<bool> askStarNotifications(
   required StarNotificationSubject subject,
 }) async {
   if (!context.mounted) return false;
-  return await showSmoothConfirmDialog(
-        context: context,
-        title: 'Get notifications for this ${subject.name}?',
-        confirmText: 'Notify me',
-        cancelText: 'Just star',
-      ) ==
-      true;
+  final choice = await showSmoothConfirmDialog(
+    context: context,
+    title: 'Get notifications for this ${subject.name}?',
+    confirmText: 'Notify me',
+    cancelText: 'Just star',
+  );
+  Telemetry.log(TelemetryEvents.starAlertChoiceResolved, {
+    'subject': subject.name,
+    'choice': switch (choice) {
+      true => 'notify',
+      false => 'just_star',
+      null => 'dismissed',
+    },
+  });
+  return choice == true;
 }
 
 Future<bool> toggleEventStarWithNotifications({

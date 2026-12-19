@@ -11,8 +11,8 @@ import 'package:chessever2/utils/responsive_helper.dart';
 ///
 /// One [BoardSessionTelemetry] per open board screen. Boards can be pushed
 /// over boards, so the open sessions are a stack and [current] is the top
-/// one. Widgets deep in the board bump its counters with [count]; nothing is
-/// sent per gesture.
+/// one. Widgets deep in the board bump its counters with [count]. The first
+/// counted action produces one signal before the final summary.
 abstract final class BoardTelemetry {
   static final List<BoardSessionTelemetry> _open = <BoardSessionTelemetry>[];
 
@@ -25,17 +25,20 @@ abstract final class BoardTelemetry {
     required GamesTourModel game,
     required ChessboardView source,
     required int gamesCount,
+    bool foreground = true,
   }) {
     final properties = gameProperties(game);
+    final session = BoardSessionTelemetry(
+      properties: {...properties, 'source': source.name},
+      foreground: foreground,
+    );
     Telemetry.log(TelemetryEvents.boardOpened, {
       ...properties,
+      'board_visit_number': session.visitNumber,
       'source': source.name,
       'layout': _layout(),
       'games_count_bucket': TelemetryValues.countBucket(gamesCount),
     });
-    final session = BoardSessionTelemetry(
-      properties: {...properties, 'source': source.name},
-    );
     _open.add(session);
     return session;
   }
@@ -49,6 +52,32 @@ abstract final class BoardTelemetry {
 
   /// Bumps a counter on the visible board's summary.
   static void count(String name) => current?.count(name);
+
+  /// The summary keeps the initial game. The switch describes the actual
+  /// destination, after the page handler has resolved it.
+  static void switched(
+    BoardSessionTelemetry? session,
+    GamesTourModel game, {
+    required bool deliberate,
+    required bool forward,
+  }) {
+    if (session == null || !session.isActive) return;
+    session.count('games_switched');
+    Telemetry.logThrottled(
+      'board_game_switched_${session.visitNumber}',
+      const Duration(seconds: 1),
+      TelemetryEvents.boardGameSwitched,
+      {
+        'board_visit_number': session.visitNumber,
+        'method': deliberate ? 'list_tap' : 'swipe',
+        'direction': forward ? 'next' : 'prev',
+        'game_kind': game.source.name,
+        'is_live': game.gameStatus == GameStatus.ongoing,
+        if (game.source == GameSource.supabase && game.tourId.isNotEmpty)
+          'tour_id': game.tourId,
+      },
+    );
+  }
 
   /// Notes a panel opening on the visible board (once per visit).
   static void panel(String panel, {String? method}) =>
@@ -94,6 +123,8 @@ abstract final class BoardTelemetry {
     return {
       'game_id': game.gameId,
       if (game.tourId.isNotEmpty) 'event_id': game.tourId,
+      if (game.source == GameSource.supabase && game.tourId.isNotEmpty)
+        'tour_id': game.tourId,
       if (game.roundId.isNotEmpty) 'round_id': game.roundId,
       'is_live': game.gameStatus == GameStatus.ongoing,
       'game_kind': game.source.name,

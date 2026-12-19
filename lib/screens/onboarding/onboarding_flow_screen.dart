@@ -12,6 +12,8 @@ import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
 import 'package:chessever2/screens/onboarding/widgets/onboarding_ui.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
+import 'package:chessever2/utils/favorite_constants.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -73,6 +75,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pageController = usePageController();
     final currentPage = useState(0);
+    final journey = useMemoized(OnboardingTelemetry.new);
+    int selectedCount() => ref.read(onboardingSelectedFideIdsProvider).length;
     final countryState = ref.watch(countryDropdownProvider);
     final topPadding = MediaQuery.of(context).padding.top;
     final bottomPadding = MediaQuery.of(context).padding.bottom;
@@ -84,7 +88,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
     // Favorites are followed by the notification-context step, which is the
     // only place the native permission dialog is raised. The final page's
     // content still differs based on auth status.
-    const totalPages = 5;
+    final totalPages = OnboardingStep.values.length;
 
     useEffect(() {
       ref.read(countryDropdownProvider);
@@ -97,6 +101,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
       // then no-ops. A short beat lets the welcome page paint first.
       var cancelled = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (cancelled || !context.mounted) return;
+        journey.start(selected: selectedCount());
         Future<void>.delayed(const Duration(milliseconds: 600), () {
           if (cancelled || !context.mounted) return;
           unawaited(AttPromptService.instance.ensurePrompted(context));
@@ -152,11 +158,21 @@ class OnboardingFlowScreen extends HookConsumerWidget {
               child: PageView(
                 controller: pageController,
                 physics: const ClampingScrollPhysics(),
-                onPageChanged: (index) => currentPage.value = index,
+                onPageChanged: (index) {
+                  currentPage.value = index;
+                  journey.viewed(
+                    OnboardingStep.values[index],
+                    selected: selectedCount(),
+                  );
+                },
                 children: [
                   _WelcomeStep(
                     onNext: () => goToPage(1),
                     onSignIn: () async {
+                      journey.choose(
+                        OnboardingPath.welcomeSignIn,
+                        selected: selectedCount(),
+                      );
                       // Welcome → Sign In bypasses the player-selection step,
                       // so trigger ATT here as well. Without this, users who
                       // sign in straight from the welcome page never see the
@@ -178,6 +194,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                           );
                         }
                       } catch (e) {
+                        journey.failed(OnboardingFailure.markSeen);
                         if (kDebugMode) {
                           debugPrint('[Onboarding] Failed to mark as seen: $e');
                         }
@@ -203,8 +220,11 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                       right: ResponsiveHelper.isTablet ? 16.w : 0,
                     ),
                     child: PlayerSelectionContent(
-                      title: 'Follow 3 players to get started',
-                      subtitle: 'Pick up to 3 now — add more after signing in.',
+                      title:
+                          'Follow $kFreeFavoriteLimit players to get started',
+                      subtitle: 'Tap a player to follow. Tap again to undo.',
+                      isCurrentStep:
+                          currentPage.value == OnboardingStep.players.index,
                       actionLabel: 'Continue',
                       badgeLabel: null,
                       onComplete: () async {
@@ -237,13 +257,23 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                       user: user,
                       topPadding: topPadding,
                       bottomPadding: bottomPadding,
-                      onContinue: () => markOnboardingComplete(context),
+                      onContinue: () async {
+                        journey.choose(
+                          OnboardingPath.signedIn,
+                          selected: selectedCount(),
+                        );
+                        await markOnboardingComplete(context, journey: journey);
+                      },
                     )
                   else
                     _AuthStep(
                       topPadding: topPadding,
                       bottomPadding: bottomPadding,
                       onSignIn: () async {
+                        journey.choose(
+                          OnboardingPath.accountSignIn,
+                          selected: selectedCount(),
+                        );
                         try {
                           await ref
                               .read(onboardingRepositoryProvider)
@@ -261,6 +291,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                             );
                           }
                         } catch (e) {
+                          journey.failed(OnboardingFailure.markSeen);
                           if (kDebugMode) {
                             debugPrint(
                               '[Onboarding] Failed to mark as seen: $e',
@@ -274,7 +305,13 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                           );
                         }
                       },
-                      onNotNow: () => continueAsGuest(context),
+                      onNotNow: () async {
+                        journey.choose(
+                          OnboardingPath.guest,
+                          selected: selectedCount(),
+                        );
+                        await continueAsGuest(context, journey: journey);
+                      },
                     ),
                 ],
               ),
@@ -292,16 +329,24 @@ class OnboardingFlowScreen extends HookConsumerWidget {
 /// favorites, settings, saved analyses, the paywall — keeps working exactly as
 /// it does for a signed-in free account. The guest clock started here drives
 /// the day-7 prompt and the day-28 requirement in `GuestSessionGateListener`.
-Future<void> continueAsGuest(BuildContext context) async {
+Future<void> continueAsGuest(
+  BuildContext context, {
+  required OnboardingTelemetry journey,
+}) async {
   // The container outlives this widget; see [markOnboardingComplete].
   final container = ProviderScope.containerOf(context, listen: false);
   // Mirror the sign-in path: guests must still be attributable. Notifications
   // are asked for once, in the post-favorites step.
   await AttPromptService.instance.ensurePrompted(context);
 
+  var isGuest = false;
   try {
-    await container.read(authStateProvider.notifier).signInAnonymously();
+    final user = await container
+        .read(authStateProvider.notifier)
+        .signInAnonymously();
+    isGuest = user.isAnonymous;
   } catch (e) {
+    journey.failed(OnboardingFailure.guestSignIn);
     if (kDebugMode) {
       debugPrint('[Onboarding] Guest session failed: $e');
     }
@@ -322,10 +367,15 @@ Future<void> continueAsGuest(BuildContext context) async {
   // Idempotent: a returning guest keeps their original start date.
   await container.read(guestSessionProvider.notifier).startGuestSession();
 
-  AnalyticsService.instance.trackEventDetached('Onboarding Continued As Guest');
+  // An exception routes to auth, and a reused session can be signed in.
+  if (isGuest) {
+    AnalyticsService.instance.trackEventDetached(
+      'Onboarding Continued As Guest',
+    );
+  }
 
   if (context.mounted) {
-    await markOnboardingComplete(context);
+    await markOnboardingComplete(context, journey: journey);
   }
 }
 

@@ -1,15 +1,22 @@
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/providers/guest_session_provider.dart';
+import 'package:chessever2/repository/authentication/auth_repository.dart';
+import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/onboarding/onboarding_flow_screen.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
 import 'package:chessever2/screens/players/providers/player_providers.dart';
+import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -33,16 +40,30 @@ class _Country extends StateNotifier<AsyncValue<Country>>
 
 class _Players extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>>
     implements PlayerPaginationNotifier {
-  _Players() : super(const AsyncData([]));
+  _Players({this.failFirstPage = false}) : super(const AsyncData([]));
+  final bool failFirstPage;
+  int loads = 0;
+  final queries = <String>[];
 
   @override
   Future<void> initFirstPage() async {}
 
   @override
+  Future<void> loadOnboardingPlayers(String countryCode) async {
+    loads++;
+    if (failFirstPage) {
+      state = AsyncError(StateError('private failure'), StackTrace.current);
+    }
+  }
+
+  @override
   Future<void> setCountry(String? countryCode) async {}
 
   @override
-  Future<void> setSearchQuery(String query) async {}
+  Future<void> setSearchQuery(String query) async {
+    queries.add(query);
+    state = const AsyncData([]);
+  }
 
   @override
   Future<void> fetchNextPage() async {}
@@ -62,14 +83,164 @@ class _Favorites extends FavoritePlayersNotifierNew {
   Future<List<FavoritePlayer>> build() async => const [];
 }
 
+class _FailedGuest extends AuthController {
+  @override
+  Future<AppAuthState> build() async => const AppAuthState.unauthenticated();
+
+  @override
+  Future<AppUser> signInAnonymously() async =>
+      throw StateError('private error');
+}
+
+class _GuestClock extends GuestSessionNotifier {
+  @override
+  Future<GuestSessionState> build() async => const GuestSessionState.unknown();
+
+  @override
+  Future<void> startGuestSession({DateTime? now}) async {}
+}
+
 void main() {
+  final events = <TelemetryEvent>[];
+  setUp(() {
+    events.clear();
+    Telemetry.debugReset();
+    Telemetry.debugSink = events.add;
+  });
+  tearDown(Telemetry.debugReset);
+
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'https://placeholder.supabase.co',
       publishableKey: 'placeholder-publishable-key',
+      httpClient: MockClient(
+        (_) async => throw StateError('unexpected network'),
+      ),
     );
+  });
+
+  testWidgets('failed guest sign-in routes to auth without a false success', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final legacy = <String>[];
+    final subscription = AnalyticsService.instance.inAppEvents.listen(
+      (e) => legacy.add(e.name),
+    );
+    addTearDown(subscription.cancel);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countryDropdownProvider.overrideWith((ref) => _Country()),
+          onboardingPlayerProvider.overrideWith((ref) => _Players()),
+          favoritePlayersProviderNew.overrideWith(_Favorites.new),
+          authStateProvider.overrideWith(_FailedGuest.new),
+          guestSessionProvider.overrideWith(_GuestClock.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          builder: (_, child) => AdaptiveWindowScope(child: child!),
+          home: const OnboardingFlowScreen(),
+          routes: {
+            '/auth_screen': (_) => const Scaffold(body: Text('Auth fallback')),
+          },
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(4);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.ensureVisible(find.text('Not now'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.text('Not now'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.text('Auth fallback'), findsOneWidget);
+    expect(legacy, contains('Onboarding Started'));
+    expect(legacy, isNot(contains('Onboarding Continued As Guest')));
+    expect(legacy, isNot(contains('Onboarding Completed')));
+    expect(
+      events
+          .singleWhere((e) => e.name == 'Onboarding Step Failed')
+          .properties['reason'],
+      'guestSignIn',
+    );
+    expect(events.toString(), isNot(contains('private error')));
+  });
+
+  testWidgets('one initial load, safe retry and clear keep player progress', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final players = _Players(failFirstPage: true);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countryDropdownProvider.overrideWith((ref) => _Country()),
+          onboardingPlayerProvider.overrideWith((ref) => players),
+          favoritePlayersProviderNew.overrideWith(_Favorites.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          builder: (_, child) => AdaptiveWindowScope(child: child!),
+          home: const PlayerSelectionScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(PlayerSelectionScreen)),
+    );
+    final selected = container.read(onboardingSelectedFideIdsProvider.notifier);
+    selected.state = {'one', 'two'};
+    await tester.pumpAndSettle();
+    expect(players.loads, 1);
+    expect(find.text('Could not load players.'), findsOneWidget);
+    expect(find.textContaining('Pick 1 more'), findsOneWidget);
+    expect(
+      tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(players.queries, ['']);
+    expect(find.text('No players available yet.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'private search');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('No players found'), findsOneWidget);
+    await tester.tap(find.text('Clear search'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(players.queries, ['', 'private search', '']);
+    expect(selected.state, {'one', 'two'});
+    selected.state = {'one', 'two', 'three'};
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ready to continue'), findsOneWidget);
+    expect(
+      tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+      isNotNull,
+    );
+    expect(
+      events
+          .singleWhere((e) => e.name == 'Onboarding Step Failed')
+          .properties['reason'],
+      'playerLoad',
+    );
+    final retry = events.singleWhere(
+      (e) => e.name == 'Onboarding Players Retried',
+    );
+    expect(retry.properties['selected_count'], 2);
+    expect(retry.properties['reason'], 'load_error');
+    expect(events.toString(), isNot(contains('private')));
   });
 
   for (final light in [false, true]) {
@@ -81,6 +252,7 @@ void main() {
         tester.platformDispatcher.textScaleFactorTestValue = 1.6;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         for (final start in duoWindowCases) {
+          events.clear();
           applyDuoWindow(tester, start);
           await tester.pumpWidget(
             ProviderScope(
@@ -177,6 +349,12 @@ void main() {
               expect(tester.takeException(), isNull);
             }
           }
+          expect(
+            events
+                .where((e) => e.name == 'Onboarding Step Viewed')
+                .map((e) => e.properties['step']),
+            ['welcome', 'country', 'players', 'notifications', 'account'],
+          );
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();
         }
