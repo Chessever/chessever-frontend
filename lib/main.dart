@@ -481,10 +481,15 @@ Future<void> _preloadStartupChessgroundAssets() async {
   }
 }
 
-/// One-time migration: Clear all SharedPreferences except Supabase auth token
-/// SQLite takes over all app storage from this version onwards
-/// Has a timeout to prevent blocking if SharedPreferences is corrupted
-Future<void> _migrateToSqliteStorage(String supabaseAuthKey) async {
+/// These three legacy event lists are also retired by FavoritesMigration.
+/// Missing SQLite metadata does not make other preferences disposable.
+/// They include guest timing, pending purchases, reminder deadlines and
+/// push registration, even on a device which has just recreated its DB.
+@visibleForTesting
+Set<String> startupKeysToRemove(Set<String> keys) =>
+    keys.intersection(const {'current', 'upcoming', 'past'});
+
+Future<void> _migrateToSqliteStorage() async {
   try {
     final db = AppDatabase.instance;
     const migrationKey = 'sqlite_migration_complete_v1';
@@ -509,31 +514,12 @@ Future<void> _migrateToSqliteStorage(String supabaseAuthKey) async {
         '⚠️ SQLite Migration: SharedPreferences timed out, skipping cleanup',
       );
       // Mark as migrated anyway - SQLite will be used going forward
-      // Old corrupted prefs will just be ignored
       await db.setBool(migrationKey, true);
       return;
     }
 
-    final allKeys = prefs.getKeys().toList();
-
-    // Keys to preserve (Supabase auth related)
-    final keysToPreserve = <String>{
-      supabaseAuthKey,
-      'flutter.$supabaseAuthKey', // Flutter prefix variant
-    };
-
     int removedCount = 0;
-    for (final key in allKeys) {
-      // Preserve Supabase auth keys
-      if (keysToPreserve.any((preserve) => key.contains(preserve))) {
-        continue;
-      }
-      // Preserve any key containing 'auth-token' or 'supabase' for safety
-      if (key.contains('auth-token') || key.contains('supabase')) {
-        continue;
-      }
-
-      // Remove everything else
+    for (final key in startupKeysToRemove(prefs.getKeys())) {
       try {
         await prefs.remove(key).timeout(const Duration(milliseconds: 500));
         removedCount++;
@@ -639,20 +625,26 @@ class _StartupDatabaseFailure implements Exception {
   final Object cause;
 }
 
-Future<void> _sanitizeSupabasePersistedSession(String persistSessionKey) async {
+@visibleForTesting
+Future<void> sanitizeSupabasePersistedSession(String persistSessionKey) async {
   final prefs = await SharedPreferencesService.instance.ensureInitialized();
   if (prefs == null) return;
 
   final keys = <String>[persistSessionKey, 'flutter.$persistSessionKey'];
 
   for (final key in keys) {
-    final raw = prefs.getString(key);
-    if (raw == null || raw.isEmpty) continue;
+    final raw = prefs.get(key);
+    if (raw == null) continue;
     try {
-      jsonDecode(raw);
+      jsonDecode(raw as String);
     } catch (_) {
-      await prefs.remove(key);
-      debugPrint('🧹 Cleared corrupted Supabase session token: $key');
+      // Wrong preference types throw before getString can return. Only
+      // discard this unreadable entry, never a valid session on timeout.
+      try {
+        await prefs.remove(key).timeout(const Duration(seconds: 3));
+      } catch (_) {
+        debugPrint('Could not persist session cleanup.');
+      }
     }
   }
 }
@@ -683,7 +675,7 @@ Future<void> _initializeSupabaseWithRecovery({
   }
 
   // Clean corrupted persisted sessions before init to avoid hard crashes.
-  await _sanitizeSupabasePersistedSession(persistSessionKey);
+  await sanitizeSupabasePersistedSession(persistSessionKey);
 
   final authOptions = FlutterAuthClientOptions(
     localStorage: SafeSupabaseLocalStorage(
@@ -797,10 +789,7 @@ void _initializePostStartupServices(WidgetRef ref) {
       ),
     );
   }
-  final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
-
-  // ONE-TIME MIGRATION: Clean up all SharedPreferences except Supabase auth token
-  unawaited(_migrateToSqliteStorage(persistSessionKey));
+  unawaited(_migrateToSqliteStorage());
 
   // Add lifecycle observer
   WidgetsBinding.instance.addObserver(
