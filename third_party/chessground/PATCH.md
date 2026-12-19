@@ -123,6 +123,14 @@ candidates to send upstream.
 
 Checked with `flutter test` in this directory (202 tests).
 
+## Startup piece preload failures
+
+In `lib/src/images.dart`, callers and the cache share the same image future.
+On failure, a later board load may retry the asset. An in-flight eviction
+disposes only successful images. The original caller still gets the error.
+Keep these guards when updating the vendored copy until upstream handles
+both failure paths. Run `test/startup_piece_cache_test.dart` from the app.
+
 ## How to bump to a newer chessground (keep at newest)
 
 1. `flutter pub get` with `chessground: ^<newest>` so the new version lands in
