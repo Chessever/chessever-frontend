@@ -768,7 +768,7 @@ Future<void> _bootstrapE2eSession(WidgetRef ref) async {
   }
 }
 
-void _initializePostStartupServices(WidgetRef ref) {
+VoidCallback _initializePostStartupServices(WidgetRef ref) {
   final supabaseUrl = _getEnv('SUPABASE_URL');
   if (!AppEnvironment.isTest && !E2eConfig.isEnabled) {
     unawaited(
@@ -776,101 +776,100 @@ void _initializePostStartupServices(WidgetRef ref) {
         client: Supabase.instance.client,
         publicKey: _getEnv('SUPABASE_ANON_KEY'),
         url: supabaseUrl,
-        openGame: (id) => DeepLinkService.instance.handleNotificationData(
-          {'type': 'game_started', 'game_id': id},
-          navigatorKey,
-          ref,
-        ),
+        // The native companion outlives this gate. Buffer before attachment
+        // and let the current router supply its own live ref.
+        openGame: (id) => DeepLinkService.instance.ingestNotificationData({
+          'type': 'game_started',
+          'game_id': id,
+        }),
       ),
     );
   }
   unawaited(_migrateToSqliteStorage());
 
   // Add lifecycle observer
-  WidgetsBinding.instance.addObserver(
-    LifecycleEventHandler(
-      onAppExit: () async {
-        StockfishSingleton().markAppBackgrounded();
-        // Fully dispose the engine on background to free native resources.
-        // On Android this prevents the OS from aggressively killing the app
-        // due to background native thread activity. The engine will lazily
-        // reinitialize on the next evaluatePosition() call after resume.
-        //
-        // IMPORTANT: Skip this in debug mode to prevent hot-restarts from
-        // triggering native FFI teardowns that crash the VM (Service disappeared).
-        if (!kDebugMode) {
-          await StockfishSingleton().disposeAsync();
-        }
-      },
-      onAppResume: () async {
-        StockfishSingleton().markAppForegrounded();
-        if (kDebugMode) {
-          unawaited(
-            Sentry.captureMessage(
-              'app resumed while debugging share/deep link flow',
-              level: SentryLevel.info,
-              withScope: (scope) {
-                scope.setTag('area', 'deep_link');
-                scope.setTag('stage', 'app_resume');
-                scope.setContexts('deep_link', {
-                  'source': 'lifecycle_event_handler',
-                });
-              },
-            ),
-          );
-        }
-        // Engine was disposed on background — it will lazily reinitialize
-        // on the next evaluatePosition() call. Only force recovery if a
-        // stale engine reference remains in a broken state.
-        ForegroundTaskScheduler.schedule(
-          key: 'root_stockfish_recovery',
-          delay: kForegroundHeavyRefreshDelay,
-          task: () async {
-            final stockfish = StockfishSingleton();
-            if (stockfish.requiresRecovery) {
-              await stockfish.forceRecovery();
-            } else if (!Platform.isAndroid) {
-              await stockfish.warmUp();
-            }
-            notifyStockfishForegroundResumed(ref);
-          },
+  final lifecycle = LifecycleEventHandler(
+    onAppExit: () async {
+      StockfishSingleton().markAppBackgrounded();
+      // Fully dispose the engine on background to free native resources.
+      // On Android this prevents the OS from aggressively killing the app
+      // due to background native thread activity. The engine will lazily
+      // reinitialize on the next evaluatePosition() call after resume.
+      //
+      // IMPORTANT: Skip this in debug mode to prevent hot-restarts from
+      // triggering native FFI teardowns that crash the VM (Service disappeared).
+      if (!kDebugMode) {
+        await StockfishSingleton().disposeAsync();
+      }
+    },
+    onAppResume: () async {
+      StockfishSingleton().markAppForegrounded();
+      if (kDebugMode) {
+        unawaited(
+          Sentry.captureMessage(
+            'app resumed while debugging share/deep link flow',
+            level: SentryLevel.info,
+            withScope: (scope) {
+              scope.setTag('area', 'deep_link');
+              scope.setTag('stage', 'app_resume');
+              scope.setContexts('deep_link', {
+                'source': 'lifecycle_event_handler',
+              });
+            },
+          ),
         );
+      }
+      // Engine was disposed on background — it will lazily reinitialize
+      // on the next evaluatePosition() call. Only force recovery if a
+      // stale engine reference remains in a broken state.
+      ForegroundTaskScheduler.schedule(
+        key: 'root_stockfish_recovery',
+        delay: kForegroundHeavyRefreshDelay,
+        task: () async {
+          final stockfish = StockfishSingleton();
+          if (stockfish.requiresRecovery) {
+            await stockfish.forceRecovery();
+          } else if (!Platform.isAndroid) {
+            await stockfish.warmUp();
+          }
+          if (ref.context.mounted) notifyStockfishForegroundResumed(ref);
+        },
+      );
 
-        // NOTE: We intentionally do NOT refresh the auth token on resume here.
-        // The Supabase SDK already owns this: its lifecycle observer calls
-        // startAutoRefresh() on AppLifecycleState.resumed, which fires an
-        // immediate refresh tick (see supabase_flutter SupabaseAuth /
-        // gotrue startAutoRefresh). A second manual auth.refreshSession() races
-        // the SDK's refresh and can replay an already-rotated refresh token,
-        // tripping GoTrue reuse-detection → whole-session-family revocation →
-        // a forced "signedOut" the next time the SDK refreshes. Let the SDK be
-        // the single refresh authority.
+      // NOTE: We intentionally do NOT refresh the auth token on resume here.
+      // The Supabase SDK already owns this: its lifecycle observer calls
+      // startAutoRefresh() on AppLifecycleState.resumed, which fires an
+      // immediate refresh tick (see supabase_flutter SupabaseAuth /
+      // gotrue startAutoRefresh). A second manual auth.refreshSession() races
+      // the SDK's refresh and can replay an already-rotated refresh token,
+      // tripping GoTrue reuse-detection → whole-session-family revocation →
+      // a forced "signedOut" the next time the SDK refreshes. Let the SDK be
+      // the single refresh authority.
 
-        ForegroundTaskScheduler.schedule(
-          key: 'root_revenuecat_resume_sync',
-          delay: kForegroundHeavyRefreshDelay,
-          task: () {
-            // Sync purchases when app comes to foreground.
-            final revenueCat = RevenueCatService();
-            if (revenueCat.onAppResumeCallback != null) {
-              unawaited(revenueCat.onAppResumeCallback!());
-            } else {
-              unawaited(revenueCat.syncPurchases());
-            }
-          },
-        );
+      ForegroundTaskScheduler.schedule(
+        key: 'root_revenuecat_resume_sync',
+        delay: kForegroundHeavyRefreshDelay,
+        task: () async {
+          // Let the scheduler observe failures from the existing sync.
+          final revenueCat = RevenueCatService();
+          if (revenueCat.onAppResumeCallback != null) {
+            await revenueCat.onAppResumeCallback!();
+          } else {
+            await revenueCat.syncPurchases();
+          }
+        },
+      );
 
-        // Let data owners (event lists, live-id snapshots) catch up on
-        // whatever changed server-side while the app was backgrounded.
-        ForegroundTaskScheduler.schedule(
-          key: 'root_app_resumed_signal',
-          delay: kForegroundHeavyRefreshDelay,
-          task: () {
-            ref.read(appResumedSignalProvider.notifier).state++;
-          },
-        );
-      },
-    ),
+      // Let data owners (event lists, live-id snapshots) catch up on
+      // whatever changed server-side while the app was backgrounded.
+      ForegroundTaskScheduler.schedule(
+        key: 'root_app_resumed_signal',
+        delay: kForegroundHeavyRefreshDelay,
+        task: () {
+          ref.read(appResumedSignalProvider.notifier).state++;
+        },
+      );
+    },
   );
 
   // Register notification taps and devices directly with Firebase and our service.
@@ -925,10 +924,36 @@ void _initializePostStartupServices(WidgetRef ref) {
       task: StockfishNet.prepare,
     );
   }
+
+  WidgetsBinding.instance.addObserver(lifecycle);
+  return () {
+    WidgetsBinding.instance.removeObserver(lifecycle);
+    for (final key in const [
+      'root_stockfish_recovery',
+      'root_revenuecat_resume_sync',
+      'root_app_resumed_signal',
+      'startup_audio_assets',
+      'startup_stockfish_warmup',
+      'startup_stockfish_net',
+    ]) {
+      ForegroundTaskScheduler.cancel(key);
+    }
+  };
 }
 
 class StartupGate extends ConsumerStatefulWidget {
-  const StartupGate({super.key});
+  const StartupGate({
+    super.key,
+    this.initializeCore = _initializeCoreServices,
+    this.postStartup = _initializePostStartupServices,
+    this.removeSplash = FlutterNativeSplash.remove,
+    this.child = const MyApp(),
+  });
+
+  final Future<void> Function() initializeCore;
+  final VoidCallback Function(WidgetRef) postStartup;
+  final VoidCallback removeSplash;
+  final Widget child;
 
   @override
   ConsumerState<StartupGate> createState() => _StartupGateState();
@@ -937,7 +962,7 @@ class StartupGate extends ConsumerStatefulWidget {
 class _StartupGateState extends ConsumerState<StartupGate> {
   bool _ready = false;
   bool _inFlight = false;
-  bool _postStartupInitialized = false;
+  VoidCallback? _stopPostStartup;
   String? _errorMessage;
   bool _canReset = false;
 
@@ -945,6 +970,12 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   void initState() {
     super.initState();
     _startInitialization();
+  }
+
+  @override
+  void dispose() {
+    _stopPostStartup?.call();
+    super.dispose();
   }
 
   /// Tear down native resources before hot restart to prevent orphaned
@@ -979,6 +1010,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 
   Future<void> _startInitialization({bool resetLocalData = false}) async {
     if (!mounted || _inFlight) return;
+    final services = widget;
     _inFlight = true;
     setState(() {
       _errorMessage = null;
@@ -992,31 +1024,34 @@ class _StartupGateState extends ConsumerState<StartupGate> {
         if (!mounted) return;
       }
       _e2eStartupLog('StartupGate: initializeCoreServices start');
-      await _initializeCoreServices();
+      await services.initializeCore();
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: initializeCoreServices done');
       _e2eStartupLog('StartupGate: bootstrapE2eSession start');
       await _bootstrapE2eSession(ref);
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: bootstrapE2eSession done');
-      if (!_postStartupInitialized) {
-        _e2eStartupLog('StartupGate: initializePostStartupServices start');
-        _initializePostStartupServices(ref);
-        _postStartupInitialized = true;
-        _e2eStartupLog('StartupGate: initializePostStartupServices done');
+      try {
+        _stopPostStartup ??= services.postStartup(ref);
+      } catch (error) {
+        // Core storage and authentication are ready. An optional plugin
+        // cannot make them unavailable or justify clearing local data.
+        debugPrint('[Startup] Optional service failed (${error.runtimeType})');
       }
       if (!mounted) return;
-      FlutterNativeSplash.remove();
+      services.removeSplash();
       _e2eStartupLog('StartupGate: splash removed, app ready');
       setState(() {
         _ready = true;
       });
     } catch (e, st) {
-      _e2eStartupLog('StartupGate: failed with $e');
-      debugPrint('❌ Startup failed: $e');
+      if (!mounted) return;
+      _e2eStartupLog('StartupGate: failed with ${e.runtimeType}');
+      debugPrint('❌ Startup failed: ${e.runtimeType}');
       if (kDebugMode) {
         debugPrintStack(stackTrace: st);
       }
-      FlutterNativeSplash.remove();
-      if (!mounted) return;
+      services.removeSplash();
       setState(() {
         _ready = false;
         _canReset =
@@ -1031,7 +1066,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   @override
   Widget build(BuildContext context) {
     if (_ready) {
-      return const MyApp();
+      return widget.child;
     }
 
     if (_errorMessage != null) {
