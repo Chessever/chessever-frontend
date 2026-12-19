@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:chessever2/services/shorebird_patch_policy.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 
 /// Shorebird's updater with patches on "disk" and on the "server".
@@ -14,16 +13,27 @@ class FakePatchUpdater implements ShorebirdUpdater {
   /// The newest patch the server would hand out.
   int published;
   int updateCalls = 0;
+  int reads = 0;
+  bool failRead = false;
+  Completer<void>? download;
+  Completer<void>? nextRead;
 
   @override
   bool get isAvailable => true;
 
   @override
-  Future<Patch?> readCurrentPatch() async =>
-      current > 0 ? Patch(number: current) : null;
+  Future<Patch?> readCurrentPatch() async {
+    reads++;
+    if (failRead) throw StateError('engine unavailable');
+    return current > 0 ? Patch(number: current) : null;
+  }
 
   @override
-  Future<Patch?> readNextPatch() async => next > 0 ? Patch(number: next) : null;
+  Future<Patch?> readNextPatch() async {
+    reads++;
+    if (nextRead != null) await nextRead!.future;
+    return next > 0 ? Patch(number: next) : null;
+  }
 
   @override
   Future<UpdateStatus> checkForUpdate({UpdateTrack? track}) async =>
@@ -32,6 +42,7 @@ class FakePatchUpdater implements ShorebirdUpdater {
   @override
   Future<void> update({UpdateTrack? track}) async {
     updateCalls++;
+    if (download != null) await download!.future;
     if (published <= next) {
       throw const UpdateException(
         message: 'no update',
@@ -46,6 +57,12 @@ class FakePatchUpdater implements ShorebirdUpdater {
 class FakePatchPolicy implements AppPatchPolicySource {
   int? required;
   bool fail = false;
+  final requests = <(String, String)>[];
+  int get checks => requests.length;
+  bool failSubscription = false;
+  int subscriptions = 0;
+  Completer<int?>? pending;
+  bool get listening => _changes.hasListener;
   final _changes = StreamController<void>.broadcast();
 
   void change(int? value) {
@@ -58,8 +75,8 @@ class FakePatchPolicy implements AppPatchPolicySource {
     required String platform,
     required String releaseVersion,
   }) async {
-    expect(platform, 'ios');
-    expect(releaseVersion, '40.6.11+4176');
+    requests.add((platform, releaseVersion));
+    if (pending != null) return pending!.future;
     if (fail) return null; // the real source fails open the same way
     return required;
   }
@@ -68,5 +85,9 @@ class FakePatchPolicy implements AppPatchPolicySource {
   Stream<void> changes({
     required String platform,
     required String releaseVersion,
-  }) => _changes.stream;
+  }) {
+    subscriptions++;
+    if (failSubscription) throw StateError('Realtime unavailable');
+    return _changes.stream;
+  }
 }
