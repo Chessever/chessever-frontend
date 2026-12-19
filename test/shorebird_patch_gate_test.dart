@@ -501,6 +501,98 @@ void main() {
     expect(find.text('pending tournament'), findsOneWidget);
   });
 
+  group('restart recovery', () {
+    for (final hangs in [true, false]) {
+      testWidgets(
+        'if the process stays alive after a tap (hangs=$hangs), show manual recovery',
+        (tester) async {
+          var restarts = 0;
+          final pending = Completer<bool>();
+          await _pumpGate(
+            tester,
+            updater: FakePatchUpdater(next: 2),
+            policy: FakePatchPolicy()..required = 2,
+            restart: () async {
+              restarts++;
+              if (hangs) return pending.future;
+              return true;
+            },
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Restart'));
+          await tester.pump();
+          await tester.tap(find.text('Restart'));
+          await tester.pump();
+          expect(restarts, 1);
+          await tester.pump(const Duration(seconds: 10));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(ShorebirdUpdateDialog.restartFailedMessage),
+            findsOneWidget,
+          );
+          expect(find.text('Later'), findsNothing);
+          expect(_dialog, findsOneWidget);
+          pending.complete(true);
+          await tester.pump();
+          expect(
+            find.text(ShorebirdUpdateDialog.restartFailedMessage),
+            findsOneWidget,
+          );
+          expect(restarts, 1);
+        },
+      );
+    }
+
+    testWidgets('withdrawn while waiting to restart never reopens the dialog', (
+      tester,
+    ) async {
+      final policy = FakePatchPolicy()..required = 2;
+      final pending = Completer<bool>();
+      await _pumpGate(
+        tester,
+        updater: FakePatchUpdater(next: 2),
+        policy: policy,
+        restart: () => pending.future,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Restart'));
+      policy.change(null);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 15));
+      pending.complete(false);
+      await tester.pumpAndSettle();
+      expect(_dialog, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'Restart and manual recovery are reachable in landscape at 200% type',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pumpGate(
+          tester,
+          updater: FakePatchUpdater(next: 2),
+          policy: FakePatchPolicy()..required = 2,
+          size: const Size(640, 320),
+          restart: () async => false,
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('Restart'));
+        await tester.pumpAndSettle();
+        expect(find.text('Restart').hitTestable(), findsOneWidget);
+        await tester.tap(find.text('Restart'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final message = find.text(ShorebirdUpdateDialog.restartFailedMessage);
+        await tester.ensureVisible(message);
+        await tester.pumpAndSettle();
+        expect(message.hitTestable(), findsOneWidget);
+      },
+    );
+  });
+
   group('App Patch Applied', () {
     testWidgets('records the running patch once per release', (tester) async {
       final updater = FakePatchUpdater(current: 3, next: 3);
