@@ -93,6 +93,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
 
   /// A policy change landed mid-check, after that check read the policy.
   bool _policyRecheck = false;
+  int _dialogPolicyRead = 0;
   bool _entryArmed = true;
   Timer? _snoozeTimer;
   bool _manualPending = false;
@@ -117,15 +118,25 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
         widget.policySource ?? const FixedForcedUpdatePolicySource();
     WidgetsBinding.instance.addObserver(this);
     widget.routeObserver.safeToPrompt.addListener(_schedule);
-    if (_enabled) {
+    _listenForPolicyChanges();
+    _schedule();
+  }
+
+  void _listenForPolicyChanges() {
+    if (!_enabled || _policyChanges != null) return;
+    try {
       _policyChanges = _policySource.changes.listen(
         (_) => _onPolicyChanged(),
+        // A failed Firebase initialization ends the stream. Subscribe again
+        // on the next resume, without duplicating a healthy subscription.
+        onDone: () => _policyChanges = null,
         onError: (Object _) {
           debugPrint('[ForcedUpdate] Remote Config updates unavailable.');
         },
       );
+    } catch (_) {
+      debugPrint('[ForcedUpdate] Remote Config updates unavailable.');
     }
-    _schedule();
   }
 
   @override
@@ -143,6 +154,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _generation++;
     if (state == AppLifecycleState.resumed) {
+      _listenForPolicyChanges();
       _entryArmed = true;
       _schedule();
       // An open dialog holds the check, so re-read only the policy for it.
@@ -150,8 +162,14 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
     }
   }
 
-  Future<ForcedUpdatePolicy> _loadPolicy() =>
-      _policySource.load().catchError((Object _) => _policy);
+  Future<ForcedUpdatePolicy> _loadPolicy() async {
+    try {
+      // Remote Config's 10s fetch timeout doesn't cover native initialization.
+      return await _policySource.load().timeout(const Duration(seconds: 15));
+    } catch (_) {
+      return _policy;
+    }
+  }
 
   void _applyPolicy(ForcedUpdatePolicy policy) {
     _policy = policy;
@@ -186,8 +204,13 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
 
   Future<void> _refreshOpenDialog() async {
     if (_dialogOffered == null) return;
+    final read = ++_dialogPolicyRead;
+    // If the choice wins the race, the next check still has to see this
+    // minimum. A pending save cannot cancel a newly mandatory update.
+    _policyRecheck = true;
     final policy = await _loadPolicy();
-    if (!mounted) return;
+    if (!mounted || read != _dialogPolicyRead) return;
+    _policyRecheck = false;
     _applyPolicy(policy);
     final offered = _dialogOffered;
     if (offered != null) _dialogMandatory.value = _isMandatory(offered);
@@ -222,23 +245,25 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
       // Fetched in parallel with the store check; a failure keeps the last.
       final policy = _loadPolicy();
       if (_checkedGeneration != generation) {
+        final upgrader = widget.upgrader;
         if (!_initialized) {
-          await widget.upgrader.initialize();
+          await upgrader.initialize();
+          // Upgrader registers its lifecycle observer at the end of init.
+          if (!mounted) {
+            upgrader.dispose();
+            return;
+          }
           _initialized = true;
         } else {
-          await widget.upgrader.updateVersionInfo();
+          await upgrader.updateVersionInfo();
         }
         // Navigation can temporarily make a completed check unsafe to show.
         // Reuse this entry's result on the safe route instead of re-querying.
         _checkedGeneration = generation;
       }
-      _applyPolicy(await policy);
-      // Upgrader registers itself after async initialization. Clean it up even
-      // if the shell was disposed before that future completed.
-      if (!mounted) {
-        widget.upgrader.dispose();
-        return;
-      }
+      final loaded = await policy;
+      if (!mounted || generation != _generation) return;
+      _applyPolicy(loaded);
       final offered = widget.upgrader.currentAppStoreVersion;
       final mandatory = _isMandatory(offered);
       final manual = _manualPending;
@@ -291,6 +316,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
           ),
         );
       } finally {
+        _dialogPolicyRead++;
         _dialogOffered = null;
       }
       // Stack resets and popUntil can clear a prompt before it is seen.
@@ -425,12 +451,12 @@ class _PhoneStoreUpdateDialogState extends State<_PhoneStoreUpdateDialog> {
   }
 
   Future<void> _later() async {
-    if (_acting) return;
+    if (_acting || widget.mandatory.value) return;
     _logChoice('later');
     setState(() => _acting = true);
     try {
       final saved = await widget.reminder.snooze(widget.offeredVersion);
-      if (!mounted) return;
+      if (!mounted || widget.mandatory.value) return;
       if (saved) {
         _closeDialog(_UpdateChoice.later);
       } else {
