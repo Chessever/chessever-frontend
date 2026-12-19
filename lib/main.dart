@@ -634,14 +634,9 @@ String _buildPersistSessionKey(String supabaseUrl) {
   return 'sb-$supabaseHost-auth-token';
 }
 
-Future<void> _initializeSqliteWithRecovery() async {
-  try {
-    await AppDatabase.instance.database;
-  } catch (e) {
-    debugPrint('⚠️ SQLite init failed: $e');
-    await AppDatabase.instance.reset();
-    await AppDatabase.instance.database;
-  }
+class _StartupDatabaseFailure implements Exception {
+  const _StartupDatabaseFailure(this.cause);
+  final Object cause;
 }
 
 Future<void> _sanitizeSupabasePersistedSession(String persistSessionKey) async {
@@ -724,7 +719,14 @@ Future<void> _initializeSupabaseWithRecovery({
 }
 
 Future<void> _initializeCoreServices() async {
-  await _initializeSqliteWithRecovery();
+  // AppDatabase already retries slow opens. A locked disk or a temporary
+  // plugin error is not evidence of corruption. Deletion can also wait
+  // forever behind the very open that just timed out.
+  try {
+    await AppDatabase.instance.database;
+  } catch (error) {
+    throw _StartupDatabaseFailure(error);
+  }
 
   final supabaseUrl = _getEnv('SUPABASE_URL');
   final supabaseAnonKey = _getEnv('SUPABASE_ANON_KEY');
@@ -953,6 +955,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   bool _inFlight = false;
   bool _postStartupInitialized = false;
   String? _errorMessage;
+  bool _canReset = false;
 
   @override
   void initState() {
@@ -990,7 +993,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
     super.reassemble();
   }
 
-  Future<void> _startInitialization() async {
+  Future<void> _startInitialization({bool resetLocalData = false}) async {
     if (!mounted || _inFlight) return;
     _inFlight = true;
     setState(() {
@@ -998,6 +1001,12 @@ class _StartupGateState extends ConsumerState<StartupGate> {
     });
 
     try {
+      if (resetLocalData) {
+        final key = _buildPersistSessionKey(_getEnv('SUPABASE_URL'));
+        await AppDatabase.instance.reset();
+        await _clearSupabasePersistedSession(key);
+        if (!mounted) return;
+      }
       _e2eStartupLog('StartupGate: initializeCoreServices start');
       await _initializeCoreServices();
       _e2eStartupLog('StartupGate: initializeCoreServices done');
@@ -1026,23 +1035,13 @@ class _StartupGateState extends ConsumerState<StartupGate> {
       if (!mounted) return;
       setState(() {
         _ready = false;
+        _canReset =
+            e is _StartupDatabaseFailure && e.cause is! TimeoutException;
         _errorMessage = _friendlyStartupError(e);
       });
     } finally {
       _inFlight = false;
     }
-  }
-
-  Future<void> _resetAndRetry() async {
-    try {
-      final supabaseUrl = _getEnv('SUPABASE_URL');
-      final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
-      await AppDatabase.instance.reset();
-      await _clearSupabasePersistedSession(persistSessionKey);
-    } catch (e) {
-      debugPrint('⚠️ Failed to reset local state: $e');
-    }
-    await _startInitialization();
   }
 
   @override
@@ -1055,7 +1054,9 @@ class _StartupGateState extends ConsumerState<StartupGate> {
       return _StartupFailureApp(
         message: _errorMessage!,
         onRetry: _startInitialization,
-        onResetAndRetry: _resetAndRetry,
+        onResetAndRetry: _canReset
+            ? () => _startInitialization(resetLocalData: true)
+            : null,
       );
     }
 
@@ -1064,6 +1065,9 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 }
 
 String _friendlyStartupError(Object error) {
+  if (error is _StartupDatabaseFailure) {
+    return 'ChessEver could not open local storage. Please retry.';
+  }
   if (error is TimeoutException) {
     return 'Startup timed out. Please check your connection and try again.';
   }
@@ -1117,7 +1121,31 @@ class _StartupFailureApp extends StatelessWidget {
 
   final String message;
   final VoidCallback onRetry;
-  final VoidCallback onResetAndRetry;
+  final VoidCallback? onResetAndRetry;
+
+  Future<void> _confirmReset(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset local data?'),
+        content: const Text(
+          'This deletes the local database, including any unsynced data, '
+          'and signs you out. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete local data'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) onResetAndRetry?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1141,51 +1169,57 @@ class _StartupFailureApp extends StatelessWidget {
             ),
             Align(
               alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 64,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.error_outline,
-                      color: Colors.white70,
-                      size: 32,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 32,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
                         color: Colors.white70,
-                        fontSize: 14,
+                        size: 32,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: 180,
-                      height: 44,
-                      child: ElevatedButton(
-                        onPressed: onRetry,
-                        child: const Text('Retry'),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: 220,
-                      height: 44,
-                      child: OutlinedButton(
-                        onPressed: onResetAndRetry,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white70,
-                          side: const BorderSide(color: Colors.white54),
+                      const SizedBox(height: 12),
+                      Text(
+                        message,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
                         ),
-                        child: const Text('Reset Local Data & Retry'),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: 180,
+
+                        child: ElevatedButton(
+                          onPressed: onRetry,
+                          child: const Text('Retry'),
+                        ),
+                      ),
+                      if (onResetAndRetry != null) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: 220,
+
+                          child: Builder(
+                            builder: (context) => OutlinedButton(
+                              onPressed: () => _confirmReset(context),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white70,
+                                side: const BorderSide(color: Colors.white54),
+                              ),
+                              child: const Text('Reset Local Data & Retry'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
