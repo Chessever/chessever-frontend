@@ -1,8 +1,6 @@
 import 'dart:async';
 
-import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/screens/splash/splash_screen_provider.dart';
-import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -39,7 +37,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     // hand-off is seamless (no flash). Routing later calls remove() again,
     // which is a harmless no-op.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      FlutterNativeSplash.remove();
+      if (mounted) FlutterNativeSplash.remove();
     });
   }
 
@@ -58,19 +56,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       // Navigation happens inside runAuthenticationPreProcessor
       // Remove native splash right before navigating (handled there)
     } on NoNetworkException catch (e) {
-      // Remove native splash to show error UI
-      FlutterNativeSplash.remove();
-      DeepLinkService.notifyAppReady();
+      // Leave inbound destinations queued until a real route is installed.
       if (mounted) {
+        FlutterNativeSplash.remove();
         setState(() {
           _errorMessage = e.message;
         });
       }
     } catch (e) {
-      // Remove native splash to show error UI
-      FlutterNativeSplash.remove();
-      DeepLinkService.notifyAppReady();
+      // Leave inbound destinations queued until a real route is installed.
       if (mounted) {
+        FlutterNativeSplash.remove();
         setState(() {
           _errorMessage = 'Something went wrong. Please try again.';
         });
@@ -100,6 +96,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Keep the auto-disposed provider alive across slow cache/network reads.
+    ref.watch(splashScreenProvider);
     return ScreenWrapper(
       child: Scaffold(
         body: Stack(
@@ -123,7 +121,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
             // Plays the piece-assemble during initialization; the resting frame
             // is identical to the app logo.
             Center(
-              child: AnimatedBrandLogo(width: 220.w, height: 220.w, showWordmark: true),
+              child: AnimatedBrandLogo(
+                width: 220.w,
+                height: 220.w,
+                showWordmark: true,
+              ),
             ),
 
             // Error UI overlay (only visible when there's an error)
@@ -147,7 +149,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                       _errorMessage!,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: context.colors.textPrimary.withValues(alpha: 0.8),
+                        color: context.colors.textPrimary.withValues(
+                          alpha: 0.8,
+                        ),
                         fontSize: 14.sp,
                         fontWeight: FontWeight.w400,
                       ),
@@ -162,31 +166,32 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: kPrimaryColor,
                           foregroundColor: context.colors.textPrimary,
-                          disabledBackgroundColor: kPrimaryColor.withOpacity(
-                            0.5,
+                          disabledBackgroundColor: kPrimaryColor.withValues(
+                            alpha: 0.5,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                           elevation: 0,
                         ),
-                        child:
-                            _isRetrying
-                                ? SizedBox(
-                                  width: 20.sp,
-                                  height: 20.sp,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: context.colors.textPrimary.withValues(alpha: 0.8),
-                                  ),
-                                )
-                                : Text(
-                                  'Retry',
-                                  style: TextStyle(
-                                    fontSize: 15.sp,
-                                    fontWeight: FontWeight.w600,
+                        child: _isRetrying
+                            ? SizedBox(
+                                width: 20.sp,
+                                height: 20.sp,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: context.colors.textPrimary.withValues(
+                                    alpha: 0.8,
                                   ),
                                 ),
+                              )
+                            : Text(
+                                'Retry',
+                                style: TextStyle(
+                                  fontSize: 15.sp,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                       ),
                     ),
                   ],

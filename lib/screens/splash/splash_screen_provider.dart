@@ -5,6 +5,7 @@ import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/guest_session_provider.dart';
+import 'package:chessever2/repository/api_utils/api_exceptions.dart';
 import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
@@ -12,7 +13,7 @@ import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/widgets/event_card/starred_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -33,13 +34,18 @@ final splashScreenProvider = AutoDisposeProvider<_SplashScreenProvider>((ref) {
 class _SplashScreenProvider {
   final Ref ref;
 
-  _SplashScreenProvider(this.ref);
+  _SplashScreenProvider(this.ref) {
+    ref.onDispose(() => _disposed = true);
+  }
+
+  bool _disposed = false;
 
   /// Refreshes the Events caches the app opens on: Current (the default
   /// Events tab) and Upcoming (one swipe away).
   Future<void> _warmTournamentDataInBackground() async {
     unawaited(
       Future(() async {
+        if (_disposed) return;
         try {
           await Future.wait([
             ref
@@ -63,17 +69,12 @@ class _SplashScreenProvider {
   Future<void> _warmUpcomingTournamentDataInBackground() async {
     unawaited(
       Future(() async {
+        if (_disposed) return;
         try {
-          await Future.wait([
-            ref
-                .read(groupBroadcastLocalStorage(GroupEventCategory.upcoming))
-                .fetchAndSaveGroupBroadcasts(),
-            ref
-                .read(
-                  starredProvider(GroupEventCategory.upcoming.name).notifier,
-                )
-                .init(),
-          ]);
+          ref.read(starredProvider(GroupEventCategory.upcoming.name).notifier);
+          await ref
+              .read(groupBroadcastLocalStorage(GroupEventCategory.upcoming))
+              .fetchAndSaveGroupBroadcasts();
         } catch (e) {
           if (kDebugMode) {
             print('⚠️ Failed to load upcoming tournaments: $e');
@@ -86,15 +87,12 @@ class _SplashScreenProvider {
   Future<void> _warmPastTournamentDataInBackground() async {
     unawaited(
       Future(() async {
+        if (_disposed) return;
         try {
-          await Future.wait([
-            ref
-                .read(groupBroadcastLocalStorage(GroupEventCategory.past))
-                .fetchAndSaveGroupBroadcasts(),
-            ref
-                .read(starredProvider(GroupEventCategory.past.name).notifier)
-                .init(),
-          ]);
+          ref.read(starredProvider(GroupEventCategory.past.name).notifier);
+          await ref
+              .read(groupBroadcastLocalStorage(GroupEventCategory.past))
+              .fetchAndSaveGroupBroadcasts();
         } catch (e) {
           if (kDebugMode) {
             print('⚠️ Failed to load past tournaments: $e');
@@ -104,15 +102,8 @@ class _SplashScreenProvider {
     );
   }
 
-  Future<void> _routeAfterStartup(
-    BuildContext context, {
-    required bool isLoggedIn,
-  }) async {
-    if (!context.mounted) {
-      DeepLinkService.notifyAppReady();
-      return;
-    }
-
+  Future<void> _routeAfterStartup(BuildContext context) async {
+    if (!context.mounted) return;
     final onboardingRepo = ref.read(onboardingRepositoryProvider);
     bool hasSeenOnboarding = true;
     try {
@@ -126,10 +117,7 @@ class _SplashScreenProvider {
       hasSeenOnboarding = true;
     }
 
-    if (!context.mounted) {
-      DeepLinkService.notifyAppReady();
-      return;
-    }
+    if (!context.mounted) return;
 
     if (!hasSeenOnboarding) {
       ref.read(countryDropdownProvider);
@@ -139,6 +127,18 @@ class _SplashScreenProvider {
       return;
     }
 
+    // This is a local snapshot, not a token refresh. Read it at the point
+    // of routing so a sign-in or sign-out during startup wins.
+    bool isLoggedIn;
+    try {
+      isLoggedIn = await ref
+          .read(sessionManagerProvider)
+          .isLoggedIn()
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      isLoggedIn = false;
+    }
+    if (!context.mounted) return;
     FlutterNativeSplash.remove();
 
     if (isLoggedIn) {
@@ -152,37 +152,7 @@ class _SplashScreenProvider {
     DeepLinkService.notifyAppReady();
   }
 
-  /// Check if we have network connectivity by attempting DNS lookup
-  Future<bool> _hasNetworkConnectivity() async {
-    try {
-      final result = await InternetAddress.lookup(
-        'google.com',
-      ).timeout(const Duration(seconds: 3));
-      return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
-    } on SocketException catch (_) {
-      return false;
-    } on TimeoutException catch (_) {
-      return false;
-    }
-  }
-
   Future<void> runAuthenticationPreProcessor(BuildContext context) async {
-    final sessionManager = ref.read(sessionManagerProvider);
-
-    // Resolve auth token state up-front so subsequent Supabase calls don't race
-    // against token refresh on cold start.
-    bool isLoggedIn = false;
-    try {
-      isLoggedIn = await sessionManager.isLoggedIn().timeout(
-        const Duration(seconds: 5),
-      );
-    } catch (e) {
-      if (kDebugMode) {
-        print('⚠️ Startup session warm-up failed/timeout: $e');
-      }
-      isLoggedIn = false;
-    }
-
     // A guest (anonymous) session counts as logged in: they use the app exactly
     // like a free signed-in account. Their clock is stamped here so legacy anon
     // installs — created before guest mode shipped — get a full window rather
@@ -200,11 +170,7 @@ class _SplashScreenProvider {
     if (E2eConfig.isEnabled) {
       _warmTournamentDataInBackground();
       _warmPastTournamentDataInBackground();
-      if (!context.mounted) {
-        DeepLinkService.notifyAppReady();
-        return;
-      }
-      await _routeAfterStartup(context, isLoggedIn: isLoggedIn);
+      await _routeAfterStartup(context);
       return;
     }
 
@@ -216,44 +182,50 @@ class _SplashScreenProvider {
 
     bool hasCachedData = false;
     try {
-      hasCachedData = (await currentStorage.getGroupBroadcasts()).isNotEmpty;
+      hasCachedData = (await currentStorage.getGroupBroadcasts().timeout(
+        const Duration(seconds: 3),
+      )).isNotEmpty;
     } catch (_) {}
 
+    if (!context.mounted) return;
+
+    // The constructor already starts the local star read. It need not delay
+    // the first route or run twice.
+    ref.read(starredProvider(GroupEventCategory.current.name).notifier);
     if (!hasCachedData) {
-      // No cache (first launch or cleared data) — need network fetch.
-      final hasNetwork = await _hasNetworkConnectivity();
-      if (!hasNetwork) {
+      // Probe the data the app actually needs. A third-party DNS lookup
+      // cannot tell us whether this request can succeed. The background
+      // warm-up helper swallows network failures and cannot drive Retry.
+      try {
+        await currentStorage.refresh().timeout(const Duration(seconds: 15));
+      } on TimeoutException {
+        throw NoNetworkException('Connection timed out. Please try again.');
+      } on NetworkException {
         throw NoNetworkException(
           'No internet connection. Please check your network and try again.',
         );
-      }
-
-      try {
-        await Future.wait([
-          currentStorage.fetchAndSaveGroupBroadcasts(),
-          ref
-              .read(starredProvider(GroupEventCategory.current.name).notifier)
-              .init(),
-        ]).timeout(const Duration(seconds: 15));
-      } on TimeoutException {
-        throw NoNetworkException('Connection timed out. Please try again.');
-      } catch (e) {
-        if (kDebugMode) {
-          print('⚠️ Tournament data fetch failed: $e');
-        }
-        if (e.toString().contains('SocketException') ||
-            e.toString().contains('Failed host lookup') ||
-            e.toString().contains('No address associated')) {
+      } on SocketException {
+        throw NoNetworkException(
+          'Network error. Please check your connection.',
+        );
+      } catch (error) {
+        // The HTTP adapter can wrap a socket failure in GenericApiException.
+        final detail = error.toString();
+        if (detail.contains('SocketException') ||
+            detail.contains('Failed host lookup') ||
+            detail.contains('No address associated')) {
           throw NoNetworkException(
             'Network error. Please check your connection.',
           );
         }
-        rethrow;
+        // Keep server/data failures with the tab's own Retry UI, as before.
+        if (kDebugMode) {
+          debugPrint('Events warm-up failed (${error.runtimeType})');
+        }
       }
+      if (!context.mounted) return;
     } else {
       // Cache exists — proceed immediately, refresh in background.
-      // Warm up starred providers (constructor calls init).
-      ref.read(starredProvider(GroupEventCategory.current.name).notifier);
       ref.read(starredProvider(GroupEventCategory.upcoming.name).notifier);
       _warmTournamentDataInBackground();
     }
@@ -264,10 +236,7 @@ class _SplashScreenProvider {
       _warmUpcomingTournamentDataInBackground();
     }
     _warmPastTournamentDataInBackground();
-    if (!context.mounted) {
-      DeepLinkService.notifyAppReady();
-      return;
-    }
-    await _routeAfterStartup(context, isLoggedIn: isLoggedIn);
+    if (!context.mounted) return;
+    await _routeAfterStartup(context);
   }
 }
