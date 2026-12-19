@@ -330,7 +330,6 @@ Future<void> runChessEver(AppFlavor flavor) async {
 
       FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
       _e2eStartupLog('native splash preserved');
-      await _preloadStartupChessgroundAssets();
 
       FlutterError.onError = (details) {
         // Verbose, colorful, full-stacktrace console log (copy-paste ready).
@@ -366,11 +365,12 @@ Future<void> runChessEver(AppFlavor flavor) async {
         }
       }
 
-      // Sentry init with timeout - don't let it block app startup indefinitely
-      try {
-        _e2eStartupLog('starting SentryFlutter.init');
-        await SentryFlutter.init(
-          (options) {
+      launchMobileShell(
+        preload: _preloadStartupChessgroundAssets,
+        mount: () => runApp(const ProviderScope(child: StartupGate())),
+        initializeMonitoring: () async {
+          _e2eStartupLog('starting SentryFlutter.init');
+          await SentryFlutter.init((options) {
             options.dsn = _getOptionalEnv('SENTRY_FLUTTER');
             options.sendDefaultPii = true;
 
@@ -423,28 +423,9 @@ Future<void> runChessEver(AppFlavor flavor) async {
               ReleaseConsole.attachTo(event);
               return event;
             };
-          },
-          // Don't use SentryWidget - it adds performance monitoring overhead
-          // Just run the app directly
-          appRunner: () => runApp(ProviderScope(child: StartupGate())),
-        ).timeout(
-          const Duration(seconds: 5),
-          onTimeout: () {
-            _e2eStartupLog(
-              'SentryFlutter.init timed out, running app directly',
-            );
-            debugPrint(
-              '⚠️ SentryFlutter.init() timed out - starting app anyway',
-            );
-            runApp(ProviderScope(child: StartupGate()));
-          },
-        );
-        _e2eStartupLog('SentryFlutter.init completed');
-      } catch (e) {
-        _e2eStartupLog('Sentry init failed: $e');
-        debugPrint('⚠️ Sentry init failed: $e - starting app anyway');
-        runApp(ProviderScope(child: StartupGate()));
-      }
+          });
+        },
+      );
     },
     (error, stackTrace) {
       logarte.log(
@@ -469,17 +450,31 @@ Future<void> runChessEver(AppFlavor flavor) async {
   );
 }
 
-Future<void> _preloadStartupChessgroundAssets() async {
-  try {
-    await ChessgroundPieceImageCache.ensurePieceSetLoaded(PieceSet.cburnett);
-    _e2eStartupLog('default chessground piece images preloaded');
-  } catch (e, st) {
-    debugPrint('⚠️ Chessground piece image preload failed: $e');
-    if (kDebugMode) {
-      debugPrintStack(stackTrace: st);
+/// The binding, error handlers and guarded zone are already installed.
+/// Keep one owner of runApp. Neither decoding pieces (boards also load them
+/// on demand) nor an SDK callback should decide when the shell can mount.
+@visibleForTesting
+void launchMobileShell({
+  required Future<void> Function() preload,
+  required Future<void> Function() initializeMonitoring,
+  required VoidCallback mount,
+}) {
+  Future<void> start(String name, Future<void> Function() initialize) async {
+    try {
+      await initialize();
+      _e2eStartupLog('$name completed');
+    } catch (_) {
+      debugPrint('[Startup] $name unavailable');
     }
   }
+
+  unawaited(start('Chessground preload', preload));
+  unawaited(start('SentryFlutter.init', initializeMonitoring));
+  mount();
 }
+
+Future<void> _preloadStartupChessgroundAssets() =>
+    ChessgroundPieceImageCache.ensurePieceSetLoaded(PieceSet.cburnett);
 
 /// These three legacy event lists are also retired by FavoritesMigration.
 /// Missing SQLite metadata does not make other preferences disposable.
