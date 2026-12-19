@@ -7,11 +7,15 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/custom_upgrade_alert.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
+import 'package:chessever2/widgets/shorebird_patch_gate.dart';
+import 'package:chessever2/widgets/shorebird_update_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:upgrader/upgrader.dart';
+
+import 'support/patch_fakes.dart';
 
 class _FakeUpgrader extends PhoneStoreUpgrader {
   _FakeUpgrader() : super(messages: CustomUpgraderMessages()) {
@@ -140,6 +144,8 @@ void main() {
     WidgetTester tester, {
     String initial = '/home_screen',
     bool enabled = true,
+    FakePatchPolicy? patchPolicy,
+    FakePatchUpdater? patchUpdater,
     Widget home = const Scaffold(body: Text('Home')),
   }) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -165,7 +171,19 @@ void main() {
             reminder: reminder,
             enabled: enabled,
             policySource: policy,
-            child: child!,
+            child: patchPolicy == null
+                ? child!
+                : ShorebirdPatchGate(
+                    navigatorKey: navigator,
+                    enabled: true,
+                    updater: patchUpdater,
+                    policySource: patchPolicy,
+                    platform: 'ios',
+                    releaseVersion: () async => '40.6.11+4176',
+                    restart: () async => false,
+                    preferences: () async => prefs,
+                    child: child!,
+                  ),
           );
         },
       ),
@@ -676,6 +694,131 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  group('store and patch together', () {
+    final patchDialog = find.byType(ShorebirdUpdateDialog, skipOffstage: false);
+    final storeDialog = find.byType(AlertDialog, skipOffstage: false);
+
+    for (final mandatory in [false, true]) {
+      for (final patchFirst in [false, true]) {
+        testWidgets(
+          'one required restart, then store (mandatory=$mandatory, patchFirst=$patchFirst)',
+          (tester) async {
+            final row = FakePatchPolicy()..required = patchFirst ? 2 : null;
+            final patch = FakePatchUpdater(current: 1, next: 2);
+            updater.critical = mandatory;
+            await pumpShell(tester, patchPolicy: row, patchUpdater: patch);
+            if (!patchFirst) {
+              expect(storeDialog, findsOneWidget);
+              row.change(2);
+              await tester.pumpAndSettle();
+            }
+            expect(patchDialog, findsOneWidget);
+            expect(storeDialog, findsNothing);
+            expect(
+              prefs.containsKey(PhoneUpdateReminder.preferencesKey),
+              isFalse,
+            );
+            expect(patch.updateCalls, 0);
+            row.change(null);
+            await tester.pumpAndSettle();
+            expect(patchDialog, findsNothing);
+            expect(storeDialog, findsOneWidget);
+            expect(
+              find.text('Remind me in 3 days'),
+              mandatory ? findsNothing : findsOneWidget,
+            );
+            expect(updater.checks, 1);
+          },
+        );
+      }
+    }
+
+    testWidgets(
+      'a manual check interrupted by Restart resumes without changing snooze',
+      (tester) async {
+        final row = FakePatchPolicy();
+        await reminder.snooze('35.25.4');
+        final record = prefs.getString(PhoneUpdateReminder.preferencesKey);
+        await pumpShell(
+          tester,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(next: 2),
+        );
+        expect(storeDialog, findsNothing);
+        alert.currentState!.checkForUpdate(manual: true);
+        await tester.pumpAndSettle();
+        expect(storeDialog, findsOneWidget);
+        row.change(2);
+        await tester.pumpAndSettle();
+        expect(patchDialog, findsOneWidget);
+        expect(storeDialog, findsNothing);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(storeDialog, findsOneWidget);
+        expect(prefs.getString(PhoneUpdateReminder.preferencesKey), record);
+      },
+    );
+
+    testWidgets(
+      'a game pushed over Restart keeps its place beneath the required gate',
+      (tester) async {
+        final row = FakePatchPolicy()..required = 2;
+        await pumpShell(
+          tester,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(current: 1, next: 2),
+        );
+        navigator.currentState!.pushNamed('/board');
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(find.text('Restart').hitTestable(), findsOneWidget);
+        expect(patchDialog, findsOneWidget);
+        expect(storeDialog, findsNothing);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(find.text('Game board'), findsOneWidget);
+        expect(storeDialog, findsNothing);
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(storeDialog, findsOneWidget);
+        expect(updater.checks, 1);
+      },
+    );
+
+    testWidgets(
+      'patch and stack replacement preserve a snoozed deadline over an editor',
+      (tester) async {
+        final row = FakePatchPolicy();
+        await reminder.snooze('35.25.4');
+        final record = prefs.getString(PhoneUpdateReminder.preferencesKey);
+        await pumpShell(
+          tester,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(next: 1),
+        );
+        final draft = TextEditingController(text: 'unsaved analysis');
+        addTearDown(draft.dispose);
+        navigator.currentState!.pushAndRemoveUntil(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(body: TextField(controller: draft)),
+          ),
+          (_) => false,
+        );
+        await tester.pumpAndSettle();
+        row.change(1);
+        await tester.pumpAndSettle();
+        expect(patchDialog, findsOneWidget);
+        expect(storeDialog, findsNothing);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(find.text('unsaved analysis'), findsOneWidget);
+        expect(prefs.getString(PhoneUpdateReminder.preferencesKey), record);
+        expect(updater.checks, 1);
+      },
+    );
   });
 
   group('remote forced update', () {

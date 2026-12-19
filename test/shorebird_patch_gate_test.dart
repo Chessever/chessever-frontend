@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:chessever2/services/shorebird_patch_policy.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/shorebird_patch_gate.dart';
@@ -8,81 +5,15 @@ import 'package:chessever2/widgets/shorebird_update_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shorebird_code_push/shorebird_code_push.dart';
 
-/// Shorebird's updater with patches on "disk" and on the "server".
-class _FakeUpdater implements ShorebirdUpdater {
-  _FakeUpdater({this.current = 0, this.next = 0, this.published = 0});
-
-  int current;
-  int next;
-
-  /// The newest patch the server would hand out.
-  int published;
-  int updateCalls = 0;
-
-  @override
-  bool get isAvailable => true;
-
-  @override
-  Future<Patch?> readCurrentPatch() async =>
-      current > 0 ? Patch(number: current) : null;
-
-  @override
-  Future<Patch?> readNextPatch() async => next > 0 ? Patch(number: next) : null;
-
-  @override
-  Future<UpdateStatus> checkForUpdate({UpdateTrack? track}) async =>
-      published > next ? UpdateStatus.outdated : UpdateStatus.upToDate;
-
-  @override
-  Future<void> update({UpdateTrack? track}) async {
-    updateCalls++;
-    if (published <= next) {
-      throw const UpdateException(
-        message: 'no update',
-        reason: UpdateFailureReason.noUpdate,
-      );
-    }
-    next = published;
-  }
-}
-
-/// A policy row the test changes, with a Realtime-like change stream.
-class _Policy implements AppPatchPolicySource {
-  int? required;
-  bool fail = false;
-  final _changes = StreamController<void>.broadcast();
-
-  void change(int? value) {
-    required = value;
-    _changes.add(null);
-  }
-
-  @override
-  Future<int?> requiredPatch({
-    required String platform,
-    required String releaseVersion,
-  }) async {
-    expect(platform, 'ios');
-    expect(releaseVersion, '40.6.11+4176');
-    if (fail) return null; // the real source fails open the same way
-    return required;
-  }
-
-  @override
-  Stream<void> changes({
-    required String platform,
-    required String releaseVersion,
-  }) => _changes.stream;
-}
+import 'support/patch_fakes.dart';
 
 final _navigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> _pumpGate(
   WidgetTester tester, {
-  required _FakeUpdater updater,
-  required _Policy policy,
+  required FakePatchUpdater updater,
+  required FakePatchPolicy policy,
   Future<bool> Function()? restart,
 }) async {
   tester.view.devicePixelRatio = 3;
@@ -123,16 +54,16 @@ void main() {
   testWidgets('silent by default: no row, no dialog, no manual download', (
     tester,
   ) async {
-    final updater = _FakeUpdater(current: 1, published: 2);
-    await _pumpGate(tester, updater: updater, policy: _Policy());
+    final updater = FakePatchUpdater(current: 1, published: 2);
+    await _pumpGate(tester, updater: updater, policy: FakePatchPolicy());
     expect(_dialog, findsNothing);
     // The automatic updater (auto_update) owns silent downloads.
     expect(updater.updateCalls, 0);
   });
 
   testWidgets('an unreadable policy fails open (silent)', (tester) async {
-    final updater = _FakeUpdater(current: 1, published: 2);
-    final policy = _Policy()
+    final updater = FakePatchUpdater(current: 1, published: 2);
+    final policy = FakePatchPolicy()
       ..required = 2
       ..fail = true;
     await _pumpGate(tester, updater: updater, policy: policy);
@@ -141,8 +72,12 @@ void main() {
   });
 
   testWidgets('already on the required patch: nothing happens', (tester) async {
-    final updater = _FakeUpdater(current: 3, next: 3, published: 3);
-    await _pumpGate(tester, updater: updater, policy: _Policy()..required = 2);
+    final updater = FakePatchUpdater(current: 3, next: 3, published: 3);
+    await _pumpGate(
+      tester,
+      updater: updater,
+      policy: FakePatchPolicy()..required = 2,
+    );
     expect(_dialog, findsNothing);
     expect(updater.updateCalls, 0);
   });
@@ -150,12 +85,12 @@ void main() {
   testWidgets('forced: downloads, then a blocking Restart dialog', (
     tester,
   ) async {
-    final updater = _FakeUpdater(current: 1, published: 2);
+    final updater = FakePatchUpdater(current: 1, published: 2);
     var restarts = 0;
     await _pumpGate(
       tester,
       updater: updater,
-      policy: _Policy()..required = 2,
+      policy: FakePatchPolicy()..required = 2,
       restart: () async {
         restarts++;
         return true;
@@ -183,11 +118,11 @@ void main() {
   testWidgets('a failed restart tells the reader to reopen the app', (
     tester,
   ) async {
-    final updater = _FakeUpdater(current: 1, next: 2, published: 2);
+    final updater = FakePatchUpdater(current: 1, next: 2, published: 2);
     await _pumpGate(
       tester,
       updater: updater,
-      policy: _Policy()..required = 2,
+      policy: FakePatchPolicy()..required = 2,
       restart: () async => false,
     );
     await tester.pumpAndSettle();
@@ -205,8 +140,12 @@ void main() {
   testWidgets('a patch not published yet is retried with backoff', (
     tester,
   ) async {
-    final updater = _FakeUpdater(current: 1);
-    await _pumpGate(tester, updater: updater, policy: _Policy()..required = 2);
+    final updater = FakePatchUpdater(current: 1);
+    await _pumpGate(
+      tester,
+      updater: updater,
+      policy: FakePatchPolicy()..required = 2,
+    );
     expect(updater.updateCalls, 1);
     expect(_dialog, findsNothing);
     // Not a hot loop: nothing more inside the first backoff step.
@@ -222,8 +161,8 @@ void main() {
   testWidgets('Realtime: a force arrives while open; un-forcing closes it', (
     tester,
   ) async {
-    final updater = _FakeUpdater(current: 1, published: 2);
-    final policy = _Policy();
+    final updater = FakePatchUpdater(current: 1, published: 2);
+    final policy = FakePatchPolicy();
     await _pumpGate(tester, updater: updater, policy: policy);
     expect(_dialog, findsNothing);
 
@@ -242,8 +181,12 @@ void main() {
   testWidgets('navigation that clears the dialog brings it back', (
     tester,
   ) async {
-    final updater = _FakeUpdater(current: 1, next: 2, published: 2);
-    await _pumpGate(tester, updater: updater, policy: _Policy()..required = 2);
+    final updater = FakePatchUpdater(current: 1, next: 2, published: 2);
+    await _pumpGate(
+      tester,
+      updater: updater,
+      policy: FakePatchPolicy()..required = 2,
+    );
     await tester.pumpAndSettle();
     expect(_dialog, findsOneWidget);
     // A startup deep link resetting the stack.
@@ -260,8 +203,8 @@ void main() {
 
   group('App Patch Applied', () {
     testWidgets('records the running patch once per release', (tester) async {
-      final updater = _FakeUpdater(current: 3, next: 3);
-      await _pumpGate(tester, updater: updater, policy: _Policy());
+      final updater = FakePatchUpdater(current: 3, next: 3);
+      await _pumpGate(tester, updater: updater, policy: FakePatchPolicy());
       final prefs = await SharedPreferences.getInstance();
       expect(
         prefs.getString(ShorebirdPatchGate.lastPatchKey),
@@ -272,7 +215,11 @@ void main() {
     testWidgets('a store install with no patch stores the base', (
       tester,
     ) async {
-      await _pumpGate(tester, updater: _FakeUpdater(), policy: _Policy());
+      await _pumpGate(
+        tester,
+        updater: FakePatchUpdater(),
+        policy: FakePatchPolicy(),
+      );
       final prefs = await SharedPreferences.getInstance();
       expect(
         prefs.getString(ShorebirdPatchGate.lastPatchKey),
