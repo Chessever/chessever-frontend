@@ -240,6 +240,26 @@ engine only runs for positions nothing has scored.
 - Desktop and app.chessever.com follow the same rule
   (`chessever_frontend_desktop` 22.64.9).
 
+## Sizes follow the window, never the launch (40.6.15)
+
+The iPhone Duo folds and opens, iPads split, phones rotate, all without a
+restart. `ResponsiveHelper` is re-measured by `AdaptiveWindowScope` on every
+size change, and its `revision` moves only when a scale actually changes
+(never for the keyboard); the scope then rebuilds the tree below it.
+
+- **Never cache a scaled size** (`.f`, `.sp`, `.w`, `.h`, `.ic`, `.br`,
+  `AppTypography.*`, `ResponsiveHelper.isTablet`) in a `static final`,
+  top-level `final`, `late` field or provider. Use a getter, or read it in
+  `build`. `AppTypography` is getters over a scale rebuilt per `revision`;
+  as static fields it kept the first window's size (unfolded Duo after a
+  folded launch: tabs at 12.7 next to 17.3 titles).
+- **The type scale has its own reference** (`typeReferenceSize`): a
+  tablet-class window is itself (equal to a fresh launch there); a phone on
+  its side is measured upright, so landscape text is its portrait size; a
+  phone split-screen window is measured as its screen. Spacing, icons,
+  radii, `.w` and `.h` read the content area as before. Phone portrait is
+  bit-identical to before (`test/window_scale_follows_resize_test.dart`).
+
 ## Snacks: use `showAppSnack`, never a raw `SnackBar`
 
 `lib/widgets/app_snack.dart` is the only sanctioned way to raise a transient message. `showAppSnack(context, message, tone:, actionLabel:, onAction:)`, or `showAppSnackOn(messenger, …)` when the messenger was captured before an `await`.

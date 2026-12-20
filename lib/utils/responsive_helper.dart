@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'dart:math';
 
 class ResponsiveHelper {
@@ -18,6 +19,27 @@ class ResponsiveHelper {
   static late DeviceType _deviceType;
   static late Orientation _orientation;
 
+  /// The scale behind [font]: the smaller of the two axis scales of
+  /// [typeReferenceSize].
+  static late double _fontScale;
+
+  /// Phone or tablet formula for [font], from the width of
+  /// [typeReferenceSize]. Equal to [deviceType] except in a phone held on
+  /// its side (wider than 600 there), which keeps the phone's.
+  static late DeviceType _typeClass;
+
+  /// [typeReferenceSize]'s height scale, behind [typeLineHeight].
+  static late double _typeScaleHeight;
+
+  static Object? _metricsKey;
+  static int _revision = 0;
+
+  /// Rises every time [initFromSize] changes any scale factor. The type
+  /// scale (`AppTypography`) is rebuilt when it moves, and
+  /// `AdaptiveWindowScope` rebuilds the tree below it, so every size always
+  /// describes the window the app is drawn in, not the one it launched in.
+  static int get revision => _revision;
+
   /// Reads only the one aspect it needs.
   ///
   /// `MediaQuery.of` subscribes the calling element to *every* aspect of the
@@ -35,7 +57,12 @@ class ResponsiveHelper {
   /// (iPhone Duo folding or opening, iPad Split View, a foldable), so the
   /// scale factors and [isTablet] always describe the window the app is
   /// actually drawn in, not the one it launched in.
-  static void initFromSize(Size size) {
+  ///
+  /// [size] is the content area. [windowSize] is the whole window, side
+  /// insets included (defaults to [size]); [displaySize] the screen in
+  /// logical pixels, when known. Both only pick the type scale's reference
+  /// for a phone-class window ([typeReferenceSize]).
+  static void initFromSize(Size size, {Size? windowSize, Size? displaySize}) {
     _screenWidth = size.width;
     _screenHeight = size.height;
     // Mirrors MediaQueryData.orientation, which is derived from size alone.
@@ -49,6 +76,59 @@ class ResponsiveHelper {
 
     // Determine device type
     _deviceType = _getDeviceType();
+
+    final reference = typeReferenceSize(
+      content: size,
+      window: windowSize ?? size,
+      display: displaySize,
+    );
+    _fontScale = min(
+      reference.width / baseWidth,
+      reference.height / baseHeight,
+    );
+    _typeClass = reference.width >= 600 ? DeviceType.tablet : DeviceType.phone;
+    _typeScaleHeight = reference.height / baseHeight;
+
+    final key = (size, _fontScale, _typeClass, _typeScaleHeight);
+    if (key != _metricsKey) {
+      _metricsKey = key;
+      _revision++;
+    }
+  }
+
+  /// The window whose size sets the type scale ([font], and through it
+  /// `AppTypography`). Every other scale ([width], [height], [spacing],
+  /// [icon], [borderRadius]) reads the content area itself, as before.
+  ///
+  /// * A tablet-class window (window or content area 600 or more on its
+  ///   short side: an iPad, the iPhone Duo open, in any orientation, Split
+  ///   View on an iPad) is its own reference, exactly as a fresh launch in
+  ///   it measured before.
+  /// * A portrait phone window is its own reference, exactly as before.
+  /// * A phone on its side is measured as itself upright: the window's
+  ///   short side by its long side, side insets included, which is the
+  ///   portrait window it was rotated from. Its type stays the size it has
+  ///   in portrait instead of following the short height (at 390 tall the
+  ///   formula set 16 at 10).
+  /// * A phone window much shorter than its phone screen (Android split
+  ///   screen or a pop-up window) is measured as the upright screen, so
+  ///   splitting the screen does not shrink the type.
+  static Size typeReferenceSize({
+    required Size content,
+    required Size window,
+    Size? display,
+  }) {
+    if (content.shortestSide >= 600 || window.shortestSide >= 600) {
+      return content;
+    }
+    if (display != null &&
+        display.shortestSide > 0 &&
+        display.shortestSide < 600 &&
+        window.longestSide < display.longestSide * 0.85) {
+      return Size(display.shortestSide, display.longestSide);
+    }
+    if (content.height >= content.width) return content;
+    return Size(window.shortestSide, window.longestSide);
   }
 
   static DeviceType _getDeviceType() {
@@ -83,19 +163,31 @@ class ResponsiveHelper {
   static double font(double size) {
     double scaledSize;
 
-    switch (_deviceType) {
+    switch (_typeClass) {
       case DeviceType.phone:
         // For phones, scale normally but with limits
-        scaledSize = size * min(_scaleWidth, _scaleHeight);
+        scaledSize = size * _fontScale;
         break;
       case DeviceType.tablet:
         // For tablets, increase font size but not linearly
-        scaledSize = size * (1 + (min(_scaleWidth, _scaleHeight) - 1) * 0.7);
+        scaledSize = size * (1 + (_fontScale - 1) * 0.7);
         break;
     }
 
     // Ensure minimum readable size and maximum reasonable size
     return scaledSize.clamp(10.0, 40.0);
+  }
+
+  /// A type style's line height, [line] over [size] in design points, as
+  /// `line.h / size.h` measured on [typeReferenceSize]: the same value,
+  /// bit for bit, the type scale always set, and in a phone on its side the
+  /// value it has upright.
+  static double typeLineHeight(double line, double size) {
+    final scale = switch (_typeClass) {
+      DeviceType.phone => _typeScaleHeight,
+      DeviceType.tablet => min(_typeScaleHeight, 1.5),
+    };
+    return line * scale / (size * scale);
   }
 
   // Padding/margin scaling

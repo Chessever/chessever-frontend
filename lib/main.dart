@@ -1234,6 +1234,8 @@ class MyApp extends HookConsumerWidget {
     final safeInsets = MediaQuery.viewPaddingOf(context);
     ResponsiveHelper.initFromSize(
       Size(windowSize.width - safeInsets.horizontal, windowSize.height),
+      windowSize: windowSize,
+      displaySize: displaySizeOf(context),
     );
     // Rotation is managed separately from layout by WindowOrientationScope.
     // Keep status-bar appearance and edge-to-edge mode tied to the theme.

@@ -115,8 +115,9 @@ WindowFold? resolveWindowFold({
 ///   size change. Its scale factors and [ResponsiveHelper.isTablet] are
 ///   statics read by thousands of widgets that never subscribe to
 ///   [MediaQuery]; before this, they kept describing the window the app
-///   launched in until something else happened to rebuild them.
-/// * **Rebuilds without remounting.** When the size changes, every element
+///   launched in until something else happened to rebuild them. The type
+///   scale (`AppTypography`) follows [ResponsiveHelper.revision].
+/// * **Rebuilds without remounting.** When a scale changes, every element
 ///   below is marked for rebuild, so those statics are read again, while
 ///   every [State] (scroll positions, tabs, text fields, the board) is kept.
 ///
@@ -131,7 +132,8 @@ class AdaptiveWindowScope extends StatefulWidget {
 }
 
 class _AdaptiveWindowScopeState extends State<AdaptiveWindowScope> {
-  Size? _laidOutFor;
+  /// [ResponsiveHelper.revision] the tree below was last built for.
+  int? _laidOutFor;
 
   /// Marks everything below for rebuild. Marking descendants while this
   /// element builds is allowed: the framework builds parents before their
@@ -183,10 +185,17 @@ class _AdaptiveWindowScopeState extends State<AdaptiveWindowScope> {
       windowSize.height,
     );
 
-    ResponsiveHelper.initFromSize(contentSize);
+    ResponsiveHelper.initFromSize(
+      contentSize,
+      windowSize: windowMedia.size,
+      displaySize: displaySizeOf(context),
+    );
+    // The revision moves only when a scale actually changes (a fold, a
+    // rotation, Split View), never for a keyboard or a safe-area change that
+    // leaves the content area as it was.
     final previous = _laidOutFor;
-    _laidOutFor = contentSize;
-    if (previous != null && previous != contentSize) _rebuildDescendants();
+    _laidOutFor = ResponsiveHelper.revision;
+    if (previous != null && previous != _laidOutFor) _rebuildDescendants();
 
     final fold = resolveWindowFold(
       windowSize: windowSize,
@@ -233,6 +242,18 @@ class _AdaptiveWindowScopeState extends State<AdaptiveWindowScope> {
       ),
     );
   }
+}
+
+/// The screen the app's window is on, in logical pixels, or null when the
+/// platform does not report one. Read by [ResponsiveHelper] only to tell a
+/// phone's split-screen window from the phone itself.
+Size? displaySizeOf(BuildContext context) {
+  final view = View.maybeOf(context);
+  if (view == null) return null;
+  final display = view.display;
+  final ratio = display.devicePixelRatio;
+  if (ratio <= 0 || display.size.isEmpty) return null;
+  return display.size / ratio;
 }
 
 /// The hinge that crosses the app's window, published by
