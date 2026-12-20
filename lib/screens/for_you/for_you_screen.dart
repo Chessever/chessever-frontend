@@ -494,7 +494,10 @@ class ForYouPageTabs extends StatelessWidget {
   /// none.
   final String? dotScope;
 
-  static const double _barHeight = 3;
+  /// The indicator's thickness: 3 on a phone, 4 under a tablet's larger
+  /// titles ([HomeTopBarMetrics.titleStyle]).
+  static double get _barHeight =>
+      ResponsiveHelper.adaptive(phone: 3.0, tablet: 4.0);
 
   /// Where a tab's dot sits from its slot's centre: just right of the word
   /// as it is drawn ([word], after the label's scale-down), level with the

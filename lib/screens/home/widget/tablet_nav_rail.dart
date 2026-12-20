@@ -96,7 +96,11 @@ class _NavRailItemState extends State<_NavRailItem> {
 
     final roomyRail =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    final iconSize = roomyRail ? 28.0 : 24.0;
+    // Sized for the tablet the rail only appears on (the phone has the
+    // dock): at 24/28 and 11 the rail read smaller than a phone dock beside
+    // a tablet page's larger type.
+    final iconSize = roomyRail ? 32.0 : 28.0;
+    final labelSize = roomyRail ? 14.0 : 13.0;
     final colors = context.colors;
     final ink = widget.isSelected ? colors.textPrimary : colors.textSecondary;
     final verticalPadding = roomyRail ? 16.0 : 12.0;
@@ -151,7 +155,7 @@ class _NavRailItemState extends State<_NavRailItem> {
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 11.0,
+                        fontSize: labelSize,
                         fontWeight: widget.isSelected
                             ? FontWeight.w600
                             : FontWeight.w400,
