@@ -290,9 +290,8 @@ Future<void> _capture(WidgetTester tester, String name) async {
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     await Directory(_captureDir).create(recursive: true);
-    await File(
-      '$_captureDir/$name.png',
-    ).writeAsBytes(bytes!.buffer.asUint8List());
+    await File('$_captureDir/$name.png')
+        .writeAsBytes(bytes!.buffer.asUint8List());
   });
 }
 
@@ -483,9 +482,8 @@ void main() {
         container.dispose();
         dio.close();
       });
-      final opening = searchOpeningSuggestions(
-        'sicilian defense',
-      ).firstWhere((s) => s.filter.code == 'B20-B99');
+      final opening = searchOpeningSuggestions('sicilian defense')
+          .firstWhere((s) => s.filter.code == 'B20-B99');
       final named = container.read(
         myRepertoireProvider(_positionAccount).notifier,
       );
@@ -787,9 +785,9 @@ void main() {
       final fonts = FontLoader('InterDisplay');
       for (final file in ['Inter-Regular', 'Inter-Medium', 'Inter-Bold']) {
         fonts.addFont(
-          File(
-            'assets/fonts/$file.otf',
-          ).readAsBytes().then(ByteData.sublistView),
+          File('assets/fonts/$file.otf')
+              .readAsBytes()
+              .then(ByteData.sublistView),
         );
       }
       await fonts.load();
@@ -879,8 +877,9 @@ void main() {
       await _add(tester, 'Add Opening');
       final board = find.byKey(const ValueKey('repertoire-opening-board'));
       expect(board, findsOneWidget);
-      // Never empty: the whole catalog stands under the search, folded.
-      expect(find.text('All openings'), findsOneWidget);
+      // Never empty: the whole catalog stands under the search, folded,
+      // with no head of its own.
+      expect(find.text('All openings'), findsNothing);
       expect(find.text('Flank Openings'), findsOneWidget);
       expect(find.text('Play moves'), findsOneWidget);
       expect(
@@ -1703,7 +1702,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('All openings'), findsOneWidget);
+      expect(find.text('All openings'), findsNothing);
+      expect(find.text('Flank Openings'), findsOneWidget);
       final sicilian = find.byKey(const ValueKey('repertoire-tree:B20-B99'));
       await _reach(tester, sicilian);
       await tester.pumpAndSettle();
@@ -1746,7 +1746,8 @@ void main() {
       await _reach(tester, field, by: -300);
       await tester.enterText(field, '');
       await tester.pumpAndSettle();
-      expect(find.text('All openings'), findsOneWidget);
+      expect(find.text('All openings'), findsNothing);
+      expect(find.text('Flank Openings'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

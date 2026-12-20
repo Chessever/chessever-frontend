@@ -774,27 +774,23 @@ class _RepertoireOpeningPickerState
                                         style: meta,
                                       ),
                                     ),
-                                  if (visibleCount > 0) ...[
+                                  // The whole catalog needs no head: its
+                                  // ECO volumes name themselves and start
+                                  // right under the search.
+                                  if (visibleCount > 0 &&
+                                      (searching || !showTree)) ...[
                                     SizedBox(height: 16.h),
                                     DiscoverySectionHeader(
                                       title: showTree
-                                          ? (searching
-                                                ? 'Openings'
-                                                : 'All openings')
+                                          ? 'Openings'
                                           : matches.retained
                                           ? 'Last matching openings'
                                           : 'Matching openings',
                                       count: showTree
-                                          ? (searching
-                                                ? _rows
-                                                      .whereType<
-                                                        OpeningTreeEntry
-                                                      >()
-                                                      .where(
-                                                        (row) => row.matched,
-                                                      )
-                                                      .length
-                                                : null)
+                                          ? _rows
+                                                .whereType<OpeningTreeEntry>()
+                                                .where((row) => row.matched)
+                                                .length
                                           : visibleCount,
                                       gutter: 0,
                                     ),
