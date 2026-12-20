@@ -110,6 +110,33 @@ void main() {
       });
     });
 
+    test(
+      'a Web tournament launch URL names the same round on iOS and Android',
+      () {
+        const round =
+            'https://chessever.com/events/cup/games?tour=T0000001&round=R0000001';
+        final tap = _iosTap({}, launch: round);
+        for (final raw in [
+          tap,
+          {'custom': jsonEncode(tap['custom'])},
+        ]) {
+          expect(unwrapOneSignalPush(raw), {'url': round});
+        }
+        expect(
+          unwrapOneSignalPush(_iosTap({'route': '/app/feed'}, launch: round)),
+          {'route': '/app/feed'},
+        );
+        for (final path in [
+          'calendar~fixture/about',
+          'chesscom',
+          'cup/unknown',
+        ]) {
+          final web = 'https://chessever.com/events/$path';
+          expect(unwrapOneSignalPush(_iosTap({}, launch: web)), isEmpty);
+        }
+      },
+    );
+
     test('a launch URL stands in only for a chessever.com page the app opens '
         'and only when the data names nothing', () {
       String? url(Map<String, Object?> sent, String launch) =>

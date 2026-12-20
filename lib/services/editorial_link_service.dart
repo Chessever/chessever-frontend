@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chessever2/screens/collections/collection_gate.dart';
+import 'package:chessever2/screens/collections/collection_share.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/feed/feed_screen.dart';
@@ -189,7 +190,10 @@ final editorialLinkOpenerProvider = Provider<EditorialLinkOpener>((ref) {
           unawaited(
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => CollectionScreen(collection: collection),
+                builder: (_) => CollectionScreen(
+                  collection: collection,
+                  initialTab: collectionInitialTab(uri.queryParameters['tab']),
+                ),
               ),
             ),
           );

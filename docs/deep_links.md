@@ -1,5 +1,7 @@
 # Deep links, pushes and in-app links: the routing matrix
 
+For the single-site migration, see the [19 December 2026 compatibility matrix](mobile-deep-link-audit.md). It covers public event URLs, shared selections, notifications and the iOS release gate. The November snapshot below uses older versions and hosts.
+
 The one place that says where every inbound link, push and in-app link lands,
 which code sends it there, what an older build does with it, and which test
 pins it. Read it before changing a route, a push payload, a share URL, the

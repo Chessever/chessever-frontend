@@ -5,6 +5,7 @@ import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dar
 
 import 'package:chessever2/chat/botvinnik_provider.dart';
 import 'package:chessever2/screens/collections/collection_author_screen.dart';
+import 'package:chessever2/screens/collections/collection_share.dart' show collectionInitialTab;
 import 'package:chessever2/screens/collections/collections_tab_provider.dart';
 import 'package:chessever2/screens/countrymen/countrymen_tab_screen.dart';
 import 'package:chessever2/screens/countrymen/provider/countrymen_mode_provider.dart';
@@ -164,11 +165,7 @@ Future<bool> openAppDestination(
           push(
             CollectionScreen(
               collection: collection,
-              initialTab: switch (destination.section) {
-                'about' => 0,
-                'players' => 2,
-                _ => 1,
-              },
+              initialTab: collectionInitialTab(destination.section),
             ),
           );
         } finally {

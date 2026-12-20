@@ -1,0 +1,273 @@
+import 'dart:async';
+
+import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart';
+import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
+import 'package:chessever2/screens/gamebase/models/models.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/services/game_link_position.dart';
+import 'package:chessever2/services/linked_game_board.dart';
+import 'package:dartchess/dartchess.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// ---------------------------------------------------------------------------
+// Fakes
+// ---------------------------------------------------------------------------
+
+/// Returns a fixed PGN so a streamed regression can complete its one-shot
+/// "upgrade" lookup deterministically instead of waiting on the network.
+class _StaticGameRepository implements GameRepository {
+  _StaticGameRepository(this.pgn);
+
+  final String pgn;
+
+  @override
+  Future<String?> getGamePgn(String gameId) async => pgn;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeGamebaseRepository extends GamebaseRepository {
+  _FakeGamebaseRepository()
+    : super(Dio(), baseUrl: 'http://localhost', apiKey: 'test');
+
+  @override
+  Future<GamebaseGameWithPgn?> getGameWithPgn(String id) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// GameStreamRepository that returns empty streams (no Supabase Realtime).
+class _FakeGameStreamRepository extends GameStreamRepository {
+  _FakeGameStreamRepository([Stream<Map<String, dynamic>?>? updates])
+    : _updates = updates ?? const Stream.empty();
+
+  final Stream<Map<String, dynamic>?> _updates;
+
+  @override
+  Stream<Map<String, dynamic>?> subscribeToGameUpdates(String gameId) =>
+      _updates;
+
+  @override
+  Stream<String?> subscribeToPgn(String gameId) => const Stream.empty();
+
+  @override
+  Stream<String?> subscribeToLastMove(String gameId) => const Stream.empty();
+
+  @override
+  Stream<String?> subscribeToFen(String gameId) => const Stream.empty();
+
+  @override
+  Stream<String?> subscribeToStatus(String gameId) => const Stream.empty();
+}
+
+// ---------------------------------------------------------------------------
+// Test helpers
+// ---------------------------------------------------------------------------
+
+GamesTourModel _dummyGame({
+  String? fen,
+  String? pgn,
+  String? lastMove,
+  GameStatus gameStatus = GameStatus.ongoing,
+  PlayerCard? whitePlayer,
+  PlayerCard? blackPlayer,
+}) {
+  final player = PlayerCard(
+    name: 'Player',
+    federation: 'TR',
+    title: '',
+    rating: 0,
+    countryCode: 'TR',
+    team: null,
+  );
+  return GamesTourModel(
+    gameId: 'test-game-1',
+    whitePlayer: whitePlayer ?? player,
+    blackPlayer: blackPlayer ?? player,
+    whiteTimeDisplay: '--:--',
+    blackTimeDisplay: '--:--',
+    whiteClockCentiseconds: 0,
+    blackClockCentiseconds: 0,
+    gameStatus: gameStatus,
+    roundId: 'r1',
+    tourId: 't1',
+    fen: fen,
+    pgn: pgn,
+    lastMove: lastMove,
+  );
+}
+
+ProviderContainer _createContainer({
+  Stream<Map<String, dynamic>?>? updates,
+  required GameRepository gameRepository,
+  bool stubEvaluation = false,
+}) {
+  return ProviderContainer(
+    overrides: [
+      subscriptionProvider.overrideWith((ref) => _BoardSubscription(false)),
+      engineSettingsProviderNew.overrideWith(
+        () => _FakeEngineSettingsNotifier(),
+      ),
+      gameRepositoryProvider.overrideWithValue(gameRepository),
+      gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
+      gameStreamRepositoryProvider.overrideWithValue(
+        _FakeGameStreamRepository(updates),
+      ),
+      chessBoardPersistenceEnabledProvider.overrideWithValue(false),
+      if (stubEvaluation)
+        cascadeEvalProviderForBoard.overrideWith(
+          (ref, params) async =>
+              CloudEval(fen: params.fen, knodes: 0, depth: 0, pvs: const []),
+        ),
+    ],
+  );
+}
+
+Future<void> _waitFor(
+  ProviderContainer container,
+  ChessBoardProviderParams params,
+  bool Function() condition,
+) async {
+  for (var i = 0; i < 50; i++) {
+    if (condition()) return;
+    await Future<void>.delayed(Duration.zero);
+  }
+
+  final state = container.read(chessBoardScreenProviderNew(params)).valueOrNull;
+  fail('Timed out waiting for board state. Last state: $state');
+}
+
+class _FakeEngineSettingsNotifier extends AsyncNotifier<EngineSettings>
+    implements EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async =>
+      const EngineSettings(showEngineAnalysis: false, showEngineGauge: false);
+
+  // Stub remaining methods required by EngineSettingsNotifierNew.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+class _BoardSubscription extends StateNotifier<SubscriptionState>
+    implements SubscriptionNotifier {
+  _BoardSubscription(bool paid)
+    : super(SubscriptionState(isSubscribed: paid, isLoading: false));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues({});
+  for (final status in [GameStatus.whiteWins, GameStatus.ongoing]) {
+    for (final source in [GameSource.supabase, GameSource.gamebase]) {
+      test('position routing $source $status', () async {
+        final pgn =
+            '[Result "${status == GameStatus.whiteWins ? '1-0' : '*'}"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ${status == GameStatus.whiteWins ? '1-0' : '*'}';
+        final analysis = ChessGame.fromPgn('test-game-1', pgn);
+        final target = analysis.mainline[2].fen;
+        for (final params in [
+          {'ply': '3'},
+          {'fen': target.replaceAll(' ', '_')},
+        ]) {
+          final game = _dummyGame(
+            pgn: pgn,
+            gameStatus: status,
+          ).copyWith(source: source);
+          final container = _createContainer(
+            gameRepository: _StaticGameRepository(pgn),
+            stubEvaluation: true,
+          );
+          container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+          final result = gameLinkPosition(
+            Uri.https('chessever.com', '/games/ABCDEFGH', params),
+          );
+          final boardParams = ChessBoardProviderParams(
+            game: game,
+            index: 0,
+            initialMoveIndex: result.moveIndex,
+            initialFen: result.fen,
+          );
+          final provider = chessBoardScreenProviderNew(boardParams);
+          await seekRetainedLinkedGame(container, boardParams);
+          expect(container.exists(provider), isFalse);
+          final watch = container.listen(provider, (_, __) {});
+          addTearDown(container.dispose);
+          addTearDown(watch.close);
+          await _waitFor(
+            container,
+            boardParams,
+            () =>
+                container.read(provider).valueOrNull?.analysisState.game !=
+                null,
+          );
+          final state = container.read(provider).requireValue;
+          expect(
+            state.analysisState.currentMoveIndex,
+            2,
+            reason: params.keys.single,
+          );
+          expect(
+            state.analysisState.position.fen,
+            target,
+            reason: params.keys.single,
+          );
+          // A second route is built before the outgoing one is released.
+          // The provider family keys by game ID, even with a new position.
+          final next = ChessBoardProviderParams(
+            game: game,
+            index: 0,
+            initialMoveIndex: params.containsKey('fen') ? 0 : null,
+            initialFen: params.containsKey('ply')
+                ? analysis.mainline.first.fen
+                : null,
+          );
+          final retained = chessBoardScreenProviderNew(next);
+          expect(container.exists(retained), isTrue);
+          await seekRetainedLinkedGame(container, next);
+          final followUp = container.read(retained).requireValue;
+          expect(followUp.analysisState.currentMoveIndex, 0);
+          expect(
+            followUp.analysisState.position.fen,
+            analysis.mainline.first.fen,
+          );
+          // An unrelated position cannot change the reader's active move.
+          await seekRetainedLinkedGame(
+            container,
+            ChessBoardProviderParams(
+              game: game,
+              index: 0,
+              initialFen: Chess.initial.play(NormalMove.fromUci('d2d4')).fen,
+            ),
+          );
+          expect(
+            container
+                .read(provider)
+                .requireValue
+                .analysisState
+                .currentMoveIndex,
+            0,
+          );
+          await Future<void>.delayed(Duration.zero);
+        }
+      });
+    }
+  }
+}

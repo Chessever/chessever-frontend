@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever2/services/editorial_link_service.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
+import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -199,6 +200,52 @@ void main() {
     },
   );
 
+  for (final tab in {'about': 0, 'games': 1, 'players': 2}.entries) {
+    testWidgets('editorial collection opens ${tab.key} after access', (
+      tester,
+    ) async {
+      final repository = _LockedCollection();
+      final observer = _CollectionObserver();
+      final features = <String>[];
+      late Future<void> Function() open;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            collectionsRepositoryProvider.overrideWithValue(repository),
+            editorialAccessRequestProvider.overrideWithValue((
+              _,
+              feature,
+            ) async {
+              features.add(feature);
+              repository.locked = false;
+              return true;
+            }),
+          ],
+          child: MaterialApp(
+            navigatorObservers: [observer],
+            home: Consumer(
+              builder: (context, ref, _) {
+                open = () => ref.read(editorialLinkOpenerProvider)(
+                  context,
+                  Uri.parse(
+                    'https://chessever.com/collections/local-book?tab=${tab.key}',
+                  ),
+                );
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      await open();
+      expect(features, ['collection_books']);
+      expect(repository.released, isTrue);
+      expect(observer.page?.collection.contentLocked, isFalse);
+      expect(observer.page?.initialTab, tab.value);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('leaving the source while paywall is pending never navigates', (
     tester,
   ) async {
@@ -236,9 +283,21 @@ void main() {
   });
 }
 
+// Inspect the actual destination without mounting its data providers.
+class _CollectionObserver extends NavigatorObserver {
+  CollectionScreen? page;
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null && route is MaterialPageRoute<void>) {
+      page = route.builder(navigator!.context) as CollectionScreen;
+    }
+  }
+}
+
 class _LockedCollection implements CollectionsRepository {
   String? slug;
   bool released = false;
+  bool locked = true;
   @override
   VoidCallback holdFreshAccess(String slug) =>
       () => released = true;
@@ -251,7 +310,7 @@ class _LockedCollection implements CollectionsRepository {
       'title': 'Local fixture',
       'kind': 'book',
       'access': 'premium',
-      'contentLocked': true,
+      'contentLocked': locked,
     });
   }
 

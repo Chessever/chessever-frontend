@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:chessever2/services/app_destination.dart';
+import 'package:chessever2/services/event_page_link.dart';
 
 import 'package:chessever2/screens/feed/news/news_models.dart';
 import 'package:chessever2/screens/feed/news/news_links.dart';
@@ -1279,6 +1280,11 @@ Uri? _publicContentRoute(Uri uri) {
       uri.port != 443 ||
       uri.userInfo.isNotEmpty) {
     return null;
+  }
+  // A push attachment or editorial link must select the same event, tour
+  // and round as a direct link. The directory remains a hub destination.
+  if (eventPageLinkTarget(uri)?.slug != null) {
+    return uri.replace(host: 'chessever.com');
   }
   var path = uri.path;
   var query = uri.query;

@@ -7,6 +7,9 @@ import 'package:chessever2/services/webview_link.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart'
     show publicContentRoute;
 
+import 'event_page_link.dart';
+import 'game_link_position.dart';
+import 'linked_game_board.dart';
 import 'favorite_player_news_destination.dart';
 import 'onesignal_push_payload.dart';
 
@@ -39,7 +42,7 @@ import 'package:chessever2/screens/collections/collections_data.dart'
 import 'package:chessever2/screens/collections/collections_screen.dart'
     show CollectionScreen;
 import 'package:chessever2/screens/collections/collection_share.dart'
-    show collectionSlugFromUri;
+    show collectionInitialTab, collectionSlugFromUri;
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart'
     show smartEventRequestFromPushData;
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart'
@@ -103,6 +106,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+export 'event_page_link.dart';
 
 /// Where a streaks link points: the wall ([fideId] null) or one player's
 /// card, optionally on a time class (`?tc=standard|rapid|blitz`).
@@ -295,143 +300,6 @@ final _shortIdSegment = RegExp(r'^[A-Za-z0-9]{8}$');
   return null;
 }
 
-/// Where a chessever.com event page link points
-/// (`/events/<slug>[/<section>]?tour=<tourId>&round=<roundId>`). [slug] null
-/// is the Events directory (`/events`, `/events?filter=...`). [tourSlug] is
-/// the slug without its `~<qualifier>`, the form a tour's own slug takes.
-typedef EventPageLinkTarget = ({
-  String? slug,
-  String? tourSlug,
-  String? tourId,
-  String? roundId,
-  TournamentDetailScreenMode? mode,
-});
-
-final _eventLinkId = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
-final _eventSlugControl = RegExp(r'[\x00-\x1f\x7f/\\]');
-
-/// Reads a chessever.com event page link as the website's
-/// `parseEventLocation` does, plus its older forms: `/event/...` for
-/// `/events/...`, `?tab=home|about` on a bare event page, and the coverage
-/// tab (`?tab=standings`) on its Games section. The section names the tab
-/// ([tournamentDetailModeFromTabQuery]): the web's Players section is the
-/// standings table, so it opens Standings. Also reads the app scheme's
-/// `com.chessever.app://events/<slug>/...`.
-///
-/// The tour is `?tour=`, else a slug's `~<id>` qualifier when it is a tour's
-/// 8-character id. A round is kept only when it is an id (`?round=latest` is
-/// not). Null for every page the app has no screen for: chess.com events
-/// (`/events/chesscom/...`), calendar entries without a broadcast
-/// (`/events/calendar~...`), an unknown section, a deeper path. Those open
-/// on the web.
-@visibleForTesting
-EventPageLinkTarget? eventPageLinkTarget(Uri uri) {
-  final List<String> parts;
-  if (isOwnWebHost(uri)) {
-    parts = [
-      for (final s in uri.pathSegments)
-        if (s.isNotEmpty) s,
-    ];
-  } else if (uri.scheme == 'com.chessever.app' &&
-      (uri.host == 'events' || uri.host == 'event')) {
-    parts = [
-      uri.host,
-      for (final s in uri.pathSegments)
-        if (s.isNotEmpty) s,
-    ];
-  } else {
-    return null;
-  }
-  if (parts.isEmpty || (parts.first != 'events' && parts.first != 'event')) {
-    return null;
-  }
-  final query = uri.queryParameters;
-  if (parts.length == 1) {
-    return (
-      slug: null,
-      tourSlug: null,
-      tourId: null,
-      roundId: null,
-      mode: null,
-    );
-  }
-  if (parts.length > 3) return null;
-
-  final slug = parts[1].trim();
-  final lowerSlug = slug.toLowerCase();
-  if (slug.isEmpty ||
-      slug.length > 200 ||
-      _eventSlugControl.hasMatch(parts[1]) ||
-      lowerSlug == 'chesscom' ||
-      lowerSlug.startsWith('calendar~')) {
-    return null;
-  }
-
-  final String? tab;
-  if (parts.length == 2) {
-    // A bare event page: only the legacy `?tab=home|about` names a tab.
-    final legacy = query['tab']?.trim().toLowerCase();
-    tab = legacy == 'home' || legacy == 'about' ? 'about' : null;
-  } else {
-    final section = parts[2].trim().toLowerCase();
-    if (!const {
-      'home',
-      'about',
-      'games',
-      'players',
-      'results',
-      'schedule',
-      'news',
-    }.contains(section)) {
-      return null;
-    }
-    final coverage = query['tab']?.trim().toLowerCase();
-    tab = switch (section) {
-      // The Games section's coverage tab picks the panel it shows.
-      'games'
-          when const {
-            'standings',
-            'bracket',
-            'players',
-            'board-prizes',
-            'about',
-          }.contains(coverage) =>
-        coverage,
-      // The web's Players section is the standings table (and the roster).
-      'players' => 'standings',
-      _ => section,
-    };
-  }
-
-  final qualifier = slug.contains('~')
-      ? slug.substring(slug.lastIndexOf('~') + 1)
-      : null;
-  final tourSlug = slug.contains('~')
-      ? slug.substring(0, slug.indexOf('~'))
-      : slug;
-  final tourParam = query['tour']?.trim();
-  final tourId = tourParam != null && _eventLinkId.hasMatch(tourParam)
-      ? tourParam
-      : qualifier != null && _shortIdSegment.hasMatch(qualifier)
-      ? qualifier
-      : null;
-  final roundParam = query['round']?.trim();
-  final roundId =
-      roundParam != null &&
-          roundParam.toLowerCase() != 'latest' &&
-          _eventLinkId.hasMatch(roundParam)
-      ? roundParam
-      : null;
-
-  return (
-    slug: slug,
-    tourSlug: tourSlug.isEmpty ? null : tourSlug,
-    tourId: tourId,
-    roundId: roundId,
-    mode: tournamentDetailModeFromTabQuery(tab),
-  );
-}
-
 /// chessever.com pages under the app's claimed prefixes (`/broadcast/*`,
 /// `/games/*`) that are no event, game or profile: the broadcast sign-in,
 /// editor, settings and hubs index, a hub page (`/broadcast/<hub-slug>`,
@@ -452,6 +320,34 @@ bool isWebOnlyChesseverPage(Uri uri) {
   }
   if (parts.length == 2) return parts[1].contains('-');
   return parts.length == 3 && parts[2] == 'teams';
+}
+
+// Uri.tryParse does not decode percent-escaped UTF-8 until the first read.
+// Validate before logging, unwrapping or handing off an external destination.
+bool _readableLink(Uri uri) {
+  try {
+    return !uri.pathSegments.any((part) => part.contains('\x00')) &&
+        !uri.queryParametersAll.values
+            .expand((values) => values)
+            .any((value) => value.contains('\x00'));
+  } on FormatException {
+    return false;
+  } on ArgumentError {
+    return false;
+  }
+}
+
+bool _validGameSegment(String value) =>
+    value != '.' &&
+    value != '..' &&
+    RegExp(r'^[^/\\\s\x00-\x1f\x7f]{1,128}$').hasMatch(value);
+
+String? _gamePathId(Iterable<String> segments) {
+  final path = segments.toList();
+  if (path.lastOrNull == '') path.removeLast();
+  return path.length == 1 && _validGameSegment(path.single)
+      ? path.single
+      : null;
 }
 
 /// What makes two links from outside the app the same tap
@@ -544,9 +440,10 @@ class DeepLinkService {
   // Guards against duplicate and stale navigation. Every inbound link, push
   // and in-app reference takes the next generation; one that is no longer
   // the newest when its awaits return opens nothing (the newest tap wins,
-  // never the first). The same game twice within [_debounceDuration] is one
-  // tap.
-  String? _lastHandledGameId;
+  // never the first). A second delivery of the same game and position
+  // counts as one tap only while that destination is still current.
+  (String, String?, int?, bool)? _lastGameTarget;
+  int? _lastGameGeneration;
   DateTime? _lastHandledTime;
   int _destinationGeneration = 0;
 
@@ -951,14 +848,27 @@ class DeepLinkService {
   }) {
     // terminate_restart opens the bare `com.chessever.app://` on iOS to
     // restart into a required Shorebird patch: not a link to anything.
-    if (isAppRestartLink(uri)) return;
+    if (isAppRestartLink(uri) || !_readableLink(uri)) return;
+    // A legacy link can also arrive through attribution without a browser
+    // redirect. Do not claim this host at OS level.
+    if (uri.scheme == 'https' &&
+        uri.host == 'app.chessever.com' &&
+        uri.port == 443 &&
+        uri.userInfo.isEmpty) {
+      uri = uri.replace(host: 'chessever.com');
+    }
+    if (uri.scheme != 'file' &&
+        uri.scheme != 'com.chessever.app' &&
+        !isOwnWebHost(uri)) {
+      return;
+    }
     final key = inboundLinkKey(uri);
     final now = debugClock();
     final last = _lastOutsideLinkAt;
     if (key == _lastOutsideLinkKey &&
         last != null &&
         now.difference(last) < outsideLinkRepeatWindow) {
-      debugPrint('DeepLinkService: Same link delivered twice, ignored: $uri');
+      debugPrint('DeepLinkService: Duplicate delivery ignored');
       _addBreadcrumb(
         'duplicate link delivery ignored',
         data: _sanitizedUriData(uri),
@@ -993,7 +903,7 @@ class DeepLinkService {
     required bool trusted,
     bool inPlace = false,
   }) {
-    debugPrint('DeepLinkService: Received link: $uri');
+    if (uri.userInfo.isNotEmpty || uri.hasPort || !_readableLink(uri)) return;
     _inbound = inPlace ? null : _InboundDestination.link(uri, trusted: trusted);
     // A link over a page in the app returns to that page; every other one
     // may open a page over Home, which must show its bars on the way back.
@@ -1024,6 +934,14 @@ class DeepLinkService {
     }
 
     final appDestination = linkedAppDestination(uri.toString());
+    if (appDestination == null &&
+        isOwnWebHost(uri) &&
+        const {'/databases/twic', '/databases/twic/'}.contains(uri.path)) {
+      // The mobile database supports an event filter. The website also
+      // supports advanced searches that cannot be represented here.
+      _openUnroutedWebPage(uri, reason: 'website database search');
+      return;
+    }
     if (appDestination != null) {
       unawaited(
         _navigateToAppDestination(
@@ -1119,11 +1037,30 @@ class DeepLinkService {
         roundId = lichess.roundId;
       }
 
-      // Universal link: https://chessever.com/games/<id>
-      if (gameId == null &&
-          uri.pathSegments.length >= 2 &&
-          uri.pathSegments[0] == 'games') {
-        gameId = uri.pathSegments[1];
+      // Match the apex Worker's spectator redirect without intercepting
+      // embedded boards or treating arbitrary query values as game ids.
+      if (lichess == null &&
+          isOwnWebHost(uri) &&
+          uri.pathSegments.firstOrNull == 'broadcast') {
+        if (uri.queryParameters.containsKey('embed')) {
+          _openUnroutedWebPage(uri, reason: 'embedded broadcast');
+          return;
+        }
+        final game = uri.queryParameters['game']?.trim();
+        if (game != null && _validGameSegment(game)) gameId = game;
+      }
+
+      if (uri.pathSegments.firstOrNull == 'games' &&
+          (isOwnWebHost(uri) ||
+              (uri.scheme == 'com.chessever.app' && uri.host.isEmpty))) {
+        final id = _gamePathId(uri.pathSegments.skip(1));
+        if (id == null) {
+          if (isOwnWebHost(uri)) {
+            _openUnroutedWebPage(uri, reason: 'unsupported game path');
+          }
+          return;
+        }
+        gameId = id;
       }
 
       // Universal link: https://chessever.com/books/<shareToken>
@@ -1155,6 +1092,10 @@ class DeepLinkService {
         } else if (uri.pathSegments.length == 2) {
           broadcastId = uri.pathSegments[1];
         }
+        if (uri.pathSegments.length == 3 ||
+            (uri.pathSegments.length == 4 && uri.pathSegments.last.isEmpty)) {
+          roundId = eventRoundId(uri);
+        }
         if (uri.pathSegments.length >= 5 && uri.pathSegments[3] == 'round') {
           final round = uri.pathSegments[4].trim();
           if (round.isNotEmpty) roundId = round;
@@ -1181,10 +1122,9 @@ class DeepLinkService {
       }
 
       // Custom scheme: com.chessever.app://games/<id>
-      if (gameId == null &&
-          uri.host == 'games' &&
-          uri.pathSegments.isNotEmpty) {
-        gameId = uri.pathSegments[0];
+      if (uri.scheme == 'com.chessever.app' && uri.host == 'games') {
+        gameId = _gamePathId(uri.pathSegments);
+        if (gameId == null) return;
       }
 
       // Custom scheme: com.chessever.app://player/<fideId>[/<view>]
@@ -1251,7 +1191,7 @@ class DeepLinkService {
       if (gameId != null && gameId.isNotEmpty) {
         // Pinned-game taps carry the focused move's FEN so the board opens on
         // that exact move (not the live tail).
-        final initialFen = uri.queryParameters['fen'];
+        final position = gameLinkPosition(uri);
         // `src=gamebase` marks a TWIC/gamebase archive game whose uuid lives
         // in the gamebase, not the app's games table.
         final preferGamebase =
@@ -1272,7 +1212,8 @@ class DeepLinkService {
           gameId,
           navigatorKey,
           ref,
-          initialFen: initialFen,
+          initialFen: position.fen,
+          initialMoveIndex: position.moveIndex,
           preferGamebase: preferGamebase,
           preserveCurrentRoute: inPlace,
         );
@@ -1298,6 +1239,7 @@ class DeepLinkService {
           collectionSlug,
           navigatorKey,
           ref,
+          tab: uri.queryParameters['tab'],
           preserveCurrentRoute: inPlace,
         );
       } else if (broadcastId != null &&
@@ -1357,6 +1299,7 @@ class DeepLinkService {
           navigatorKey,
           ref,
           roundId: roundId,
+          webFallback: roundId != null && isOwnWebHost(uri) ? uri : null,
           tab: eventTab,
           preserveCurrentRoute: inPlace,
           gatePastEvent: false,
@@ -1413,12 +1356,21 @@ class DeepLinkService {
       'deep link opened on the web',
       data: {'reason': reason, ..._sanitizedUriData(uri)},
     );
+    final generation = ++_destinationGeneration;
     unawaited(() async {
       await _appReadyCompleter.future.timeout(
         const Duration(seconds: 30),
         onTimeout: () {},
       );
-      await openOwnWebPage(uri, mode: LaunchMode.inAppBrowserView);
+      if (generation != _destinationGeneration) return;
+      final opened = await openOwnWebPage(
+        uri,
+        mode: LaunchMode.inAppBrowserView,
+      );
+      final key = _routerNavigatorKey;
+      if (!opened && generation == _destinationGeneration && key != null) {
+        _snackLinkFailed(key);
+      }
     }());
   }
 
@@ -1434,8 +1386,21 @@ class DeepLinkService {
   }) {
     final slug = target.slug;
     if (slug == null) {
+      final query = uri.queryParameters;
+      if (isOwnWebHost(uri) &&
+          (query['filter'] == 'fide' ||
+              const {'date', 'month', 'q', 'page'}.any(query.containsKey))) {
+        _openUnroutedWebPage(uri, reason: 'filtered event directory');
+        return;
+      }
       _addBreadcrumb('routing event link to the Events list');
-      final events = parseAppDestination('/app/events');
+      final period =
+          uri.queryParameters['status'] ?? uri.queryParameters['tab'];
+      final events = parseAppDestination(
+        const {'current', 'past', 'upcoming'}.contains(period)
+            ? '/app/events/$period'
+            : '/app/events',
+      );
       if (events != null) {
         unawaited(
           _navigateToAppDestination(
@@ -1460,10 +1425,18 @@ class DeepLinkService {
               'events',
               ...uri.pathSegments.where((s) => s.isNotEmpty),
             ],
-            queryParameters: uri.queryParameters.isEmpty
-                ? null
-                : uri.queryParameters,
+            query: uri.hasQuery ? uri.query : null,
+            fragment: uri.hasFragment ? uri.fragment : null,
           );
+    // A series edition alone cannot identify a tour. Combined coverage
+    // cannot be reproduced by selecting one tour.
+    if ((uri.queryParameters.containsKey('edition') &&
+            target.tourId == null &&
+            target.roundId == null) ||
+        uri.queryParameters['combined'] == '1') {
+      _openUnroutedWebPage(webPage, reason: 'website event selection');
+      return;
+    }
     final mode = target.mode;
     _addBreadcrumb(
       'routing to event page',
@@ -1480,7 +1453,11 @@ class DeepLinkService {
       ref,
       tourId: target.tourId,
       roundId: target.roundId,
-      tourSlug: target.tourSlug,
+      // Never replace a missing explicit selection with a different
+      // edition or category that happens to share this slug.
+      tourSlug: target.tourId == null && target.roundId == null
+          ? target.tourSlug
+          : null,
       tab: mode == null ? null : tournamentDetailTabQueryForMode(mode),
       preserveCurrentRoute: inPlace,
       gatePastEvent: false,
@@ -1537,8 +1514,6 @@ class DeepLinkService {
       );
       if (superseded() || !ready) return;
 
-      debugPrint('DeepLinkService: Opening book preview: $shareToken');
-
       final navigator = navigatorKey.currentState;
       if (navigator != null) {
         navigator.push(
@@ -1574,6 +1549,7 @@ class DeepLinkService {
     WidgetRef ref, {
     int? added,
     String? title,
+    String? tab,
     bool fromPush = false,
     bool preserveCurrentRoute = false,
   }) async {
@@ -1656,7 +1632,12 @@ class DeepLinkService {
     }
     navigator.push(
       MaterialPageRoute<void>(
-        builder: (_) => _page(CollectionScreen(collection: opened)),
+        builder: (_) => _page(
+          CollectionScreen(
+            collection: opened,
+            initialTab: collectionInitialTab(tab),
+          ),
+        ),
       ),
     );
     final arrived = collectionPushArrivalMessage(
@@ -1920,13 +1901,17 @@ class DeepLinkService {
     GlobalKey<NavigatorState> navigatorKey,
     WidgetRef ref, {
     String? initialFen,
+    int? initialMoveIndex,
     bool preferGamebase = false,
     bool preserveCurrentRoute = false,
   }) async {
     // Guard: Debounce duplicate links (same game within short time). Before
     // taking a generation: the duplicate must not supersede the original.
-    final now = DateTime.now();
-    if (_lastHandledGameId == gameId && _lastHandledTime != null) {
+    final now = debugClock();
+    final target = (gameId, initialFen, initialMoveIndex, preferGamebase);
+    if (_lastGameTarget == target &&
+        _lastGameGeneration == _destinationGeneration &&
+        _lastHandledTime != null) {
       final timeSinceLastHandle = now.difference(_lastHandledTime!);
       if (timeSinceLastHandle < _debounceDuration) {
         debugPrint('DeepLinkService: Duplicate link ignored (debounce)');
@@ -1935,9 +1920,10 @@ class DeepLinkService {
     }
 
     // Update tracking
-    _lastHandledGameId = gameId;
+    _lastGameTarget = target;
     _lastHandledTime = now;
     final generation = ++_destinationGeneration;
+    _lastGameGeneration = generation;
     bool superseded() => generation != _destinationGeneration;
 
     try {
@@ -1988,6 +1974,7 @@ class DeepLinkService {
           navigatorKey,
           ref,
           initialFen: initialFen,
+          initialMoveIndex: initialMoveIndex,
           appReadyFuture: appReadyFuture,
           preserveCurrentRoute: preserveCurrentRoute,
           superseded: superseded,
@@ -2009,6 +1996,7 @@ class DeepLinkService {
           navigatorKey,
           ref,
           initialFen: initialFen,
+          initialMoveIndex: initialMoveIndex,
           appReadyFuture: appReadyFuture,
           preserveCurrentRoute: preserveCurrentRoute,
           superseded: superseded,
@@ -2039,9 +2027,11 @@ class DeepLinkService {
         final round = await roundRepo
             .getRoundById(game.roundId)
             .timeout(_fetchTimeout);
+        if (superseded()) return true;
         final tour = await tourRepo
             .getToursByIds([round.tourId])
             .timeout(_fetchTimeout);
+        if (superseded()) return true;
 
         if (tour.isNotEmpty) {
           final broadcastId = tour.first.groupBroadcastId;
@@ -2050,6 +2040,7 @@ class DeepLinkService {
                 .getGroupBroadcastById(broadcastId)
                 .timeout(_fetchTimeout);
 
+            if (superseded()) return true;
             // Pre-select tour and round so the tournament button in board screen works
             await _preselectTourAndRound(
               ref,
@@ -2058,6 +2049,7 @@ class DeepLinkService {
               roundId: round.id,
             );
 
+            if (superseded()) return true;
             ref.read(selectedBroadcastModelProvider.notifier).state = broadcast;
             ref.read(chessboardViewFromProviderNew.notifier).state =
                 ChessboardView.tour;
@@ -2070,6 +2062,7 @@ class DeepLinkService {
               ChessboardView.forYou;
         }
       } catch (e) {
+        if (superseded()) return true;
         debugPrint('DeepLinkService: Failed to resolve full context: $e');
         ref.read(chessboardViewFromProviderNew.notifier).state =
             ChessboardView.forYou;
@@ -2104,7 +2097,19 @@ class DeepLinkService {
 
       final navigator = navigatorKey.currentState;
       final boardPage = debugBoardPageBuilder;
-      if (navigator != null) {
+      if (navigator != null && navigator.mounted) {
+        if (initialFen != null || initialMoveIndex != null) {
+          await seekRetainedLinkedGame(
+            ProviderScope.containerOf(navigator.context, listen: false),
+            ChessBoardProviderParams(
+              game: gameTourModel,
+              index: 0,
+              initialFen: initialFen,
+              initialMoveIndex: initialMoveIndex,
+            ),
+          );
+          if (superseded() || !navigator.mounted) return true;
+        }
         final viewSource = ref.read(chessboardViewFromProviderNew);
         final route = MaterialPageRoute(
           builder: (_) =>
@@ -2114,6 +2119,7 @@ class DeepLinkService {
                 initialGameId: resolvedGameId,
                 viewSource: viewSource,
                 initialFen: initialFen,
+                initialMoveIndex: initialMoveIndex,
                 onEventGamesError: (error, stackTrace) {
                   debugPrint(
                     'DeepLinkService: Failed to load event games for swipe context: $error',
@@ -2180,6 +2186,7 @@ class DeepLinkService {
     GlobalKey<NavigatorState> navigatorKey,
     WidgetRef ref, {
     String? initialFen,
+    int? initialMoveIndex,
     required Future<void> appReadyFuture,
     bool preserveCurrentRoute = false,
     bool Function()? superseded,
@@ -2224,6 +2231,18 @@ class DeepLinkService {
       ),
     );
 
+    if (initialFen != null || initialMoveIndex != null) {
+      await seekRetainedLinkedGame(
+        ProviderScope.containerOf(context, listen: false),
+        ChessBoardProviderParams(
+          game: gameTourModel,
+          index: 0,
+          initialFen: initialFen,
+          initialMoveIndex: initialMoveIndex,
+        ),
+      );
+      if (stale() || !context.mounted) return;
+    }
     final route = MaterialPageRoute<void>(
       builder: (_) => ChessBoardScreenNew(
         key: ValueKey('deep-link-gamebase-$gameId'),
@@ -2232,6 +2251,9 @@ class DeepLinkService {
         viewSource: ChessboardView.forYou,
         playerProfileDataSource: PlayerProfileDataSource.twic,
         initialFen: initialFen,
+        initialMoveIndexByGameId: initialMoveIndex == null
+            ? null
+            : {gameTourModel.gameId: initialMoveIndex},
         showGamebaseButton: false,
         showClock: false,
       ),
@@ -2290,18 +2312,21 @@ class DeepLinkService {
     WidgetRef ref,
   ) {
     final data = unwrapOneSignalPush(raw);
-    final generation = ++_destinationGeneration;
+    // An ignored article must not replace a different tap waiting for auth.
+    final isNews = data['type'] == 'favorite_player_news';
+    final article = isNews ? favoritePlayerNewsDestination(data) : null;
+    if (isNews && article == null) return;
+    // Let each resolved destination take its own generation. An early
+    // increment would cancel the first tap even if this is its duplicate.
     _inbound = _InboundDestination.push(Map<String, dynamic>.of(data));
     _requestHomeChromeReveal(ref);
-    if (data['type'] == 'favorite_player_news') {
-      final article = favoritePlayerNewsDestination(data);
-      if (article == null) return;
+    if (article != null) {
       unawaited(
         _navigateToAppDestination(
           article,
           navigatorKey,
           ref,
-          generation: generation,
+          generation: ++_destinationGeneration,
         ),
       );
       return;
@@ -2312,7 +2337,6 @@ class DeepLinkService {
       configuredRoute,
       navigatorKey,
       ref,
-      generation: generation,
       fallbackInboxMessageId: inboxMessageId,
     )) {
       return;
@@ -2328,7 +2352,7 @@ class DeepLinkService {
           navigatorKey,
           ref,
           messageId: inboxMessageId,
-          generation: generation,
+          generation: ++_destinationGeneration,
         ),
       );
       return;
@@ -2337,7 +2361,6 @@ class DeepLinkService {
       _asNonEmptyString(data['url']),
       navigatorKey,
       ref,
-      generation: generation,
     )) {
       return;
     }
@@ -2486,6 +2509,7 @@ class DeepLinkService {
                 ref
                     .read(repertoirePositionsProvider(repertoireAccount.id))
                     .isNotEmpty)) {
+          _destinationGeneration++;
           unawaited(
             MyRepertoireScreen.open(
               repertoireContext,
@@ -2634,7 +2658,6 @@ class DeepLinkService {
     String? value,
     GlobalKey<NavigatorState> navigatorKey,
     WidgetRef ref, {
-    required int generation,
     String? fallbackInboxMessageId,
   }) {
     if (value == null) return false;
@@ -2645,14 +2668,14 @@ class DeepLinkService {
           destination,
           navigatorKey,
           ref,
-          generation: generation,
+          generation: ++_destinationGeneration,
           fallbackInboxMessageId: fallbackInboxMessageId,
         ),
       );
       return true;
     }
     final uri = Uri.tryParse(value);
-    if (uri == null) return false;
+    if (uri == null || !_readableLink(uri)) return false;
     final content = publicContentRoute(uri);
     if (content != null) {
       _handleDeepLink(content, navigatorKey, ref, trusted: false);
@@ -2665,7 +2688,12 @@ class DeepLinkService {
         : webViewUrl(value);
     if (target == null) return false;
     unawaited(
-      _navigateToWebView(target, navigatorKey, ref, generation: generation),
+      _navigateToWebView(
+        target,
+        navigatorKey,
+        ref,
+        generation: ++_destinationGeneration,
+      ),
     );
     return true;
   }
@@ -2808,7 +2836,9 @@ class DeepLinkService {
     WidgetRef ref, {
     required bool Function() isCurrent,
   }) async {
-    if (!isCurrent()) return false;
+    if (!isCurrent() || _signInOnScreen) return false;
+    // A restored account is sufficient. An auth transition clears the
+    // current user and must wait for the following Home.
     if (ref.read(currentUserProvider) != null) return true;
     if (ref.read(authStateProvider).isLoading) {
       try {
@@ -2818,6 +2848,8 @@ class DeepLinkService {
       }
     }
     return isCurrent() &&
+        !_signInOnScreen &&
+        !_authUnderWay(ref) &&
         (ref.read(currentUserProvider) != null ||
             _guestSessionOutlivesAuthState(
               ref.read(authStateProvider).valueOrNull,
@@ -2898,8 +2930,20 @@ class DeepLinkService {
         ),
       );
     }
-    final navigator = navigatorKey.currentState;
-    if (navigator != null) _ensureHomeRoot(navigator);
+    final generation = ++_destinationGeneration;
+    void openWhenReady() {
+      if (generation != _destinationGeneration || _signInOnScreen) return;
+      final ref = _routerRef;
+      if (ref != null && _authUnderWay(ref)) return;
+      final navigator = navigatorKey.currentState;
+      if (navigator != null) _ensureHomeRoot(navigator);
+    }
+
+    if (_appReadyCompleter.isCompleted) {
+      openWhenReady();
+    } else {
+      unawaited(_appReadyCompleter.future.then((_) => openWhenReady()));
+    }
   }
 
   /// Lands on Home. A home shell already standing on [navigator] is kept
@@ -3192,7 +3236,7 @@ class DeepLinkService {
     _addBreadcrumb('routing held deep link');
     // A deliberate second routing of the same link, never a duplicate
     // delivery: the same-game debounce must not swallow it.
-    _lastHandledGameId = null;
+    _lastGameTarget = null;
     final link = pending.link;
     final push = pending.push;
     if (link != null) {
@@ -3256,6 +3300,7 @@ class DeepLinkService {
         roundId: roundId,
         tourId: tourId,
         tourSlug: tourSlug,
+        verifyRound: webFallback != null,
       );
       if (superseded()) return true;
       if (routeContext == null && webFallback != null) {
@@ -3944,6 +3989,7 @@ class DeepLinkService {
     String? tourId,
     String? roundId,
   }) async {
+    final generation = _destinationGeneration;
     final cleanTourId = _asNonEmptyString(tourId);
     final cleanRoundId = _asNonEmptyString(roundId);
 
@@ -3960,6 +4006,7 @@ class DeepLinkService {
       }
     }
 
+    if (generation != _destinationGeneration) return;
     if (cleanRoundId != null) {
       ref.read(userSelectedRoundProvider.notifier).state = (
         id: cleanRoundId,
@@ -3975,20 +4022,28 @@ class DeepLinkService {
     String? roundId,
     String? tourId,
     String? tourSlug,
+    bool verifyRound = false,
   }) async {
     var resolvedGroupBroadcastId = _asNonEmptyString(groupBroadcastId);
     var resolvedRoundId = _asNonEmptyString(roundId);
     var resolvedTourId = _asNonEmptyString(tourId);
 
-    // If only round_id is available, resolve its tour first.
-    if (resolvedTourId == null && resolvedRoundId != null) {
+    // Website links can contain an expired round or name a round from
+    // another tour. Don't persist that id and silently show today's round.
+    if ((verifyRound || resolvedTourId == null) && resolvedRoundId != null) {
       try {
         final round = await ref
             .read(roundRepositoryProvider)
             .getRoundById(resolvedRoundId)
             .timeout(_fetchTimeout);
+        if (verifyRound &&
+            resolvedTourId != null &&
+            resolvedTourId != round.tourId) {
+          return null;
+        }
         resolvedTourId = round.tourId;
       } catch (e) {
+        if (verifyRound) return null;
         debugPrint('DeepLinkService: Failed to resolve tour from round: $e');
       }
     }
@@ -4017,10 +4072,23 @@ class DeepLinkService {
           resolvedTourId ??= tours.first.id;
           final tourGroupId = _asNonEmptyString(tours.first.groupBroadcastId);
           if (tourGroupId != null) {
+            // A legacy /broadcast/slug/id/round/id may name the tour or
+            // the group. A different parent must never be silently replaced.
+            if (verifyRound &&
+                resolvedGroupBroadcastId != null &&
+                resolvedGroupBroadcastId != resolvedTourId &&
+                resolvedGroupBroadcastId != tourGroupId) {
+              return null;
+            }
             resolvedGroupBroadcastId = tourGroupId;
+          } else if (verifyRound) {
+            return null;
           }
+        } else if (verifyRound) {
+          return null;
         }
       } catch (e) {
+        if (verifyRound) return null;
         debugPrint(
           'DeepLinkService: Failed to resolve tour/group broadcast: $e',
         );
@@ -4101,7 +4169,7 @@ class DeepLinkService {
     _stopWatchingSignInAttempt();
     debugBoardPageBuilder = null;
     debugPageOverride = null;
-    _lastHandledGameId = null;
+    _lastGameTarget = null;
     _lastHandledTime = null;
     _lastOutsideLinkKey = null;
     _lastOutsideLinkAt = null;
@@ -4121,34 +4189,13 @@ class DeepLinkService {
     );
   }
 
-  Map<String, dynamic> _sanitizedUriData(Uri uri) {
-    return {
-      'scheme': uri.scheme,
-      'host': uri.host,
-      'path': uri.path,
-      'routeKind': _routeKindFromUri(uri),
-      if (uri.queryParameters.isNotEmpty)
-        'queryParameters': _whitelistedQueryParameters(uri),
-    };
-  }
-
-  String _routeKindFromUri(Uri uri) {
-    if (uri.pathSegments.isNotEmpty) {
-      return uri.pathSegments.first;
-    }
-    return uri.host;
-  }
-
-  Map<String, String> _whitelistedQueryParameters(Uri uri) {
-    final allowed = <String>{'stop_live', kEventTabQueryParam, 'tc'};
-    final safe = <String, String>{};
-    for (final entry in uri.queryParameters.entries) {
-      if (allowed.contains(entry.key)) {
-        safe[entry.key] = entry.value;
-      }
-    }
-    return safe;
-  }
+  // Share tokens and other private identifiers may be embedded in the
+  // path, not just the query. Keep only the fixed route category.
+  Map<String, dynamic> _sanitizedUriData(Uri uri) => {
+    'scheme': uri.scheme,
+    'host': uri.host,
+    'routeKind': _readableLink(uri) ? deepLinkTelemetryType(uri) : 'invalid',
+  };
 
   String? _maskedValue(String? value) {
     if (value == null || value.isEmpty) return null;
@@ -4236,12 +4283,14 @@ class _DeepLinkedChessBoardRoute extends ConsumerStatefulWidget {
     required this.viewSource,
     required this.onEventGamesError,
     this.initialFen,
+    this.initialMoveIndex,
   });
 
   final GamesTourModel initialGame;
   final String initialGameId;
   final ChessboardView viewSource;
   final String? initialFen;
+  final int? initialMoveIndex;
   final void Function(Object error, StackTrace stackTrace) onEventGamesError;
 
   @override
@@ -4295,6 +4344,9 @@ class _DeepLinkedChessBoardRouteState
       viewSource: widget.viewSource,
       initialFen: widget.initialFen,
       initialFenGameId: widget.initialGameId,
+      initialMoveIndexByGameId: widget.initialMoveIndex == null
+          ? null
+          : {widget.initialGameId: widget.initialMoveIndex!},
     );
   }
 }

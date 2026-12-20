@@ -29,11 +29,11 @@ handoffs. Editors can also paste links with an entity ID, tab, date or position.
 | News and individual articles | Native catalog or the published article | The public News page or the same article. Partner links retain the publisher and article ID. |
 | Home, Today, Discovery, My Space | Selects the corresponding Home page | Home and Today open the desktop broadcast workspace. Discovery opens the public Discovery page. My Space has a phone handoff. Its Prep, Library and Likes components open the matching workspace. |
 | Events, broadcasts, games and players | Opens the chosen list, event, round, game, scorecard or player view | Opens the corresponding workspace or public detail where available. Upcoming Events and phone-only views retain their exact mobile link. |
-| Likes, Miniatures and Reports | Opens the requested tab, period or day. Reports asks for Premium. | Likes and Miniatures open in the workspace, including the selected period or day. Reports preserves the selected type and day in a phone handoff. |
+| Likes, Miniatures and Reports | Opens the requested tab, period or day. Reports asks for Premium. | Likes and Reports select the supported period or report. The current Flutter web Miniatures route lands on Home. |
 | Library, Collections, Prep and Smart Events | Opens the hub, selected tab or identified item | Workspace views are offered where the selection is implemented. A phone-only filter, component or account uses the mobile handoff. Private data still requires the recipient's own access. |
 | Inbox, Profile, Search, Board, Rankings, How to and Settings | Opens the named page or selected section | Workspace routes cover matching pages, including an identified Inbox message. Phone-specific subsections keep the full address in the handoff. |
 | Botvinnik, Head to Head and Countrymen | Opens the selected feature or tab subject to availability | Botvinnik and Countrymen have workspace views. Head to Head uses the phone handoff. |
-| Play, board editor, game search and broadcast search in the web app | Opens the HTTPS workspace URL | Publisher presets link to those pages directly on `app.chessever.com`. |
+| Play, board editor, game search and broadcast search in the web app | Opens the HTTPS workspace URL | Older presets still use `app.chessever.com`, which redirects to the same path on `chessever.com`. |
 
 The public handoff keeps the full mobile destination in its QR code and phone
 action. In addition to Feed and Reports, it serves the mobile My Space overview,
@@ -151,13 +151,13 @@ segments; a FIDE ID is a positive integer of at most 12 digits.
 | `/app/explorer` | Isolated board and opening explorer | `fen`, `moves` |
 | `/app/positions` | Explorer at a position | **Required** `fen`; optional `moves` |
 | `/app/openings/<ECO>` | Explorer on the catalog opening line | None |
-| `/app/games/<game-id>` | Existing game resolver | `fen`, `src=gamebase` |
+| `/app/games/<game-id>` | Existing game resolver | `fen`, `ply`, `src=gamebase` |
 | `/app/books/<share-token>` | Existing book preview resolver | None |
 | `/app/databases/<folder-id>`, `/app/folders/<folder-id>` | Existing database resolver | None |
 | `/app/player/<route-id>` | Existing FIDE or Memorial profile resolver | None |
 | `/app/player/<name-slug>/<route-id>` | Existing FIDE or Memorial profile resolver | None |
 | `/app/broadcast/<event-id>` | Existing broadcast resolver | `tab` |
-| `/app/broadcast/<slug>/<event-id>` | Existing broadcast resolver | `tab` |
+| `/app/broadcast/<slug>/<event-id>` | Existing broadcast resolver | `tab`, `round` |
 | `/app/broadcast/<slug>/<event-id>/round/<round-id>` | The specified broadcast round | None |
 | `/app/broadcast/<slug>/<event-id>/player/<fide-id>` | Event player scorecard | None |
 | `/app/broadcast/<slug>/<event-id>/team/<team-name>` | Event team scorecard | None |
