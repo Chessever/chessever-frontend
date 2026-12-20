@@ -139,7 +139,7 @@ void main() {
         playerName: 'Wesley So',
       ),
     );
-    await tester.tap(find.byTooltip('@GMWSO on Chess.com').first);
+    await tester.tap(find.byTooltip('Chess.com · GMWSO').first);
     await tester.pumpAndSettle();
     final tree = find.text('Build Tree');
     await tester.ensureVisible(tree);
@@ -253,7 +253,7 @@ void main() {
         expect(find.text('Sicilian Defense'), findsNothing);
         expect(find.text('Avg. Opponent'), findsOneWidget);
         expect(find.text('From 3 loaded database games'), findsNothing);
-        final source = find.byTooltip('@GMWSO on Chess.com').first;
+        final source = find.byTooltip('Chess.com · GMWSO').first;
         await tester.ensureVisible(source);
         await tester.tap(source);
         await tester.pumpAndSettle();
@@ -299,10 +299,7 @@ void main() {
         expect(find.text('From downloaded games'), findsNothing);
         await tester.tap(find.text('Games').hitTestable().first);
         await tester.pumpAndSettle();
-        expect(
-          find.byTooltip('@GMWSO on Chess.com').hitTestable(),
-          findsWidgets,
-        );
+        expect(find.byTooltip('Chess.com · GMWSO').hitTestable(), findsWidgets);
         // Not downloaded yet: the centred placeholder, one primary action.
         expect(find.text("Download GMWSO's Chess.com games"), findsOneWidget);
         expect(find.text('Download games').hitTestable(), findsOneWidget);
@@ -357,8 +354,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Peak rating'), findsOneWidget);
         expect(find.text('Most played opponents'), findsOneWidget);
-        await tester.ensureVisible(find.byTooltip('@GMWSO on Lichess'));
-        await tester.tap(find.byTooltip('@GMWSO on Lichess'));
+        await tester.ensureVisible(find.byTooltip('Lichess · GMWSO'));
+        await tester.tap(find.byTooltip('Lichess · GMWSO'));
         await tester.pumpAndSettle();
         expect(find.text('2921'), findsOneWidget);
         for (final speed in ['rapid', 'blitz', 'bullet']) {

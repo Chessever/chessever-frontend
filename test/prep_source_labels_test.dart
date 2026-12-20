@@ -3,7 +3,7 @@ import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// How a source is named on the source switch, its caption, tooltips and
+/// How a source is named on the source switch, its badges, tooltips and
 /// screen-reader labels: never a raw file name, path or id.
 void main() {
   group('a PGN source is called what its file is called', () {
@@ -36,7 +36,7 @@ void main() {
         externalId: '1734092349123456-0',
       );
       expect(prepAccountName(old), 'najdorf files');
-      expect(prepSourceSpoken(old), 'najdorf files, PGN file');
+      expect(prepSourceSpoken(old), 'PGN file · najdorf files');
       const pasted = PrepAccount(
         source: PrepSource.manual,
         username: 'Pasted PGN',
@@ -53,7 +53,7 @@ void main() {
           username: 'DrNykterstein',
         ),
       ),
-      '@DrNykterstein on Lichess',
+      'Lichess · DrNykterstein',
     );
     expect(
       prepSourceSpoken(
@@ -66,106 +66,89 @@ void main() {
       'ChessEver database',
     );
     const kai = PrepAccount(source: PrepSource.chesscom, username: 'kai');
-    expect(
-      PlayerPrepPool(id: kai.key, account: kai).label,
-      '@kai on Chess.com',
-    );
+    expect(PlayerPrepPool(id: kai.key, account: kai).label, 'Chess.com · kai');
     expect(
       const PlayerPrepPool(id: profileCombinedSource).label,
       'All sources',
     );
   });
 
-  group('the caption says the chosen source whole', () {
-    const kai = PrepAccount(
-      source: PrepSource.chesscom,
-      username: 'RoiPalmaTheVeryLongHandle',
-      gameCount: 12430,
-    );
-    const pgn = PrepAccount(
-      source: PrepSource.manual,
-      username: 'najdorf_files.pgn',
-      externalId: '1-0',
-      gameCount: 1,
-    );
-    const lichess = PrepAccount(source: PrepSource.lichess, username: 'roi');
-    const profile = PrepProfile(
-      id: 'p',
-      kind: PrepKind.mine,
-      name: 'Me',
-      createdAtMs: 1,
-      accounts: [kai, pgn, lichess],
-    );
+  group('a badge only where two segments wear one mark', () {
+    List<String?> badges(List<PrepSource?> sources, List<String?> names) =>
+        prepSourceBadges([
+          for (final s in sources) (source: s, label: '$s'),
+        ], names);
 
-    test('an online account: its handle, the site and its games', () {
-      final caption = playerPoolCaption(
-        PlayerPrepPool(id: kai.key, account: kai, profile: profile),
-      );
-      expect(caption.name, '@RoiPalmaTheVeryLongHandle');
-      expect(caption.detail, 'Chess.com · 12,430 games');
-    });
-
-    test('an account with nothing downloaded names no count', () {
-      final caption = playerPoolCaption(
-        PlayerPrepPool(id: lichess.key, account: lichess),
-      );
-      expect(caption, (name: '@roi', detail: 'Lichess'));
-    });
-
-    test('a PGN file by its clean name', () {
-      final caption = playerPoolCaption(
-        PlayerPrepPool(id: pgn.key, account: pgn, profile: profile),
-      );
-      expect(caption, (name: 'najdorf files', detail: 'PGN file · 1 game'));
-    });
-
-    test('All and the ChessEver database', () {
+    test('one account per site: no badge anywhere', () {
       expect(
-        playerPoolCaption(
-          const PlayerPrepPool(id: profileCombinedSource, profile: profile),
-        ),
-        (name: 'All sources', detail: 'Chess.com, Lichess, PGN · 12,431 games'),
-      );
-      expect(playerPoolCaption(null), (name: 'ChessEver database', detail: ''));
-    });
-  });
-
-  group('the strip names a segment only when its mark is shared', () {
-    PrepSourceTabs tabs(List<PrepSource?> sources, List<String?> names) =>
-        PrepSourceTabs(
-          tabs: [for (final s in sources) (source: s, label: '$s')],
-          names: names,
-          current: 0,
-          onSelect: (_) {},
-        );
-
-    test('one account per site: marks alone', () {
-      expect(
-        tabs(
+        badges(
           [null, PrepSource.chessever, PrepSource.chesscom, PrepSource.lichess],
           [null, null, 'kai', 'roi'],
-        ).stripNames,
+        ),
         [null, null, null, null],
       );
     });
 
-    test('two accounts on one site: both named, the rest marks alone', () {
+    test('two accounts on one site: each its own initial, the rest none', () {
       expect(
-        tabs(
+        badges(
           [null, PrepSource.chesscom, PrepSource.chesscom, PrepSource.lichess],
           [null, 'kai', 'RoiPalmaTheVeryLongHandle', 'roi'],
-        ).stripNames,
-        [null, 'kai', 'RoiPalmaTheVeryLongHandle', null],
+        ),
+        [null, 'K', 'R', null],
       );
     });
 
-    test('two PGN files: both by their clean names', () {
+    test('the badge follows the account, not its place', () {
+      final before = badges(
+        [PrepSource.chesscom, PrepSource.chesscom, PrepSource.chesscom],
+        ['alpha', 'bravo', 'charlie'],
+      );
+      final after = badges(
+        [PrepSource.chesscom, PrepSource.chesscom],
+        ['bravo', 'charlie'],
+      );
+      expect(before, ['A', 'B', 'C']);
+      expect(after, ['B', 'C']);
+    });
+
+    test('initials that collide, or a name with no letter: numbered in '
+        'strip order for that site only', () {
       expect(
-        tabs(
+        badges(
+          [
+            PrepSource.chesscom,
+            PrepSource.chesscom,
+            PrepSource.lichess,
+            PrepSource.lichess,
+          ],
+          ['kai', 'kaiser', '_x', 'roi'],
+        ),
+        ['1', '2', 'X', 'R'],
+      );
+      expect(badges([PrepSource.lichess, PrepSource.lichess], ['__', 'roi']), [
+        '1',
+        '2',
+      ]);
+    });
+
+    test('two PGN files: by their clean names', () {
+      expect(
+        badges(
           [PrepSource.manual, PrepSource.manual, PrepSource.lichess],
           ['najdorf files', 'carlsen 2024', 'roi'],
-        ).stripNames,
-        ['najdorf files', 'carlsen 2024', null],
+        ),
+        ['N', 'C', null],
+      );
+    });
+
+    test('the ChessEver database never wears one', () {
+      expect(
+        badges(
+          [PrepSource.chessever, PrepSource.chessever],
+          ['Carlsen', 'Caruana'],
+        ),
+        [null, null],
       );
     });
   });

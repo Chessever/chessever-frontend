@@ -33,7 +33,6 @@ import 'package:chessever2/screens/player_profile/tabs/player_about_tab.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_share_image_card.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
-import 'package:chessever2/screens/player_profile/widgets/source_bar_collapse.dart';
 import 'package:chessever2/screens/my_prep/prep_source_actions.dart'
     show prepDetachSource;
 import 'package:chessever2/screens/player_profile/widgets/save_to_library_sheet.dart';
@@ -192,18 +191,11 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     if (pool?.id == _selectedPoolId) return;
     if (_search.isSearching) _search.close();
     _prepQuery.value = '';
-    // The newly picked list starts at its top, where the bar is open.
-    _sourceBar.open();
     setState(() {
       _selectedPoolId = pool?.id;
       _prepFilter = const PrepFilter();
     });
   }
-
-  /// The Games source bar: open, each account's whole name, at the top of the
-  /// list; compact, marks and the first letters of each name, once the list
-  /// has scrolled. It stays on screen under the folding header.
-  late final SourceBarCollapse _sourceBar = SourceBarCollapse(vsync: this);
 
   /// My Games: a hold on one of the reader's own accounts detaches it, as
   /// Manage sources does ([prepDetachSource]); a list showing that account
@@ -430,7 +422,6 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     _scrollToTopBus.dispose();
     _search.dispose();
     _chrome.dispose();
-    _sourceBar.dispose();
     _prepGamesController.selection.removeListener(_onPrepSelection);
     _prepGamesController.dispose();
     _prepQuery.dispose();
@@ -1141,24 +1132,21 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     // Only My Games' sources are the reader's to remove: a player's profile
     // offers no hold.
     final onRemoveSource = isMyGames ? _detachSource : null;
-    PlayerProfileSourcePicker buildSourcePicker({
-      SourceBarCollapse? collapse,
-    }) => PlayerProfileSourcePicker(
+    PlayerProfileSourcePicker buildSourcePicker() => PlayerProfileSourcePicker(
       pools: pools,
       selected: pool,
       onSelect: _selectPool,
       includeDatabase: !_accountOnly,
       addLabel: 'Manage sources',
       onAdd: () => manageSources(context),
-      collapse: collapse,
       onRemoveSource: onRemoveSource,
     );
     // The About and Events tabs carry it inside their pages; the Games tab's
-    // stays pinned over its list and opens and folds with it.
+    // stays pinned over its list.
     final sourcePicker = hasSourcePicker ? buildSourcePicker() : null;
     final gamesSourceBar =
         hasSourcePicker && selectedTab == PlayerProfileTab.games
-        ? buildSourcePicker(collapse: _sourceBar)
+        ? buildSourcePicker()
         : null;
     final showTree =
         hasPlayerExplorer ||
@@ -1423,8 +1411,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                         6.h,
                       ),
                       child: Row(
-                        // The menu sits level with the strip, not with the
-                        // strip and the caption line the open bar adds.
+                        // The menu sits level with the strip.
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Expanded(child: gamesSourceBar),
@@ -1474,18 +1461,15 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                   Expanded(
                     child: ScrollChromeRegion(
                       controller: _chrome,
-                      child: SourceBarScrollRegion(
-                        controller: _sourceBar,
-                        child: _buildTabContent(
-                          effectiveTitle: effectiveTitle,
-                          effectiveFederation: effectiveFederation,
-                          sourceFideId: fideId,
-                          pool: pool,
-                          sourcePicker: sourcePicker,
-                          databasePool: databasePool,
-                          databaseGameCount:
-                              twicSummaryAsync?.valueOrNull?.totalGames,
-                        ),
+                      child: _buildTabContent(
+                        effectiveTitle: effectiveTitle,
+                        effectiveFederation: effectiveFederation,
+                        sourceFideId: fideId,
+                        pool: pool,
+                        sourcePicker: sourcePicker,
+                        databasePool: databasePool,
+                        databaseGameCount:
+                            twicSummaryAsync?.valueOrNull?.totalGames,
                       ),
                     ),
                   ),

@@ -2708,8 +2708,8 @@ void main() {
     expect(find.byType(PlayerProfileScreen), findsOneWidget);
     expect(sourceTabs().tabs[sourceTabs().current].source, isNull);
     for (final label in [
-      '@mine-three on Chess.com',
-      '@mine-two on Lichess',
+      'Chess.com · mine-three',
+      'Lichess · mine-two',
       'All sources',
     ]) {
       // The strip scrolls sideways when its segments outgrow the line.
@@ -3866,7 +3866,7 @@ void main() {
         expect(find.byType(PlayerProfileScreen), findsOneWidget);
         final sources = find.byType(PrepSourceTabs);
         PrepSourceTabs tabs() => tester.widget<PrepSourceTabs>(sources);
-        expect(tabs().tabs[tabs().current].label, '@ClubPlayer on Chess.com');
+        expect(tabs().tabs[tabs().current].label, 'Chess.com · ClubPlayer');
         Future<void> pick(String label, {bool settle = true}) async {
           // The strip scrolls sideways when its segments outgrow the line.
           final segment = find.descendant(
@@ -3884,9 +3884,9 @@ void main() {
           expect(tabs().tabs[tabs().current].label, label);
         }
 
-        await pick('@NoGames on Chess.com');
+        await pick('Chess.com · NoGames');
         expect(find.text('Download'), findsOneWidget);
-        await pick('Slow, PGN file', settle: false);
+        await pick('PGN file · Slow', settle: false);
         expect(find.text('Reading downloaded games…'), findsOneWidget);
         read.complete();
         await tester.pumpAndSettle();
@@ -3898,7 +3898,7 @@ void main() {
         expect(games(), hasLength(4));
         await pick('All sources');
         expect(games(), hasLength(7));
-        await pick('@ClubPlayer on Lichess');
+        await pick('Lichess · ClubPlayer');
         expect(games().single.source, PrepSource.lichess);
         expect(tester.takeException(), isNull);
       },

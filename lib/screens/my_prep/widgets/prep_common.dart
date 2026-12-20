@@ -684,15 +684,16 @@ final _looksLikeId = RegExp(
   caseSensitive: false,
 );
 
-/// A source in one phrase, for a tooltip or a screen reader: "@kai on
-/// Chess.com", "ChessEver database", "Najdorf files, PGN file".
+/// A source in one phrase, platform first, for a source tab's tooltip and
+/// its screen-reader label: "Chess.com · kai", "Lichess · kai",
+/// "ChessEver database", "PGN file · Najdorf files".
 String prepSourceSpoken(PrepAccount account) => switch (account.source) {
   PrepSource.lichess ||
-  PrepSource.chesscom => '@${account.username} on ${account.source.label}',
+  PrepSource.chesscom => '${account.source.label} · ${account.username}',
   PrepSource.chessever => 'ChessEver database',
   PrepSource.manual => switch (prepAccountName(account)) {
     // "Pasted PGN" and "PGN file" already say what they are.
     final name when name.toLowerCase().contains('pgn') => name,
-    final name => '$name, PGN file',
+    final name => 'PGN file · $name',
   },
 };
