@@ -68,6 +68,7 @@ class RepertoireEntryGames extends ConsumerWidget {
     this.lastMove,
     this.historyFen,
     this.active = true,
+    this.premiumGated = false,
   });
 
   final String title;
@@ -92,6 +93,10 @@ class RepertoireEntryGames extends ConsumerWidget {
   /// False while the view is kept but not seen ([RepertoireSmartEventGames
   /// .active]).
   final bool active;
+
+  /// An opening's games are Premium: without it the feed is a preview
+  /// ([RepertoireSmartEventGames.premiumGated]).
+  final bool premiumGated;
 
   /// Leaves the entry: back to the whole repertoire.
   final VoidCallback onClose;
@@ -132,6 +137,7 @@ class RepertoireEntryGames extends ConsumerWidget {
                   match: match,
                   replayFens: [?boardFen],
                   active: active,
+                  premiumGated: premiumGated,
                   emptyMessage: history == null
                       ? 'No recent games in this opening yet.'
                       : 'No recent games here yet.',
