@@ -337,7 +337,10 @@ Future<void> runChessEver(AppFlavor flavor) async {
 
       FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
       _e2eStartupLog('native splash preserved');
-      await _preloadStartupChessgroundAssets();
+      // Decoded in the background while Sentry, SQLite and Supabase start;
+      // the splash waits for it before Home (M1).
+      ChessgroundPieceImageCache.startupPreload =
+          _preloadStartupChessgroundAssets();
 
       FlutterError.onError = (details) {
         // Verbose, colorful, full-stacktrace console log (copy-paste ready).

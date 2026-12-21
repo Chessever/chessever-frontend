@@ -13,6 +13,7 @@ import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/theme/app_page_transitions.dart';
+import 'package:chessever2/utils/chessground_image_cache.dart';
 import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/widgets/event_card/starred_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
@@ -181,6 +182,12 @@ class _SplashScreenProvider {
         StartupTrace.mark('route:onboarding');
         openStartupRoute(context, '/onboarding');
       case StartupDestination.home:
+        // Home's first boards paint with pieces: the preload main() started.
+        await ChessgroundPieceImageCache.awaitStartupPreload();
+        if (!context.mounted) {
+          DeepLinkService.notifyAppReady();
+          return;
+        }
         FlutterNativeSplash.remove();
         ref.read(countryDropdownProvider);
         ref.read(favoritePlayersProviderNew);
