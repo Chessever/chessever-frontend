@@ -31,8 +31,7 @@ class ChessgroundPieceImageCache {
         _pendingLoad?.catchError((Object _, StackTrace _) {}) ??
         Future<void>.value();
 
-    late final Future<void> nextLoad;
-    nextLoad = previousLoad.then((_) async {
+    final nextLoad = previousLoad.then((_) async {
       final cache = ChessgroundImages.instance;
       final assets = pieceSet.assets;
       final previousPieceSet = _loadedPieceSet;
@@ -50,13 +49,18 @@ class ChessgroundPieceImageCache {
       }
     });
 
-    _pendingLoad = nextLoad.whenComplete(() {
-      if (identical(_pendingLoad, nextLoad)) {
+    // Return the tracked future itself: handing back nextLoad left the
+    // whenComplete copy unobserved, so one failed load threw twice, and the
+    // identity check never matched, so _pendingLoad was never cleared.
+    late final Future<void> tracked;
+    tracked = nextLoad.whenComplete(() {
+      if (identical(_pendingLoad, tracked)) {
         _pendingLoad = null;
       }
     });
 
-    return nextLoad;
+    _pendingLoad = tracked;
+    return tracked;
   }
 
   static double? get _devicePixelRatio =>
