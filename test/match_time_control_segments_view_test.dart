@@ -122,10 +122,11 @@ Future<void> _pumpMatch(
   GamesTourFlattenedLayout layout, {
   bool hideScores = false,
   bool light = false,
+  Size size = const Size(393, 4000),
   List<Override> overrides = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(393, 4000);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   await tester.pumpWidget(
@@ -441,7 +442,7 @@ void main() {
     expect(liveLabel.style!.color!.a, greaterThan(firstLabel.style!.color!.a));
   });
 
-  testWidgets('narrow width wraps into equal columns without overflow', (
+  testWidgets('narrow width keeps one row and the caption strip height', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -470,18 +471,60 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    final strip = tester.getSize(find.byType(MatchSegmentStrip));
+    expect(strip.height, closeTo(matchSegmentStripHeight(), 0.5));
     final cells = [
       for (final clock in ['300+1', '180+1', '60+1'])
         find.byKey(ValueKey('match-segment-cell-$clock')),
     ];
     final rects = [for (final cell in cells) tester.getRect(cell)];
     expect(rects[0].top, closeTo(rects[1].top, 0.01));
-    expect(rects[2].top, greaterThan(rects[0].top));
+    expect(rects[2].top, closeTo(rects[0].top, 0.01));
     for (final rect in rects.skip(1)) {
       expect(rect.width, closeTo(rects.first.width, 0.01));
     }
     expect(rects.every((rect) => rect.right <= 216.01), isTrue);
   });
+
+  for (final light in [false, true]) {
+    for (final width in [375.0, 900.0]) {
+      testWidgets('header keeps the pre-redesign card height, '
+          '${light ? 'light' : 'dark'}, ${width == 375 ? 'phone' : 'wide'}', (
+        tester,
+      ) async {
+        await _pumpMatch(
+          tester,
+          _layout(_matchGames()),
+          light: light,
+          size: Size(width, 852),
+        );
+        final withSegmentsHeight = tester
+            .getSize(find.byType(MatchHeader))
+            .height;
+        final stripHeight = tester
+            .getSize(find.byType(MatchSegmentStrip))
+            .height;
+        final legacyStripHeight = matchSegmentStripHeight();
+        expect(stripHeight, closeTo(legacyStripHeight, 0.5));
+
+        resetMatchTimeControlCacheForTesting();
+        await _pumpMatch(
+          tester,
+          _layout(_matchGames(clock: '300+1')),
+          light: light,
+          size: Size(width, 852),
+        );
+        expect(find.byType(MatchSegmentStrip), findsNothing);
+        final withoutSegmentsHeight = tester
+            .getSize(find.byType(MatchHeader))
+            .height;
+        expect(
+          withSegmentsHeight - withoutSegmentsHeight,
+          closeTo(ResponsiveHelper.height(8) + legacyStripHeight, 0.5),
+        );
+      });
+    }
+  }
 
   testWidgets('the game-list divider is legible and matches the scorecard', (
     tester,

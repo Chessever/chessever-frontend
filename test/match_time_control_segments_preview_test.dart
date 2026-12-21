@@ -267,7 +267,7 @@ void main() {
       });
     }
 
-    testWidgets('narrow wrapped scorecard, $theme', (tester) async {
+    testWidgets('narrow single-line scorecard, $theme', (tester) async {
       final segments = _segments(_matchGames());
       await _pumpScene(
         tester,

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
@@ -41,23 +39,32 @@ int _currentSegmentIndex(List<MatchTimeControlSegment> segments) {
 }
 
 /// Clock label: readable, tabular, quiet next to the score. The current
-/// segment lifts to near-full ink.
+/// segment lifts to near-full ink. Its line box stays compact so the whole
+/// scorecard keeps the pre-redesign caption strip's height.
 TextStyle _labelStyle(BuildContext context, {required bool emphasized}) =>
     AppTypography.textXsMedium.copyWith(
+      fontSize: 12.sp,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.1,
-      height: 1.2,
-      color: context.textInk(emphasized ? 0.92 : 0.72),
+      height: 1.0,
+      color: context.textInk(emphasized ? 0.92 : 0.74),
       fontFeatures: const [FontFeature.tabularFigures()],
     );
 
 /// Score: the hero of the cell, full ink, bold and tabular.
 TextStyle _scoreStyle(BuildContext context) =>
     AppTypography.textSmBold.copyWith(
-      height: 1.15,
+      fontSize: 13.sp,
+      height: 1.0,
       color: context.colors.textPrimary,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+
+/// The exact height of the old single-line caption strip (`10.sp` text in
+/// [AppTypography.textXsMedium]'s line box). The scorecard must never grow
+/// the match header past this.
+double matchSegmentStripHeight() =>
+    10.sp * (AppTypography.textXsMedium.height ?? 1.6667);
 
 /// One quiet tonal surface for the whole scorecard. Dark uses the app's
 /// recessed surface; light blends the recessed and paper tones so the strip
@@ -148,10 +155,11 @@ class MatchSegmentDivider extends StatelessWidget {
 }
 
 /// A match header's segment scorecard: one equal cell per time control,
-/// clock label above, score below in strong tabular figures, separated by
-/// quiet rules. The live segment sits one tonal step brighter. On a narrow
-/// width the cells wrap into rows of equal columns. [hideScores] (No
-/// Spoilers) keeps the clocks and drops the scores.
+/// tempo glyph, clock and score on one baseline, separated by quiet rules.
+/// Its height is pinned to [matchSegmentStripHeight] so the header keeps the
+/// pre-redesign card height; narrow cells scale down instead of wrapping.
+/// The live segment sits one tonal step brighter. [hideScores] (No Spoilers)
+/// keeps the clocks and drops the scores.
 class MatchSegmentStrip extends StatelessWidget {
   const MatchSegmentStrip({
     super.key,
@@ -172,6 +180,7 @@ class MatchSegmentStrip extends StatelessWidget {
     final edge = _scorecardEdge(context);
     final separator = colors.divider;
     final currentIndex = _currentSegmentIndex(segments);
+    final radius = BorderRadius.circular(8.br);
 
     return Semantics(
       container: true,
@@ -179,72 +188,38 @@ class MatchSegmentStrip extends StatelessWidget {
           .map((segment) => _semanticsLabel(segment, score: !hideScores))
           .join('; '),
       child: ExcludeSemantics(
-        child: Container(
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(10.br),
-            border: Border.all(color: edge),
-          ),
-          padding: EdgeInsets.all(3.sp),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final maxWidth = constraints.maxWidth;
-              final minCell = 78.w;
-              final columns = maxWidth.isFinite && minCell > 0
-                  ? math.max(
-                      1,
-                      math.min(segments.length, (maxWidth / minCell).floor()),
-                    )
-                  : segments.length;
-              final separatorWidth = 1.0;
-              final cellWidth = maxWidth.isFinite
-                  ? (maxWidth - separatorWidth * (columns - 1)) / columns
-                  : minCell;
-              final rows = <Widget>[];
-              for (var start = 0; start < segments.length; start += columns) {
-                final end = math.min(start + columns, segments.length);
-                if (rows.isNotEmpty) {
-                  rows.add(
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6.w),
-                      child: SizedBox(
-                        height: 1,
-                        child: ColoredBox(color: separator),
-                      ),
+        child: SizedBox(
+          height: matchSegmentStripHeight(),
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(color: fill, borderRadius: radius),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(color: edge),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < segments.length; index++) ...[
+                  if (index > 0)
+                    Container(
+                      width: 1,
+                      margin: EdgeInsets.symmetric(vertical: 3.sp),
+                      color: separator,
                     ),
-                  );
-                }
-                rows.add(
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var index = start; index < end; index++) ...[
-                          if (index > start)
-                            Container(
-                              width: separatorWidth,
-                              margin: EdgeInsets.symmetric(vertical: 6.sp),
-                              color: separator,
-                            ),
-                          SizedBox(
-                            width: cellWidth,
-                            child: _MatchSegmentCell(
-                              key: ValueKey(
-                                'match-segment-cell-${segments[index].timeControl}',
-                              ),
-                              segment: segments[index],
-                              hideScore: hideScores,
-                              isCurrent: index == currentIndex,
-                            ),
-                          ),
-                        ],
-                      ],
+                  Expanded(
+                    child: _MatchSegmentCell(
+                      key: ValueKey(
+                        'match-segment-cell-${segments[index].timeControl}',
+                      ),
+                      segment: segments[index],
+                      hideScore: hideScores,
+                      isCurrent: index == currentIndex,
                     ),
                   ),
-                );
-              }
-              return Column(mainAxisSize: MainAxisSize.min, children: rows);
-            },
+                ],
+              ],
+            ),
           ),
         ),
       ),
@@ -268,53 +243,40 @@ class _MatchSegmentCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final labelStyle = _labelStyle(context, emphasized: isCurrent);
     final scoreStyle = _scoreStyle(context);
-    final content = Padding(
-      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 6.sp),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                matchTempoIcon(segment.tempo),
-                size: 14.ic,
-                color: labelStyle.color,
-              ),
-              SizedBox(width: 3.w),
-              Flexible(
-                child: Text(
-                  segment.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: labelStyle,
-                ),
-              ),
-            ],
-          ),
-          if (!hideScore) ...[
-            SizedBox(height: 2.h),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                matchSegmentScoreLabel(segment),
-                maxLines: 1,
-                style: scoreStyle,
-              ),
-            ),
-          ],
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Icon(
+          matchTempoIcon(segment.tempo),
+          size: 13.ic,
+          color: labelStyle.color,
+        ),
+        SizedBox(width: 3.w),
+        Text(segment.label, maxLines: 1, style: labelStyle),
+        if (!hideScore) ...[
+          SizedBox(width: 4.w),
+          Text(matchSegmentScoreLabel(segment), maxLines: 1, style: scoreStyle),
         ],
+      ],
+    );
+    final cell = Padding(
+      padding: EdgeInsets.symmetric(horizontal: 4.w),
+      child: Center(
+        child: FittedBox(fit: BoxFit.scaleDown, child: content),
       ),
     );
-    if (!isCurrent) return content;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: _currentCellFill(context),
-        borderRadius: BorderRadius.circular(7.br),
+    if (!isCurrent) return cell;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 1.w, vertical: 1.sp),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: _currentCellFill(context),
+          borderRadius: BorderRadius.circular(6.br),
+        ),
+        child: cell,
       ),
-      child: content,
     );
   }
 }
