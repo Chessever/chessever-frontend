@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -95,11 +96,26 @@ final forYouFeedLocalStorageProvider = Provider<ForYouFeedLocalStorage>(
 
 /// One bounded first page of public broadcast data. Favorites, pins and live
 /// indicators are resolved for the current session, never restored from disk.
+///
+/// The page is stored under [_pageKey] and its filter and time under a small
+/// key of their own ([_metaKey]), read first: a page too old or for other
+/// filters (most cold starts) is never read or decoded (M7a). A large page is
+/// decoded and encoded on a background isolate, off the frames Home draws.
 class ForYouFeedLocalStorage {
   ForYouFeedLocalStorage(this.database);
 
   final AppDatabase database;
-  static const _cacheKey = 'for_you_first_page_v1';
+  static const _pageKey = 'for_you_first_page_v2';
+  static const _metaKey = 'for_you_first_page_meta_v2';
+
+  /// Where builds before 40.8.14 kept the page, filter and time in one blob.
+  static const _legacyKey = 'for_you_first_page_v1';
+  static bool _legacyRemoved = false;
+
+  /// Pages longer than this (in characters) are decoded and encoded on a
+  /// background isolate. A real first page is hundreds of KB; spawning an
+  /// isolate costs more than a small one takes inline.
+  static const int isolateThreshold = 48 * 1024;
 
   /// The saved first page for [filterKey]. With [fallback], an older page is
   /// accepted too (see [ForYouFeedCacheEntry.isFallbackFor]).
@@ -108,16 +124,34 @@ class ForYouFeedLocalStorage {
     bool fallback = false,
   }) async {
     try {
-      final stored = await database.getCache(key: _cacheKey);
+      bool usable(String storedFilterKey, DateTime cachedAt) {
+        final probe = ForYouFeedCacheEntry(
+          filterKey: storedFilterKey,
+          cachedAt: cachedAt,
+          broadcasts: const [],
+          gamesByEventId: const {},
+          hasMore: false,
+        );
+        final now = DateTime.now();
+        return fallback
+            ? probe.isFallbackFor(filterKey, now)
+            : probe.isFreshFor(filterKey, now);
+      }
+
+      final meta = await database.getCache(key: _metaKey);
+      if (meta == null) return null;
+      final metaJson = jsonDecode(meta.value) as Map<String, dynamic>;
+      if (!usable(
+        metaJson['filterKey'] as String,
+        DateTime.parse(metaJson['cachedAt'] as String),
+      )) {
+        return null;
+      }
+
+      final stored = await database.getCache(key: _pageKey);
       if (stored == null) return null;
-      final entry = ForYouFeedCacheEntry.fromJson(
-        jsonDecode(stored.value) as Map<String, dynamic>,
-      );
-      final now = DateTime.now();
-      final usable = fallback
-          ? entry.isFallbackFor(filterKey, now)
-          : entry.isFreshFor(filterKey, now);
-      return usable ? entry : null;
+      final entry = await decodeForYouFeedCache(stored.value);
+      return usable(entry.filterKey, entry.cachedAt) ? entry : null;
     } catch (_) {
       return null;
     }
@@ -125,12 +159,62 @@ class ForYouFeedLocalStorage {
 
   Future<void> write(ForYouFeedCacheEntry entry) async {
     try {
+      // The page first: a meta row never names a page not written yet.
       await database.setCache(
-        key: _cacheKey,
-        value: jsonEncode(entry.toJson()),
+        key: _pageKey,
+        value: await encodeForYouFeedCache(entry),
+      );
+      await database.setCache(
+        key: _metaKey,
+        value: jsonEncode({
+          'filterKey': entry.filterKey,
+          'cachedAt': entry.cachedAt.toIso8601String(),
+        }),
       );
     } catch (_) {
       // Local storage must never turn a successful feed request into an error.
+      return;
+    }
+    if (!_legacyRemoved) {
+      _legacyRemoved = true;
+      try {
+        await database.removeCache(key: _legacyKey);
+      } catch (_) {}
     }
   }
+}
+
+ForYouFeedCacheEntry _decodeForYouFeedCache(String value) =>
+    ForYouFeedCacheEntry.fromJson(jsonDecode(value) as Map<String, dynamic>);
+
+String _encodeForYouFeedCache(ForYouFeedCacheEntry entry) =>
+    jsonEncode(entry.toJson());
+
+/// Decodes a saved page, on a background isolate when it is large. Should
+/// the isolate fail, it decodes inline rather than lose the page.
+Future<ForYouFeedCacheEntry> decodeForYouFeedCache(String value) async {
+  if (value.length > ForYouFeedLocalStorage.isolateThreshold) {
+    try {
+      return await Isolate.run(() => _decodeForYouFeedCache(value));
+    } on FormatException {
+      rethrow;
+    } catch (_) {}
+  }
+  return _decodeForYouFeedCache(value);
+}
+
+/// Encodes a page, on a background isolate when it holds many events.
+Future<String> encodeForYouFeedCache(ForYouFeedCacheEntry entry) async {
+  final games = entry.gamesByEventId.values.fold<int>(
+    0,
+    (sum, list) => sum + list.length,
+  );
+  // About 1 KB a game or event, the size [ForYouFeedLocalStorage.read]
+  // decodes off the UI isolate.
+  if (entry.broadcasts.length + games > 48) {
+    try {
+      return await Isolate.run(() => _encodeForYouFeedCache(entry));
+    } catch (_) {}
+  }
+  return _encodeForYouFeedCache(entry);
 }

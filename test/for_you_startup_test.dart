@@ -515,7 +515,9 @@ void main() {
     final database = _Database();
     final storage = ForYouFeedLocalStorage(database);
     await storage.write(cachedPage());
-    final key = database.entries.keys.single;
+    final key = database.entries.keys.singleWhere(
+      (key) => !key.contains('meta'),
+    );
     database.entries[key] = CacheEntry(
       value: 'broken JSON',
       cachedAt: DateTime.now(),
