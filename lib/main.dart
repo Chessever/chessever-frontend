@@ -1288,6 +1288,55 @@ class _StartupFailureApp extends StatelessWidget {
 // verbose with full stacktrace. Logarte keeps the in-app overlay + network logs.
 final logarte = Logarte(password: 'devr0ll', disableDebugConsoleLogs: true);
 
+@visibleForTesting
+VoidCallback registerStartupIntake({
+  required BuildContext context,
+  required VoidCallback attach,
+  required Future<void> Function() links,
+  required Future<void> Function() files,
+  required Future<void> Function() attribution,
+}) {
+  var cancelled = false;
+  Future<void> start(String name, Future<void> Function() initialize) async {
+    if (cancelled || !context.mounted) return;
+    try {
+      await initialize();
+    } catch (_) {
+      debugPrint('[Startup] $name unavailable');
+    }
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (cancelled) return;
+    // Give the notification router its navigator first, before the mounted
+    // check: a cold-start tap may already be buffered and this lets it
+    // through. Only a torn-down shell (cancelled) skips it.
+    attach();
+    if (!context.mounted) return;
+    // Cold-start universal links are read at once, never via the scheduler,
+    // which could drop a launch that is not yet resumed.
+    unawaited(start('initial link', links));
+    // File intake and attribution each install their own callbacks. Neither
+    // waits for the other: a stalled or failed PGN setup used to skip
+    // AppsFlyer for the whole process. Waits for resume, never dropped.
+    ForegroundTaskScheduler.schedule(
+      key: 'startup_deep_link_services',
+      delay: const Duration(milliseconds: 250),
+      runWhenResumed: true,
+      task: () async {
+        await Future.wait([
+          start('PGN', files),
+          start('AppsFlyer', attribution),
+        ]);
+      },
+    );
+  });
+  return () {
+    cancelled = true;
+    ForegroundTaskScheduler.cancel('startup_deep_link_services');
+  };
+}
+
 class MyApp extends HookConsumerWidget {
   const MyApp({super.key});
 
@@ -1356,61 +1405,20 @@ class MyApp extends HookConsumerWidget {
     );
 
     useEffect(() {
+      final cancelIntake = registerStartupIntake(
+        context: context,
+        attach: () => DeepLinkService.instance.attachNotificationRouter(
+          navigatorKey,
+          ref,
+        ),
+        links: () => DeepLinkService.instance.initialize(navigatorKey, ref),
+        files: () =>
+            PgnFileIntakeService.instance.initialize(navigatorKey, ref),
+        attribution: () =>
+            AppsflyerService.instance.initialize(navigatorKey, ref),
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        // Give the notification router its navigator and ref first, and outside
-        // the `context.mounted` guard below: the click listener registered in
-        // main() may already be holding a cold-start tap, and this is the call
-        // that lets it through. A tap must never be lost to an early return.
-        DeepLinkService.instance.attachNotificationRouter(navigatorKey, ref);
-
-        if (!context.mounted) {
-          return;
-        }
-
-        // Cold-start universal links (a shared chessever.com game/event opened
-        // from the browser) are read by DeepLinkService.initialize via
-        // getInitialLink. That must not ride ForegroundTaskScheduler: it drops
-        // the task outright when the lifecycle isn't `resumed` at fire time and
-        // never retries, so a link that launched the app would vanish. Run it
-        // directly — it is a single platform channel read.
-        unawaited(
-          DeepLinkService.instance.initialize(navigatorKey, ref).catchError((
-            Object e,
-            StackTrace st,
-          ) {
-            debugPrint('Failed to initialize deep link service: $e');
-            if (kDebugMode) {
-              debugPrintStack(stackTrace: st);
-            }
-          }),
-        );
-
-        // Once per launch, so never dropped: a launch that is not in the
-        // foreground at +250 ms (the same drop that once lost cold-start
-        // links, above) used to skip both for the whole process, losing the
-        // .pgn that launched the app, every later share, and AppsFlyer's
-        // OneLink callbacks. It now waits for the next resume instead.
-        ForegroundTaskScheduler.schedule(
-          key: 'startup_deep_link_services',
-          delay: const Duration(milliseconds: 250),
-          runWhenResumed: true,
-          task: () async {
-            try {
-              // Handle PGN files opened from Files / file managers / share sheet.
-              await PgnFileIntakeService.instance.initialize(navigatorKey, ref);
-              // Initialize AppsFlyer for marketing attribution and OneLink.
-              await AppsflyerService.instance.initialize(navigatorKey, ref);
-            } catch (e, st) {
-              if (kDebugMode) {
-                debugPrint(
-                  'Failed to initialize deep link or appsflyer service: $e',
-                );
-                debugPrintStack(stackTrace: st);
-              }
-            }
-          },
-        );
-
+        if (!context.mounted) return;
         ForegroundTaskScheduler.schedule(
           key: 'startup_favorites_service',
           delay: kForegroundHeavyRefreshDelay,
@@ -1467,6 +1475,11 @@ class MyApp extends HookConsumerWidget {
       });
 
       return () {
+        cancelIntake();
+        updateRouteObserver.dispose();
+        ForegroundTaskScheduler.cancel('startup_favorites_service');
+        ForegroundTaskScheduler.cancel('startup_telemetry_context');
+        ForegroundTaskScheduler.cancel('startup_clarity');
         ClarityIdentity.instance.stop();
         DeepLinkService.instance.detachNotificationRouter();
         DeepLinkService.instance.dispose();
