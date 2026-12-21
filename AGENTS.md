@@ -1041,6 +1041,20 @@ also app.chessever.com) and notifications. Change one, change all.
   Fixture `test/fixtures/scc_2026_r16_caruana_sindarov.json` (3/3/2.5 vs
   4/5/4.5), shared with desktop; tests `test/utils/match_time_control_segments_test.dart`
   and `test/match_time_control_segments_view_test.dart`.
+- **Segment scorecard typography (40.8.3, same spec as desktop).** One type
+  scale, InterDisplay, tabular figures: main score `textSmBold` 14/w700
+  (`matchScoreTextStyle`), segment score `textXsBold` 12/w700
+  (`matchSegmentScoreTextStyle`), clock label `textXxsMedium` 11/w500 in
+  `textSecondary` with the tempo icon at the label size on its baseline. Each
+  side of a segment score uses `matchScoreColor` (leader `accentText`, trailer
+  `danger`, level `textPrimary`), the dash `textSecondary`; the header's main
+  and set scores use the same helper. No pill: segments sit 6 pt inset with a
+  1 px `divider` hairline and 6 pt either side; only the live segment gets a
+  `textPrimary` wash (8% dark, 6% light). Each line is exactly the 40.6.6
+  caption line (`matchSegmentStripHeight`), so the header keeps its
+  pre-redesign height; segments that do not fit wrap into even columns. The
+  game-list divider uses the same label and score styles. Proofs and the
+  height assertion: `test/match_time_control_segments_preview_test.dart`.
 
 ## Consultation pairs: four copies, one rule
 

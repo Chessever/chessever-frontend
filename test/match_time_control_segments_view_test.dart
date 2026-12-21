@@ -183,43 +183,6 @@ Future<void> _pumpMatch(
   await tester.pumpAndSettle();
 }
 
-/// Three segments whose last one still has games in play.
-List<MatchTimeControlSegment> _segmentsForLivePreview() => [
-  MatchTimeControlSegment(
-    timeControl: '300+1',
-    label: '5+1',
-    tempo: MatchTempo.blitz,
-    firstGame: 1,
-    lastGame: 7,
-    gameIds: List<String>.generate(7, (index) => 'a$index'),
-    aPoints: 3,
-    bPoints: 4,
-    finishedGames: 7,
-  ),
-  MatchTimeControlSegment(
-    timeControl: '180+1',
-    label: '3+1',
-    tempo: MatchTempo.blitz,
-    firstGame: 8,
-    lastGame: 15,
-    gameIds: List<String>.generate(8, (index) => 'b$index'),
-    aPoints: 3,
-    bPoints: 5,
-    finishedGames: 8,
-  ),
-  MatchTimeControlSegment(
-    timeControl: '60+1',
-    label: '1+1',
-    tempo: MatchTempo.bullet,
-    firstGame: 16,
-    lastGame: 21,
-    gameIds: List<String>.generate(6, (index) => 'c$index'),
-    aPoints: 2.5,
-    bPoints: 1.5,
-    finishedGames: 4,
-  ),
-];
-
 /// Each divider's clock with the game it sits above, top to bottom.
 List<(String, String)> _dividers(WidgetTester tester) => [
   for (final element in find.byType(MatchSegmentDivider).evaluate())
@@ -279,7 +242,9 @@ void main() {
       for (final text in tester.widgetList<Text>(
         find.descendant(of: strip, matching: find.byType(Text)),
       ))
-        text.data,
+        (text.data ?? text.textSpan!.toPlainText())
+            .replaceAll('\uFFFC', '')
+            .trim(),
     ].join(' ');
     expect(stripText(), '5+1 3–4 3+1 3–5 1+1 2.5–4.5');
     final icons = [
@@ -331,7 +296,7 @@ void main() {
 
     expect(find.byType(MatchSegmentStrip), findsOneWidget);
     expect(find.byType(MatchSegmentDivider), findsNWidgets(3));
-    expect(find.text('1+1'), findsNWidgets(2));
+    expect(find.textContaining('1+1'), findsNWidgets(2));
     expect(find.textContaining('–'), findsNothing);
     final semanticsLabels = [
       for (final semantics in tester.widgetList<Semantics>(
@@ -345,186 +310,8 @@ void main() {
     expect(semanticsLabels.join(' '), contains('5+1, games 1 to 7'));
   });
 
-  for (final light in [false, true]) {
-    testWidgets(
-      'scorecard cells are equal, aligned and legible, ${light ? 'light' : 'dark'}',
-      (tester) async {
-        await _pumpMatch(tester, _layout(_matchGames()), light: light);
-        final strip = find.byType(MatchSegmentStrip);
-        final cells = [
-          for (final clock in ['300+1', '180+1', '60+1'])
-            find.byKey(ValueKey('match-segment-cell-$clock')),
-        ];
-        final rects = [for (final cell in cells) tester.getRect(cell)];
-        for (final rect in rects.skip(1)) {
-          expect(rect.width, closeTo(rects.first.width, 0.01));
-          expect(rect.top, closeTo(rects.first.top, 0.01));
-          expect(rect.height, closeTo(rects.first.height, 0.01));
-        }
-        final context = tester.element(strip);
-        final colors = context.colors;
-        final fill = context.isLightTheme
-            ? Color.lerp(colors.surfaceRecessed, colors.surface, 0.58)!
-            : colors.surfaceRecessed;
-        for (final cell in cells) {
-          final texts = tester
-              .widgetList<Text>(
-                find.descendant(of: cell, matching: find.byType(Text)),
-              )
-              .toList();
-          expect(texts, hasLength(2));
-          final label = texts[0];
-          final score = texts[1];
-          expect(score.style!.fontSize!, greaterThan(label.style!.fontSize!));
-          expect(score.style!.fontWeight, FontWeight.w700);
-          expect(
-            score.style!.fontFeatures!.any((f) => f.feature == 'tnum'),
-            isTrue,
-          );
-          expect(
-            wcagContrast(label.style!.color!, fill),
-            greaterThanOrEqualTo(4.5),
-          );
-          expect(
-            wcagContrast(score.style!.color!, fill),
-            greaterThanOrEqualTo(7),
-          );
-        }
-      },
-    );
-  }
-
-  testWidgets('the unfinished segment is tonally lifted, not accent-splashed', (
-    tester,
-  ) async {
-    final segments = _segmentsForLivePreview();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return Scaffold(
-              body: Padding(
-                padding: const EdgeInsets.all(16),
-                child: MatchSegmentStrip(segments: segments),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final first = find.byKey(const ValueKey('match-segment-cell-300+1'));
-    final live = find.byKey(const ValueKey('match-segment-cell-60+1'));
-    final liveBox = tester.widget<DecoratedBox>(
-      find.descendant(of: live, matching: find.byType(DecoratedBox)).first,
-    );
-    expect(liveBox.decoration, isA<BoxDecoration>());
-    final liveFill = (liveBox.decoration as BoxDecoration).color!;
-    final context = tester.element(first);
-    expect(liveFill, isNot(context.colors.surfaceRecessed));
-    expect(
-      find.descendant(of: first, matching: find.byType(DecoratedBox)),
-      findsNothing,
-    );
-    final firstLabel = tester
-        .widgetList<Text>(
-          find.descendant(of: first, matching: find.byType(Text)),
-        )
-        .first;
-    final liveLabel = tester
-        .widgetList<Text>(
-          find.descendant(of: live, matching: find.byType(Text)),
-        )
-        .first;
-    expect(liveLabel.style!.color, isNot(firstLabel.style!.color));
-    expect(liveLabel.style!.color!.a, greaterThan(firstLabel.style!.color!.a));
-  });
-
-  testWidgets('narrow width keeps one row and the caption strip height', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(393, 852);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final segments = _segmentsForLivePreview();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return Scaffold(
-              body: Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: 200,
-                  child: MatchSegmentStrip(segments: segments),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    final strip = tester.getSize(find.byType(MatchSegmentStrip));
-    expect(strip.height, closeTo(matchSegmentStripHeight(), 0.5));
-    final cells = [
-      for (final clock in ['300+1', '180+1', '60+1'])
-        find.byKey(ValueKey('match-segment-cell-$clock')),
-    ];
-    final rects = [for (final cell in cells) tester.getRect(cell)];
-    expect(rects[0].top, closeTo(rects[1].top, 0.01));
-    expect(rects[2].top, closeTo(rects[0].top, 0.01));
-    for (final rect in rects.skip(1)) {
-      expect(rect.width, closeTo(rects.first.width, 0.01));
-    }
-    expect(rects.every((rect) => rect.right <= 216.01), isTrue);
-  });
-
-  for (final light in [false, true]) {
-    for (final width in [375.0, 900.0]) {
-      testWidgets('header keeps the pre-redesign card height, '
-          '${light ? 'light' : 'dark'}, ${width == 375 ? 'phone' : 'wide'}', (
-        tester,
-      ) async {
-        await _pumpMatch(
-          tester,
-          _layout(_matchGames()),
-          light: light,
-          size: Size(width, 852),
-        );
-        final withSegmentsHeight = tester
-            .getSize(find.byType(MatchHeader))
-            .height;
-        final stripHeight = tester
-            .getSize(find.byType(MatchSegmentStrip))
-            .height;
-        final legacyStripHeight = matchSegmentStripHeight();
-        expect(stripHeight, closeTo(legacyStripHeight, 0.5));
-
-        resetMatchTimeControlCacheForTesting();
-        await _pumpMatch(
-          tester,
-          _layout(_matchGames(clock: '300+1')),
-          light: light,
-          size: Size(width, 852),
-        );
-        expect(find.byType(MatchSegmentStrip), findsNothing);
-        final withoutSegmentsHeight = tester
-            .getSize(find.byType(MatchHeader))
-            .height;
-        expect(
-          withSegmentsHeight - withoutSegmentsHeight,
-          closeTo(ResponsiveHelper.height(8) + legacyStripHeight, 0.5),
-        );
-      });
-    }
-  }
+  // Type scale, colours, live fill, wrapping and the header height are
+  // proven with real fonts in match_time_control_segments_preview_test.dart.
 
   testWidgets('the game-list divider is legible and matches the scorecard', (
     tester,
@@ -546,10 +333,13 @@ void main() {
       wcagContrast(label.style!.color!, context.colors.background),
       greaterThanOrEqualTo(4.5),
     );
-    expect(
-      wcagContrast(score.style!.color!, context.colors.background),
-      greaterThanOrEqualTo(7),
-    );
+    // 2.5–4.5: Caruana trails, so red, a neutral dash, then cyan, as the
+    // main score colours the two players.
+    final sides = (score.textSpan! as TextSpan).children!.cast<TextSpan>();
+    expect([for (final side in sides) side.text], ['2.5', '–', '4.5']);
+    expect(sides[0].style!.color, context.colors.danger);
+    expect(sides[1].style!.color, context.colors.textSecondary);
+    expect(sides[2].style!.color, context.colors.accentText);
   });
 
   testWidgets('a match at one clock renders as before', (tester) async {
