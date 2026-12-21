@@ -244,7 +244,7 @@ class MatchHeader extends ConsumerWidget {
                 ),
               ],
               if (timeControlSegments.isNotEmpty) ...[
-                SizedBox(height: 8.h),
+                SizedBox(height: 10.h),
                 Padding(
                   padding: EdgeInsets.only(left: 3.w + 12.w),
                   child: MatchSegmentStrip(
@@ -254,7 +254,7 @@ class MatchHeader extends ConsumerWidget {
                 ),
               ],
               if (match.playedAt != null) ...[
-                SizedBox(height: 6.h),
+                SizedBox(height: timeControlSegments.isNotEmpty ? 8.h : 6.h),
                 Padding(
                   padding: EdgeInsets.only(left: 3.w + 12.w),
                   child: Text(

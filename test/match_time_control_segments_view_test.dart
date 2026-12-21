@@ -10,6 +10,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/utils/match_time_contr
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_list_view.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_header_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_time_control_segments_view.dart';
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/match_time_control_segments.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -120,6 +121,7 @@ Future<void> _pumpMatch(
   WidgetTester tester,
   GamesTourFlattenedLayout layout, {
   bool hideScores = false,
+  bool light = false,
   List<Override> overrides = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -130,7 +132,7 @@ Future<void> _pumpMatch(
     ProviderScope(
       overrides: overrides,
       child: MaterialApp(
-        theme: AppTheme.darkTheme,
+        theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
@@ -179,6 +181,43 @@ Future<void> _pumpMatch(
   );
   await tester.pumpAndSettle();
 }
+
+/// Three segments whose last one still has games in play.
+List<MatchTimeControlSegment> _segmentsForLivePreview() => [
+  MatchTimeControlSegment(
+    timeControl: '300+1',
+    label: '5+1',
+    tempo: MatchTempo.blitz,
+    firstGame: 1,
+    lastGame: 7,
+    gameIds: List<String>.generate(7, (index) => 'a$index'),
+    aPoints: 3,
+    bPoints: 4,
+    finishedGames: 7,
+  ),
+  MatchTimeControlSegment(
+    timeControl: '180+1',
+    label: '3+1',
+    tempo: MatchTempo.blitz,
+    firstGame: 8,
+    lastGame: 15,
+    gameIds: List<String>.generate(8, (index) => 'b$index'),
+    aPoints: 3,
+    bPoints: 5,
+    finishedGames: 8,
+  ),
+  MatchTimeControlSegment(
+    timeControl: '60+1',
+    label: '1+1',
+    tempo: MatchTempo.bullet,
+    firstGame: 16,
+    lastGame: 21,
+    gameIds: List<String>.generate(6, (index) => 'c$index'),
+    aPoints: 2.5,
+    bPoints: 1.5,
+    finishedGames: 4,
+  ),
+];
 
 /// Each divider's clock with the game it sits above, top to bottom.
 List<(String, String)> _dividers(WidgetTester tester) => [
@@ -293,6 +332,181 @@ void main() {
     expect(find.byType(MatchSegmentDivider), findsNWidgets(3));
     expect(find.text('1+1'), findsNWidgets(2));
     expect(find.textContaining('–'), findsNothing);
+    final semanticsLabels = [
+      for (final semantics in tester.widgetList<Semantics>(
+        find.byType(Semantics),
+      ))
+        if (semantics.properties.label case final label?)
+          if (label.contains('games 1 to 7')) label,
+    ];
+    expect(semanticsLabels, isNotEmpty);
+    expect(semanticsLabels.join(' '), isNot(contains('–')));
+    expect(semanticsLabels.join(' '), contains('5+1, games 1 to 7'));
+  });
+
+  for (final light in [false, true]) {
+    testWidgets(
+      'scorecard cells are equal, aligned and legible, ${light ? 'light' : 'dark'}',
+      (tester) async {
+        await _pumpMatch(tester, _layout(_matchGames()), light: light);
+        final strip = find.byType(MatchSegmentStrip);
+        final cells = [
+          for (final clock in ['300+1', '180+1', '60+1'])
+            find.byKey(ValueKey('match-segment-cell-$clock')),
+        ];
+        final rects = [for (final cell in cells) tester.getRect(cell)];
+        for (final rect in rects.skip(1)) {
+          expect(rect.width, closeTo(rects.first.width, 0.01));
+          expect(rect.top, closeTo(rects.first.top, 0.01));
+          expect(rect.height, closeTo(rects.first.height, 0.01));
+        }
+        final context = tester.element(strip);
+        final colors = context.colors;
+        final fill = context.isLightTheme
+            ? Color.lerp(colors.surfaceRecessed, colors.surface, 0.58)!
+            : colors.surfaceRecessed;
+        for (final cell in cells) {
+          final texts = tester
+              .widgetList<Text>(
+                find.descendant(of: cell, matching: find.byType(Text)),
+              )
+              .toList();
+          expect(texts, hasLength(2));
+          final label = texts[0];
+          final score = texts[1];
+          expect(score.style!.fontSize!, greaterThan(label.style!.fontSize!));
+          expect(score.style!.fontWeight, FontWeight.w700);
+          expect(
+            score.style!.fontFeatures!.any((f) => f.feature == 'tnum'),
+            isTrue,
+          );
+          expect(
+            wcagContrast(label.style!.color!, fill),
+            greaterThanOrEqualTo(4.5),
+          );
+          expect(
+            wcagContrast(score.style!.color!, fill),
+            greaterThanOrEqualTo(7),
+          );
+        }
+      },
+    );
+  }
+
+  testWidgets('the unfinished segment is tonally lifted, not accent-splashed', (
+    tester,
+  ) async {
+    final segments = _segmentsForLivePreview();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: MatchSegmentStrip(segments: segments),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('match-segment-cell-300+1'));
+    final live = find.byKey(const ValueKey('match-segment-cell-60+1'));
+    final liveBox = tester.widget<DecoratedBox>(
+      find.descendant(of: live, matching: find.byType(DecoratedBox)).first,
+    );
+    expect(liveBox.decoration, isA<BoxDecoration>());
+    final liveFill = (liveBox.decoration as BoxDecoration).color!;
+    final context = tester.element(first);
+    expect(liveFill, isNot(context.colors.surfaceRecessed));
+    expect(
+      find.descendant(of: first, matching: find.byType(DecoratedBox)),
+      findsNothing,
+    );
+    final firstLabel = tester
+        .widgetList<Text>(
+          find.descendant(of: first, matching: find.byType(Text)),
+        )
+        .first;
+    final liveLabel = tester
+        .widgetList<Text>(
+          find.descendant(of: live, matching: find.byType(Text)),
+        )
+        .first;
+    expect(liveLabel.style!.color, isNot(firstLabel.style!.color));
+    expect(liveLabel.style!.color!.a, greaterThan(firstLabel.style!.color!.a));
+  });
+
+  testWidgets('narrow width wraps into equal columns without overflow', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final segments = _segmentsForLivePreview();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 200,
+                  child: MatchSegmentStrip(segments: segments),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final cells = [
+      for (final clock in ['300+1', '180+1', '60+1'])
+        find.byKey(ValueKey('match-segment-cell-$clock')),
+    ];
+    final rects = [for (final cell in cells) tester.getRect(cell)];
+    expect(rects[0].top, closeTo(rects[1].top, 0.01));
+    expect(rects[2].top, greaterThan(rects[0].top));
+    for (final rect in rects.skip(1)) {
+      expect(rect.width, closeTo(rects.first.width, 0.01));
+    }
+    expect(rects.every((rect) => rect.right <= 216.01), isTrue);
+  });
+
+  testWidgets('the game-list divider is legible and matches the scorecard', (
+    tester,
+  ) async {
+    await _pumpMatch(tester, _layout(_matchGames()));
+    final divider = find.byType(MatchSegmentDivider).first;
+    final texts = tester
+        .widgetList<Text>(
+          find.descendant(of: divider, matching: find.byType(Text)),
+        )
+        .toList();
+    expect(texts, hasLength(2));
+    final label = texts[0];
+    final score = texts[1];
+    expect(score.style!.fontSize!, greaterThan(label.style!.fontSize!));
+    expect(score.style!.fontWeight, FontWeight.w700);
+    final context = tester.element(divider);
+    expect(
+      wcagContrast(label.style!.color!, context.colors.background),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      wcagContrast(score.style!.color!, context.colors.background),
+      greaterThanOrEqualTo(7),
+    );
   });
 
   testWidgets('a match at one clock renders as before', (tester) async {
