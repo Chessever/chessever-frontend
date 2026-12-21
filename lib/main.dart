@@ -25,6 +25,7 @@ import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/config/test_network_isolation.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/release_console.dart';
+import 'package:chessever2/utils/run_app_once.dart';
 import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/localization/locale_provider.dart';
 import 'package:chessever2/screens/authentication/auth_screen.dart';
@@ -372,11 +373,14 @@ Future<void> runChessEver(AppFlavor flavor) async {
         }
       }
 
-      // Sentry init with timeout - don't let it block app startup indefinitely
-      try {
-        _e2eStartupLog('starting SentryFlutter.init');
-        StartupTrace.mark('sentry:start');
-        await SentryFlutter.init(
+      // Sentry init with timeout - don't let it block app startup indefinitely.
+      // The app starts once, from Sentry's appRunner, the timeout or a
+      // failure, whichever comes first (BF-16): a late appRunner after the
+      // timeout must not replace the running ProviderScope.
+      _e2eStartupLog('starting SentryFlutter.init');
+      StartupTrace.mark('sentry:start');
+      await launchAppOnce(
+        init: (appRunner) => SentryFlutter.init(
           (options) {
             options.dsn = _getOptionalEnv('SENTRY_FLUTTER');
             options.sendDefaultPii = true;
@@ -433,26 +437,21 @@ Future<void> runChessEver(AppFlavor flavor) async {
           },
           // Don't use SentryWidget - it adds performance monitoring overhead
           // Just run the app directly
-          appRunner: () => runApp(ProviderScope(child: StartupGate())),
-        ).timeout(
-          const Duration(seconds: 5),
-          onTimeout: () {
-            _e2eStartupLog(
-              'SentryFlutter.init timed out, running app directly',
-            );
-            debugPrint(
-              '⚠️ SentryFlutter.init() timed out - starting app anyway',
-            );
-            runApp(ProviderScope(child: StartupGate()));
-          },
-        );
-        _e2eStartupLog('SentryFlutter.init completed');
-        StartupTrace.mark('sentry:done');
-      } catch (e) {
-        _e2eStartupLog('Sentry init failed: $e');
-        debugPrint('⚠️ Sentry init failed: $e - starting app anyway');
-        runApp(ProviderScope(child: StartupGate()));
-      }
+          appRunner: appRunner,
+        ),
+        runApp: () => runApp(ProviderScope(child: StartupGate())),
+        timeout: const Duration(seconds: 5),
+        onTimeout: () {
+          _e2eStartupLog('SentryFlutter.init timed out, running app directly');
+          debugPrint('⚠️ SentryFlutter.init() timed out - starting app anyway');
+        },
+        onError: (e) {
+          _e2eStartupLog('Sentry init failed: $e');
+          debugPrint('⚠️ Sentry init failed: $e - starting app anyway');
+        },
+      );
+      _e2eStartupLog('SentryFlutter.init completed');
+      StartupTrace.mark('sentry:done');
     },
     (error, stackTrace) {
       logarte.log(
