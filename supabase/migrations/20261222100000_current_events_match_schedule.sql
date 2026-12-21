@@ -38,6 +38,14 @@
 -- supabase/manual/20261222100001_tours_match_schedule_index_concurrently.sql
 -- is built; with it the scan reads only the tours that carry a schedule.
 --
+-- Applied to production 2026-12-21 23:30Z, after a begin/rollback rehearsal
+-- there. Checked right after: no event that was current before left either
+-- reader; added gb_fqCjSUpE, 2026_hart_house_holidays_open,
+-- torneo_modesto_castell_n_castellanos_in_memoriam_2026 and
+-- 2026_marshall_monthly_u2400 (last games ended after their last round's
+-- 1-day window); columns, owners, grants and security_invoker unchanged;
+-- anon reads both. Back-to-back view timings: about 9 ms before, 14-20 ms after.
+--
 -- Rollback: supabase/rollbacks/20261222100000_current_events_match_schedule_rollback.sql
 
 set lock_timeout = '3s';
