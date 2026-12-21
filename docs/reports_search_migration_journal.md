@@ -41,3 +41,64 @@ Decisions recorded: every open question in contract §10 uses the defaults:
   `{"p_query":"carlsen","p_limit":2}` → 200, 2 rows, contract order.
 - Rollback: `supabase/manual/20261221120000_report_search_rollback.sql`
   (not run).
+
+## 2026-12-21 — Phase 2 mobile client and verification matrix
+
+### Mobile (chessever-frontend)
+- `ReportsQuery` (`lib/screens/for_you/discovery/models/reports_query.dart`)
+  maps every contract filter and the raw-string keyset cursor to
+  `search_report_games` / `count_report_games` parameters. Report types are
+  multi-select; all three time controls selected sends null (off); colour and
+  player-relative result require a player; rating and date bounds are ordered
+  before sending.
+- `DiscoveryRepository.fetchReportGamesPage` calls the RPC with the existing
+  `GamesTourModel` columns + `tours`/`group_broadcasts` embeds (never
+  `order=`), preserves the raw `last_move_time` string as the cursor, keeps
+  `hasSavedGameReport` as a skip-and-continue assertion, applies the Missed
+  Chance scramble rule per selected tag, and falls back to the legacy table
+  read only for All / one type / one UTC day when the RPC is missing
+  (`PGRST202` / `42883`); other queries show "Search isn't available right
+  now" instead of searching loaded pages.
+- Reports screen: debounced server search (300 ms; the search field's
+  `onQuery`), multi-select report type chips, a filter dialog (player picker
+  by name/FIDE id, colour, player result, absolute result, time control, ECO
+  with browse + ranges + `?`, rating average/max range, federations, titles,
+  event picker resolving all tours of an event, inclusive UTC date range),
+  active-filter row with Clear all, filter badge count, and the same
+  glass/choice-chip components as the tournament/Library filter dialog.
+- Undated reports parse `game_day`/`date_start` as UTC days for display
+  grouping; the cursor remains the raw `last_move_time`.
+- Version: 40.8.1+4187. Dart tests added for the query/cursor mapping
+  (`test/reports_query_test.dart`), RPC mapping/fallback/stalled-request
+  (`test/discovery_repository_test.dart`), and filter dialog/multi-select
+  UI (`test/reports_search_test.dart`).
+
+### Verification matrix on prod (read-only)
+Script: `scripts/reports_search_matrix.py`.
+
+- Ground truth is derived only from `games` / `tours` / `group_broadcasts`
+  (never `report_search` or `report_search_row`): a read-only snapshot built
+  in 12 hash chunks in `REPEATABLE READ` transactions (81,945 rows), then
+  hand-written SQL predicates in SQLite. RPC pages are fetched from prod
+  page by page with `p_limit` 30 and 7 plus `count_report_games`.
+- **340 cases, 0 failures**:
+  - 78 singles (Q, each report type, player, colour, player result, result,
+    time control, ECO code/family/letter/range/`?`, rating min/max/both on
+    both bases and unrated fallback, federation, title, event, dates);
+  - 198 pairs: every pair of the 12 filter dimensions × (no search, common
+    word `carlsen`, rare word `kessler`);
+  - 53 higher-order combinations (3–6 dimensions, mandatory cases plus a
+    seeded sample, with and without search);
+  - 11 edge cases (150-game timestamp tie across page boundary, undated
+    rows, mirror copies, stale classifications, classification result ≠
+    status, null ECO/rating, Keßler/Hellebø/Bård/Türkiye, Müller/Mueller,
+    Cyrillic event names, Lastname/Firstname order, multi-spelling FIDE id).
+- For every case the full ordered id list at both limits was identical to
+  ground truth, with zero missing, zero extra, zero duplicates, and
+  `count_report_games` equal to the ground-truth count (537,595 rows checked
+  across cases). 192 cases carried search text.
+- Live-data note: during the matrix run the Open de Vandoeuvre 2026 event's
+  `time_control` was edited twice by the data hub (rapid → standard → rapid →
+  standard). The affected 43 report rows in the ground-truth snapshot were
+  refreshed to the event's final state and the 10 time-control cases were
+  re-walked; all 340 then matched.

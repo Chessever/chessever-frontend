@@ -3,20 +3,18 @@
 
 Compares the full paged result of public.search_report_games (at p_limit 30
 and 7), its count_report_games, and the ordered id list against an independent
-ground-truth query written by hand over public.games / tours /
-group_broadcasts. Ground truth never reads public.report_search or
-report_search_row; it builds its own temp table from games and the two PGN
-predicates.
+ground truth written by hand over public.games / tours / group_broadcasts.
 
-Run (read-only; temp tables only, rolled back):
+The prod read-only snapshot builds the derived report rows in hash chunks
+(never public.report_search or report_search_row), returns them as JSON and is
+cached locally. Ground truth predicates run as hand-written SQL in SQLite over
+that snapshot. RPC walks run on prod in batches (cached progress); the full
+concatenated ordered id lists, duplicate counts and counts are compared.
+
+Read-only on prod: only SELECTs and session temp tables (never committed).
+Run:
     python3 scripts/reports_search_matrix.py
-    python3 scripts/reports_search_matrix.py --legacy-ids-file /tmp/legacy.json
-    python3 scripts/reports_search_matrix.py --group singles --batch-size 8
-
-It uses `supabase db query --linked` (Supabase CLI, production project linked
-by supabase/.temp/project-ref). Every batch runs in a REPEATABLE READ
-transaction with a 100 s statement timeout so a Management API timeout never
-leaves a query running; a batch that times out is split in half and retried.
+    python3 scripts/reports_search_matrix.py --group singles --batch-size 4
 """
 
 from __future__ import annotations
@@ -25,8 +23,8 @@ import argparse
 import json
 import os
 import random
+import sqlite3
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -39,11 +37,8 @@ LEGACY_CHUNKS = [
     ("(180000,1)", None),
 ]
 
-# ------------------------------------------------------------------ SQL helpers
-
 
 def run_sql(sql: str, timeout: int = 140) -> list[dict]:
-    """Run one read-only SQL script through `supabase db query --linked`."""
     fd, path = tempfile.mkstemp(suffix=".sql", prefix="reports_matrix_")
     os.close(fd)
     try:
@@ -79,261 +74,153 @@ def sql_text_array(values) -> str:
     return "ARRAY[" + ",".join(sql_str(v) for v in values) + "]::text[]"
 
 
-# ------------------------------------------------------------- ground truth
-
-
-def truth_sql(legacy_ids: list[str], mode: str = "full") -> str:
-    legacy = sql_text_array(legacy_ids)
-    ids_sql = f"""
-create temp table truth_ids as
-select g.id
-from public.games g
-where g.status in ('1-0','0-1','1/2-1/2')
-  and g.tour_id is not null
-  and g.pgn like '%[\\%eval %'
-  and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
+def fetch_legacy_ids() -> list[str]:
+    ids: list[str] = []
+    for lo, hi in LEGACY_CHUNKS:
+        cond = f"g.ctid >= '{lo}'::tid"
+        if hi:
+            cond += f" and g.ctid < '{hi}'::tid"
+        rows = run_sql(
+            f"""
+select g.id from public.games g
+where g.status in ('½-½','1/2')
+  and {cond}
   and not g.is_mirror
-union
-select g.id
-from public.games g
-where g.id = any({legacy})
-  and g.status in ('½-½','1/2')
   and g.tour_id is not null
   and g.pgn like '%[\\%eval %'
   and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
-  and not g.is_mirror;
+order by g.id;
 """
-    result_expr = "case g.status when '1-0' then 'white' when '0-1' then 'black' else 'draw' end"
-    day_expr = (
-        "coalesce("
-        "case when isfinite(g.last_move_time) then (g.last_move_time at time zone 'UTC')::date end, "
-        "case when isfinite(g.game_day) then g.game_day end, "
-        "case when isfinite(g.date_start) then g.date_start end, "
-        "date '1970-01-01')"
+        )
+        ids.extend(r["id"] for r in rows)
+    return sorted(set(ids))
+
+
+def fetch_folds(queries: list[str]) -> dict[str, list[tuple[str, str]]]:
+    rows = run_sql(
+        f"""
+select q.query as q, coalesce(public.report_search_fold(q.query), '') as p,
+       coalesce(public.report_search_fold_de(q.query), '') as d
+from unnest({sql_text_array(sorted(set(queries)))}) as q(query);
+"""
     )
-    player_nulls = (
-        "null::text as white_fide, null::text as black_fide, "
-        "null::text as white_fed, null::text as black_fed, "
-        "null::text as white_title, null::text as black_title, "
-        "null::integer as white_rating, null::integer as black_rating, "
-        "1800::integer as avg_rating, null::integer as max_rating"
-    )
-    player_fields = """
-  case when jsonb_typeof(j.w->'name') = 'string' then j.w->>'name' end as white_name,
-  case when jsonb_typeof(j.bl->'name') = 'string' then j.bl->>'name' end as black_name,
-  case
-    when jsonb_typeof(j.w->'fideId') = 'number'
-     and abs((j.w->>'fideId')::numeric) < 1e15
-    then trunc((j.w->>'fideId')::numeric)::bigint::text
-    when jsonb_typeof(j.w->'fideId') = 'string'
-    then substring(btrim(j.w->>'fideId'), '^([0-9]{1,15})$')
-  end as white_fide,
-  case
-    when jsonb_typeof(j.bl->'fideId') = 'number'
-     and abs((j.bl->>'fideId')::numeric) < 1e15
-    then trunc((j.bl->>'fideId')::numeric)::bigint::text
-    when jsonb_typeof(j.bl->'fideId') = 'string'
-    then substring(btrim(j.bl->>'fideId'), '^([0-9]{1,15})$')
-  end as black_fide,
-  upper(btrim(case when jsonb_typeof(j.w->'fed') = 'string' then j.w->>'fed' end)) as white_fed,
-  upper(btrim(case when jsonb_typeof(j.bl->'fed') = 'string' then j.bl->>'fed' end)) as black_fed,
-  upper(btrim(case when jsonb_typeof(j.w->'title') = 'string' then j.w->>'title' end)) as white_title,
-  upper(btrim(case when jsonb_typeof(j.bl->'title') = 'string' then j.bl->>'title' end)) as black_title,
-  case when jsonb_typeof(j.w->'rating') = 'number'
-            and (j.w->>'rating')::numeric >= 1
-            and (j.w->>'rating')::numeric < 1000000000
-       then trunc((j.w->>'rating')::numeric)::integer end as white_rating,
-  case when jsonb_typeof(j.bl->'rating') = 'number'
-            and (j.bl->>'rating')::numeric >= 1
-            and (j.bl->>'rating')::numeric < 1000000000
-       then trunc((j.bl->>'rating')::numeric)::integer end as black_rating,
-  case when jsonb_typeof(j.w->'team') = 'string' then j.w->>'team' end as white_team,
-  case when jsonb_typeof(j.bl->'team') = 'string' then j.bl->>'team' end as black_team
-"""
-    pgn_fields = """
-  f.pgn, f.cls, f.raw_eco, f.raw_opening, f.game_name,
-  case when f.raw_eco is null or upper(btrim(f.raw_eco)) in ('?', 'UNKNOWN')
-       then null else btrim(f.raw_eco) end as eco1,
-  case when upper(coalesce(btrim(substring(f.pgn from '\\[ECO\\s+"([^"]+)"\\]')), ''))
-            in ('?', 'UNKNOWN')
-       then null else btrim(substring(f.pgn from '\\[ECO\\s+"([^"]+)"\\]')) end as eco_pgn,
-  case when f.raw_opening is null or upper(btrim(f.raw_opening)) in ('?', 'UNKNOWN')
-       then null else btrim(f.raw_opening) end as opening1,
-  case when upper(coalesce(btrim(substring(f.pgn from '\\[Opening\\s+"([^"]+)"\\]')), ''))
-            in ('?', 'UNKNOWN')
-       then null else btrim(substring(f.pgn from '\\[Opening\\s+"([^"]+)"\\]')) end as opening_pgn
-"""
-    if mode == "minimal":
-        return ids_sql + f"""
-create temp table truth as
+    out: dict[str, list[tuple[str, str]]] = {}
+    for row in rows:
+        q = row["q"]
+        plain = row["p"].split(" ") if row["p"] else []
+        german = row["d"].split(" ") if row["d"] else []
+        if len(plain) != len(german):
+            german = plain
+        pairs = {(a, b) for a, b in zip(plain, german) if a != ""}
+        out[q] = sorted(pairs)
+    return out
+
+
+def snapshot_chunk_sql(legacy_ids: list[str], chunk: int, chunks: int) -> str:
+    legacy = sql_text_array(legacy_ids)
+    return f"""
+begin isolation level repeatable read;
+create temp table truth_ids as
+select id from (
+  select g.id
+  from public.games g
+  where g.status in ('1-0','0-1','1/2-1/2')
+    and g.tour_id is not null
+    and g.pgn like '%[\\%eval %'
+    and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
+    and not g.is_mirror
+  union
+  select g.id
+  from public.games g
+  where g.id = any({legacy})
+    and g.status in ('½-½','1/2')
+    and g.tour_id is not null
+    and g.pgn like '%[\\%eval %'
+    and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
+    and not g.is_mirror
+) u
+where mod(abs(hashtext(u.id)::bigint), {chunks}) = {chunk};
+
+create temp table truth_fields as
 select
-  g.id collate "C" as id, g.last_move_time, {result_expr} as result,
-  {day_expr} as day, g.tour_id,
-  {player_nulls},
-  'unknown'::text as time_control, null::text as eco,
-  '{{}}'::text[] as bound_tags, ''::text as search_text
-from truth_ids join public.games g on g.id = truth_ids.id;
-analyze truth;
-"""
-    if mode == "players":
-        return ids_sql + f"""
-create temp table truth as
-select
-  g.id collate "C" as id, g.last_move_time, {result_expr} as result,
-  {day_expr} as day, g.tour_id,
-  p.white_fide, p.black_fide, p.white_fed, p.black_fed,
-  p.white_title, p.black_title, p.white_rating, p.black_rating,
-  round((coalesce(p.white_rating, 1800)::numeric
-         + coalesce(p.black_rating, 1800)) / 2)::integer as avg_rating,
-  greatest(p.white_rating, p.black_rating) as max_rating,
-  'unknown'::text as time_control, null::text as eco,
-  '{{}}'::text[] as bound_tags, ''::text as search_text
-from truth_ids
-join public.games g on g.id = truth_ids.id
-cross join lateral (
-  select
-    case when jsonb_typeof(g.players) = 'array'
-              and jsonb_typeof(g.players->0) = 'object'
-         then g.players->0 end as w,
-    case when jsonb_typeof(g.players) = 'array'
-              and jsonb_typeof(g.players->1) = 'object'
-         then g.players->1 end as bl
-) j
-cross join lateral (select {player_fields}) p;
-analyze truth;
-"""
-    if mode == "time":
-        return ids_sql + f"""
-create temp table truth as
-select
-  g.id collate "C" as id, g.last_move_time, {result_expr} as result,
-  {day_expr} as day, g.tour_id,
-  {player_nulls},
-  case lower(btrim(coalesce(gb.time_control, '')))
-    when 'standard' then 'standard'
-    when 'classical' then 'standard'
-    when 'rapid' then 'rapid'
-    when 'blitz' then 'blitz'
-    when 'bullet' then 'blitz'
-    else 'unknown'
-  end as time_control,
-  null::text as eco, '{{}}'::text[] as bound_tags, ''::text as search_text
+  g.id, g.last_move_time, g.status, g.tour_id, g.game_day, g.date_start,
+  g.pgn, g.report_game_classification as cls,
+  g.eco as raw_eco, g.opening_name as raw_opening, g.name as game_name,
+  t.name as tour_name, gb.name as event_name, gb.time_control as event_tc,
+  case when jsonb_typeof(g.players) = 'array'
+            and jsonb_typeof(g.players->0) = 'object'
+       then g.players->0 end as w,
+  case when jsonb_typeof(g.players) = 'array'
+            and jsonb_typeof(g.players->1) = 'object'
+       then g.players->1 end as bl
 from truth_ids
 join public.games g on g.id = truth_ids.id
 left join public.tours t on t.id = g.tour_id
 left join public.group_broadcasts gb on gb.id = t.group_broadcast_id;
-analyze truth;
-"""
-    if mode == "eco":
-        return ids_sql + f"""
-create temp table truth as
+
+create temp table truth_players as
 select
-  g.id collate "C" as id, g.last_move_time, {result_expr} as result,
-  {day_expr} as day, g.tour_id,
-  {player_nulls},
-  'unknown'::text as time_control,
-  case when upper(coalesce(e.eco1, e.eco_pgn, '')) ~ '^[A-E][0-9]{{2}}$'
-       then upper(coalesce(e.eco1, e.eco_pgn)) end as eco,
+  f.id,
+  case when jsonb_typeof(f.w->'name') = 'string' then f.w->>'name' end as white_name,
+  case when jsonb_typeof(f.bl->'name') = 'string' then f.bl->>'name' end as black_name,
   case
-    when jsonb_typeof(g.report_game_classification) = 'object'
-     and jsonb_typeof(g.report_game_classification->'tags') = 'array'
-     and g.report_game_classification->>'result' = g.status
-     and g.report_game_classification->>'pgnHash' = md5(g.pgn)
-    then coalesce(array(
-      select t.tag
-      from jsonb_array_elements_text(g.report_game_classification->'tags') as t(tag)
-      where t.tag ~ '^[a-z_]{{1,40}}$'), '{{}}')
-    else '{{}}'::text[]
-  end as bound_tags,
-  ''::text as search_text
-from truth_ids
-join public.games g on g.id = truth_ids.id
-cross join lateral (
-  select
-    case when g.eco is null or upper(btrim(g.eco)) in ('?', 'UNKNOWN')
-         then null else btrim(g.eco) end as eco1,
-    case when upper(coalesce(btrim(substring(g.pgn from '\\[ECO\\s+"([^"]+)"\\]')), ''))
-              in ('?', 'UNKNOWN')
-         then null else btrim(substring(g.pgn from '\\[ECO\\s+"([^"]+)"\\]')) end as eco_pgn
-) e;
-analyze truth;
-"""
-    # Full mode: every column, folded search text and bound tags.
-    return ids_sql + f"""
-create temp table truth_fields as
-select
-  g.id, g.last_move_time, g.status, g.pgn,
-  g.report_game_classification as cls, g.eco as raw_eco,
-  g.opening_name as raw_opening, g.name as game_name,
-  g.tour_id, g.game_day, g.date_start,
-  t.name as tour_name, gb.name as event_name, gb.time_control as event_tc,
-  p.white_name, p.black_name, p.white_fide, p.black_fide,
-  p.white_fed, p.black_fed, p.white_title, p.black_title,
-  p.white_rating, p.black_rating, p.white_team, p.black_team
-from truth_ids
-join public.games g on g.id = truth_ids.id
-left join public.tours t on t.id = g.tour_id
-left join public.group_broadcasts gb on gb.id = t.group_broadcast_id
-cross join lateral (
-  select
-    case when jsonb_typeof(g.players) = 'array'
-              and jsonb_typeof(g.players->0) = 'object'
-         then g.players->0 end as w,
-    case when jsonb_typeof(g.players) = 'array'
-              and jsonb_typeof(g.players->1) = 'object'
-         then g.players->1 end as bl
-) j
-cross join lateral (select {player_fields}) p;
+    when jsonb_typeof(f.w->'fideId') = 'number'
+     and abs((f.w->>'fideId')::numeric) < 1e15
+    then trunc((f.w->>'fideId')::numeric)::bigint::text
+    when jsonb_typeof(f.w->'fideId') = 'string'
+    then substring(btrim(f.w->>'fideId'), '^([0-9]{{1,15}})$')
+  end as white_fide,
+  case
+    when jsonb_typeof(f.bl->'fideId') = 'number'
+     and abs((f.bl->>'fideId')::numeric) < 1e15
+    then trunc((f.bl->>'fideId')::numeric)::bigint::text
+    when jsonb_typeof(f.bl->'fideId') = 'string'
+    then substring(btrim(f.bl->>'fideId'), '^([0-9]{{1,15}})$')
+  end as black_fide,
+  upper(btrim(case when jsonb_typeof(f.w->'fed') = 'string' then f.w->>'fed' end)) as white_fed,
+  upper(btrim(case when jsonb_typeof(f.bl->'fed') = 'string' then f.bl->>'fed' end)) as black_fed,
+  upper(btrim(case when jsonb_typeof(f.w->'title') = 'string' then f.w->>'title' end)) as white_title,
+  upper(btrim(case when jsonb_typeof(f.bl->'title') = 'string' then f.bl->>'title' end)) as black_title,
+  case when jsonb_typeof(f.w->'rating') = 'number'
+            and (f.w->>'rating')::numeric >= 1
+            and (f.w->>'rating')::numeric < 1000000000
+       then trunc((f.w->>'rating')::numeric)::integer end as white_rating,
+  case when jsonb_typeof(f.bl->'rating') = 'number'
+            and (f.bl->>'rating')::numeric >= 1
+            and (f.bl->>'rating')::numeric < 1000000000
+       then trunc((f.bl->>'rating')::numeric)::integer end as black_rating,
+  case when jsonb_typeof(f.w->'team') = 'string' then f.w->>'team' end as white_team,
+  case when jsonb_typeof(f.bl->'team') = 'string' then f.bl->>'team' end as black_team
+from truth_fields f;
 
 create temp table truth_derived as
 select
-  e.id, e.last_move_time, e.status, e.white_fide, e.black_fide,
-  e.white_fed, e.black_fed, e.white_title, e.black_title,
-  e.white_rating, e.black_rating,
-  round((coalesce(e.white_rating, 1800)::numeric
-         + coalesce(e.black_rating, 1800)) / 2)::integer as avg_rating,
-  greatest(e.white_rating, e.black_rating) as max_rating,
-  case e.status when '1-0' then 'white' when '0-1' then 'black' else 'draw' end as result,
-  case
-    when upper(coalesce(e.eco1, e.eco_pgn, '')) ~ '^[A-E][0-9]{{2}}$'
-    then upper(coalesce(e.eco1, e.eco_pgn))
-  end as eco,
-  coalesce(e.opening1, e.opening_pgn) as opening,
-  case lower(btrim(coalesce(e.event_tc, '')))
-    when 'standard' then 'standard'
-    when 'classical' then 'standard'
-    when 'rapid' then 'rapid'
-    when 'blitz' then 'blitz'
-    when 'bullet' then 'blitz'
-    else 'unknown'
-  end as time_control,
-  coalesce(
-    case when isfinite(e.last_move_time) then (e.last_move_time at time zone 'UTC')::date end,
-    case when isfinite(e.game_day) then e.game_day end,
-    case when isfinite(e.date_start) then e.date_start end,
-    date '1970-01-01') as day,
-  case
-    when jsonb_typeof(e.cls) = 'object'
-     and jsonb_typeof(e.cls->'tags') = 'array'
-     and e.cls->>'result' = e.status
-     and e.cls->>'pgnHash' = md5(e.pgn)
-    then coalesce(array(
-      select t.tag
-      from jsonb_array_elements_text(e.cls->'tags') as t(tag)
-      where t.tag ~ '^[a-z_]{{1,40}}$'), '{{}}')
-    else '{{}}'::text[]
-  end as bound_tags,
-  e.tour_id,
+  x.id, x.last_move_time, x.tour_id,
+  x.white_fide, x.black_fide, x.white_fed, x.black_fed,
+  x.white_title, x.black_title, x.white_rating, x.black_rating,
+  x.avg_rating, x.max_rating, x.result,
+  case when upper(coalesce(x.eco1, x.eco_pgn, '')) ~ '^[A-E][0-9]{{2}}$'
+       then upper(coalesce(x.eco1, x.eco_pgn)) end as eco,
+  coalesce(x.opening1, x.opening_pgn) as opening,
+  x.time_control, x.day, x.bound_tags,
   concat_ws(' ',
-    e.white_name, e.black_name, e.game_name,
-    coalesce(e.opening1, e.opening_pgn), coalesce(e.eco1, e.eco_pgn),
-    e.white_team, e.black_team,
-    e.white_title, e.black_title, e.white_fed, e.black_fed,
-    e.white_fide, e.black_fide,
-    e.tour_name, nullif(e.event_name, e.tour_name)) as search_raw
+    x.white_name, x.black_name, x.game_name,
+    coalesce(x.opening1, x.opening_pgn), coalesce(x.eco1, x.eco_pgn),
+    x.white_team, x.black_team,
+    x.white_title, x.black_title, x.white_fed, x.black_fed,
+    x.white_fide, x.black_fide,
+    x.tour_name, nullif(x.event_name, x.tour_name)) as search_raw
 from (
   select
-    f.*,
+    f.id, f.last_move_time, f.status, f.tour_id, f.pgn, f.cls,
+    f.game_name, f.tour_name, f.event_name,
+    p.white_name, p.black_name, p.white_fide, p.black_fide,
+    p.white_fed, p.black_fed, p.white_title, p.black_title,
+    p.white_rating, p.black_rating, p.white_team, p.black_team,
+    round((coalesce(p.white_rating, 1800)::numeric
+           + coalesce(p.black_rating, 1800)) / 2)::integer as avg_rating,
+    greatest(p.white_rating, p.black_rating) as max_rating,
+    case f.status when '1-0' then 'white' when '0-1' then 'black' else 'draw' end as result,
     case when f.raw_eco is null or upper(btrim(f.raw_eco)) in ('?', 'UNKNOWN')
          then null else btrim(f.raw_eco) end as eco1,
     case when upper(coalesce(btrim(substring(f.pgn from '\\[ECO\\s+"([^"]+)"\\]')), ''))
@@ -343,27 +230,75 @@ from (
          then null else btrim(f.raw_opening) end as opening1,
     case when upper(coalesce(btrim(substring(f.pgn from '\\[Opening\\s+"([^"]+)"\\]')), ''))
               in ('?', 'UNKNOWN')
-         then null else btrim(substring(f.pgn from '\\[Opening\\s+"([^"]+)"\\]')) end as opening_pgn
+         then null else btrim(substring(f.pgn from '\\[Opening\\s+"([^"]+)"\\]')) end as opening_pgn,
+    case lower(btrim(coalesce(f.event_tc, '')))
+      when 'standard' then 'standard'
+      when 'classical' then 'standard'
+      when 'rapid' then 'rapid'
+      when 'blitz' then 'blitz'
+      when 'bullet' then 'blitz'
+      else 'unknown'
+    end as time_control,
+    coalesce(
+      case when isfinite(f.last_move_time) then (f.last_move_time at time zone 'UTC')::date end,
+      case when isfinite(f.game_day) then f.game_day end,
+      case when isfinite(f.date_start) then f.date_start end,
+      date '1970-01-01') as day,
+    case
+      when jsonb_typeof(f.cls) = 'object'
+       and jsonb_typeof(f.cls->'tags') = 'array'
+       and f.cls->>'result' = f.status
+       and f.cls->>'pgnHash' = md5(f.pgn)
+      then coalesce(array(
+        select t.tag
+        from jsonb_array_elements_text(f.cls->'tags') as t(tag)
+        where t.tag ~ '^[a-z_]{{1,40}}$'), '{{}}')
+      else '{{}}'::text[]
+    end as bound_tags
   from truth_fields f
-) e;
+  join truth_players p on p.id = f.id
+) x;
 
-create temp table truth as
-select
-  t.id collate "C" as id,
-  t.last_move_time, t.result, t.day, t.white_fide, t.black_fide,
-  t.white_fed, t.black_fed, t.white_title, t.black_title,
-  t.white_rating, t.black_rating, t.avg_rating, t.max_rating,
-  t.eco collate "C" as eco, t.time_control, t.tour_id, t.bound_tags,
-  case when t.fold_de = t.fold_plain then t.fold_plain
-       else t.fold_plain || ' ' || t.fold_de end as search_text
+select coalesce(jsonb_agg(jsonb_build_object(
+  'id', t.id,
+  'sort_key', t.sort_key,
+  'result', t.result,
+  'day', to_char(t.day, 'YYYY-MM-DD'),
+  'white_fide', t.white_fide,
+  'black_fide', t.black_fide,
+  'white_fed', t.white_fed,
+  'black_fed', t.black_fed,
+  'white_title', t.white_title,
+  'black_title', t.black_title,
+  'white_rating', t.white_rating,
+  'black_rating', t.black_rating,
+  'avg_rating', t.avg_rating,
+  'max_rating', t.max_rating,
+  'eco', t.eco,
+  'time_control', t.time_control,
+  'tour_id', t.tour_id,
+  'bound_tags', t.bound_tags,
+  'search_text', t.search_text
+)), '[]'::jsonb) as rows
 from (
   select d.*,
-    coalesce(public.report_search_fold(d.search_raw), '') as fold_plain,
-    coalesce(public.report_search_fold_de(d.search_raw), '') as fold_de
-  from truth_derived d
+    case when d.fold_de = d.fold_plain then d.fold_plain
+         else d.fold_plain || ' ' || d.fold_de end as search_text,
+    case when d.last_move_time is null then 9007199254740991
+         when d.last_move_time = 'infinity'::timestamptz then -9007199254740991
+         when d.last_move_time = '-infinity'::timestamptz then 9007199254740990
+         else least(greatest(
+           -(extract(epoch from d.last_move_time) * 1000000)::bigint,
+           -9007199254740990), 9007199254740990) end as sort_key
+  from (
+    select d.*,
+      coalesce(public.report_search_fold(d.search_raw), '') as fold_plain,
+      coalesce(public.report_search_fold_de(d.search_raw), '') as fold_de
+    from truth_derived d
+  ) d
 ) t;
-analyze truth;
 """
+
 
 def walk_sql() -> str:
     return """
@@ -412,9 +347,6 @@ begin
 end;
 $$;
 """
-
-
-# ------------------------------------------------------------- case builders
 
 
 def eco_token_ranges(tokens: list[str]):
@@ -471,43 +403,49 @@ def case_params(spec: dict) -> dict:
     return params
 
 
-def case_pred(spec: dict, tokens_map: dict[str, list[tuple[str, str]]]) -> str:
+def sqlite_in(values) -> str:
+    return "(" + ",".join(sql_str(v) for v in values) + ")"
+
+
+def case_sqlite_pred(spec: dict, tokens_map: dict[str, list[tuple[str, str]]]) -> str:
     preds: list[str] = []
     if spec.get("query"):
         tokens = tokens_map[spec["query"]]
-        if tokens:
-            parts = []
-            for plain, german in tokens:
-                if plain == german:
-                    parts.append(f"truth.search_text LIKE {sql_str('%' + plain + '%')}")
-                else:
-                    parts.append(
-                        f"(truth.search_text LIKE {sql_str('%' + plain + '%')}"
-                        f" OR truth.search_text LIKE {sql_str('%' + german + '%')})"
-                    )
-            preds.append("(" + " AND ".join(parts) + ")")
+        for plain, german in tokens:
+            if plain == german:
+                preds.append(f"instr(truth.search_text, {sql_str(plain)}) > 0")
+            else:
+                preds.append(
+                    f"(instr(truth.search_text, {sql_str(plain)}) > 0"
+                    f" OR instr(truth.search_text, {sql_str(german)}) > 0)"
+                )
     if spec.get("types"):
         preds.append(
-            f"truth.bound_tags && {sql_text_array(list(spec['types']))}"
+            "("
+            + " OR ".join(
+                f"instr(truth.bound_tags, {sql_str('|' + t + '|')}) > 0"
+                for t in spec["types"]
+            )
+            + ")"
         )
     if spec.get("fide_id") is not None:
         fide = sql_str(str(int(spec["fide_id"])))
         color = spec.get("color")
         player_results = spec.get("player_results")
         if player_results:
-            res_arr = sql_text_array(list(player_results))
+            res_arr = sqlite_in(player_results)
             branches = []
             if color != "black":
                 branches.append(
                     f"(truth.white_fide = {fide} AND "
                     f"(CASE truth.result WHEN 'white' THEN 'win' WHEN 'black' THEN 'loss' "
-                    f"ELSE 'draw' END) = ANY({res_arr}))"
+                    f"ELSE 'draw' END) IN {res_arr})"
                 )
             if color != "white":
                 branches.append(
                     f"(truth.black_fide = {fide} AND "
                     f"(CASE truth.result WHEN 'black' THEN 'win' WHEN 'white' THEN 'loss' "
-                    f"ELSE 'draw' END) = ANY({res_arr}))"
+                    f"ELSE 'draw' END) IN {res_arr})"
                 )
             preds.append("(" + " OR ".join(branches) + ")")
         elif color == "white":
@@ -515,30 +453,19 @@ def case_pred(spec: dict, tokens_map: dict[str, list[tuple[str, str]]]) -> str:
         elif color == "black":
             preds.append(f"truth.black_fide = {fide}")
         else:
-            preds.append(
-                f"(truth.white_fide = {fide} OR truth.black_fide = {fide})"
-            )
+            preds.append(f"(truth.white_fide = {fide} OR truth.black_fide = {fide})")
     if spec.get("results"):
-        preds.append(
-            f"truth.result = ANY({sql_text_array(list(spec['results']))})"
-        )
+        preds.append(f"truth.result IN {sqlite_in(spec['results'])}")
     if spec.get("time_controls"):
-        preds.append(
-            f"truth.time_control = ANY({sql_text_array(list(spec['time_controls']))})"
-        )
+        preds.append(f"truth.time_control IN {sqlite_in(spec['time_controls'])}")
     if spec.get("eco"):
         lo, hi, unknown = eco_token_ranges(list(spec["eco"]))
         branches = []
         if unknown:
             branches.append("truth.eco IS NULL")
-        if lo:
+        for a, b in zip(lo, hi):
             branches.append(
-                "EXISTS (SELECT 1 FROM unnest("
-                + sql_text_array(lo)
-                + ", "
-                + sql_text_array(hi)
-                + ") e(lo, hi) WHERE truth.eco >= e.lo COLLATE \"C\""
-                " AND truth.eco <= e.hi COLLATE \"C\")"
+                f"(truth.eco >= {sql_str(a)} AND truth.eco <= {sql_str(b)})"
             )
         preds.append("(" + " OR ".join(branches) + ")")
     basis = spec.get("rating_basis") or "average"
@@ -549,22 +476,18 @@ def case_pred(spec: dict, tokens_map: dict[str, list[tuple[str, str]]]) -> str:
         col = "avg_rating" if basis == "average" else "max_rating"
         preds.append(f"truth.{col} <= {int(spec['rating_max'])}")
     if spec.get("feds"):
-        arr = sql_text_array(list(spec["feds"]))
-        preds.append(f"(truth.white_fed = ANY({arr}) OR truth.black_fed = ANY({arr}))")
+        arr = sqlite_in(spec["feds"])
+        preds.append(f"(truth.white_fed IN {arr} OR truth.black_fed IN {arr})")
     if spec.get("titles"):
-        arr = sql_text_array(list(spec["titles"]))
-        preds.append(
-            f"(truth.white_title = ANY({arr}) OR truth.black_title = ANY({arr}))"
-        )
+        arr = sqlite_in(spec["titles"])
+        preds.append(f"(truth.white_title IN {arr} OR truth.black_title IN {arr})")
     if spec.get("tour_ids"):
-        preds.append(
-            f"truth.tour_id = ANY({sql_text_array(list(spec['tour_ids']))})"
-        )
+        preds.append(f"truth.tour_id IN {sqlite_in(spec['tour_ids'])}")
     if spec.get("date_from"):
-        preds.append(f"truth.day >= {sql_str(spec['date_from'])}::date")
+        preds.append(f"truth.day >= {sql_str(spec['date_from'])}")
     if spec.get("date_to"):
-        preds.append(f"truth.day <= {sql_str(spec['date_to'])}::date")
-    return " AND ".join(preds) if preds else "true"
+        preds.append(f"truth.day <= {sql_str(spec['date_to'])}")
+    return " AND ".join(preds) if preds else "1=1"
 
 
 def named_args(params: dict, limit_expr: str | None = None) -> str:
@@ -602,8 +525,6 @@ def named_args(params: dict, limit_expr: str | None = None) -> str:
             args.append(f"{key} := {sql_str(val)}::text")
     return ", ".join(args)
 
-
-# -------------------------------------------------------------------- matrix
 
 DIMENSIONS = [
     "T",
@@ -880,189 +801,136 @@ def build_cases() -> list[dict]:
     return cases
 
 
+
 # ---------------------------------------------------------------------- run
 
 
-def fetch_legacy_ids() -> list[str]:
-    ids: list[str] = []
-    for lo, hi in LEGACY_CHUNKS:
-        cond = f"g.ctid >= '{lo}'::tid"
-        if hi:
-            cond += f" and g.ctid < '{hi}'::tid"
-        rows = run_sql(
-            f"""
-select g.id from public.games g
-where g.status in ('½-½','1/2')
-  and {cond}
-  and not g.is_mirror
-  and g.tour_id is not null
-  and g.pgn like '%[\\%eval %'
-  and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
-order by g.id;
-"""
+def fetch_snapshot(legacy_ids: list[str], chunks: int, cache: Path | None) -> list[dict]:
+    if cache and cache.exists():
+        return json.loads(cache.read_text())
+    rows: list[dict] = []
+    for chunk in range(chunks):
+        start = time.time()
+        result = run_sql(snapshot_chunk_sql(legacy_ids, chunk, chunks), timeout=150)
+        batch = result[0]["rows"] if result else []
+        if isinstance(batch, str):
+            batch = json.loads(batch)
+        rows.extend(batch)
+        print(
+            f"snapshot chunk {chunk + 1}/{chunks}: {len(batch)} rows in {time.time() - start:.1f}s",
+            flush=True,
         )
-        ids.extend(r["id"] for r in rows)
-    return sorted(set(ids))
+        if cache:
+            cache.write_text(json.dumps(rows))
+    return rows
 
 
-def fetch_folds(queries: list[str]) -> dict[str, list[tuple[str, str]]]:
-    rows = run_sql(
-        f"""
-select q.query as q, coalesce(public.report_search_fold(q.query), '') as p,
-       coalesce(public.report_search_fold_de(q.query), '') as d
-from unnest({sql_text_array(sorted(set(queries)))}) as q(query);
+def load_sqlite(rows: list[dict]) -> sqlite3.Connection:
+    db = sqlite3.connect(":memory:")
+    db.execute(
+        """
+create table truth (
+  id text primary key,
+  sort_key integer not null,
+  result text not null,
+  day text not null,
+  white_fide text, black_fide text,
+  white_fed text, black_fed text,
+  white_title text, black_title text,
+  white_rating integer, black_rating integer,
+  avg_rating integer not null, max_rating integer,
+  eco text, time_control text not null, tour_id text not null,
+  bound_tags text not null, search_text text not null
+)
 """
     )
-    out: dict[str, list[tuple[str, str]]] = {}
-    for row in rows:
-        q = row["q"]
-        plain = row["p"].split(" ") if row["p"] else []
-        german = row["d"].split(" ") if row["d"] else []
-        if len(plain) != len(german):
-            german = plain
-        pairs = {(a, b) for a, b in zip(plain, german) if a != ""}
-        out[q] = sorted(pairs)
-    return out
+    db.executemany(
+        "insert or replace into truth values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            (
+                r["id"],
+                r["sort_key"],
+                r["result"],
+                r["day"],
+                r.get("white_fide"),
+                r.get("black_fide"),
+                r.get("white_fed"),
+                r.get("black_fed"),
+                r.get("white_title"),
+                r.get("black_title"),
+                r.get("white_rating"),
+                r.get("black_rating"),
+                r["avg_rating"],
+                r.get("max_rating"),
+                r.get("eco"),
+                r["time_control"],
+                r["tour_id"],
+                "|" + "|".join(r.get("bound_tags") or []) + "|",
+                r["search_text"],
+            )
+            for r in rows
+        ],
+    )
+    db.commit()
+    return db
 
 
-def case_sql(name: str, spec: dict, pred: str) -> str:
-    params = case_params(spec)
-    args30 = named_args(params, "30")
-    args7 = named_args(params, "7")
-    args_count = named_args(params)
-    return f"""
-insert into pg_temp.case_truth(name, ids)
-select {sql_str(name)},
-       coalesce(array_agg(id order by last_move_time desc nulls last, id collate "C"), '{{}}')
-from pg_temp.truth
-where {pred};
-
-insert into pg_temp.case_results
-with w30 as materialized (
-  select pg_temp.walk({args30}) as ids
-),
-w7 as materialized (
-  select pg_temp.walk({args7}) as ids
-)
-select
-  {sql_str(name)},
-  {sql_str(spec.get("group", ""))},
-  cardinality(t.ids),
-  cardinality(w30.ids),
-  cardinality(w7.ids),
-  w30.ids = t.ids,
-  w7.ids = t.ids,
-  public.count_report_games({args_count}) = cardinality(t.ids),
-  cardinality(w30.ids) = (select count(distinct x) from unnest(w30.ids) x),
-  cardinality(w7.ids) = (select count(distinct x) from unnest(w7.ids) x),
-  (select count(*) from unnest(t.ids) x where not (x = any(w30.ids)))::int,
-  (select count(*) from unnest(w30.ids) x where not (x = any(t.ids)))::int,
-  (select count(*) from unnest(t.ids) x where not (x = any(w7.ids)))::int,
-  (select count(*) from unnest(w7.ids) x where not (x = any(t.ids)))::int,
-  (select array_agg(x) from (
-     select x from unnest(t.ids) x where not (x = any(w30.ids)) limit 20
-   ) m),
-  (select array_agg(x) from (
-     select x from unnest(w30.ids) x where not (x = any(t.ids)) limit 20
-   ) e),
-  public.count_report_games({args_count})
-from pg_temp.case_truth t
-cross join w30
-cross join w7
-where t.name = {sql_str(name)};
-"""
+def fetch_counts(cases: list[dict], cache: Path | None) -> dict[str, int]:
+    if cache and cache.exists():
+        return {r["name"]: r["n"] for r in json.loads(cache.read_text())}
+    stmts = [
+        "set statement_timeout='110s';",
+        "create temp table counts(name text primary key, n bigint);",
+    ]
+    for case in cases:
+        ac = named_args(case_params(case["spec"]))
+        stmts.append(
+            f"insert into counts select {sql_str(case['name'])}, "
+            f"public.count_report_games({ac});"
+        )
+    stmts.append(
+        "select coalesce(jsonb_agg(jsonb_build_object('name', name, 'n', n)), '[]'::jsonb) as rows from counts;"
+    )
+    result = run_sql("\n".join(stmts))
+    rows = result[0]["rows"] if result else []
+    if isinstance(rows, str):
+        rows = json.loads(rows)
+    if cache:
+        cache.write_text(json.dumps(rows))
+    return {r["name"]: r["n"] for r in rows}
 
 
-def batch_mode(batch: list[dict]) -> str:
-    needs: set[str] = set()
-    for case in batch:
-        spec = case['spec']
-        if spec.get('query'):
-            needs.add('query')
-        if spec.get('types'):
-            needs.add('types')
-        if spec.get('eco'):
-            needs.add('eco')
-        if (
-            spec.get('fide_id') is not None
-            or spec.get('rating_min') is not None
-            or spec.get('rating_max') is not None
-            or spec.get('feds')
-            or spec.get('titles')
-        ):
-            needs.add('players')
-        if spec.get('time_controls'):
-            needs.add('time')
-    if 'query' in needs:
-        return 'full'
-    has_players = 'players' in needs
-    has_time = 'time' in needs
-    has_pgn = bool({'types', 'eco'} & needs)
-    if sum([has_players, has_time, has_pgn]) >= 2:
-        return 'full'
-    if has_players:
-        return 'players'
-    if has_time:
-        return 'time'
-    if has_pgn:
-        return 'eco'
-    return 'minimal'
-
-
-def batch_sql(batch: list[dict], legacy_ids: list[str], tokens: dict) -> str:
-    mode = batch_mode(batch)
+def rpc_batch_sql(batch: list[dict]) -> str:
     statements = [
         "begin isolation level repeatable read;",
-        "set local statement_timeout = '105s';",
-        truth_sql(legacy_ids, mode),
+        "set local statement_timeout = '108s';",
         walk_sql(),
-        """
-create temp table case_truth (name text primary key, ids text[] not null);
-create temp table case_results (
-  name text primary key,
-  grp text,
-  n_truth int,
-  n_rpc30 int,
-  n_rpc7 int,
-  ok30 bool,
-  ok7 bool,
-  ok_count bool,
-  no_dupes30 bool,
-  no_dupes7 bool,
-  missing30 int,
-  extra30 int,
-  missing7 int,
-  extra7 int,
-  missing_ids text[],
-  extra_ids text[],
-  count_rpc bigint
-);
-""",
+        "create temp table rpc_out (name text primary key, ids30 text[], ids7 text[], n_count bigint);",
     ]
     for case in batch:
-        pred = case_pred(case["spec"], tokens)
-        statements.append(case_sql(case["name"], case["spec"], pred))
+        params = case_params(case["spec"])
+        a30 = named_args(params, "30")
+        a7 = named_args(params, "7")
+        ac = named_args(params)
+        statements.append(
+            f"insert into rpc_out select {sql_str(case['name'])}, "
+            f"pg_temp.walk({a30}), pg_temp.walk({a7}), "
+            f"public.count_report_games({ac});"
+        )
     statements.append(
-        """
-select coalesce(jsonb_agg(jsonb_build_object(
-  'name', name, 'group', grp, 'truth', n_truth, 'rpc30', n_rpc30,
-  'rpc7', n_rpc7, 'ok30', ok30, 'ok7', ok7, 'ok_count', ok_count,
-  'no_dupes30', no_dupes30, 'no_dupes7', no_dupes7,
-  'missing30', missing30, 'extra30', extra30,
-  'missing7', missing7, 'extra7', extra7,
-  'missing_ids', missing_ids, 'extra_ids', extra_ids,
-  'count_rpc', count_rpc)), '[]'::jsonb) as rows
-from pg_temp.case_results;
-"""
+        "select coalesce(jsonb_agg(jsonb_build_object("
+        "'name', name, 'ids30', ids30, 'ids7', ids7, 'count', n_count)), '[]'::jsonb) as rows "
+        "from rpc_out;"
     )
     return "\n".join(statements)
 
 
-def run_batch(batch: list[dict], legacy_ids, tokens, results, depth=0):
-    sql = batch_sql(batch, legacy_ids, tokens)
+def run_rpc_batch(
+    batch: list[dict], cache: Path, rpc: dict, depth: int = 0
+) -> None:
     start = time.time()
     try:
-        rows = run_sql(sql, timeout=140)
+        result = run_sql(rpc_batch_sql(batch), timeout=150)
     except Exception as error:  # noqa: BLE001
         message = str(error)
         timed_out = (
@@ -1074,59 +942,63 @@ def run_batch(batch: list[dict], legacy_ids, tokens, results, depth=0):
         if timed_out and len(batch) > 1:
             mid = len(batch) // 2
             print(
-                f"  batch of {len(batch)} timed out after {time.time() - start:.1f}s;"
+                f"  rpc batch of {len(batch)} timed out after {time.time() - start:.1f}s;"
                 f" splitting {mid}+{len(batch) - mid}",
                 flush=True,
             )
-            run_batch(batch[:mid], legacy_ids, tokens, results, depth + 1)
-            run_batch(batch[mid:], legacy_ids, tokens, results, depth + 1)
-            return
-        if timed_out:
-            results.append(
-                {
-                    "name": batch[0]["name"],
-                    "group": batch[0]["group"],
-                    "timeout": True,
-                    "error": message[-500:],
-                }
-            )
+            run_rpc_batch(batch[:mid], cache, rpc, depth + 1)
+            run_rpc_batch(batch[mid:], cache, rpc, depth + 1)
             return
         raise
-    # run_sql returns the single jsonb_agg row as {"rows": [...]}? The CLI
-    # returns rows of the final SELECT: one row whose "rows" is a JSON array.
-    batch_results = rows[0]["rows"] if rows else []
-    if isinstance(batch_results, str):
-        batch_results = json.loads(batch_results)
-    results.extend(batch_results)
-    elapsed = time.time() - start
-    failures = [
-        r
-        for r in batch_results
-        if not (
-            r.get("ok30")
-            and r.get("ok7")
-            and r.get("ok_count")
-            and r.get("no_dupes30")
-            and r.get("no_dupes7")
-        )
-    ]
+    rows = result[0]["rows"] if result else []
+    if isinstance(rows, str):
+        rows = json.loads(rows)
+    for row in rows:
+        rpc[row["name"]] = row
+    cache.write_text(json.dumps(rpc))
     print(
-        f"batch {len(batch)} cases in {elapsed:.1f}s; failures: {len(failures)}"
-        + (f" ({', '.join(f['name'] for f in failures[:5])})" if failures else ""),
+        f"rpc batch {len(batch)} cases in {time.time() - start:.1f}s "
+        f"({sum(len(r['ids30'] or []) for r in rows)} rows)",
         flush=True,
     )
+
+
+def plan_batches(cases: list[dict], counts: dict[str, int], target_rows: int) -> list[list[dict]]:
+    batches: list[list[dict]] = []
+    current: list[dict] = []
+    rows = 0
+    for case in cases:
+        n = counts.get(case["name"], 0)
+        if current and rows + n > target_rows:
+            batches.append(current)
+            current = []
+            rows = 0
+        current.append(case)
+        rows += n
+    if current:
+        batches.append(current)
+    return batches
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--legacy-ids-file", type=Path)
+    parser.add_argument("--snapshot-file", type=Path)
+    parser.add_argument("--counts-file", type=Path)
+    parser.add_argument("--rpc-cache", type=Path)
+    parser.add_argument("--snapshot-chunks", type=int, default=12)
     parser.add_argument("--group", action="append")
     parser.add_argument("--name", action="append")
-    parser.add_argument("--batch-size", type=int, default=12)
-    parser.add_argument("--counts-file", type=Path)
-    parser.add_argument("--target-seconds", type=float, default=92.0)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--batch-rows", type=int, default=60000)
     parser.add_argument("--out", type=Path, default=Path("/tmp/reports_search_matrix.json"))
     args = parser.parse_args()
+
+    cache_root = Path(tempfile.gettempdir()) / "reports_search_matrix"
+    cache_root.mkdir(exist_ok=True)
+    snapshot_file = args.snapshot_file or cache_root / "snapshot.json"
+    counts_file = args.counts_file or cache_root / "counts.json"
+    rpc_cache = args.rpc_cache or cache_root / "rpc.json"
 
     cases = build_cases()
     if args.group:
@@ -1143,67 +1015,86 @@ def main() -> int:
             args.legacy_ids_file.write_text(json.dumps(legacy_ids))
     print(f"legacy report ids: {len(legacy_ids)}; cases: {len(cases)}", flush=True)
 
+    snapshot = fetch_snapshot(legacy_ids, args.snapshot_chunks, snapshot_file)
+    print(f"snapshot rows: {len(snapshot)}", flush=True)
+    db = load_sqlite(snapshot)
+
     queries = [c["spec"]["query"] for c in cases if c["spec"].get("query")]
     tokens = fetch_folds(queries) if queries else {}
 
-    results = []
-    batches: list[list[dict]] = []
-    if args.counts_file and args.counts_file.exists():
-        counts = {r["name"]: r["n"] for r in json.loads(args.counts_file.read_text())}
-        mode_truth = {
-            "full": 66.0,
-            "players": 32.0,
-            "time": 22.0,
-            "eco": 20.0,
-            "minimal": 5.0,
-        }
-        by_mode: dict[str, list[dict]] = {}
-        for case in cases:
-            mode = batch_mode([case])
-            by_mode.setdefault(mode, []).append(case)
-        for mode, group in by_mode.items():
-            budget_rows = max(
-                1.0, (args.target_seconds - mode_truth[mode]) / 0.0006
-            )
-            current: list[dict] = []
-            current_rows = 0
-            for case in group:
-                n = counts.get(case["name"], 0)
-                if current and current_rows + n > budget_rows:
-                    batches.append(current)
-                    current = []
-                    current_rows = 0
-                current.append(case)
-                current_rows += n
-            if current:
-                batches.append(current)
+    counts = fetch_counts(cases, counts_file)
+    rpc: dict = json.loads(rpc_cache.read_text()) if rpc_cache.exists() else {}
+    pending = [c for c in cases if c["name"] not in rpc]
+    if pending:
+        batches = plan_batches(pending, counts, args.batch_rows)
         print(
-            "planned batches: "
+            "rpc batches: "
             + ", ".join(
-                f"{batch_mode(b)}:{len(b)}:{sum(counts.get(c['name'], 0) for c in b)}"
-                for b in batches
+                f"{len(b)}:{sum(counts.get(c['name'], 0) for c in b)}" for b in batches
             ),
             flush=True,
         )
-    else:
-        batch_size = max(1, args.batch_size)
-        for start in range(0, len(cases), batch_size):
-            batches.append(cases[start : start + batch_size])
-    for batch in batches:
-        run_batch(batch, legacy_ids, tokens, results)
+        for batch in batches:
+            run_rpc_batch(batch, rpc_cache, rpc)
+
+    results: list[dict] = []
+    failures: list[dict] = []
+    for case in cases:
+        name = case["name"]
+        spec = case["spec"]
+        pred = case_sqlite_pred(spec, tokens)
+        truth_ids = [
+            r[0]
+            for r in db.execute(
+                f"select id from truth where {pred} order by sort_key asc, id asc"
+            )
+        ]
+        row = rpc.get(name)
+        if row is None:
+            failures.append({"name": name, "error": "missing rpc result"})
+            continue
+        ids30 = row.get("ids30") or []
+        ids7 = row.get("ids7") or []
+        missing30 = len(set(truth_ids) - set(ids30))
+        extra30 = len(set(ids30) - set(truth_ids))
+        missing7 = len(set(truth_ids) - set(ids7))
+        extra7 = len(set(ids7) - set(truth_ids))
+        no_dupes30 = len(ids30) == len(set(ids30))
+        no_dupes7 = len(ids7) == len(set(ids7))
+        ok_count = int(row.get("count") or 0) == len(truth_ids)
+        ok30 = ids30 == truth_ids and no_dupes30
+        ok7 = ids7 == truth_ids and no_dupes7
+        summary = {
+            "name": name,
+            "group": case["group"],
+            "truth": len(truth_ids),
+            "rpc30": len(ids30),
+            "rpc7": len(ids7),
+            "ok30": ok30,
+            "ok7": ok7,
+            "ok_count": ok_count,
+            "no_dupes30": no_dupes30,
+            "no_dupes7": no_dupes7,
+            "missing30": missing30,
+            "extra30": extra30,
+            "missing7": missing7,
+            "extra7": extra7,
+            "count_rpc": row.get("count"),
+        }
+        if not (ok30 and ok7 and ok_count):
+            summary["missing_ids"] = sorted(set(truth_ids) - set(ids30))[:20]
+            summary["extra_ids"] = sorted(set(ids30) - set(truth_ids))[:20]
+            if ids30 != truth_ids and missing30 == 0 and extra30 == 0:
+                summary["order_diff"] = True
+                for i, (a, b) in enumerate(zip(truth_ids, ids30)):
+                    if a != b:
+                        summary["first_order_diff"] = [i, a, b]
+                        break
+        results.append(summary)
+        if not (ok30 and ok7 and ok_count and no_dupes30 and no_dupes7):
+            failures.append(summary)
+
     args.out.write_text(json.dumps(results, indent=2))
-    failures = [
-        r
-        for r in results
-        if r.get("timeout")
-        or not (
-            r.get("ok30")
-            and r.get("ok7")
-            and r.get("ok_count")
-            and r.get("no_dupes30")
-            and r.get("no_dupes7")
-        )
-    ]
     print(
         f"done: {len(results)} cases, {len(failures)} failures -> {args.out}",
         flush=True,
