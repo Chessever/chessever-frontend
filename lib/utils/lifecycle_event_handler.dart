@@ -9,7 +9,7 @@ class LifecycleEventHandler extends WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // IMPORTANT: `inactive` can be a transient transition state (for example
+    // `inactive` can be a transient transition state (for example
     // during notification taps). Treat only paused/detached as true background.
     if (state == AppLifecycleState.detached ||
         state == AppLifecycleState.paused) {

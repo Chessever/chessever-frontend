@@ -1705,7 +1705,7 @@ class _SavedSmartEvent extends ConsumerWidget {
   final bool disclosure;
 
   /// The home's Edit: the card keeps its place and its star fades out where
-  /// it stands (AGENTS.md: Edit mode hides it).
+  /// it stands, so the card never reflows (docs/agents/my-space-and-prep.md).
   final bool editingInPlace;
 
   @override

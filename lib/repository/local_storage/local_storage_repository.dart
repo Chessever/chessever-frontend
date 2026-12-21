@@ -12,7 +12,7 @@ export 'package:shared_preferences/shared_preferences.dart'
 /// cause hangs on Android when the preferences file is corrupted or being
 /// accessed by multiple isolates.
 ///
-/// IMPORTANT: All methods have timeout protection to prevent app hangs.
+/// All methods have timeout protection to prevent app hangs.
 /// If SharedPreferences fails/times out, operations fail gracefully.
 class SharedPreferencesService {
   SharedPreferencesService._();

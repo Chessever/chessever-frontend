@@ -4299,7 +4299,7 @@ class _DeepLinkedChessBoardRouteState
 
   @override
   Widget build(BuildContext context) {
-    // Key MUST stay stable across the event-games hydrate above. It used to
+    // Key must stay stable across the event-games hydrate above. It used to
     // carry `_games.length`, which changed 1 -> N when the round list landed
     // and remounted ChessBoardScreenNew wholesale. That skipped its
     // didUpdateWidget, and with it `syncPageIndex` — so the surviving

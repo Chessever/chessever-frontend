@@ -22,7 +22,7 @@ final searchGamesProvider = StateNotifierProvider.autoDispose<
   SearchGamesNotifier,
   AsyncValue<List<Games>>
 >((ref) {
-  // CRITICAL: Keep provider alive during search session to prevent:
+  // Keep provider alive during search session to prevent:
   // 1. Data discrepancy when scrolling/interacting
   // 2. Re-fetching games unnecessarily
   // 3. Search results changing unexpectedly
@@ -226,7 +226,7 @@ class SearchGamesNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       return;
     }
 
-    // CRITICAL: Skip if we already have valid results for this exact query
+    // Skip if we already have valid results for this exact query
     // This prevents unnecessary re-fetches when scrolling/interacting
     if (trimmedQuery == _currentQuery && _allGames.isNotEmpty && !_isFetching) {
       debugPrint(

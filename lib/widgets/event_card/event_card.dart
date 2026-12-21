@@ -1228,7 +1228,7 @@ class _StarWidget extends ConsumerWidget {
         ? _watchEventFavoritePlayers(context, ref)
         : const EventFavoritePlayers.empty();
 
-    // Priority: Star icon (user favorited) ALWAYS takes precedence
+    // Priority: Star icon (user favorited) always takes precedence
     // Heart icon shows ONLY when NOT starred but has favorite players
     final bool showHeart =
         showHeartIndicator && !isStarred && eventFavoritePlayers.hasFavorites;

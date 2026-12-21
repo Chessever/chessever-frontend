@@ -323,7 +323,7 @@ void main() {
         reason: 'comment documents the no-remount contract',
       );
       // didUpdateWidget runs inside BuildOwner.buildScope, so the expanded
-      // games / page-index provider writes MUST stay deferred past the frame.
+      // games / page-index provider writes must stay deferred past the frame.
       // Inlining them throws "Tried to modify a provider while the widget tree
       // was building" the moment the background expand swaps the games list.
       expect(
@@ -428,7 +428,7 @@ void main() {
       expect(providerSrc, contains('void syncPageIndex'));
 
       // Notification / deep-link opens hydrate a 1-game list into the full
-      // round list. That MUST update the board in place so didUpdateWidget
+      // round list. That must update the board in place so didUpdateWidget
       // runs syncPageIndex — a key that varies with the list length remounts
       // the screen instead, stranding the gameId-keyed notifier on index 0
       // while the visible-page provider moves, which silently gates off every

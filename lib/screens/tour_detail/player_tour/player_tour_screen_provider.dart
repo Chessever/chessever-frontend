@@ -368,7 +368,7 @@ class PlayerTourScreenNotifier
     // Keep provider alive while the page is visible to avoid eager disposal
     ref.keepAlive();
 
-    // IMPORTANT: build() intentionally does NOT watch
+    // build() intentionally does not watch
     // `standingsSearchQueryProvider`. The full ranked standings are
     // recomputed only when the tour / games / broadcast change; search
     // filtering is applied cheaply in-widget so typing doesn't re-run the

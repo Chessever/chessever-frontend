@@ -326,7 +326,7 @@ class EvalRepository extends BaseRepository {
       bool whitePerspective = (map['whitePerspective'] as bool?) ?? false;
 
       if (!whitePerspective && !hasPerspectiveKey) {
-        // CRITICAL: Legacy data (no whitePerspective key) from Lichess API
+        // Legacy data (no whitePerspective key) from Lichess API
         // was ALREADY in white's perspective - no conversion needed!
         // Lichess API always returns evaluations in white's perspective.
         // Only Stockfish returns side-to-move perspective (handled in stockfish_singleton.dart)

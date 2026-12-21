@@ -347,7 +347,7 @@ void main() {
   );
 
   // Depth coverage for the swipe-to-explorer panel. Past 20 played plies the
-  // backend leaves its fast FEN-indexed path, so the panel MUST ship the full
+  // backend leaves its fast FEN-indexed path, so the panel must ship the full
   // move line — dropping or truncating it collapses the server onto the
   // position-only lookup, which is empty there and renders as
   // "No games match this position".
