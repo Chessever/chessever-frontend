@@ -1,7 +1,7 @@
-• Collections store: buy books of annotated games right in the app. Premium books are free to read with Premium.
-• Stockfish 19, with Toby and Stockfish side by side, and engine lines that never show the same move twice.
-• Add a YouTube, Twitch or Kick analysis video to any game from the board.
-• Brilliant moves in Stories and Game Reports.
-• "How to?" on Profile teaches the app's hidden gestures.
-• Live move verdicts on broadcast games, and consultation pairs in Events.
+• Prep downloads run in the background: leave, watch the progress or stop them, and get notified when they're ready.
+• Repertoire: add several openings at once, and browse an opening's games for free.
+• Knockout events read better: tiebreaks sit in their stage, the live stage comes first, and matches show each time control.
+• chessever.com event links open in the app.
+• Game cards show their eval sooner.
+• Better layouts on tablets and foldables.
 Plus many fixes.
