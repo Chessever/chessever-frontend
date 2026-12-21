@@ -17,7 +17,10 @@
 -- ~45 s of row work for ~82k reports, plus one sequential read of the
 -- legacy-draw rows ('½-½', no index covers them).
 --
--- It writes only public.report_search. No games row is written.
+-- It writes only public.report_search. No games row is written, but the
+-- FOR SHARE read marks ~82k games tuples locked, which dirties their pages:
+-- expect a WAL burst of a few hundred MB. Run it off-peak and watch
+-- replication lag.
 
 \set ON_ERROR_STOP on
 set statement_timeout = 0;
@@ -80,11 +83,14 @@ begin
 end;
 $$;
 
--- Must be zero rows before any client calls search_report_games. One
--- snapshot for the whole check, so a report written while it runs is not
--- reported as drift.
-begin isolation level repeatable read;
+-- Must be zero rows before any client calls search_report_games. The check
+-- reads in READ COMMITTED (one snapshot over the 264k legacy-draw rows would
+-- hold back vacuum on games for minutes), so a report written while it runs
+-- can show up once: refresh whatever it reports, then check again.
+create temp table report_search_backfill_drift as
+select * from public.report_search_drift(true);
+select kind, count(*) from report_search_backfill_drift group by kind;
+select public.report_search_refresh(array(select game_id from report_search_backfill_drift));
 select kind, count(*) from public.report_search_drift(true) group by kind;
-commit;
 select count(*) as report_search_rows from public.report_search;
 analyze public.report_search;

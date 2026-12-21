@@ -35,8 +35,9 @@ never appeared on any platform.
 
 `public.report_search` holds one row per saved report: none missing, none
 extra.
-- Triggers keep it in step with `games`, `tours` and `group_broadcasts`, in
-  the same transaction as each write.
+- Triggers on `games` keep it in step in the same transaction as each write.
+- An event rename, regrouping or time-control change (`tours`,
+  `group_broadcasts`) is queued. pg_cron applies it within about a minute.
 - `report_search_drift()` proves it against the ground truth.
 
 ---
@@ -140,6 +141,7 @@ these, and a test pins every case.
 | `p_query is longer than 200 characters` | query too long |
 | `p_query has more than 16 words` | too many words |
 | `p_after_time needs p_after_id` | a cursor time with no id |
+| `a list parameter holds more than 100 values` | any array over 100 values |
 | `p_limit must be between 1 and 100` | a limit outside 1..100 |
 
 **Other failures**
@@ -580,8 +582,11 @@ Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
 - A write to a finished game that changes a column the row reads costs
   about 0.35–0.45 ms (the real row builder over 2,000 reports). Live moves
   never fire the trigger.
-- An event rename rewrites that event's reports once. The largest event has
-  about 2.3k reports, which takes about 1 s.
+- An event rename, regrouping or time-control change costs the writer one
+  small upsert into `report_search_dirty_tours`. It never fans out inside the
+  data hub's request.
+- pg_cron rewrites the event's reports in the background: about 3 s for the
+  Olympiad (3,403 reports), the largest event (prod rehearsal).
 
 ---
 
@@ -593,13 +598,22 @@ Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
 - **No existing column, index, constraint or row changes** in `games`,
   `tours` or `group_broadcasts`. The only additions are the AFTER triggers
   described in the migration header, which write only `report_search`.
-- **Concurrency.** Each tour has a transaction advisory lock:
-  - a games write takes it shared;
-  - a rename or regroup of that event takes it exclusively;
-  - rows are computed after the lock is taken.
-
-  So a rename can never leave a stale event name behind. Three races were
-  reproduced in two sessions; each ended with zero drift.
+- **Concurrency.**
+  - A games write updates its own row in its own transaction. Two writes to
+    one game are serialised by the games row lock.
+  - An event change only queues the event's tours. pg_cron
+    (`report_search_process_dirty`, every minute) rewrites them through
+    `report_search_refresh`, and its `FOR SHARE` read waits for any games
+    write still in flight. A games write that read the old event name is
+    therefore corrected by the queued refresh.
+  - Nothing takes an advisory lock, and no trigger path waits on another
+    table's writers, so the triggers cannot deadlock with ingest.
+  - Four races were reproduced in two sessions. Each ended with zero drift.
+  - The migration takes `tours`, `group_broadcasts` and `games` at once,
+    in writers' order, before creating the triggers. It gives up after 3 s
+    rather than queue writers behind it.
+  - Event names and time controls reach search within about a minute.
+    Everything else is exact at commit.
 - **Off switch.**
   1. Switch the RPCs off first: replace both bodies with ones that raise
      `42883`. Never REVOKE.
@@ -611,17 +625,25 @@ Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
      alter table public.games disable trigger report_search_sync_del;
      alter table public.tours disable trigger report_search_sync_tour;
      alter table public.group_broadcasts disable trigger report_search_sync_event;
+     select cron.unschedule('report-search-dirty-tours');
      ```
 
   3. After re-enabling, run the backfill again.
 - **Deploy order:**
   1. The migration.
   2. The backfill.
-  3. `report_search_drift(true)` in one REPEATABLE READ transaction must
-     return zero rows.
+  3. `report_search_drift(true)` must return zero rows. The backfill file
+     refreshes anything a first pass reports, then checks again.
   4. The clients.
-- **Backstop.** Run `report_search_drift(true)` (REPEATABLE READ) on a
-  schedule, and repair what it finds with `report_search_refresh(ids)`.
+- **Backstop.** Run `report_search_drift(true)` on a schedule, and repair what
+  it finds with `report_search_refresh(ids)`. These paths bypass the triggers
+  and need the backfill again afterwards:
+  - `TRUNCATE`;
+  - `session_replication_role = replica`;
+  - disabling a trigger.
+- **Future schema changes.** The games trigger's `WHEN` names 13 `games`
+  columns, so `ALTER COLUMN … TYPE` on any of them needs the trigger dropped
+  and recreated.
 
 ---
 

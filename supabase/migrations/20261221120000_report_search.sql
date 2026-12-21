@@ -26,7 +26,8 @@
 -- Additive only. games gets three AFTER row triggers (insert, update,
 -- delete) that write public.report_search and nothing else; tours and
 -- group_broadcasts get one AFTER UPDATE trigger each that fires only when an
--- event is renamed, regrouped or given another time control. No column, no
+-- event is renamed, regrouped or given another time control, and only
+-- queues the event's tours in public.report_search_dirty_tours. No column, no
 -- index and no other trigger changes on those tables, and no row of them is
 -- written. A live move (status '*' before and after) never fires the games
 -- trigger. Older builds keep their direct games read and
@@ -52,13 +53,19 @@
 --   alter table public.games disable trigger report_search_sync_del;
 --   alter table public.tours disable trigger report_search_sync_tour;
 --   alter table public.group_broadcasts disable trigger report_search_sync_event;
+--   select cron.unschedule('report-search-dirty-tours');
 -- After re-enabling, run the backfill again.
 --
--- Concurrency. Every write of a row takes a shared transaction advisory lock
--- on its tour; an event rename or regrouping takes it exclusively for each
--- tour it rewrites, and the row is computed after the lock is held. So a
--- rename and a games write to the same event never interleave (each sees the
--- other's committed state), and no row keeps a stale event name.
+-- Concurrency. A games write updates its own row in its own transaction
+-- (two writes to one game are serialised by the games row lock). An event
+-- rename, regrouping or time-control change only queues the event's tours in
+-- public.report_search_dirty_tours; pg_cron rewrites their rows within a
+-- minute through report_search_refresh, whose FOR SHARE read waits for any
+-- games write still in flight on those rows. So a rename never runs in the
+-- data hub's request, never deadlocks with ingest, and a games write that
+-- read the old event name is corrected by the queued refresh. Event names
+-- and time controls reach search within about a minute; everything else is
+-- exact at commit.
 
 begin;
 
@@ -303,16 +310,17 @@ begin
   r.tour_id := g.tour_id;
   r.result := case g.status when '1-0' then 'white' when '0-1' then 'black' else 'draw' end;
 
-  -- Player.fromJson: (fideId as num?)?.toInt(); a numeric string is kept
-  -- as written (trimmed).
+  -- Player.fromJson: (fideId as num?)?.toInt(). A digit string is kept
+  -- (trimmed); anything else is no FIDE id, so an odd feed value can never
+  -- overflow the index row and fail the games write.
   r.white_fide := case pg_catalog.jsonb_typeof(w->'fideId')
     when 'number' then case when pg_catalog.abs((w->>'fideId')::numeric) < 1e15
       then pg_catalog.trunc((w->>'fideId')::numeric)::bigint::text end
-    when 'string' then public.report_search_trim(w->>'fideId') end;
+    when 'string' then pg_catalog.substring(public.report_search_trim(w->>'fideId'), '^([0-9]{1,15})$') end;
   r.black_fide := case pg_catalog.jsonb_typeof(b->'fideId')
     when 'number' then case when pg_catalog.abs((b->>'fideId')::numeric) < 1e15
       then pg_catalog.trunc((b->>'fideId')::numeric)::bigint::text end
-    when 'string' then public.report_search_trim(b->>'fideId') end;
+    when 'string' then pg_catalog.substring(public.report_search_trim(b->>'fideId'), '^([0-9]{1,15})$') end;
   r.white_fed := pg_catalog.upper(public.report_search_trim(case when pg_catalog.jsonb_typeof(w->'fed') = 'string' then w->>'fed' end));
   r.black_fed := pg_catalog.upper(public.report_search_trim(case when pg_catalog.jsonb_typeof(b->'fed') = 'string' then b->>'fed' end));
   r.white_title := pg_catalog.upper(public.report_search_trim(case when pg_catalog.jsonb_typeof(w->'title') = 'string' then w->>'title' end));
@@ -384,7 +392,8 @@ begin
       select distinct t.tag
       from pg_catalog.jsonb_array_elements(v_class->'tags') e(value)
       cross join lateral (select e.value #>> '{}' as tag) t
-      where pg_catalog.jsonb_typeof(e.value) = 'string' and t.tag <> ''
+      where pg_catalog.jsonb_typeof(e.value) = 'string'
+        and t.tag ~ '^[a-z_]{1,40}$'
       order by 1), '{}');
   end if;
 
@@ -403,10 +412,6 @@ as $$
 declare
   r public.report_search;
 begin
-  -- Serialise with an event rename of this tour (report_search_sync_tour /
-  -- _event), then read the tour in a snapshot taken after the lock.
-  perform pg_catalog.pg_advisory_xact_lock_shared(
-    pg_catalog.hashtextextended('report_search:tour:' || coalesce(g.tour_id, ''), 0));
   r := public.report_search_row(g);
   if r.game_id is null then
     delete from public.report_search s where s.game_id = g.id;
@@ -467,6 +472,14 @@ grant execute on function public.report_search_apply(public.games) to service_ro
 
 -- ---------------------------------------------------------------- Trigger
 
+-- Take the three tables at once, in the order writers lock them (a tours
+-- write can update group_broadcasts and games from its own triggers), so
+-- the DDL below can never deadlock with ingest. Readers are not blocked;
+-- writers wait at most until this transaction commits (milliseconds), and
+-- lock_timeout gives up after 3 s instead of queueing them longer.
+lock table public.tours, public.group_broadcasts, public.games
+  in share row exclusive mode;
+
 create or replace function public.report_search_sync()
 returns trigger
 language plpgsql
@@ -521,60 +534,49 @@ create trigger report_search_sync_del
   execute function public.report_search_sync();
 
 -- An event renamed, moved to another group broadcast, or given another time
--- control: its report rows are written again (their search text and list
--- come from the event). Fires only on those columns; a rename touches as
--- many rows as the event has reports (the Olympiad Open, the largest, has
--- ~2.3k).
-create or replace function public.report_search_sync_tour()
+-- control: its tours are queued, and report_search_process_dirty (pg_cron,
+-- every minute) rewrites their rows. Queuing is one small upsert, so the
+-- data hub's tours / group_broadcasts writes stay as fast as before.
+create table if not exists public.report_search_dirty_tours (
+  tour_id text primary key,
+  queued_at timestamptz not null default pg_catalog.clock_timestamp()
+);
+alter table public.report_search_dirty_tours enable row level security;
+revoke all on table public.report_search_dirty_tours from public, anon, authenticated;
+grant all on table public.report_search_dirty_tours to service_role;
+
+create or replace function public.report_search_queue_tour()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  g public.games;
 begin
-  perform pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('report_search:tour:' || new.id, 0));
-  for g in
-    select x.* from public.report_search s
-    join public.games x on x.id = s.game_id
-    where s.tour_id = new.id
-  loop
-    perform public.report_search_apply(g);
-  end loop;
+  insert into public.report_search_dirty_tours as d (tour_id, queued_at)
+  values (new.id, pg_catalog.clock_timestamp())
+  on conflict (tour_id) do update set queued_at = excluded.queued_at;
   return null;
 end;
 $$;
 
-create or replace function public.report_search_sync_event()
+create or replace function public.report_search_queue_event()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  g public.games;
 begin
-  perform pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('report_search:tour:' || t.id, 0))
+  insert into public.report_search_dirty_tours as d (tour_id, queued_at)
+  select t.id, pg_catalog.clock_timestamp()
   from public.tours t
   where t.group_broadcast_id = new.id
-  order by t.id;
-  for g in
-    select x.* from public.tours t
-    join public.report_search s on s.tour_id = t.id
-    join public.games x on x.id = s.game_id
-    where t.group_broadcast_id = new.id
-  loop
-    perform public.report_search_apply(g);
-  end loop;
+  on conflict (tour_id) do update set queued_at = excluded.queued_at;
   return null;
 end;
 $$;
 
-revoke all on function public.report_search_sync_tour() from public, anon, authenticated;
-revoke all on function public.report_search_sync_event() from public, anon, authenticated;
+revoke all on function public.report_search_queue_tour() from public, anon, authenticated;
+revoke all on function public.report_search_queue_event() from public, anon, authenticated;
 
 drop trigger if exists report_search_sync_tour on public.tours;
 create trigger report_search_sync_tour
@@ -582,15 +584,16 @@ create trigger report_search_sync_tour
   for each row
   when (old.name is distinct from new.name
     or old.group_broadcast_id is distinct from new.group_broadcast_id)
-  execute function public.report_search_sync_tour();
+  execute function public.report_search_queue_tour();
 
 drop trigger if exists report_search_sync_event on public.group_broadcasts;
 create trigger report_search_sync_event
   after update on public.group_broadcasts
   for each row
   when (old.name is distinct from new.name
-    or old.time_control is distinct from new.time_control)
-  execute function public.report_search_sync_event();
+    or public.report_search_time_control(old.time_control)
+       is distinct from public.report_search_time_control(new.time_control))
+  execute function public.report_search_queue_event();
 
 -- ---------------------------------------------------------------- Maintenance
 
@@ -627,6 +630,51 @@ $$;
 
 revoke all on function public.report_search_refresh(text[]) from public, anon, authenticated;
 grant execute on function public.report_search_refresh(text[]) to service_role;
+
+-- Rewrites the rows of queued tours (event renames, regroupings, time-control
+-- changes). A marker is removed only if nobody queued the tour again while
+-- it ran; a tour that fails (a lock timeout) keeps its marker for the next
+-- run. Run by pg_cron every minute; safe to run by hand or concurrently.
+create or replace function public.report_search_process_dirty(p_max integer default 50)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  d record;
+  n integer := 0;
+begin
+  for d in
+    select x.tour_id, x.queued_at from public.report_search_dirty_tours x
+    order by x.queued_at
+    limit greatest(coalesce(p_max, 50), 1)
+  loop
+    begin
+      perform public.report_search_refresh(array(
+        select s.game_id from public.report_search s where s.tour_id = d.tour_id));
+      delete from public.report_search_dirty_tours x
+      where x.tour_id = d.tour_id and x.queued_at = d.queued_at;
+      n := n + 1;
+    exception when lock_not_available or deadlock_detected then
+      raise warning 'report_search: tour % left queued: %', d.tour_id, sqlerrm;
+    end;
+  end loop;
+  return n;
+end;
+$$;
+
+revoke all on function public.report_search_process_dirty(integer) from public, anon, authenticated;
+grant execute on function public.report_search_process_dirty(integer) to service_role;
+
+do $cron$
+begin
+  if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('report-search-dirty-tours', '* * * * *',
+      'select public.report_search_process_dirty(50)');
+  end if;
+end;
+$cron$;
 
 -- Ground truth against report_search: which saved reports are missing, which
 -- rows are extra, and (p_values) which stored rows differ from a fresh
@@ -745,6 +793,14 @@ declare
   v_match text[];
   i integer;
 begin
+  -- Every list parameter holds at most 100 values.
+  if greatest(pg_catalog.cardinality(p_types), pg_catalog.cardinality(p_results),
+      pg_catalog.cardinality(p_player_results), pg_catalog.cardinality(p_time_controls),
+      pg_catalog.cardinality(p_eco), pg_catalog.cardinality(p_feds),
+      pg_catalog.cardinality(p_titles), pg_catalog.cardinality(p_tour_ids)) > 100 then
+    raise exception 'a list parameter holds more than 100 values' using errcode = '22023';
+  end if;
+
   -- Search words. Each word is folded twice (plain, and with ä ö ü spelled
   -- ae oe ue); it matches when either form is in the game's text.
   if p_query is not null and pg_catalog.length(p_query) > 200 then

@@ -226,6 +226,17 @@ begin
   exception when sqlstate '22023' then null; end;
 end $$;
 
+-- Odd feed values never fail the games write.
+insert into public.games (id, tour_id, name, players, status, pgn, last_move_time, game_day, date_start, report_game_classification) values
+  ('odd', 't4', 'Odd - Feed', jsonb_build_array(jsonb_build_object('name','Odd','fideId',repeat('9', 4000)), jsonb_build_object('name','Feed','fideId','  123 ')), '1-0', pg_temp.pgn('1-0'), '2026-11-03', '2026-11-03', '2026-11-03',
+   jsonb_build_object('version',1,'tags',jsonb_build_array(repeat('x',4000),'comeback'),'result','1-0','pgnHash',md5(pg_temp.pgn('1-0'))));
+do $$ begin
+  assert (select white_fide is null and black_fide = '123' and tags = '{comeback}' from public.report_search where game_id = 'odd'), 'odd values';
+  begin perform public.count_report_games(p_feds := array(select 'X' || g from generate_series(1, 101) g)); assert false, 'array cap';
+  exception when sqlstate '22023' then null; end;
+end $$;
+delete from public.games where id = 'odd';
+
 -- A row whose game is gone (maintenance off) does not end paging early.
 alter table public.games disable trigger report_search_sync_del;
 delete from public.games where id in ('a2', 'a3');
@@ -260,6 +271,16 @@ update public.games set status = '1-0', pgn = pg_temp.pgn('1-0') where id = 'n_l
 delete from public.games where id = 'a3';
 update public.tours set name = 'Renamed Masters' where id = 't3';
 update public.group_broadcasts set time_control = 'blitz' where id = 'gb1';
+-- Renames are queued, not applied in the writer's transaction.
+do $$ begin
+  assert (select count(*) from public.report_search_dirty_tours) = 2, 'queued t3 and t1';
+  assert pg_temp.ids('{"p_query":"renamed masters"}') = '', 'not yet applied';
+end $$;
+update public.group_broadcasts set time_control = 'BLITZ ' where id = 'gb1';  -- same list: not queued again
+select public.report_search_process_dirty();
+do $$ begin
+  assert (select count(*) from public.report_search_dirty_tours) = 0, 'queue drained';
+end $$;
 
 do $$
 begin
