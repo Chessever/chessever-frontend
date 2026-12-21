@@ -14,12 +14,22 @@ class PhoneUpdateReminder {
 
   static const preferencesKey = 'phone_store_update_snooze_v1';
   static const cooldown = Duration(hours: 72);
+  static const _storageTimeout = Duration(seconds: 3);
   final DateTime Function() _now;
   final Future<SharedPreferences?> Function() _preferences;
   DateTime? _deadline;
 
   /// The last saved or restored snooze, measured from the original tap.
   Duration? get remaining => _deadline?.difference(_now().toUtc());
+
+  Future<SharedPreferences?> _loadPreferences() async {
+    try {
+      return await _preferences().timeout(_storageTimeout);
+    } catch (_) {
+      // Optional reminders need durable storage. Required updates do not.
+      return null;
+    }
+  }
 
   Future<bool> snooze(String offeredVersion) async {
     if (Upgrader.parseVersion(offeredVersion, 'offeredVersion', false) ==
@@ -28,17 +38,23 @@ class PhoneUpdateReminder {
     }
     // Capture the click time, not the completion time of the preference write.
     final until = _now().toUtc().add(cooldown);
-    final prefs = await _preferences();
+    final prefs = await _loadPreferences();
     if (prefs == null) return false;
-    final saved = await prefs.setString(
-      preferencesKey,
-      jsonEncode({
-        'version': offeredVersion,
-        'until': until.microsecondsSinceEpoch,
-      }),
-    );
-    if (saved) _deadline = until;
-    return saved;
+    try {
+      final saved = await prefs
+          .setString(
+            preferencesKey,
+            jsonEncode({
+              'version': offeredVersion,
+              'until': until.microsecondsSinceEpoch,
+            }),
+          )
+          .timeout(_storageTimeout);
+      if (saved) _deadline = until;
+      return saved;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> shouldOffer({
@@ -57,31 +73,33 @@ class PhoneUpdateReminder {
       'offeredVersion',
       false,
     );
-    final prefs = await _preferences();
+    final prefs = await _loadPreferences();
     DateTime? until;
-    final raw = prefs?.getString(preferencesKey);
+    final raw = prefs?.get(preferencesKey);
     if (raw != null) {
       try {
-        final record = jsonDecode(raw) as Map<String, dynamic>;
+        final record = jsonDecode(raw as String) as Map<String, dynamic>;
         final target = Upgrader.parseVersion(
           record['version'] as String?,
           'snoozedVersion',
           false,
         );
-        if (target == null || record['until'] is! int) {
-          await prefs!.remove(preferencesKey);
-        } else if (installed != null && installed >= target) {
-          // Returning from a store is not proof of installation. Only the
-          // installed package version can retire this version-bound record.
-          await prefs!.remove(preferencesKey);
-        } else {
+        // A store redirect alone never retires a valid snooze.
+        if (target != null && (installed == null || installed < target)) {
           until = DateTime.fromMicrosecondsSinceEpoch(
             record['until'] as int,
             isUtc: true,
           );
         }
       } catch (_) {
-        await prefs!.remove(preferencesKey);
+        // Invalid JSON, preference type or time. Retire only this record.
+      }
+      if (until == null) {
+        try {
+          await prefs!.remove(preferencesKey).timeout(_storageTimeout);
+        } catch (_) {
+          // Cleanup must never hold a mandatory offer hostage.
+        }
       }
     }
     _deadline = until;

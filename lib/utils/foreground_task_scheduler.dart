@@ -29,8 +29,9 @@ const Duration kAudioWarmupDelay = Duration(seconds: 6);
 class ForegroundTaskScheduler {
   ForegroundTaskScheduler._();
 
-  static final Map<String, Timer> _timers = <String, Timer>{};
-  static final Map<String, int> _generations = <String, int>{};
+  // A timer, a resume wait and an already-running task can all outlive the
+  // same key. Only the current schedule may run or remove its replacement.
+  static final _pending = <String, _ScheduledTask>{};
 
   /// Runs [task] after [delay] and the next frame, if the app is in the
   /// foreground then. A task due while the app is not resumed is dropped,
@@ -44,43 +45,29 @@ class ForegroundTaskScheduler {
     bool runWhenResumed = false,
   }) {
     cancel(key);
-    final generation = (_generations[key] ?? 0) + 1;
-    _generations[key] = generation;
-    _timers[key] = Timer(delay, () {
-      _timers.remove(key);
+    final entry = _pending[key] = _ScheduledTask();
+    entry.timer = Timer(delay, () {
       unawaited(
-        _runAfterFrame(key, generation, task, runWhenResumed: runWhenResumed),
+        _runAfterFrame(key, entry, task, runWhenResumed: runWhenResumed),
       );
     });
   }
 
-  static void cancel(String key) {
-    final timer = _timers.remove(key);
-    if (timer != null) {
-      timer.cancel();
-      _generations.remove(key);
-      return;
-    }
-
-    final generation = _generations[key];
-    if (generation != null) {
-      _generations[key] = generation + 1;
-    }
-  }
+  static void cancel(String key) => _pending.remove(key)?.cancel();
 
   static Future<void> _runAfterFrame(
     String key,
-    int generation,
+    _ScheduledTask entry,
     FutureOr<void> Function() task, {
     bool runWhenResumed = false,
   }) async {
     try {
-      if (_generations[key] != generation) return;
+      if (_pending[key] != entry) return;
       await WidgetsBinding.instance.endOfFrame;
-      if (_generations[key] != generation) return;
+      if (_pending[key] != entry) return;
 
       var lifecycleState = WidgetsBinding.instance.lifecycleState;
-      if (lifecycleState != null &&
+      while (lifecycleState != null &&
           lifecycleState != AppLifecycleState.resumed) {
         if (!runWhenResumed) return;
         _addBreadcrumb(
@@ -88,8 +75,10 @@ class ForegroundTaskScheduler {
           'foreground task waiting for resume',
           data: {'lifecycle_state': lifecycleState.name},
         );
-        await _nextResume();
-        if (_generations[key] != generation) return;
+        await entry.nextResume();
+        if (_pending[key] != entry) return;
+        await WidgetsBinding.instance.endOfFrame;
+        if (_pending[key] != entry) return;
         lifecycleState = WidgetsBinding.instance.lifecycleState;
       }
 
@@ -121,27 +110,10 @@ class ForegroundTaskScheduler {
         debugPrintStack(stackTrace: stackTrace);
       }
     } finally {
-      if (_generations[key] == generation) {
-        _generations.remove(key);
+      if (_pending[key] == entry) {
+        _pending.remove(key);
       }
     }
-  }
-
-  /// Completes the next time the app is resumed (at once if it already is).
-  static Future<void> _nextResume() {
-    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-      return Future<void>.value();
-    }
-    final resumed = Completer<void>();
-    late final AppLifecycleListener listener;
-    listener = AppLifecycleListener(
-      onStateChange: (state) {
-        if (state != AppLifecycleState.resumed || resumed.isCompleted) return;
-        listener.dispose();
-        resumed.complete();
-      },
-    );
-    return resumed.future;
   }
 
   static void _addBreadcrumb(
@@ -163,5 +135,30 @@ class ForegroundTaskScheduler {
     } catch (_) {
       // Diagnostics must never affect scheduled work.
     }
+  }
+}
+
+class _ScheduledTask {
+  late final Timer timer;
+  VoidCallback? _cancelWait;
+
+  void cancel() {
+    timer.cancel();
+    _cancelWait?.call();
+  }
+
+  Future<void> nextResume() {
+    final resumed = Completer<void>();
+    late final AppLifecycleListener listener;
+    void finish() {
+      if (resumed.isCompleted) return;
+      _cancelWait = null;
+      listener.dispose();
+      resumed.complete();
+    }
+
+    _cancelWait = finish;
+    listener = AppLifecycleListener(onResume: finish);
+    return resumed.future;
   }
 }

@@ -39,6 +39,65 @@ Future<void> directPushBackgroundHandler(RemoteMessage message) async {
   await DirectPushService.storeEvent(message.data, 'received');
 }
 
+/// The native callbacks live for the process. Startup itself can be retried.
+class DirectPushStartup {
+  bool ready = false;
+  int _attached = 0;
+  bool _remoteRead = false;
+  bool _localRead = false;
+  bool get complete => ready && _remoteRead && _localRead;
+
+  void retry({
+    required Future<void> Function() sync,
+    required Future<void> Function() initialize,
+  }) {
+    if (ready) unawaited(sync());
+    if (!complete) unawaited(initialize());
+  }
+
+  Future<void> start({
+    required List<void Function()> listeners,
+    required Future<void> Function() readOwner,
+    required Future<void> Function() remoteLaunch,
+    required Future<void> Function() localLaunch,
+  }) async {
+    // The process singleton supplies these in a fixed order. Resume at the
+    // first unfinished registration even if a later plugin threw on listen.
+    while (_attached < listeners.length) {
+      listeners[_attached]();
+      _attached++;
+    }
+    if (!ready) {
+      await readOwner();
+      ready = true;
+    }
+    // A failed FCM launch read must not discard an independent local tap.
+    // A successful source is never replayed when the other one retries.
+    try {
+      if (!_remoteRead) {
+        await remoteLaunch();
+        _remoteRead = true;
+      }
+    } finally {
+      if (!_localRead) {
+        await localLaunch();
+        _localRead = true;
+      }
+    }
+  }
+}
+
+@visibleForTesting
+Map<String, dynamic>? decodeLocalLaunch(String? payload) {
+  if (payload == null || payload.isEmpty) return null;
+  try {
+    final data = jsonDecode(payload);
+    return data is Map<String, dynamic> ? data : null;
+  } on FormatException {
+    return null;
+  }
+}
+
 class DirectPushService with WidgetsBindingObserver {
   DirectPushService._();
   static final instance = DirectPushService._();
@@ -56,7 +115,8 @@ class DirectPushService with WidgetsBindingObserver {
   static String get _url => AppEnvironment.isTest ? _testUrl : _productionUrl;
   final _local = FlutterLocalNotificationsPlugin();
   final _tapRouter = DirectPushTapRouter();
-  bool _ready = false;
+  final _startup = DirectPushStartup();
+  bool get _ready => _startup.ready;
   bool _observingLifecycle = false;
   bool _syncing = false;
   bool _syncAgain = false;
@@ -108,10 +168,8 @@ class DirectPushService with WidgetsBindingObserver {
           ),
         ),
         onDidReceiveNotificationResponse: (response) {
-          final payload = response.payload;
-          if (payload != null) {
-            _open(Map<String, dynamic>.from(jsonDecode(payload) as Map));
-          }
+          final data = decodeLocalLaunch(response.payload);
+          if (data != null) _open(data);
         },
       );
       await _local
@@ -133,35 +191,45 @@ class DirectPushService with WidgetsBindingObserver {
             badge: true,
             sound: true,
           );
-      FirebaseMessaging.onMessage.listen(
-        (message) => unawaited(handleForegroundMessage(message)),
+      final wasReady = _ready;
+      await _startup.start(
+        listeners: [
+          () => FirebaseMessaging.onMessage.listen(
+            (message) => unawaited(handleForegroundMessage(message)),
+          ),
+          () => FirebaseMessaging.onMessageOpenedApp.listen(
+            (m) => _tapRouter.open(m.messageId, m.data, _open),
+          ),
+          () => FirebaseMessaging.instance.onTokenRefresh.listen(
+            (_) => unawaited(sync()),
+          ),
+          () => Supabase.instance.client.auth.onAuthStateChange.listen((state) {
+            final next = state.session?.user.id;
+            if (_owner != null && next != _owner) {
+              unawaited(detach().then((_) => sync()));
+            } else {
+              unawaited(sync());
+            }
+          }),
+        ],
+        readOwner: () async {
+          _owner = (await SharedPreferences.getInstance()).getString(_ownerKey);
+        },
+        remoteLaunch: () async {
+          final initial = await FirebaseMessaging.instance.getInitialMessage();
+          if (initial != null) {
+            _tapRouter.open(initial.messageId, initial.data, _open);
+          }
+        },
+        localLaunch: () async {
+          final launch = await _local.getNotificationAppLaunchDetails();
+          if (launch?.didNotificationLaunchApp != true) return;
+          final data = decodeLocalLaunch(launch?.notificationResponse?.payload);
+          if (data != null) _open(data);
+        },
       );
-      FirebaseMessaging.onMessageOpenedApp.listen(
-        (m) => _tapRouter.open(m.messageId, m.data, _open),
-      );
-      FirebaseMessaging.instance.onTokenRefresh.listen(
-        (_) => unawaited(sync()),
-      );
-      Supabase.instance.client.auth.onAuthStateChange.listen((state) {
-        final next = state.session?.user.id;
-        if (_owner != null && next != _owner) {
-          unawaited(detach().then((_) => sync()));
-        } else {
-          unawaited(sync());
-        }
-      });
-      _owner = (await SharedPreferences.getInstance()).getString(_ownerKey);
-      _ready = true;
-      final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) {
-        _tapRouter.open(initial.messageId, initial.data, _open);
-      }
-      final localLaunch = await _local.getNotificationAppLaunchDetails();
-      final payload = localLaunch?.notificationResponse?.payload;
-      if (localLaunch?.didNotificationLaunchApp == true && payload != null) {
-        _open(Map<String, dynamic>.from(jsonDecode(payload) as Map));
-      }
-      await sync();
+      // Registration on a retry already ran independently above.
+      if (!wasReady) await sync();
     } catch (e) {
       debugPrint(
         '[DirectPush] Not ready (${e.runtimeType}); registration will retry.',
@@ -216,7 +284,7 @@ class DirectPushService with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _registrationAttempts = 0;
-      unawaited(_ready ? sync() : initialize());
+      _startup.retry(sync: sync, initialize: initialize);
     }
   }
 
@@ -249,7 +317,7 @@ class DirectPushService with WidgetsBindingObserver {
     _registrationRetry?.cancel();
     _registrationRetry = Timer(
       const Duration(seconds: 5),
-      () => unawaited(_ready ? sync() : initialize()),
+      () => _startup.retry(sync: sync, initialize: initialize),
     );
   }
 
@@ -330,8 +398,12 @@ class DirectPushService with WidgetsBindingObserver {
         );
         throw StateError('Registration rejected');
       }
-      _registrationRetry?.cancel();
-      _registrationAttempts = 0;
+      // A successful registration does not finish an outstanding launch
+      // read or give a failed one an unlimited new retry budget.
+      if (_startup.complete) {
+        _registrationRetry?.cancel();
+        _registrationAttempts = 0;
+      }
       debugPrint(
         '[DirectPush] Installation registered (${package.version}+${package.buildNumber}).',
       );
@@ -466,10 +538,8 @@ class DirectPushService with WidgetsBindingObserver {
             ),
           ),
           onDidReceiveNotificationResponse: (response) {
-            final data = response.payload;
-            if (data != null) {
-              _open(Map<String, dynamic>.from(jsonDecode(data) as Map));
-            }
+            final data = decodeLocalLaunch(response.payload);
+            if (data != null) _open(data);
           },
         );
       }

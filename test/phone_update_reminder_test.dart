@@ -181,4 +181,44 @@ void main() {
       expect(prefs.containsKey(PhoneUpdateReminder.preferencesKey), isFalse);
     },
   );
+
+  test(
+    'a reminder with a non-string value cannot bypass a mandatory update',
+    () async {
+      await prefs.setInt(PhoneUpdateReminder.preferencesKey, 42);
+      expect(await offer(mandatory: true), isTrue);
+      expect(prefs.containsKey(PhoneUpdateReminder.preferencesKey), isFalse);
+    },
+  );
+
+  test(
+    'a preference service failure leaves mandatory and manual offers available',
+    () async {
+      reminder = PhoneUpdateReminder(
+        preferences: () async => throw StateError('disk offline'),
+      );
+      expect(await offer(mandatory: true), isTrue);
+      expect(await offer(manual: true), isTrue);
+      expect(await offer(), isFalse);
+      expect(await reminder.snooze('35.25.4'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'a stuck preference service cannot stall a mandatory offer or save forever',
+    (tester) async {
+      final blocked = Completer<SharedPreferences?>();
+      reminder = PhoneUpdateReminder(preferences: () => blocked.future);
+      bool? forced;
+      bool? saved;
+      unawaited(offer(mandatory: true).then((value) => forced = value));
+      unawaited(reminder.snooze('35.25.4').then((value) => saved = value));
+      await tester.pump(const Duration(seconds: 4));
+      expect(forced, isTrue);
+      expect(saved, isFalse);
+      blocked.complete(prefs);
+      await tester.pump();
+      expect(prefs.containsKey(PhoneUpdateReminder.preferencesKey), isFalse);
+    },
+  );
 }

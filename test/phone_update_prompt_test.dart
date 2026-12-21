@@ -5,13 +5,19 @@ import 'package:chessever2/services/phone_store_upgrader.dart';
 import 'package:chessever2/services/phone_update_reminder.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/auth_state_listener.dart'
+    show mayRedirectAfterSignOut;
 import 'package:chessever2/widgets/custom_upgrade_alert.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
+import 'package:chessever2/widgets/shorebird_patch_gate.dart';
+import 'package:chessever2/widgets/shorebird_update_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:upgrader/upgrader.dart';
+
+import 'support/patch_fakes.dart';
 
 class _FakeUpgrader extends PhoneStoreUpgrader {
   _FakeUpgrader() : super(messages: CustomUpgraderMessages()) {
@@ -84,15 +90,20 @@ class _FakePolicySource implements ForcedUpdatePolicySource {
   ForcedUpdatePolicy policy = ForcedUpdatePolicy.fallback;
   final _changes = StreamController<void>.broadcast();
   int loads = 0;
+  Completer<ForcedUpdatePolicy>? pending;
+  bool unavailable = false;
 
   @override
   Future<ForcedUpdatePolicy> load() async {
     loads++;
+    if (pending != null) return pending!.future;
     return policy;
   }
 
   @override
-  Stream<void> get changes => _changes.stream;
+  Stream<void> get changes => unavailable
+      ? Stream<void>.error(StateError('Firebase unavailable'))
+      : _changes.stream;
 
   /// Publishes [next] the way a Remote Config real-time update would.
   void publish(ForcedUpdatePolicy next) {
@@ -135,6 +146,8 @@ void main() {
     WidgetTester tester, {
     String initial = '/home_screen',
     bool enabled = true,
+    FakePatchPolicy? patchPolicy,
+    FakePatchUpdater? patchUpdater,
     Widget home = const Scaffold(body: Text('Home')),
     Duration launchDelay = Duration.zero,
   }) async {
@@ -147,6 +160,8 @@ void main() {
         initialRoute: initial,
         routes: {
           '/': (_) => const Scaffold(body: Text('Splash')),
+          '/auth_screen': (_) => const Scaffold(body: Text('Auth')),
+          '/onboarding': (_) => const Scaffold(body: Text('Onboarding')),
           '/home_screen': (_) => home,
           '/board': (_) => const Scaffold(body: Text('Game board')),
           '/calendar_screen': (_) => const Scaffold(body: Text('Calendar')),
@@ -162,7 +177,19 @@ void main() {
             enabled: enabled,
             policySource: policy,
             launchDelay: launchDelay,
-            child: child!,
+            child: patchPolicy == null
+                ? child!
+                : ShorebirdPatchGate(
+                    navigatorKey: navigator,
+                    enabled: true,
+                    updater: patchUpdater,
+                    policySource: patchPolicy,
+                    platform: 'ios',
+                    releaseVersion: () async => '40.6.11+4176',
+                    restart: () async => false,
+                    preferences: () async => prefs,
+                    child: child!,
+                  ),
           );
         },
       ),
@@ -700,6 +727,160 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
   });
 
+  group('sign-out routing', () {
+    for (final route in [
+      '/',
+      '/auth_screen',
+      '/onboarding',
+      '/board',
+      '/home_screen',
+    ]) {
+      testWidgets('respects $route even beneath a required patch', (
+        tester,
+      ) async {
+        final row = FakePatchPolicy()..required = 2;
+        await pumpShell(
+          tester,
+          initial: route,
+          enabled: false,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(next: 2),
+        );
+        expect(find.text('Restart'), findsOneWidget);
+        final shouldRedirect = route == '/board' || route == '/home_screen';
+        expect(mayRedirectAfterSignOut(observer), shouldRedirect);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(mayRedirectAfterSignOut(observer), shouldRedirect);
+      });
+    }
+  });
+
+  group('store and patch together', () {
+    final patchDialog = find.byType(ShorebirdUpdateDialog, skipOffstage: false);
+    final storeDialog = find.byType(AlertDialog, skipOffstage: false);
+
+    for (final mandatory in [false, true]) {
+      for (final patchFirst in [false, true]) {
+        testWidgets(
+          'one required restart, then store (mandatory=$mandatory, patchFirst=$patchFirst)',
+          (tester) async {
+            final row = FakePatchPolicy()..required = patchFirst ? 2 : null;
+            final patch = FakePatchUpdater(current: 1, next: 2);
+            updater.critical = mandatory;
+            await pumpShell(tester, patchPolicy: row, patchUpdater: patch);
+            if (!patchFirst) {
+              expect(storeDialog, findsOneWidget);
+              row.change(2);
+              await tester.pumpAndSettle();
+            }
+            expect(patchDialog, findsOneWidget);
+            expect(storeDialog, findsNothing);
+            expect(
+              prefs.containsKey(PhoneUpdateReminder.preferencesKey),
+              isFalse,
+            );
+            expect(patch.updateCalls, 0);
+            row.change(null);
+            await tester.pumpAndSettle();
+            expect(patchDialog, findsNothing);
+            expect(storeDialog, findsOneWidget);
+            expect(
+              find.text('Remind me in 3 days'),
+              mandatory ? findsNothing : findsOneWidget,
+            );
+            expect(updater.checks, 1);
+          },
+        );
+      }
+    }
+
+    testWidgets(
+      'a manual check interrupted by Restart resumes without changing snooze',
+      (tester) async {
+        final row = FakePatchPolicy();
+        await reminder.snooze('35.25.4');
+        final record = prefs.getString(PhoneUpdateReminder.preferencesKey);
+        await pumpShell(
+          tester,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(next: 2),
+        );
+        expect(storeDialog, findsNothing);
+        alert.currentState!.checkForUpdate(manual: true);
+        await tester.pumpAndSettle();
+        expect(storeDialog, findsOneWidget);
+        row.change(2);
+        await tester.pumpAndSettle();
+        expect(patchDialog, findsOneWidget);
+        expect(storeDialog, findsNothing);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(storeDialog, findsOneWidget);
+        expect(prefs.getString(PhoneUpdateReminder.preferencesKey), record);
+      },
+    );
+
+    testWidgets(
+      'a game pushed over Restart keeps its place beneath the required gate',
+      (tester) async {
+        final row = FakePatchPolicy()..required = 2;
+        await pumpShell(
+          tester,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(current: 1, next: 2),
+        );
+        navigator.currentState!.pushNamed('/board');
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(find.text('Restart').hitTestable(), findsOneWidget);
+        expect(patchDialog, findsOneWidget);
+        expect(storeDialog, findsNothing);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(find.text('Game board'), findsOneWidget);
+        expect(storeDialog, findsNothing);
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(storeDialog, findsOneWidget);
+        expect(updater.checks, 1);
+      },
+    );
+
+    testWidgets(
+      'patch and stack replacement preserve a snoozed deadline over an editor',
+      (tester) async {
+        final row = FakePatchPolicy();
+        await reminder.snooze('35.25.4');
+        final record = prefs.getString(PhoneUpdateReminder.preferencesKey);
+        await pumpShell(
+          tester,
+          patchPolicy: row,
+          patchUpdater: FakePatchUpdater(next: 1),
+        );
+        final draft = TextEditingController(text: 'unsaved analysis');
+        addTearDown(draft.dispose);
+        navigator.currentState!.pushAndRemoveUntil(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(body: TextField(controller: draft)),
+          ),
+          (_) => false,
+        );
+        await tester.pumpAndSettle();
+        row.change(1);
+        await tester.pumpAndSettle();
+        expect(patchDialog, findsOneWidget);
+        expect(storeDialog, findsNothing);
+        row.change(null);
+        await tester.pumpAndSettle();
+        expect(find.text('unsaved analysis'), findsOneWidget);
+        expect(prefs.getString(PhoneUpdateReminder.preferencesKey), record);
+        expect(updater.checks, 1);
+      },
+    );
+  });
+
   group('remote forced update', () {
     Future<void> expectLocked(WidgetTester tester) async {
       expect(find.byType(AlertDialog), findsOneWidget);
@@ -907,6 +1088,92 @@ void main() {
       expect(find.text('Remind me in 3 days'), findsOneWidget);
       expect(find.text(CustomUpgraderMessages.requiredTitle), findsNothing);
     });
+
+    testWidgets(
+      'locking while the reminder is being saved keeps the dialog mandatory',
+      (tester) async {
+        final saving = Completer<SharedPreferences?>();
+        var delay = false;
+        reminder = PhoneUpdateReminder(
+          now: () => now,
+          preferences: () => delay ? saving.future : Future.value(prefs),
+        );
+        await pumpShell(tester);
+        delay = true;
+        await tester.tap(find.text('Remind me in 3 days'));
+        await tester.pump();
+        policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+        saving.complete(prefs);
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+        expect(updater.checks, 1);
+      },
+    );
+
+    testWidgets('a slower old policy read cannot undo a newer live minimum', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      final old = Completer<ForcedUpdatePolicy>();
+      policy.pending = old;
+      policy.publish(ForcedUpdatePolicy.fallback);
+      await tester.pump();
+      policy.pending = null;
+      policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+      await tester.pumpAndSettle();
+      await expectLocked(tester);
+      old.complete(ForcedUpdatePolicy.fallback);
+      await tester.pumpAndSettle();
+      await expectLocked(tester);
+    });
+
+    testWidgets(
+      'a stalled policy fetch cannot suppress the default major rule forever',
+      (tester) async {
+        updater.offered = '36.0.0';
+        policy.pending = Completer<ForcedUpdatePolicy>();
+        await pumpShell(tester);
+        await tester.pump(const Duration(seconds: 16));
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+        policy.pending!.complete(ForcedUpdatePolicy.fallback);
+        await tester.pumpAndSettle();
+        expect(updater.checks, 1);
+      },
+    );
+
+    testWidgets('a minimum arriving just before dismissal is still enforced', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      final change = Completer<ForcedUpdatePolicy>();
+      policy.pending = change;
+      policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+      await tester.pump();
+      await tester.tap(find.text('Remind me in 3 days'));
+      await tester.pump();
+      policy.pending = null;
+      change.complete(policy.policy);
+      await tester.pumpAndSettle();
+      await expectLocked(tester);
+      expect(updater.checks, 1);
+    });
+
+    testWidgets(
+      'resume restores live policy updates after initial Firebase failure',
+      (tester) async {
+        policy.unavailable = true;
+        await pumpShell(tester);
+        expect(find.text('Remind me in 3 days'), findsOneWidget);
+        policy.unavailable = false;
+        await resume(tester);
+        policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+      },
+    );
 
     testWidgets('disabled host never subscribes to policy updates', (
       tester,

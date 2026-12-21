@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -45,7 +47,14 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
   late bool _isDownloading;
   late bool _isReadyToRestart;
   bool _restarting = false;
+  Timer? _restartWatchdog;
   String? _errorMessage;
+
+  @override
+  void dispose() {
+    _restartWatchdog?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -89,6 +98,18 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
       _restarting = true;
       _errorMessage = null;
     });
+    // Both platforms acknowledge before exiting. A true result alone does
+    // not mean we left this process. Never restart again automatically.
+    void manualRecovery() {
+      if (!mounted) return;
+      setState(() {
+        _restarting = false;
+        _errorMessage = ShorebirdUpdateDialog.restartFailedMessage;
+      });
+    }
+
+    final watchdog = Timer(const Duration(seconds: 5), manualRecovery);
+    _restartWatchdog = watchdog;
     var restarted = false;
     try {
       final restart = widget.onRestart;
@@ -100,13 +121,10 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
     } catch (_) {
       restarted = false;
     }
-    if (!mounted) return;
-    setState(() {
-      _restarting = false;
-      if (!restarted) {
-        _errorMessage = ShorebirdUpdateDialog.restartFailedMessage;
-      }
-    });
+    if (!restarted && watchdog.isActive) {
+      watchdog.cancel();
+      manualRecovery();
+    }
   }
 
   /// Fill of the one action: brand cyan to download, green once the patch
@@ -138,6 +156,12 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
       padding: EdgeInsets.all(24.sp),
       borderRadius: BorderRadius.circular(20.sp),
       tone: context.colors.popup,
+      child: _scrollableContent(context),
+    );
+  }
+
+  Widget _scrollableContent(BuildContext context) {
+    return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,

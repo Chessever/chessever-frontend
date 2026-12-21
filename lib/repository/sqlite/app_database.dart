@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -664,20 +665,131 @@ class AppDatabase {
     }
   }
 
-  /// Reset the database by closing and deleting the file.
-  /// Use to recover from corrupted SQLite files on Android.
-  Future<void> reset() async {
-    await close();
+  /// Opens the database for startup without ever discarding data on a failure
+  /// that may pass: a timeout, a locked or protected file, a plugin error.
+  ///
+  /// Those are retried once and then rethrown, so the user sees Retry. Only a
+  /// file SQLite itself reports as corrupt is replaced, and only after a copy
+  /// of it is kept by [backupAndReset].
+  Future<Database> openForStartup({
+    Duration retryDelay = const Duration(milliseconds: 500),
+  }) async {
     try {
-      final path = await _resolveDatabasePath();
-      await deleteDatabase(path);
-      if (kDebugMode) {
-        print('🧹 SQLite database deleted: $path');
+      return await database;
+    } on TimeoutException {
+      // [_initWithRetry] already tried twice. A slow disk is not corruption,
+      // and a delete would queue behind the open that is still running.
+      rethrow;
+    } catch (first) {
+      if (kDebugMode) print('⚠️ SQLite open failed, retrying: $first');
+      await Future<void>.delayed(retryDelay);
+      try {
+        return await database;
+      } catch (second) {
+        if (second is TimeoutException || !isCorruptionError(second)) rethrow;
+        if (kDebugMode) print('⚠️ SQLite file is corrupt: $second');
+        await backupAndReset(reason: 'corrupt');
+        return database;
+      }
+    }
+  }
+
+  /// True only when SQLite reports the file itself as damaged
+  /// (SQLITE_CORRUPT or SQLITE_NOTADB). Everything else may be transient.
+  @visibleForTesting
+  static bool isCorruptionError(Object error) {
+    if (error is! DatabaseException) return false;
+    final code = error.getResultCode();
+    if (code != null) {
+      // Android reports extended codes; the primary code is the low byte.
+      final primary = code & 0xff;
+      if (primary == 11 || primary == 26) return true;
+    }
+    final message = error.toString().toLowerCase();
+    return message.contains('database disk image is malformed') ||
+        message.contains('file is not a database') ||
+        message.contains('file is encrypted or is not a database') ||
+        message.contains('sqlite_corrupt') ||
+        message.contains('sqlite_notadb');
+  }
+
+  /// Most backup sets kept next to the database; older ones are pruned.
+  static const int _maxBackups = 2;
+
+  /// Companion files SQLite may hold unflushed data in.
+  static const List<String> _companionSuffixes = ['', '-wal', '-journal'];
+
+  /// Copies the database file and its companions aside, then deletes the
+  /// original so the next open starts empty.
+  ///
+  /// If any copy fails (no space, file locked by data protection), nothing is
+  /// deleted and the error is rethrown: no reset without a kept copy.
+  /// Returns the backup path of the main file, or null when there was no file.
+  Future<String?> backupAndReset({String reason = 'reset'}) async {
+    await close();
+    final path = await _resolveDatabasePath();
+    final backupPath = await backupDatabaseFiles(
+      path,
+      reason: reason,
+      now: DateTime.now(),
+    );
+    await deleteDatabase(path);
+    if (kDebugMode) {
+      print('🧹 SQLite database reset ($reason), copy kept at $backupPath');
+    }
+    return backupPath;
+  }
+
+  /// Copies `path` and its `-wal` / `-journal` files to
+  /// `<path>.<reason>-<millis>[suffix]` and prunes older backup sets beyond
+  /// [_maxBackups]. Returns the main backup path, or null if `path` is absent.
+  @visibleForTesting
+  static Future<String?> backupDatabaseFiles(
+    String path, {
+    required String reason,
+    required DateTime now,
+  }) async {
+    final main = File(path);
+    if (!await main.exists()) return null;
+    final stamp = '$reason-${now.millisecondsSinceEpoch}';
+    final backupPath = '$path.$stamp';
+    for (final suffix in _companionSuffixes) {
+      final source = File('$path$suffix');
+      if (await source.exists()) await source.copy('$backupPath$suffix');
+    }
+    await _pruneBackups(path);
+    return backupPath;
+  }
+
+  static Future<void> _pruneBackups(String path) async {
+    try {
+      final dir = Directory(dirname(path));
+      final prefix = '${basename(path)}.';
+      final mains = <File>[];
+      await for (final entity in dir.list()) {
+        if (entity is! File) continue;
+        final name = basename(entity.path);
+        if (!name.startsWith(prefix)) continue;
+        if (_companionSuffixes.any((s) => s.isNotEmpty && name.endsWith(s))) {
+          continue;
+        }
+        // Only our own '<reason>-<millis>' backups, never sqlite's own files.
+        if (!RegExp(r'^[a-z]+-\d+$').hasMatch(name.substring(prefix.length))) {
+          continue;
+        }
+        mains.add(entity);
+      }
+      int stampOf(File f) => int.parse(basename(f.path).split('-').last);
+      mains.sort((a, b) => stampOf(b).compareTo(stampOf(a)));
+      for (final old in mains.skip(_maxBackups)) {
+        for (final suffix in _companionSuffixes) {
+          final file = File('${old.path}$suffix');
+          if (await file.exists()) await file.delete();
+        }
       }
     } catch (e) {
-      if (kDebugMode) {
-        print('⚠️ Failed to delete SQLite database: $e');
-      }
+      // Pruning only bounds disk use; a failure must not block startup.
+      if (kDebugMode) print('⚠️ SQLite backup pruning failed: $e');
     }
   }
 }

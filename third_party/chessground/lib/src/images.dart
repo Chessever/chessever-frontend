@@ -87,10 +87,16 @@ class ChessgroundImages {
   /// resolution than the default.
   Future<ui.Image> load(AssetImage asset, {double? devicePixelRatio}) async {
     final key = await asset.obtainKey(ImageConfiguration(devicePixelRatio: devicePixelRatio));
-    return (_assets[asset] ??= _ImageEntry.future(
-          _fetchToMemory(asset.bundle ?? rootBundle, key.name),
-        ))
-        .retrieveAsync();
+    final entry =
+        _assets[asset] ??= _ImageEntry.future(_fetchToMemory(asset.bundle ?? rootBundle, key.name));
+    try {
+      return await entry.retrieveAsync();
+    } catch (_) {
+      // CHESSEVER PATCH: allow a board to retry a failed startup preload.
+      // Never evict a replacement installed while the load was pending.
+      if (identical(_assets[asset], entry)) _assets.remove(asset);
+      rethrow;
+    }
   }
 
   /// Loads the specified [base64] image into the cache.
@@ -142,10 +148,12 @@ class ChessgroundImages {
 /// This class owns the [ui.Image] object, which can be disposed of using the
 /// [dispose] method.
 class _ImageEntry {
-  _ImageEntry.future(Future<ui.Image> future) : _future = future {
-    _future!.then((image) {
+  _ImageEntry.future(Future<ui.Image> future) {
+    // CHESSEVER PATCH: cache and callers share one completion/error chain.
+    _future = future.then((image) {
       _image = image;
       _future = null;
+      return image;
     });
   }
 
@@ -165,7 +173,9 @@ class _ImageEntry {
       _image = null;
     }
     if (_future != null) {
-      _future!.then((image) => image.dispose());
+      // CHESSEVER PATCH: failed loads have no image to dispose. The original
+      // caller still receives the error.
+      _future!.then<void>((image) => image.dispose(), onError: (Object _) {});
       _future = null;
     }
   }

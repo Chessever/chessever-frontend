@@ -493,10 +493,15 @@ Future<void> _preloadStartupChessgroundAssets() async {
   }
 }
 
-/// One-time migration: Clear all SharedPreferences except Supabase auth token
-/// SQLite takes over all app storage from this version onwards
-/// Has a timeout to prevent blocking if SharedPreferences is corrupted
-Future<void> _migrateToSqliteStorage(String supabaseAuthKey) async {
+/// These three legacy event lists are also retired by FavoritesMigration.
+/// Missing SQLite metadata does not make other preferences disposable.
+/// They include guest timing, pending purchases, reminder deadlines and
+/// push registration, even on a device which has just recreated its DB.
+@visibleForTesting
+Set<String> startupKeysToRemove(Set<String> keys) =>
+    keys.intersection(const {'current', 'upcoming', 'past'});
+
+Future<void> _migrateToSqliteStorage() async {
   try {
     final db = AppDatabase.instance;
     const migrationKey = 'sqlite_migration_complete_v1';
@@ -521,31 +526,12 @@ Future<void> _migrateToSqliteStorage(String supabaseAuthKey) async {
         '⚠️ SQLite Migration: SharedPreferences timed out, skipping cleanup',
       );
       // Mark as migrated anyway - SQLite will be used going forward
-      // Old corrupted prefs will just be ignored
       await db.setBool(migrationKey, true);
       return;
     }
 
-    final allKeys = prefs.getKeys().toList();
-
-    // Keys to preserve (Supabase auth related)
-    final keysToPreserve = <String>{
-      supabaseAuthKey,
-      'flutter.$supabaseAuthKey', // Flutter prefix variant
-    };
-
     int removedCount = 0;
-    for (final key in allKeys) {
-      // Preserve Supabase auth keys
-      if (keysToPreserve.any((preserve) => key.contains(preserve))) {
-        continue;
-      }
-      // Preserve any key containing 'auth-token' or 'supabase' for safety
-      if (key.contains('auth-token') || key.contains('supabase')) {
-        continue;
-      }
-
-      // Remove everything else
+    for (final key in startupKeysToRemove(prefs.getKeys())) {
       try {
         await prefs.remove(key).timeout(const Duration(milliseconds: 500));
         removedCount++;
@@ -646,30 +632,47 @@ String _buildPersistSessionKey(String supabaseUrl) {
   return 'sb-$supabaseHost-auth-token';
 }
 
+/// Local storage would not open. Shown with Retry; never auto-deleted.
+class _StartupDatabaseFailure implements Exception {
+  const _StartupDatabaseFailure(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => 'StartupDatabaseFailure($cause)';
+}
+
 Future<void> _initializeSqliteWithRecovery() async {
+  // A timeout, locked file or plugin error is not evidence of corruption, so
+  // it ends at Retry. Only a file SQLite reports as corrupt is replaced, and a
+  // copy of it is kept first (AppDatabase.openForStartup).
   try {
-    await AppDatabase.instance.database;
+    await AppDatabase.instance.openForStartup();
   } catch (e) {
     debugPrint('⚠️ SQLite init failed: $e');
-    await AppDatabase.instance.reset();
-    await AppDatabase.instance.database;
+    throw _StartupDatabaseFailure(e);
   }
 }
 
-Future<void> _sanitizeSupabasePersistedSession(String persistSessionKey) async {
+@visibleForTesting
+Future<void> sanitizeSupabasePersistedSession(String persistSessionKey) async {
   final prefs = await SharedPreferencesService.instance.ensureInitialized();
   if (prefs == null) return;
 
   final keys = <String>[persistSessionKey, 'flutter.$persistSessionKey'];
 
   for (final key in keys) {
-    final raw = prefs.getString(key);
-    if (raw == null || raw.isEmpty) continue;
+    final raw = prefs.get(key);
+    if (raw == null) continue;
     try {
-      jsonDecode(raw);
+      jsonDecode(raw as String);
     } catch (_) {
-      await prefs.remove(key);
-      debugPrint('🧹 Cleared corrupted Supabase session token: $key');
+      // Wrong preference types throw before getString can return. Only
+      // discard this unreadable entry, never a valid session on timeout.
+      try {
+        await prefs.remove(key).timeout(const Duration(seconds: 3));
+      } catch (_) {
+        debugPrint('Could not persist session cleanup.');
+      }
     }
   }
 }
@@ -700,7 +703,7 @@ Future<void> _initializeSupabaseWithRecovery({
   }
 
   // Clean corrupted persisted sessions before init to avoid hard crashes.
-  await _sanitizeSupabasePersistedSession(persistSessionKey);
+  await sanitizeSupabasePersistedSession(persistSessionKey);
 
   final authOptions = FlutterAuthClientOptions(
     localStorage: SafeSupabaseLocalStorage(
@@ -811,10 +814,7 @@ void _initializePostStartupServices(WidgetRef ref) {
       ),
     );
   }
-  final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
-
-  // ONE-TIME MIGRATION: Clean up all SharedPreferences except Supabase auth token
-  unawaited(_migrateToSqliteStorage(persistSessionKey));
+  unawaited(_migrateToSqliteStorage());
 
   // Add lifecycle observer
   WidgetsBinding.instance.addObserver(
@@ -960,7 +960,22 @@ void _initializePostStartupServices(WidgetRef ref) {
 }
 
 class StartupGate extends ConsumerStatefulWidget {
-  const StartupGate({super.key});
+  const StartupGate({
+    super.key,
+    this.initializeCore = _initializeCoreServices,
+    this.postStartup = _initializePostStartupServices,
+    this.removeSplash = FlutterNativeSplash.remove,
+    this.child = const MyApp(),
+  });
+
+  /// SQLite and Supabase; a failure shows Retry.
+  final Future<void> Function() initializeCore;
+
+  /// Optional services (pushes, purchases, lifecycle). A failure here never
+  /// blocks a ready core.
+  final void Function(WidgetRef) postStartup;
+  final VoidCallback removeSplash;
+  final Widget child;
 
   @override
   ConsumerState<StartupGate> createState() => _StartupGateState();
@@ -971,6 +986,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   bool _inFlight = false;
   bool _postStartupInitialized = false;
   String? _errorMessage;
+  bool _canReset = false;
 
   @override
   void initState() {
@@ -1014,43 +1030,67 @@ class _StartupGateState extends ConsumerState<StartupGate> {
     super.reassemble();
   }
 
-  Future<void> _startInitialization() async {
+  Future<void> _startInitialization({bool resetLocalData = false}) async {
     if (!mounted || _inFlight) return;
+    final services = widget;
     _inFlight = true;
     setState(() {
       _errorMessage = null;
     });
 
     try {
+      if (resetLocalData) {
+        // Confirmed by the user. The database is copied aside before it is
+        // deleted; if the copy fails, nothing is deleted and Retry remains.
+        final key = _buildPersistSessionKey(_getEnv('SUPABASE_URL'));
+        await AppDatabase.instance.backupAndReset();
+        await _clearSupabasePersistedSession(key);
+        if (!mounted) return;
+      }
       _e2eStartupLog('StartupGate: initializeCoreServices start');
-      await _initializeCoreServices();
+      await services.initializeCore();
+      // A gate that is gone must not release the splash or start services.
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: initializeCoreServices done');
       _e2eStartupLog('StartupGate: bootstrapE2eSession start');
       await _bootstrapE2eSession(ref);
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: bootstrapE2eSession done');
       if (!_postStartupInitialized) {
-        _e2eStartupLog('StartupGate: initializePostStartupServices start');
-        _initializePostStartupServices(ref);
+        // Marked first: a Retry must never register these services twice.
         _postStartupInitialized = true;
+        _e2eStartupLog('StartupGate: initializePostStartupServices start');
+        try {
+          services.postStartup(ref);
+        } catch (error, st) {
+          // Storage and auth are ready. An optional plugin failing cannot
+          // make them unavailable, and must not show the failure page.
+          debugPrint('[Startup] optional service failed: $error');
+          if (kDebugMode) debugPrintStack(stackTrace: st);
+        }
         _e2eStartupLog('StartupGate: initializePostStartupServices done');
       }
       if (!mounted) return;
-      FlutterNativeSplash.remove();
+      services.removeSplash();
       StartupTrace.mark('core:ready');
       _e2eStartupLog('StartupGate: splash removed, app ready');
       setState(() {
         _ready = true;
       });
     } catch (e, st) {
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: failed with $e');
       debugPrint('❌ Startup failed: $e');
       if (kDebugMode) {
         debugPrintStack(stackTrace: st);
       }
-      FlutterNativeSplash.remove();
-      if (!mounted) return;
+      services.removeSplash();
       setState(() {
         _ready = false;
+        // Offer the destructive reset only for a database that answered with
+        // an error, never for a slow one or for a network/auth failure.
+        _canReset =
+            e is _StartupDatabaseFailure && e.cause is! TimeoutException;
         _errorMessage = _friendlyStartupError(e);
       });
     } finally {
@@ -1058,29 +1098,19 @@ class _StartupGateState extends ConsumerState<StartupGate> {
     }
   }
 
-  Future<void> _resetAndRetry() async {
-    try {
-      final supabaseUrl = _getEnv('SUPABASE_URL');
-      final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
-      await AppDatabase.instance.reset();
-      await _clearSupabasePersistedSession(persistSessionKey);
-    } catch (e) {
-      debugPrint('⚠️ Failed to reset local state: $e');
-    }
-    await _startInitialization();
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_ready) {
-      return const MyApp();
+      return widget.child;
     }
 
     if (_errorMessage != null) {
       return _StartupFailureApp(
         message: _errorMessage!,
         onRetry: _startInitialization,
-        onResetAndRetry: _resetAndRetry,
+        onResetAndRetry: _canReset
+            ? () => _startInitialization(resetLocalData: true)
+            : null,
       );
     }
 
@@ -1089,6 +1119,9 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 }
 
 String _friendlyStartupError(Object error) {
+  if (error is _StartupDatabaseFailure) {
+    return 'ChessEver could not open local storage. Please retry.';
+  }
   if (error is TimeoutException) {
     return 'Startup timed out. Please check your connection and try again.';
   }
@@ -1142,7 +1175,32 @@ class _StartupFailureApp extends StatelessWidget {
 
   final String message;
   final VoidCallback onRetry;
-  final VoidCallback onResetAndRetry;
+  final VoidCallback? onResetAndRetry;
+
+  Future<void> _confirmReset(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reset local data?'),
+        content: const Text(
+          'This clears local data on this device, including anything not yet '
+          'synced, and signs you out. A copy of the old data is kept on the '
+          'device.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Reset local data'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) onResetAndRetry?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1166,51 +1224,55 @@ class _StartupFailureApp extends StatelessWidget {
             ),
             Align(
               alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 64,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.error_outline,
-                      color: Colors.white70,
-                      size: 32,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
+              child: SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 32,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
                         color: Colors.white70,
-                        fontSize: 14,
+                        size: 32,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: 180,
-                      height: 44,
-                      child: ElevatedButton(
-                        onPressed: onRetry,
-                        child: const Text('Retry'),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: 220,
-                      height: 44,
-                      child: OutlinedButton(
-                        onPressed: onResetAndRetry,
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white70,
-                          side: const BorderSide(color: Colors.white54),
+                      const SizedBox(height: 12),
+                      Text(
+                        message,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 14,
                         ),
-                        child: const Text('Reset Local Data & Retry'),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: 180,
+                        child: ElevatedButton(
+                          onPressed: onRetry,
+                          child: const Text('Retry'),
+                        ),
+                      ),
+                      if (onResetAndRetry != null) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: 220,
+                          child: Builder(
+                            builder: (context) => OutlinedButton(
+                              onPressed: () => _confirmReset(context),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white70,
+                                side: const BorderSide(color: Colors.white54),
+                              ),
+                              child: const Text('Reset Local Data & Retry'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1225,6 +1287,55 @@ class _StartupFailureApp extends StatelessWidget {
 // Console logs disabled — Talker owns the console so errors print once,
 // verbose with full stacktrace. Logarte keeps the in-app overlay + network logs.
 final logarte = Logarte(password: 'devr0ll', disableDebugConsoleLogs: true);
+
+@visibleForTesting
+VoidCallback registerStartupIntake({
+  required BuildContext context,
+  required VoidCallback attach,
+  required Future<void> Function() links,
+  required Future<void> Function() files,
+  required Future<void> Function() attribution,
+}) {
+  var cancelled = false;
+  Future<void> start(String name, Future<void> Function() initialize) async {
+    if (cancelled || !context.mounted) return;
+    try {
+      await initialize();
+    } catch (_) {
+      debugPrint('[Startup] $name unavailable');
+    }
+  }
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (cancelled) return;
+    // Give the notification router its navigator first, before the mounted
+    // check: a cold-start tap may already be buffered and this lets it
+    // through. Only a torn-down shell (cancelled) skips it.
+    attach();
+    if (!context.mounted) return;
+    // Cold-start universal links are read at once, never via the scheduler,
+    // which could drop a launch that is not yet resumed.
+    unawaited(start('initial link', links));
+    // File intake and attribution each install their own callbacks. Neither
+    // waits for the other: a stalled or failed PGN setup used to skip
+    // AppsFlyer for the whole process. Waits for resume, never dropped.
+    ForegroundTaskScheduler.schedule(
+      key: 'startup_deep_link_services',
+      delay: const Duration(milliseconds: 250),
+      runWhenResumed: true,
+      task: () async {
+        await Future.wait([
+          start('PGN', files),
+          start('AppsFlyer', attribution),
+        ]);
+      },
+    );
+  });
+  return () {
+    cancelled = true;
+    ForegroundTaskScheduler.cancel('startup_deep_link_services');
+  };
+}
 
 class MyApp extends HookConsumerWidget {
   const MyApp({super.key});
@@ -1294,61 +1405,20 @@ class MyApp extends HookConsumerWidget {
     );
 
     useEffect(() {
+      final cancelIntake = registerStartupIntake(
+        context: context,
+        attach: () => DeepLinkService.instance.attachNotificationRouter(
+          navigatorKey,
+          ref,
+        ),
+        links: () => DeepLinkService.instance.initialize(navigatorKey, ref),
+        files: () =>
+            PgnFileIntakeService.instance.initialize(navigatorKey, ref),
+        attribution: () =>
+            AppsflyerService.instance.initialize(navigatorKey, ref),
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        // Give the notification router its navigator and ref first, and outside
-        // the `context.mounted` guard below: the click listener registered in
-        // main() may already be holding a cold-start tap, and this is the call
-        // that lets it through. A tap must never be lost to an early return.
-        DeepLinkService.instance.attachNotificationRouter(navigatorKey, ref);
-
-        if (!context.mounted) {
-          return;
-        }
-
-        // Cold-start universal links (a shared chessever.com game/event opened
-        // from the browser) are read by DeepLinkService.initialize via
-        // getInitialLink. That must not ride ForegroundTaskScheduler: it drops
-        // the task outright when the lifecycle isn't `resumed` at fire time and
-        // never retries, so a link that launched the app would vanish. Run it
-        // directly — it is a single platform channel read.
-        unawaited(
-          DeepLinkService.instance.initialize(navigatorKey, ref).catchError((
-            Object e,
-            StackTrace st,
-          ) {
-            debugPrint('Failed to initialize deep link service: $e');
-            if (kDebugMode) {
-              debugPrintStack(stackTrace: st);
-            }
-          }),
-        );
-
-        // Once per launch, so never dropped: a launch that is not in the
-        // foreground at +250 ms (the same drop that once lost cold-start
-        // links, above) used to skip both for the whole process, losing the
-        // .pgn that launched the app, every later share, and AppsFlyer's
-        // OneLink callbacks. It now waits for the next resume instead.
-        ForegroundTaskScheduler.schedule(
-          key: 'startup_deep_link_services',
-          delay: const Duration(milliseconds: 250),
-          runWhenResumed: true,
-          task: () async {
-            try {
-              // Handle PGN files opened from Files / file managers / share sheet.
-              await PgnFileIntakeService.instance.initialize(navigatorKey, ref);
-              // Initialize AppsFlyer for marketing attribution and OneLink.
-              await AppsflyerService.instance.initialize(navigatorKey, ref);
-            } catch (e, st) {
-              if (kDebugMode) {
-                debugPrint(
-                  'Failed to initialize deep link or appsflyer service: $e',
-                );
-                debugPrintStack(stackTrace: st);
-              }
-            }
-          },
-        );
-
+        if (!context.mounted) return;
         ForegroundTaskScheduler.schedule(
           key: 'startup_favorites_service',
           delay: kForegroundHeavyRefreshDelay,
@@ -1405,6 +1475,11 @@ class MyApp extends HookConsumerWidget {
       });
 
       return () {
+        cancelIntake();
+        updateRouteObserver.dispose();
+        ForegroundTaskScheduler.cancel('startup_favorites_service');
+        ForegroundTaskScheduler.cancel('startup_telemetry_context');
+        ForegroundTaskScheduler.cancel('startup_clarity');
         ClarityIdentity.instance.stop();
         DeepLinkService.instance.detachNotificationRouter();
         DeepLinkService.instance.dispose();
@@ -1414,6 +1489,7 @@ class MyApp extends HookConsumerWidget {
 
     return AuthStateListener(
       navigatorKey: navigatorKey,
+      routes: updateRouteObserver,
       child: GuestSessionGateListener(
         navigatorKey: navigatorKey,
         child: MaterialApp(
