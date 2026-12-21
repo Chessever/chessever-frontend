@@ -556,21 +556,21 @@ zero missing, zero extra, zero duplicates.
 ## 8. Performance (prod rehearsal, 2026-12-21)
 
 The rehearsal ran on a temporary copy, rolled back afterwards: 81,376 rows,
-about 30 MB of heap. Every query ran twice and the warm time is shown. The
+about 33 MB of heap. Every query ran twice and the warm time is shown. The
 temp copy read from local buffers, so the real table can only be faster.
 Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
 
 | Case | Page | Count |
 |---|---|---|
-| First page; a deep page (cursor) | 1.3 ms | — |
-| `carlsen`, `magnus carlsen`, `kessler`, `türkiye`, `sicilian` | 1.5–3 ms | 1–27 ms |
-| No-match word | 1.0 ms | 0.8 ms |
-| `olympiad` (event word, older games) | 80 ms | 5 ms |
-| One letter `b`; two letters `li` | 1.6 ms; 3.5 ms | 44 ms; 57 ms |
-| Three words | 3.2 ms | 2.6 ms |
-| Each filter alone: type, player, colour, player result, result, time control, ECO, rating, federation, title, day | 1.2–6 ms | 1–55 ms |
-| October range | 18 ms | 7.5 ms |
-| Combinations | 1–6 ms | 1–35 ms |
+| First page; a deep page (cursor) | 1.7 ms | — |
+| `carlsen`, `magnus carlsen`, `Müller`, `kessler`, `türkiye`, `sicilian`, `gm carlsen`, `1503014` | 1.7–5 ms | 1–32 ms |
+| No-match word | 1.3 ms | 0.9 ms |
+| `olympiad` (event word, older games) | 86 ms | 8 ms |
+| One letter `b`; two letters `li` | 1.8 ms; 1.8 ms | 84 ms; 56 ms |
+| Three words | 4 ms | 2.7 ms |
+| Each filter alone: type, player, colour, player result, result, time control, ECO, rating, federation, title, day | 1.6–7 ms | 1–74 ms |
+| October range | 23 ms | 7.4 ms |
+| Combinations | 1.3–63 ms | 1–31 ms |
 
 **Before, for comparison:**
 - A search with no match downloads about 81k reports, 30 rows per request.
@@ -578,7 +578,8 @@ Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
 
 **Write path:**
 - A write to a finished game that changes a column the row reads costs
-  about 0.5 ms. Live moves never fire the trigger.
+  about 0.35–0.45 ms (the real row builder over 2,000 reports). Live moves
+  never fire the trigger.
 - An event rename rewrites that event's reports once. The largest event has
   about 2.3k reports, which takes about 1 s.
 

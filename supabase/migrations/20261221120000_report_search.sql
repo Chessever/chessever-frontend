@@ -67,6 +67,12 @@ set local lock_timeout = '3s';
 
 -- ---------------------------------------------------------------- Folding
 
+-- The small pure helpers below carry no SET search_path on purpose: a SET
+-- clause keeps a SQL function from being inlined and costs a GUC save and
+-- restore per call, which doubled the trigger's per-row cost in the prod
+-- rehearsal. Their bodies name every function by schema (pg_catalog.,
+-- public.), and they are SECURITY INVOKER and IMMUTABLE.
+
 -- One fold for the query and the stored text: lower case, Latin diacritics
 -- removed (NFD, then combining marks U+0300-036F dropped), the letters NFD
 -- does not decompose spelled out (ß ẞ→ss, æ→ae, œ→oe, þ→th, ø→o, đ ð→d,
@@ -84,7 +90,6 @@ language sql
 immutable
 strict
 parallel safe
-set search_path = ''
 as $$
   select pg_catalog.btrim(pg_catalog.regexp_replace(
     pg_catalog.translate(
@@ -110,7 +115,6 @@ language sql
 immutable
 strict
 parallel safe
-set search_path = ''
 as $$
   select public.report_search_fold(
     pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(
@@ -127,7 +131,6 @@ returns text
 language sql
 immutable
 parallel safe
-set search_path = ''
 as $$
   select case pg_catalog.lower(pg_catalog.btrim(coalesce(p_label, '')))
     when 'standard' then 'standard'
@@ -147,7 +150,6 @@ returns bigint
 language sql
 immutable
 parallel safe
-set search_path = ''
 as $$
   select case
     when p_time is null then 9223372036854775807
@@ -165,7 +167,6 @@ returns text
 language sql
 immutable
 parallel safe
-set search_path = ''
 as $$
   select nullif(pg_catalog.regexp_replace(p_text,
     '^[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$',
