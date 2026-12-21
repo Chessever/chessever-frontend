@@ -6,6 +6,7 @@ import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
 import 'package:chessever2/screens/feed/widgets/feed_short_player.dart';
 import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
@@ -746,15 +747,86 @@ void main() {
     final controller = platform.controllers.single;
     h.session.reportPlayback(true, h.session.playerRevision);
     // Background the app: the document clears and playback stops.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await _flushPlayer(tester);
     expect(h.session.playing, isFalse);
     expect(controller.documents.last, isNot(contains('ChessVideo')));
-    // Returning reloads the live stream playing instead of paused.
+    // Returning reloads the live stream playing instead of paused. The
+    // platform passes through hidden and inactive on the way back.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await _flushPlayer(tester);
     expect(h.session.playRequested, isTrue);
     expect(controller.documents.last, contains('autoplay:1'));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+  testWidgets('a notification-shade peek keeps the live stream', (
+    tester,
+  ) async {
+    final h = _Harness();
+    await tester.pumpWidget(h.widget);
+    await _flushPlayer(tester);
+    h.session.select('english-main');
+    await _flushPlayer(tester);
+    final controller = platform.controllers.single;
+    h.session.reportPlayback(true, h.session.playerRevision);
+    final loads = controller.documents.length;
+    // Pulling the Android notification shade down only takes window focus:
+    // the app goes inactive and straight back to resumed, never paused.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await _flushPlayer(tester);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _flushPlayer(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await _flushPlayer(tester);
+    expect(controller.documents.last, contains('ChessVideo'));
+    expect(controller.documents.length, loads);
+    expect(h.session.playing, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+  testWidgets('Android picture-in-picture stops the hidden stream', (
+    tester,
+  ) async {
+    Future<void> pip(bool on) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'com.chessever/pip',
+        const StandardMethodCodec().encodeMethodCall(
+          MethodCall('onPipModeChanged', {'isInPip': on}),
+        ),
+        (_) {},
+      );
+      await _flushPlayer(tester);
+    }
+
+    final h = _Harness();
+    await tester.pumpWidget(h.widget);
+    await _flushPlayer(tester);
+    h.session.select('english-main');
+    await _flushPlayer(tester);
+    final controller = platform.controllers.single;
+    h.session.reportPlayback(true, h.session.playerRevision);
+    // Home on a live board: the activity enters PiP and only pauses, so
+    // Flutter stays `inactive`. The native PiP board covers the player.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await _flushPlayer(tester);
+    await pip(true);
+    expect(h.session.foreground, isFalse);
+    expect(h.session.playing, isFalse);
+    expect(controller.documents.last, isNot(contains('ChessVideo')));
+    // Expanding PiP back to the app continues the stream that was live,
+    // whichever of the two signals arrives first.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _flushPlayer(tester);
+    expect(h.session.foreground, isFalse);
+    await pip(false);
+    expect(h.session.foreground, isTrue);
+    expect(h.session.playRequested, isTrue);
+    expect(controller.documents.last, contains('ChessVideo'));
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
