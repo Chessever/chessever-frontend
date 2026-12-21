@@ -18,6 +18,8 @@ import 'package:app_links/app_links.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart'
+    show askRepertoireGameAccess, kRepertoirePushGameFeature;
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
@@ -1922,6 +1924,7 @@ class DeepLinkService {
     String? initialFen,
     bool preferGamebase = false,
     bool preserveCurrentRoute = false,
+    Future<bool> Function(BuildContext context)? beforeOpen,
   }) async {
     // Guard: Debounce duplicate links (same game within short time). Before
     // taking a generation: the duplicate must not supersede the original.
@@ -2029,6 +2032,16 @@ class DeepLinkService {
 
       await appReadyFuture;
       if (superseded()) return true;
+
+      // A caller's own gate (a repertoire push's paywall), once the app can
+      // show it and before anything is selected or pushed. Declined, the
+      // reader stays where they are.
+      if (beforeOpen != null) {
+        final askContext = navigatorKey.currentState?.overlay?.context;
+        if (askContext == null || !askContext.mounted) return false;
+        if (!await beforeOpen(askContext)) return true;
+        if (superseded()) return true;
+      }
 
       // Resolve tournament context so swiping and tournament button works.
       final roundRepo = ref.read(roundRepositoryProvider);
@@ -2469,12 +2482,19 @@ class DeepLinkService {
         ]);
         if (gameId != null && gameId.isNotEmpty) {
           // The push is about this exact game: open it, landed on the
-          // saved position it matched when the push names one.
+          // saved position it matched when the push names one. A
+          // Repertoire game is Premium: a free reader is asked first, with
+          // the watch-an-ad choice, as in the feed (Trello #1529).
           _navigateToGame(
             gameId,
             navigatorKey,
             ref,
             initialFen: repertoirePositionKey,
+            beforeOpen: (context) => askRepertoireGameAccess(
+              context,
+              ref,
+              kRepertoirePushGameFeature,
+            ),
           );
         } else if (repertoireAccount != null &&
             !repertoireAccount.isAnonymous &&

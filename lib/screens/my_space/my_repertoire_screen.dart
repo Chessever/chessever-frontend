@@ -106,12 +106,12 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   static const _games = 0;
   static const _repertoire = 1;
 
-  // The screen opens on Games when the reader may open its games; a free
-  // reader with an opening saved lands on the list, as before, and sees the
-  // Games feed's preview from there ([RepertoireSmartEventGames
-  // .premiumGated]). A
-  // repertoire of positions alone opens on the list too where the server is
-  // known to answer by ECO code only: its feed could list nothing.
+  // The screen opens on Games when the reader has access, or saved
+  // positions alone; a free reader with an opening saved lands on the list,
+  // as before. Either way Games is a preview without access: its games ask
+  // first ([RepertoireSmartEventGames.premiumGated]). A repertoire of
+  // positions alone opens on the list where the server is known to answer
+  // by ECO code only: its feed could list nothing.
   late int _selectedTab = _hasEntries && _gamesAreOpen && !_unionUnreadable
       ? _games
       : _repertoire;
@@ -162,11 +162,12 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       ref.read(_provider).openings.isNotEmpty ||
       ref.read(_positionsProvider).isNotEmpty;
 
-  /// Opening games are Premium, with the watch-an-ad unlock beside the
-  /// subscription; a saved position's games are free. A free reader still
-  /// browses an opening feed's first games: opening one of them, or
-  /// scrolling past them, asks ([RepertoireSmartEventGames.premiumGated]).
-  /// This decides only where the screen lands.
+  /// Every Repertoire game is Premium, an opening's and a saved position's
+  /// alike (Trello #1529), with the watch-an-ad unlock beside the
+  /// subscription. A free reader still browses a feed's first games: opening
+  /// one of them, or scrolling past them, asks
+  /// ([RepertoireSmartEventGames.premiumGated]). This decides only where the
+  /// screen lands, which is unchanged since 40.6.14.
   bool get _gamesAreOpen =>
       ref.read(_provider).openings.isEmpty || ref.read(premiumAccessProvider);
 
@@ -459,7 +460,9 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     );
   }
 
-  /// One saved position's games. Free, as they always were.
+  /// One saved position's games. Any reader opens the page; without Premium
+  /// it is a preview whose games ask first, as an opening's (Trello #1529:
+  /// 39.35.0 to 40.7.0 opened a position's games unasked).
   void _showPosition(RepertoirePosition position) {
     if (!_sameAccount) return;
     _showEntry(_Entry.position(position), () => _removePosition(position));
@@ -526,7 +529,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                               lastMove: entry.lastMove,
                               match: entry.match,
                               historyFen: entry.historyFen,
-                              premiumGated: entry.premiumGated,
+                              premiumGated: true,
                               filter: repertoire.filters,
                               onClose: () => Navigator.of(pageContext).pop(),
                               onRemove: saved
@@ -814,8 +817,8 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       key: ValueKey<RepertoireMatch>(match),
       filter: repertoire.filters,
       match: match,
-      // A position's games are free; an opening's are Premium.
-      premiumGated: repertoire.openings.isNotEmpty,
+      // Every Repertoire game is Premium: an opening's and a position's.
+      premiumGated: true,
       replayFens: [
         for (final position in positions) position.fen,
         for (final opening
@@ -955,7 +958,6 @@ class _SavedLine {
 class _Entry {
   _Entry.opening(RepertoireOpening opening)
     : id = opening.id,
-      premiumGated = true,
       title = opening.selection.hierarchyLabel,
       match = opening.match,
       historyFen = opening.positionFen,
@@ -966,7 +968,6 @@ class _Entry {
 
   _Entry.position(RepertoirePosition position)
     : id = position.id,
-      premiumGated = false,
       title = position.title,
       match = position.match,
       historyFen = position.fen,
@@ -975,10 +976,6 @@ class _Entry {
   final String id;
   final String title;
   final RepertoireMatch match;
-
-  /// An opening's games are Premium: without it its feed is a preview. A
-  /// position's are free.
-  final bool premiumGated;
 
   /// The position Gamebase is asked by; null for an opening matched by its
   /// ECO code.

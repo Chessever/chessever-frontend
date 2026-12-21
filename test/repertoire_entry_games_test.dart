@@ -1623,4 +1623,121 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  // Trello #1529: "Added position to repertoire. The game opening was free."
+  // Until this fix a saved position's games, the whole repertoire's feed of
+  // positions alone, Gamebase's list for a position and its older games all
+  // opened a game with no paywall.
+  group('a free reader asks before any Repertoire game opens', () {
+    Future<(_Scene, RepertoirePosition)> positionsOnly(
+      WidgetTester tester,
+      String account, {
+      bool premium = false,
+    }) async {
+      tester.view.physicalSize = const Size(786, 1704);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final scene = _Scene(account, premium: premium);
+      addTearDown(scene.clear);
+      final position = await scene.addPosition();
+      scene.feed.games = true;
+      await scene.show(tester);
+      return (scene, position);
+    }
+
+    testWidgets('a game in the feed of saved positions asks first', (
+      tester,
+    ) async {
+      final (scene, _) = await positionsOnly(tester, 'repertoire-1529-union');
+      // The feed is still there to read, unasked.
+      expect(scene.asked, isEmpty);
+      expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('smart_finished')));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
+      // Declined: no board, the feed stays.
+      expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a game on a saved position's own page asks first, and so "
+        'does its way to older games', (tester) async {
+      final (scene, position) = await positionsOnly(
+        tester,
+        'repertoire-1529-entry',
+      );
+      await _segment(tester, 'Saved');
+      await tester.tap(find.byKey(ValueKey(position.id)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_strip), findsOneWidget);
+      expect(scene.asked, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('smart_finished')));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
+      expect(find.byKey(_strip), findsOneWidget);
+
+      // "Older games" opens Gamebase's every game: it asks first, and
+      // declined, no sheet comes up.
+      final older = find.descendant(
+        of: find.byKey(_olderGames),
+        matching: find.textContaining('All games', findRichText: true),
+      );
+      await tester.scrollUntilVisible(older, 200);
+      await tester.tap(older);
+      await tester.pumpAndSettle();
+      expect(scene.asked.last, (kRepertoireOlderGamesFeature, true));
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Premium opens a saved position game unasked', (tester) async {
+      final (scene, _) = await positionsOnly(
+        tester,
+        'repertoire-1529-premium',
+        premium: true,
+      );
+      // With access nothing is held back: no unlock row, nothing asked.
+      expect(
+        find.byKey(
+          const ValueKey('repertoire_unlock_row'),
+          skipOffstage: false,
+        ),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
+      expect(scene.asked, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("Gamebase's list for a saved position asks before a game "
+        'opens: a tap, and the menu', (tester) async {
+      await _meetServerWithoutFeed(tester);
+      final scene = _Scene('repertoire-1529-archive', premium: false);
+      addTearDown(scene.clear);
+      final position = await scene.addPosition();
+      await scene.show(tester);
+      await tester.tap(find.byKey(ValueKey(position.id)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_archiveList), findsOneWidget);
+      expect(scene.asked, isEmpty);
+
+      await tester.tap(find.text('First Page'));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
+
+      await tester.longPress(find.text('First Page'));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Open game'));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [
+        (kRepertoireGameTapFeature, true),
+        (kRepertoireGameTapFeature, true),
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+  });
 }

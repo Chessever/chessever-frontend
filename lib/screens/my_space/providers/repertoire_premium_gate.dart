@@ -1,3 +1,4 @@
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -29,10 +30,46 @@ final repertoirePremiumPromptProvider = Provider<RepertoirePremiumPrompt>(
 /// a multiple of the 2- and 4-column grids, so the last grid row is full.
 const int kRepertoireFreePreviewGames = 20;
 
-/// Paywall feature ids of the opening feed's gate, as the funnel reads them.
+/// Paywall feature ids of the Repertoire gate, as the funnel reads them.
 const String kRepertoireGameTapFeature = 'repertoire_smart_event_game_tap';
 const String kRepertoireScrollFeature = 'repertoire_smart_event_scroll';
 const String kRepertoireUnlockRowFeature = 'repertoire_smart_event_unlock';
+
+/// "Older games": Gamebase's every game for an entry's position.
+const String kRepertoireOlderGamesFeature =
+    'repertoire_smart_event_older_games';
+
+/// A repertoire push that names a game: the tap opens that game.
+const String kRepertoirePushGameFeature = 'repertoire_smart_event_push_game';
+
+bool _repertoireAsking = false;
+
+/// Whether the reader may open a Repertoire game now (Trello #1529): at once
+/// with Premium access, a rewarded window included ([premiumAccessProvider]),
+/// else only after the paywall with the watch-an-ad choice says so. Every
+/// Repertoire game, an opening's or a saved position's, goes through here or
+/// through the feed's own ask (`RepertoireSmartEventGames.premiumGated`).
+/// One sheet at a time: a second ask while one is open is a no. The state
+/// is read at the ask, never earlier: unknown entitlement reads as free (the
+/// sheet refreshes it first), so the gate never opens a game unasked.
+Future<bool> askRepertoireGameAccess(
+  BuildContext context,
+  WidgetRef ref,
+  String feature,
+) async {
+  if (ref.read(premiumAccessProvider)) return true;
+  if (_repertoireAsking || !context.mounted) return false;
+  _repertoireAsking = true;
+  try {
+    return await ref.read(repertoirePremiumPromptProvider)(
+      context,
+      feature,
+      rewarded: true,
+    );
+  } finally {
+    _repertoireAsking = false;
+  }
+}
 
 /// A gated feed's rows: the first [cap] games, [lead] (Live first) before
 /// [rest]. [hidden] is true when any game was left out.

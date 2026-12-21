@@ -20,6 +20,8 @@ import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.da
     show repertoireFeedQuery;
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart'
+    show kRepertoireOlderGamesFeature;
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
@@ -290,8 +292,9 @@ Future<void> _capture(WidgetTester tester, String name) async {
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     await Directory(_captureDir).create(recursive: true);
-    await File('$_captureDir/$name.png')
-        .writeAsBytes(bytes!.buffer.asUint8List());
+    await File(
+      '$_captureDir/$name.png',
+    ).writeAsBytes(bytes!.buffer.asUint8List());
   });
 }
 
@@ -456,10 +459,24 @@ void main() {
             },
           ),
         );
-      final container = ProviderContainer(
+      // A free reader; the paywall stands in, and answers with an ad watched.
+      final access = StateProvider<bool>((_) => false);
+      final asked = <(String, bool)>[];
+      late final ProviderContainer container;
+      container = ProviderContainer(
         overrides: [
           authStateProvider.overrideWith(() => _ReaderAuthForPosition()),
           subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+          premiumAccessProvider.overrideWith((ref) => ref.watch(access)),
+          repertoirePremiumPromptProvider.overrideWithValue((
+            _,
+            feature, {
+            required rewarded,
+          }) async {
+            asked.add((feature, rewarded));
+            container.read(access.notifier).state = true;
+            return true;
+          }),
           boardSettingsProviderNew.overrideWith(_Settings.new),
           engineSettingsProviderNew.overrideWith(_EngineSettings.new),
           dateTimeProvider.overrideWith(
@@ -482,8 +499,9 @@ void main() {
         container.dispose();
         dio.close();
       });
-      final opening = searchOpeningSuggestions('sicilian defense')
-          .firstWhere((s) => s.filter.code == 'B20-B99');
+      final opening = searchOpeningSuggestions(
+        'sicilian defense',
+      ).firstWhere((s) => s.filter.code == 'B20-B99');
       final named = container.read(
         myRepertoireProvider(_positionAccount).notifier,
       );
@@ -600,7 +618,7 @@ void main() {
       await tester.pumpAndSettle();
       // The position's own games, from the same feed the openings read: it
       // is asked by the position's key alone, never with the Sicilian saved
-      // beside it, and a free reader is not asked to pay for it.
+      // beside it. A free reader opens the page unasked.
       expect(strip, findsOneWidget);
       expect(find.text('Finished today'), findsNothing);
       expect(broadcast.matches, isNotEmpty);
@@ -611,12 +629,15 @@ void main() {
       expect(find.text('No recent games here yet.'), findsOneWidget);
       expect(older, findsOneWidget);
       expect(positionReads(), isEmpty);
+      expect(asked, isEmpty);
       // That tap opens the Explorer's own list for the position, with no
-      // day in the question.
+      // day in the question. Its games open on the board, so a free reader
+      // is asked first, the ad offered (Trello #1529); granted, it opens.
       await tester.tap(
         find.bySemanticsLabel('All games that reached this position'),
       );
       await tester.pumpAndSettle();
+      expect(asked, [(kRepertoireOlderGamesFeature, true)]);
       expect(find.byType(PositionGamesSheet), findsOneWidget);
       final read = positionReads().last;
       expect(read.queryParameters['fen'], expectedFen);
@@ -785,9 +806,9 @@ void main() {
       final fonts = FontLoader('InterDisplay');
       for (final file in ['Inter-Regular', 'Inter-Medium', 'Inter-Bold']) {
         fonts.addFont(
-          File('assets/fonts/$file.otf')
-              .readAsBytes()
-              .then(ByteData.sublistView),
+          File(
+            'assets/fonts/$file.otf',
+          ).readAsBytes().then(ByteData.sublistView),
         );
       }
       await fonts.load();

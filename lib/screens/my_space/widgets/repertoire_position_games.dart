@@ -13,6 +13,7 @@ import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/library/widgets/library_game_card.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -37,17 +38,24 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// ([repertoireEntryReadsArchive]).
 ///
 /// The cards, their gaps and their hold menu are the Explorer's games
-/// sheet's ([PositionGamesSheet]); a tap opens the board at the position.
+/// sheet's ([PositionGamesSheet]); a tap opens the board at the position,
+/// after the paywall for a reader without Premium ([premiumGated]).
 class RepertoirePositionGames extends ConsumerStatefulWidget {
   const RepertoirePositionGames({
     super.key,
     required this.fen,
     required this.filter,
     this.feedMatch,
+    this.premiumGated = true,
   });
 
   final String fen;
   final GameFilter filter;
+
+  /// A Repertoire game is Premium: without access, opening one (a tap, the
+  /// lifted card, the menu's Open game) asks first, with the watch-an-ad
+  /// choice ([askRepertoireGameAccess]). The list itself stays readable.
+  final bool premiumGated;
 
   /// The position feed's match for this position, when the list stands in
   /// for that feed. A pull to refresh then asks the feed again
@@ -305,7 +313,19 @@ class _RepertoirePositionGamesState
     GamesListViewMode mode,
   ) {
     final game = games[at];
-    void open() => openGamebaseGame(context, ref, game, games, at, widget.fen);
+    Future<void> open() async {
+      if (widget.premiumGated &&
+          !await askRepertoireGameAccess(
+            context,
+            ref,
+            kRepertoireGameTapFeature,
+          )) {
+        return;
+      }
+      if (!context.mounted) return;
+      await openGamebaseGame(context, ref, game, games, at, widget.fen);
+    }
+
     if (mode == GamesListViewMode.gamesCard) {
       return Builder(
         builder: (cardContext) => _card(
@@ -418,7 +438,9 @@ class _RepertoirePositionGamesState
             // The next page loads as the list's end comes into reach.
             if (!_loadingMore) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted && generation == _generation && _pageError == null) {
+                if (mounted &&
+                    generation == _generation &&
+                    _pageError == null) {
                   _loadMore();
                 }
               });
