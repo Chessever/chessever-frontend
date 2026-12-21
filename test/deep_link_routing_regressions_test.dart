@@ -469,6 +469,43 @@ void main() {
     });
   });
 
+  for (final watchTap in [false, true]) {
+    testWidgets('a game opened offline waits for the splash Retry, then opens '
+        '(watch or push: $watchTap)', (tester) async {
+      final games = _OfflineGames({'XBnzfSW7'});
+      final ref = await pumpApp(
+        tester,
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(games),
+          roundRepositoryProvider.overrideWithValue(_Rounds()),
+        ],
+      );
+      DeepLinkService.notifyStartupFailed();
+      if (watchTap) {
+        DeepLinkService.instance.ingestNotificationData({
+          'type': 'game_started',
+          'game_id': 'XBnzfSW7',
+        });
+      } else {
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com/games/XBnzfSW7'),
+          navigatorKey,
+          ref,
+        );
+      }
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 40));
+      expect(games.byId, isNotEmpty);
+      expect(find.text('board XBnzfSW7'), findsNothing);
+      expect(generated, isEmpty);
+
+      games.offline = false;
+      DeepLinkService.notifyAppReady();
+      await settle(tester);
+      expect(find.text('board XBnzfSW7'), findsOneWidget);
+    });
+  }
+
   testWidgets('a held link counts its lifetime from the hold, not from the '
       'time spent on the splash error', (tester) async {
     _signedIn = false;
@@ -904,6 +941,7 @@ void main() {
       '/broadcast/tt/mKgqPByN?game=NewGame2&embed=1',
       '/broadcast/tt/Wrong123/round/R0000001',
       '/broadcast/tt/mKgqPByN?round=Expired1',
+      '/broadcast/?round=Expired1',
     ]) {
       testWidgets('preserve web selection $address', (tester) async {
         final ref = await pumpApp(
@@ -3380,6 +3418,21 @@ class _Games extends GameRepository {
 
   @override
   Future<List<Games>> getGamesByRoundId(String roundId) async => const [];
+}
+
+class _OfflineGames extends _Games {
+  _OfflineGames(super.ids);
+
+  bool offline = true;
+
+  @override
+  Future<Games> getGameByAnyId(String id) async {
+    if (offline) {
+      byId.add(id);
+      throw const SocketException('Failed host lookup');
+    }
+    return super.getGameByAnyId(id);
+  }
 }
 
 class _OnePosition extends RepertoirePositionsNotifier {

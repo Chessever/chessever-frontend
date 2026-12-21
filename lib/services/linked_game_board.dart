@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/initial_fen_mainline.dart';
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
@@ -66,18 +67,28 @@ Future<void> _seek(
 ) async {
   final provider = chessBoardScreenProviderNew(target);
   final notifier = container.read(provider.notifier);
+  // Read before the preview closes: closing it restores the game as it was
+  // when the preview opened, without the live moves since.
+  final live = container.read(provider).valueOrNull?.analysisState.game;
+  if (live == null) return;
   // An engine line being previewed stands over the game's own moves: leave
   // it, or the link's move would not show.
   notifier.clearPvPreview();
-  final analysis = container.read(provider).valueOrNull?.analysisState;
-  final game = analysis?.game;
-  if (analysis == null || game == null) return;
   // The whole game: the board's own move list ends at the move on screen, so
   // a link to a later move would find nothing there.
-  final moves = [
-    for (final move in game.mainline)
-      if (Move.parse(move.uci) case final parsed?) parsed,
-  ];
+  var moves = _mainlineOf(live);
+  // The link just read the game: a board the phone slept on may be behind.
+  final pgn = target.game.pgn;
+  if (pgn != null && pgn.isNotEmpty) {
+    final fetched = _mainlineOf(ChessGame.fromPgn(target.game.gameId, pgn));
+    if (fetched.length > moves.length) {
+      notifier.applyNavigationGameSnapshot(target.game);
+      final updated = container.read(provider).valueOrNull?.analysisState.game;
+      if (updated != null) moves = _mainlineOf(updated);
+    }
+  }
+  final analysis = container.read(provider).valueOrNull?.analysisState;
+  if (analysis == null) return;
   final start = analysis.startingPosition;
   final fen = target.initialFen;
   final index = fen != null && start != null
@@ -90,3 +101,8 @@ Future<void> _seek(
   if (index == null) return;
   await notifier.goToMove(index);
 }
+
+List<Move> _mainlineOf(ChessGame game) => [
+  for (final move in game.mainline)
+    if (Move.parse(move.uci) case final parsed?) parsed,
+];

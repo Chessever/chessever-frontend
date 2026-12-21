@@ -9,6 +9,7 @@ import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
+import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/game_link_position.dart';
@@ -367,4 +368,99 @@ void main() {
     expect(state.isPvPreviewActive, isFalse);
     expect(state.analysisState.currentMoveIndex, 3);
   });
+
+  for (final params in [(ply: 4, fen: false), (ply: 4, fen: true)]) {
+    test('a live board that slept through moves catches up to the link '
+        '(fen: ${params.fen})', () async {
+      const short = '[Result "*"]\n\n1. e4 e5 *';
+      const long = '[Result "*"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *';
+      final container = _createContainer(
+        gameRepository: _StaticGameRepository(short),
+        stubEvaluation: true,
+      );
+      addTearDown(container.dispose);
+      container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+      final open = ChessBoardProviderParams(
+        game: _dummyGame(pgn: short),
+        index: 0,
+      );
+      final provider = chessBoardScreenProviderNew(open);
+      final watch = container.listen(provider, (_, __) {});
+      addTearDown(watch.close);
+      await _waitFor(
+        container,
+        open,
+        () => container.read(provider).valueOrNull?.analysisState.game != null,
+      );
+      final target = ChessGame.fromPgn('test-game-1', long).mainline[4].fen;
+      await seekRetainedLinkedGame(
+        container,
+        ChessBoardProviderParams(
+          game: _dummyGame(pgn: long),
+          index: 0,
+          initialMoveIndex: params.fen ? null : 4,
+          initialFen: params.fen ? target : null,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final analysis = container.read(provider).requireValue.analysisState;
+      expect(analysis.currentMoveIndex, 4);
+      expect(analysis.position.fen, target);
+    });
+  }
+
+  test(
+    'a move that arrives during an engine preview can be linked to',
+    () async {
+      const pgn = '[Result "*"]\n\n1. e4 e5 *';
+      final updates = StreamController<Map<String, dynamic>?>();
+      addTearDown(updates.close);
+      final container = _createContainer(
+        updates: updates.stream,
+        gameRepository: _StaticGameRepository(pgn),
+        stubEvaluation: true,
+      );
+      addTearDown(container.dispose);
+      container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+      final params = ChessBoardProviderParams(
+        game: _dummyGame(pgn: pgn),
+        index: 0,
+      );
+      final provider = chessBoardScreenProviderNew(params);
+      final watch = container.listen(provider, (_, __) {});
+      addTearDown(watch.close);
+      await _waitFor(
+        container,
+        params,
+        () => container.read(provider).valueOrNull?.analysisState.game != null,
+      );
+      const next = '[Result "*"]\n\n1. e4 e5 2. Nf3 *';
+      final line = ChessGame.fromPgn('test-game-1', next).mainline;
+      container
+          .read(provider.notifier)
+          .previewPrincipalVariationMoveAt(
+            AnalysisLine(moves: [Move.parse('d2d4')!], sanMoves: const ['d4']),
+            0,
+            0,
+          );
+      expect(container.read(provider).requireValue.isPvPreviewActive, isTrue);
+      container
+          .read(provider.notifier)
+          .applyNavigationGameSnapshot(
+            _dummyGame(pgn: next, fen: line.last.fen, lastMove: 'g1f3'),
+          );
+      await Future<void>.delayed(Duration.zero);
+      await seekRetainedLinkedGame(
+        container,
+        ChessBoardProviderParams(
+          game: params.game,
+          index: 0,
+          initialMoveIndex: 2,
+        ),
+      );
+      final state = container.read(provider).requireValue;
+      expect(state.isPvPreviewActive, isFalse);
+      expect(state.analysisState.currentMoveIndex, 2);
+    },
+  );
 }

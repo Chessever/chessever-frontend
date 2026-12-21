@@ -1130,7 +1130,9 @@ class DeepLinkService {
         } else if (segments.length == 2) {
           broadcastId = segments[1];
         }
-        if (segments.length <= 3) roundId = eventRoundId(uri);
+        if (broadcastId != null && segments.length <= 3) {
+          roundId = eventRoundId(uri);
+        }
         if (segments.length >= 5 && segments[3] == 'round') {
           final round = segments[4].trim();
           if (round.isNotEmpty) roundId = round;
@@ -2045,9 +2047,20 @@ class DeepLinkService {
       }
 
       final gameRepo = ref.read(gameRepositoryProvider);
+      Future<Games> fetchGame() =>
+          gameRepo.getGameByAnyId(gameId).timeout(_fetchTimeout);
       Games game;
       try {
-        game = await gameRepo.getGameByAnyId(gameId).timeout(_fetchTimeout);
+        try {
+          game = await fetchGame();
+        } catch (e) {
+          // Read ahead of the splash, so offline it fails along with it. The
+          // link waits for the splash to route (its Retry), then asks again.
+          if (_appReadyCompleter.isCompleted || _isGameNotFound(e)) rethrow;
+          await appReadyFuture;
+          if (superseded()) return true;
+          game = await fetchGame();
+        }
       } catch (e) {
         // Older gamebase share links (or ones with a stripped `src` param)
         // carry a gamebase uuid that isn't in the app's games table — fall
@@ -2211,12 +2224,7 @@ class DeepLinkService {
       // Slow network (10s timeout, CHESSEVER-15M) or a stale/deleted game link
       // ("No rows found", CHESSEVER-162) are expected and recovered by routing
       // home — record a breadcrumb instead of alarming as a Sentry error.
-      final msg = e.toString().toLowerCase();
-      final expected =
-          _isTransientNetworkError(e) ||
-          msg.contains('no rows found') ||
-          msg.contains('notfoundexception') ||
-          msg.contains('gamebase game not found');
+      final expected = _isTransientNetworkError(e) || _isGameNotFound(e);
       _captureDeepLinkException(
         e,
         stackTrace,
@@ -3476,6 +3484,13 @@ class DeepLinkService {
 
   /// Transient, user-environment errors (slow/offline network) that are
   /// expected and recovered from — not actionable crashes.
+  bool _isGameNotFound(Object error) {
+    final text = error.toString().toLowerCase();
+    return text.contains('no rows found') ||
+        text.contains('notfoundexception') ||
+        text.contains('gamebase game not found');
+  }
+
   bool _isTransientNetworkError(Object error) {
     if (error is TimeoutException) return true;
     final text = error.toString().toLowerCase();
