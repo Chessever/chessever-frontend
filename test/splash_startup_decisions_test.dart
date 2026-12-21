@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
+import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/splash/splash_screen_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,6 +54,41 @@ void main() {
       // Corrupt: the Events tab's read finds it empty and fetches.
       expect(hasSavedGroupBroadcastList('["{not json'), isTrue);
       expect(hasSavedGroupBroadcastList('{"a":1}'), isFalse);
+    });
+  });
+
+  group('shouldPrefetchTodayFromSplash', () {
+    bool decide({
+      bool isLoggedIn = true,
+      bool isGuest = false,
+      bool hasSeenOnboarding = true,
+      BottomNavBarItem startSection = BottomNavBarItem.forYou,
+      ForYouTab forYouTab = ForYouTab.today,
+    }) => shouldPrefetchTodayFromSplash(
+      isLoggedIn: isLoggedIn,
+      isGuest: isGuest,
+      hasSeenOnboarding: hasSeenOnboarding,
+      startSection: startSection,
+      forYouTab: forYouTab,
+    );
+
+    test('a signed-in reader opening on Today', () {
+      expect(decide(), isTrue);
+    });
+
+    test('never for a guest, a signed-out reader or onboarding', () {
+      expect(decide(isGuest: true), isFalse);
+      expect(decide(isLoggedIn: false), isFalse);
+      expect(decide(hasSeenOnboarding: false), isFalse);
+    });
+
+    test('never for another start section or Home page', () {
+      for (final section in BottomNavBarItem.values) {
+        if (section == BottomNavBarItem.forYou) continue;
+        expect(decide(startSection: section), isFalse, reason: section.name);
+      }
+      expect(decide(forYouTab: ForYouTab.mySpace), isFalse);
+      expect(decide(forYouTab: ForYouTab.discovery), isFalse);
     });
   });
 

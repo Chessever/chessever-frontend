@@ -8,6 +8,8 @@ import 'package:chessever2/providers/guest_session_provider.dart';
 import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
+import 'package:chessever2/providers/for_you_games_provider.dart';
+import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/theme/app_page_transitions.dart';
@@ -261,7 +263,20 @@ class _SplashScreenProvider {
     final hasCachedEvents = checks[2];
     StartupTrace.mark('splash:checks');
 
-    _startGuestClockIfGuest();
+    final isGuest = _startGuestClockIfGuest();
+
+    if (shouldPrefetchTodayFromSplash(
+      isLoggedIn: isLoggedIn,
+      isGuest: isGuest,
+      hasSeenOnboarding: hasSeenOnboarding,
+      startSection: readDefaultBottomTab(),
+      forYouTab: readDefaultForYouTab(),
+    )) {
+      // Today's first page is asked for now, not after the route and Home's
+      // first frame (M9). The provider keeps itself alive for Home.
+      StartupTrace.mark('today:prefetch');
+      ref.read(forYouEventsProvider);
+    }
 
     if (startsOnEvents && !hasCachedEvents) {
       await _fetchCurrentEventsForStart(currentStorage);
@@ -320,6 +335,24 @@ StartupDestination startupDestination({
 /// the splash may wait for.
 bool startSectionIsEvents(BottomNavBarItem startSection) =>
     startSection == BottomNavBarItem.tournaments;
+
+/// Whether the splash may start Today's feed: a signed-in (not guest)
+/// reader past onboarding whose launch opens on Home's Today page. Anyone
+/// else would fetch a feed they are not about to see, or one a guest gate or
+/// onboarding stands in front of.
+@visibleForTesting
+bool shouldPrefetchTodayFromSplash({
+  required bool isLoggedIn,
+  required bool isGuest,
+  required bool hasSeenOnboarding,
+  required BottomNavBarItem startSection,
+  required ForYouTab forYouTab,
+}) =>
+    isLoggedIn &&
+    !isGuest &&
+    hasSeenOnboarding &&
+    startSection == BottomNavBarItem.forYou &&
+    forYouTab == ForYouTab.today;
 
 /// A failed request that only means the phone is offline or cannot reach
 /// the server.
