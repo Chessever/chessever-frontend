@@ -9,6 +9,7 @@ import 'package:chessever2/repository/local_storage/group_broadcast/group_broadc
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/theme/app_page_transitions.dart';
 import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/widgets/event_card/starred_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
@@ -25,6 +26,28 @@ class NoNetworkException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Replaces the splash with the app's [routeName] page through
+/// [StartupHandoffRoute], a short fade instead of the platform's full page
+/// transition. The page comes from the app's own route table, so it is the
+/// page `pushNamed` would build, under the same name.
+void openStartupRoute(BuildContext context, String routeName) {
+  final navigator = Navigator.of(context);
+  final builder = context
+      .findAncestorWidgetOfExactType<MaterialApp>()
+      ?.routes?[routeName];
+  if (builder == null) {
+    navigator.pushNamedAndRemoveUntil(routeName, (_) => false);
+    return;
+  }
+  navigator.pushAndRemoveUntil(
+    StartupHandoffRoute<void>(
+      builder: builder,
+      settings: RouteSettings(name: routeName),
+    ),
+    (_) => false,
+  );
 }
 
 final splashScreenProvider = AutoDisposeProvider<_SplashScreenProvider>((ref) {
@@ -136,7 +159,7 @@ class _SplashScreenProvider {
       ref.read(countryDropdownProvider);
       FlutterNativeSplash.remove();
       StartupTrace.mark('route:onboarding');
-      Navigator.pushNamedAndRemoveUntil(context, '/onboarding', (_) => false);
+      openStartupRoute(context, '/onboarding');
       DeepLinkService.notifyAppReady();
       return;
     }
@@ -147,10 +170,10 @@ class _SplashScreenProvider {
       ref.read(countryDropdownProvider);
       ref.read(favoritePlayersProviderNew);
       StartupTrace.mark('route:home');
-      Navigator.pushNamedAndRemoveUntil(context, '/home_screen', (_) => false);
+      openStartupRoute(context, '/home_screen');
     } else {
       StartupTrace.mark('route:auth');
-      Navigator.pushNamedAndRemoveUntil(context, '/auth_screen', (_) => false);
+      openStartupRoute(context, '/auth_screen');
     }
 
     DeepLinkService.notifyAppReady();
