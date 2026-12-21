@@ -55,7 +55,8 @@ class GestureSyncedPredictiveBackBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     return ListenableBuilder(
-      listenable: route.navigator?.userGestureInProgressNotifier ?? _noNavigator,
+      listenable:
+          route.navigator?.userGestureInProgressNotifier ?? _noNavigator,
       builder: (context, _) => _predictiveBack.buildTransitions<T>(
         route,
         context,
@@ -63,6 +64,56 @@ class GestureSyncedPredictiveBackBuilder extends PageTransitionsBuilder {
         secondaryAnimation,
         child,
       ),
+    );
+  }
+}
+
+/// How long the splash takes to hand over to its first screen.
+const Duration kStartupHandoffDuration = Duration(milliseconds: 140);
+
+/// The route the splash opens its first screen with (Home, sign-in or
+/// onboarding): a [kStartupHandoffDuration] fade, with the splash held still
+/// under it.
+///
+/// The named routes took the platform's full page transition (about 400 ms
+/// of slide or zoom on iOS and Android), rasterizing two whole screens in the
+/// busiest frames of a cold start before Home was settled (M5).
+///
+/// Only the entrance is different. The page itself is themed as every other
+/// page is: a page pushed over it moves it with the theme's own transition
+/// (on Android the CHESSEVER-12R [GestureSyncedPredictiveBackBuilder]), and
+/// it carries the route's name in [settings], which the observers read.
+class StartupHandoffRoute<T> extends MaterialPageRoute<T> {
+  StartupHandoffRoute({required super.builder, required super.settings});
+
+  @override
+  Duration get transitionDuration => kStartupHandoffDuration;
+
+  @override
+  Duration get reverseTransitionDuration => kStartupHandoffDuration;
+
+  /// The splash under it stays where it is while this fades in.
+  @override
+  bool canTransitionFrom(TransitionRoute<dynamic> previousRoute) => false;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    // The theme still drives what happens to this page when another is
+    // pushed over it (secondaryAnimation); its own entrance is the fade.
+    final themed = super.buildTransitions(
+      context,
+      kAlwaysCompleteAnimation,
+      secondaryAnimation,
+      child,
+    );
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+      child: themed,
     );
   }
 }

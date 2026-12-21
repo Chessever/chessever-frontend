@@ -31,7 +31,7 @@ import 'package:chessever2/screens/feed/news/news_links.dart';
 import 'package:chessever2/screens/feed/news/news_models.dart';
 import 'package:chessever2/screens/for_you/discovery/news_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/likes_screen.dart';
-import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_link.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
 import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
@@ -333,24 +333,27 @@ Future<bool> openAppDestination(
         );
       case AppDestinationKind.reports:
         if (!await access('game_reports')) return true;
+        // The whole link becomes the screen's query (shared codec): the
+        // type chips, the search text and every filter. A single day stays
+        // the shared-day link it always was; a range is a dialog filter.
+        final link = reportsQueryFromLink(destination.uri);
+        final day = link.dateFrom != null && link.dateFrom == link.dateTo
+            ? link.dateFrom
+            : null;
         push(
           ProviderScope(
             overrides: [
               if (destination.section != null) ...[
-                reportsGameTypeProvider.overrideWith(
-                  (ref) => destination.section == 'all'
-                      ? null
-                      : ReportGameType.values.firstWhere(
-                          (type) => type.key == destination.section,
-                        ),
+                reportsGameTypeProvider.overrideWith((ref) => link.types),
+                reportsSearchQueryProvider.overrideWith(
+                  (ref) => link.searchText,
                 ),
-                reportsDateProvider.overrideWith(
-                  (ref) => destination.query['date'] == null
-                      ? null
-                      : DateTime.parse(
-                          '${destination.query['date']}T00:00:00Z',
-                        ),
+                reportsFiltersProvider.overrideWith(
+                  (ref) => day == null
+                      ? link.filtersOnly
+                      : link.filtersOnly.copyWith(dateFrom: null, dateTo: null),
                 ),
+                reportsDateProvider.overrideWith((ref) => day),
               ],
             ],
             child: const ReportsScreen(),

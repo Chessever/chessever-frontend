@@ -291,7 +291,10 @@ void main() {
             await tester.pumpAndSettle();
             final scope = opened.single as ProviderScope;
             final container = ProviderContainer(overrides: scope.overrides);
-            expect(container.read(reportsGameTypeProvider), type);
+            expect(
+              container.read(reportsGameTypeProvider),
+              type == null ? isEmpty : {type},
+            );
             expect(
               container.read(reportsDateProvider),
               DateTime.utc(2026, 10, 28),

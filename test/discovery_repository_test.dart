@@ -9,6 +9,7 @@ import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
 import 'package:chessever2/screens/gamebase/models/gamebase_game.dart';
 import 'package:chessever2/screens/my_space/models/space_game_card.dart';
@@ -1309,6 +1310,195 @@ void main() {
         expect(last.nextCursor, isNull);
       },
     );
+
+    test('RPC page sends every filter, no order, and keeps the raw cursor', () async {
+      rows = [
+        classified('z', ['comeback']),
+        {...classified('a', ['comeback']), 'last_move_time': null},
+      ];
+      final query = ReportsQuery(
+        types: const {ReportGameType.comeback},
+        searchText: 'carlsen',
+        fideId: 1503014,
+        playerName: 'Carlsen, Magnus',
+        color: 'black',
+        results: const {'draw'},
+        playerResults: const {'win'},
+        timeControls: const {'blitz'},
+        eco: const ['B20-B99', '?'],
+        ratingMin: 2500,
+        ratingMax: 2800,
+        ratingBasis: 'max',
+        feds: const {'IND'},
+        titles: const {'GM'},
+        tourIds: const {'t1'},
+        dateFrom: DateTime.utc(2026, 10, 1),
+        dateTo: DateTime.utc(2026, 10, 31),
+      );
+      final page = await repository.fetchReportGamesPage(
+        pageSize: 2,
+        query: query,
+        after: (lastMoveTime: '2026-10-01T00:00:00.000001+00:00', gameId: 'p'),
+      );
+      expect(page.items.map((game) => game.gameId), ['z', 'a']);
+      expect(page.searchAvailable, isTrue);
+      // The undated row is grouped by its game_day as a UTC day.
+      expect(page.items.last.lastMoveTime, DateTime.utc(2026, 9, 23));
+      expect(page.nextCursor, (
+        lastMoveTime: null,
+        gameId: 'a',
+      ));
+      final request = requests.single;
+      expect(request.method, 'POST');
+      expect(request.url.path, '/rest/v1/rpc/search_report_games');
+      expect(request.url.queryParameters.containsKey('order'), isFalse);
+      expect(
+        request.url.queryParameters['select'],
+        allOf(
+          contains('report_game_classification'),
+          contains('tours!games_tour_id_fkey'),
+          contains('pgn'),
+        ),
+      );
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body, query.toRpcParams(
+        limit: 2,
+        afterTime: '2026-10-01T00:00:00.000001+00:00',
+        afterId: 'p',
+      ));
+      // A page shorter than the limit is the end of the list.
+      final short = await repository.fetchReportGamesPage(
+        pageSize: 3,
+        query: const ReportsQuery(),
+      );
+      expect(short.nextCursor, isNull);
+    });
+
+    test('RPC story plies follow the selected types and the Missed Chance rule', () async {
+      rows = [clockedMiss('scramble')];
+      // Missed Chance alone excludes the scramble-only game, but the raw
+      // cursor still advances past it.
+      final missed = await repository.fetchReportGamesPage(
+        pageSize: 1,
+        query: const ReportsQuery(types: {ReportGameType.missedChance}),
+      );
+      expect(missed.items, isEmpty);
+      expect(missed.nextCursor?.gameId, 'scramble');
+      // With another selected type the game stays and opens on that type.
+      final mixed = await repository.fetchReportGamesPage(
+        pageSize: 1,
+        query: const ReportsQuery(
+          types: {ReportGameType.missedChance, ReportGameType.greatEscape},
+        ),
+      );
+      expect(mixed.items.single.gameId, 'scramble');
+      expect(mixed.storyPlies, {'scramble': 1});
+    });
+
+    test('a missing search RPC falls back to the legacy read only when allowed', () async {
+      var calls = 0;
+      final client = SupabaseClient(
+        'https://example.test',
+        'placeholder',
+        httpClient: MockClient((request) async {
+          calls++;
+          if (request.method == 'POST') {
+            return http.Response(
+              jsonEncode({
+                'code': 'PGRST202',
+                'message':
+                    'Could not find the function public.search_report_games(...)',
+              }),
+              404,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }
+          return _json([classified('a', ['comeback'])], request);
+        }),
+      );
+      addTearDown(client.dispose);
+      final legacyRepository = DiscoveryRepository(
+        client: () => client,
+        games: _NoGameRepository(),
+        tours: _NoTours(),
+        gamebase: _NoArchive(),
+      );
+      final fallback = await legacyRepository.fetchReportGamesPage(
+        query: ReportsQuery(
+          types: const {ReportGameType.comeback},
+          dateFrom: DateTime.utc(2026, 10, 28),
+          dateTo: DateTime.utc(2026, 10, 28),
+        ),
+      );
+      expect(fallback.searchAvailable, isFalse);
+      expect(fallback.items.single.gameId, 'a');
+      expect(calls, 2);
+      await expectLater(
+        legacyRepository.fetchReportGamesPage(
+          query: const ReportsQuery(searchText: 'carlsen'),
+        ),
+        throwsA(isA<ReportsSearchUnavailable>()),
+      );
+    });
+
+    test('42883 naming the search function is the same missing-RPC fallback', () async {
+      final client = SupabaseClient(
+        'https://example.test',
+        'placeholder',
+        httpClient: MockClient((request) async {
+          if (request.method == 'POST') {
+            return http.Response(
+              jsonEncode({
+                'code': '42883',
+                'message':
+                    'function public.search_report_games(...) does not exist',
+              }),
+              404,
+              headers: {'content-type': 'application/json'},
+              request: request,
+            );
+          }
+          return _json([], request);
+        }),
+      );
+      addTearDown(client.dispose);
+      final legacyRepository = DiscoveryRepository(
+        client: () => client,
+        games: _NoGameRepository(),
+        tours: _NoTours(),
+        gamebase: _NoArchive(),
+      );
+      final page = await legacyRepository.fetchReportGamesPage();
+      expect(page.searchAvailable, isFalse);
+      await expectLater(
+        legacyRepository.fetchReportGamesPage(
+          query: const ReportsQuery(feds: {'IND'}),
+        ),
+        throwsA(isA<ReportsSearchUnavailable>()),
+      );
+    });
+
+    test('a stalled RPC connection is aborted within ten seconds', () async {
+      final httpClient = _StalledClient();
+      final client = SupabaseClient(
+        'https://example.test',
+        'placeholder',
+        httpClient: httpClient,
+      );
+      final repository = DiscoveryRepository(
+        client: () => client,
+        games: _NoGameRepository(),
+        tours: _NoTours(),
+        gamebase: _NoArchive(),
+      );
+      await expectLater(
+        repository.fetchReportGamesPage(),
+        throwsA(isA<TimeoutException>()),
+      ).timeout(const Duration(seconds: 12));
+      expect(httpClient.requests, 1);
+      await client.dispose();
+    });
   });
 
   for (final status in [500, 503]) {

@@ -135,9 +135,27 @@ class HomeTopBarMetrics {
   /// ([PageTitle]). Body ink, the medium size, bold. A page pushed from a
   /// root keeps the root's voice, so moving between them never changes how
   /// a page is named.
-  static TextStyle titleStyle(BuildContext context) => AppTypography
-      .textMdMedium
-      .copyWith(color: context.colors.textPrimary, fontWeight: FontWeight.w700);
+  ///
+  /// On a tablet the voice steps up to [tabletTitleSize]: at the phone's 16
+  /// it was among the smallest words on a tablet page, under tiles titled at
+  /// 16.f and an event card's 18.f, so Home's tabs read as a caption. The
+  /// phone keeps the medium size exactly.
+  static TextStyle titleStyle(BuildContext context) {
+    final base = AppTypography.textMdMedium.copyWith(
+      color: context.colors.textPrimary,
+      fontWeight: FontWeight.w700,
+    );
+    return ResponsiveHelper.adaptive(
+      phone: base,
+      tablet: base.copyWith(fontSize: tabletTitleSize),
+    );
+  }
+
+  /// The title's size on a tablet: 21.f, about 22.7 on an unfolded iPhone
+  /// Duo and 27 on an 11" iPad. Read at build, never from the type scale's
+  /// statics: those keep the size of the window the app launched in, so an
+  /// iPhone Duo opened after launch would still set the phone's folded size.
+  static double get tabletTitleSize => 21.f;
 }
 
 /// A root's bar: the status bar's inset, then the band

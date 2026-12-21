@@ -16,6 +16,7 @@ import 'package:chessever2/screens/my_prep/widgets/import_progress.dart';
 import 'package:chessever2/services/import_jobs/import_job_model.dart';
 import 'package:chessever2/services/import_jobs/import_jobs_provider.dart';
 import 'package:chessever2/services/import_jobs/import_progress_copy.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_sync.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
@@ -129,6 +130,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       unawaited(ReviewPromptService.instance.incrementSessionCount());
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      StartupTrace.mark('home:firstFrame');
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         OnboardingTelemetry.homeReached();
       }

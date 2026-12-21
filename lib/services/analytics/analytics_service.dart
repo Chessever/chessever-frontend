@@ -9,10 +9,10 @@ import 'package:amplitude_flutter/autocapture/autocapture.dart';
 import 'package:amplitude_flutter/autocapture/element_interactions.dart';
 import 'package:amplitude_flutter/events/base_event.dart';
 import 'package:amplitude_flutter/events/identify.dart';
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../repository/authentication/model/app_user.dart';
 import 'package:chessever2/services/analytics/paywall_funnel.dart';
@@ -372,7 +372,7 @@ class AnalyticsService {
     String? buildNumber;
 
     try {
-      final packageInfo = await PackageInfo.fromPlatform();
+      final packageInfo = await appPackageInfo();
       appVersion = packageInfo.version;
       buildNumber = packageInfo.buildNumber;
     } catch (_) {

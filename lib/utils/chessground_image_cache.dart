@@ -10,6 +10,17 @@ class ChessgroundPieceImageCache {
   ChessgroundPieceImageCache._();
 
   static PieceSet? _loadedPieceSet;
+
+  /// The default set's preload started at the top of `main()`, which no
+  /// longer waits for it (M1). The splash waits for it, briefly, before it
+  /// opens Home, so Home's first boards paint with pieces. Never fails.
+  static Future<void> startupPreload = Future<void>.value();
+
+  /// Waits for [startupPreload], at most [limit].
+  static Future<void> awaitStartupPreload({
+    Duration limit = const Duration(milliseconds: 500),
+  }) => startupPreload.timeout(limit, onTimeout: () {});
+
   static Future<void>? _pendingLoad;
 
   static Future<void> ensurePieceSetLoaded(

@@ -25,6 +25,8 @@ import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/config/test_network_isolation.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/release_console.dart';
+import 'package:chessever2/utils/run_app_once.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/localization/locale_provider.dart';
 import 'package:chessever2/screens/authentication/auth_screen.dart';
 import 'package:chessever2/screens/calendar/calendar_detail_screen.dart';
@@ -290,6 +292,7 @@ void _e2eStartupLog(String message) {
 }
 
 Future<void> main() async {
+  StartupTrace.start();
   if (FlutterWatchosPlatform.isWatch) {
     watch.main();
     return;
@@ -298,6 +301,8 @@ Future<void> main() async {
 }
 
 Future<void> runChessEver(AppFlavor flavor) async {
+  StartupTrace.start();
+  StartupTrace.mark('main');
   AppEnvironment.configure(flavor);
   installTestNetworkIsolation();
   ReleaseConsole.install();
@@ -313,6 +318,7 @@ Future<void> runChessEver(AppFlavor flavor) async {
         widgetsBinding = SentryWidgetsFlutterBinding.ensureInitialized();
       }
       _e2eStartupLog('binding initialized: ${widgetsBinding.runtimeType}');
+      StartupTrace.mark('binding');
 
       // Warm the small reviewed Memorial index only after first paint. Its JSON
       // parse runs in a worker isolate and never enters the normal network
@@ -331,7 +337,10 @@ Future<void> runChessEver(AppFlavor flavor) async {
 
       FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
       _e2eStartupLog('native splash preserved');
-      await _preloadStartupChessgroundAssets();
+      // Decoded in the background while Sentry, SQLite and Supabase start;
+      // the splash waits for it before Home (M1).
+      ChessgroundPieceImageCache.startupPreload =
+          _preloadStartupChessgroundAssets();
 
       FlutterError.onError = (details) {
         // Verbose, colorful, full-stacktrace console log (copy-paste ready).
@@ -367,10 +376,14 @@ Future<void> runChessEver(AppFlavor flavor) async {
         }
       }
 
-      // Sentry init with timeout - don't let it block app startup indefinitely
-      try {
-        _e2eStartupLog('starting SentryFlutter.init');
-        await SentryFlutter.init(
+      // Sentry init with timeout - don't let it block app startup indefinitely.
+      // The app starts once, from Sentry's appRunner, the timeout or a
+      // failure, whichever comes first (BF-16): a late appRunner after the
+      // timeout must not replace the running ProviderScope.
+      _e2eStartupLog('starting SentryFlutter.init');
+      StartupTrace.mark('sentry:start');
+      await launchAppOnce(
+        init: (appRunner) => SentryFlutter.init(
           (options) {
             options.dsn = _getOptionalEnv('SENTRY_FLUTTER');
             options.sendDefaultPii = true;
@@ -427,25 +440,21 @@ Future<void> runChessEver(AppFlavor flavor) async {
           },
           // Don't use SentryWidget - it adds performance monitoring overhead
           // Just run the app directly
-          appRunner: () => runApp(ProviderScope(child: StartupGate())),
-        ).timeout(
-          const Duration(seconds: 5),
-          onTimeout: () {
-            _e2eStartupLog(
-              'SentryFlutter.init timed out, running app directly',
-            );
-            debugPrint(
-              '⚠️ SentryFlutter.init() timed out - starting app anyway',
-            );
-            runApp(ProviderScope(child: StartupGate()));
-          },
-        );
-        _e2eStartupLog('SentryFlutter.init completed');
-      } catch (e) {
-        _e2eStartupLog('Sentry init failed: $e');
-        debugPrint('⚠️ Sentry init failed: $e - starting app anyway');
-        runApp(ProviderScope(child: StartupGate()));
-      }
+          appRunner: appRunner,
+        ),
+        runApp: () => runApp(ProviderScope(child: StartupGate())),
+        timeout: const Duration(seconds: 5),
+        onTimeout: () {
+          _e2eStartupLog('SentryFlutter.init timed out, running app directly');
+          debugPrint('⚠️ SentryFlutter.init() timed out - starting app anyway');
+        },
+        onError: (e) {
+          _e2eStartupLog('Sentry init failed: $e');
+          debugPrint('⚠️ Sentry init failed: $e - starting app anyway');
+        },
+      );
+      _e2eStartupLog('SentryFlutter.init completed');
+      StartupTrace.mark('sentry:done');
     },
     (error, stackTrace) {
       logarte.log(
@@ -472,7 +481,9 @@ Future<void> runChessEver(AppFlavor flavor) async {
 
 Future<void> _preloadStartupChessgroundAssets() async {
   try {
+    StartupTrace.mark('pieces:start');
     await ChessgroundPieceImageCache.ensurePieceSetLoaded(PieceSet.cburnett);
+    StartupTrace.mark('pieces:done');
     _e2eStartupLog('default chessground piece images preloaded');
   } catch (e, st) {
     debugPrint('⚠️ Chessground piece image preload failed: $e');
@@ -725,18 +736,22 @@ Future<void> _initializeSupabaseWithRecovery({
 }
 
 Future<void> _initializeCoreServices() async {
+  StartupTrace.mark('sqlite:start');
   await _initializeSqliteWithRecovery();
+  StartupTrace.mark('sqlite:done');
 
   final supabaseUrl = _getEnv('SUPABASE_URL');
   final supabaseAnonKey = _getEnv('SUPABASE_ANON_KEY');
   AppEnvironment.validateSupabaseUrl(supabaseUrl);
   final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
 
+  StartupTrace.mark('supabase:start');
   await _initializeSupabaseWithRecovery(
     supabaseUrl: supabaseUrl,
     supabaseAnonKey: supabaseAnonKey,
     persistSessionKey: persistSessionKey,
   );
+  StartupTrace.mark('supabase:done');
 }
 
 Future<void> _bootstrapE2eSession(WidgetRef ref) async {
@@ -812,7 +827,7 @@ void _initializePostStartupServices(WidgetRef ref) {
         // due to background native thread activity. The engine will lazily
         // reinitialize on the next evaluatePosition() call after resume.
         //
-        // IMPORTANT: Skip this in debug mode to prevent hot-restarts from
+        // Skip this in debug mode to prevent hot-restarts from
         // triggering native FFI teardowns that crash the VM (Service disappeared).
         if (!kDebugMode) {
           await StockfishSingleton().disposeAsync();
@@ -960,6 +975,12 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   @override
   void initState() {
     super.initState();
+    StartupTrace.mark('runApp');
+    unawaited(
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then(
+        (_) => StartupTrace.mark('firstFrame:rasterized'),
+      ),
+    );
     _startInitialization();
   }
 
@@ -1015,6 +1036,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
       }
       if (!mounted) return;
       FlutterNativeSplash.remove();
+      StartupTrace.mark('core:ready');
       _e2eStartupLog('StartupGate: splash removed, app ready');
       setState(() {
         _ready = true;
@@ -1234,6 +1256,8 @@ class MyApp extends HookConsumerWidget {
     final safeInsets = MediaQuery.viewPaddingOf(context);
     ResponsiveHelper.initFromSize(
       Size(windowSize.width - safeInsets.horizontal, windowSize.height),
+      windowSize: windowSize,
+      displaySize: displaySizeOf(context),
     );
     // Rotation is managed separately from layout by WindowOrientationScope.
     // Keep status-bar appearance and edge-to-edge mode tied to the theme.
@@ -1432,10 +1456,19 @@ class MyApp extends HookConsumerWidget {
                         navigatorKey: navigatorKey,
                         routeObserver: updateRouteObserver,
                         policySource: forcedUpdatePolicy,
+                        // The first store check waits until Home has been up
+                        // a moment (M15).
+                        launchDelay: kStartupWarmupDelay,
                         // Required Shorebird patches (app_patch_policy);
                         // every other patch stays silent.
                         child: ShorebirdPatchGate(
                           navigatorKey: navigatorKey,
+                          // After Today's first page, or 5 s at most.
+                          startAfter: () =>
+                              StartupTrace.reached('today:published').timeout(
+                                const Duration(seconds: 5),
+                                onTimeout: () {},
+                              ),
                           child: RewardedAccessHost(
                             navigatorKey: navigatorKey,
                             upgrade: (context) => showPremiumPaywallSheet(

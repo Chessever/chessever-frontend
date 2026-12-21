@@ -1,0 +1,129 @@
+# Send an Android build already on Google Play internal testing to production
+# review, without building or uploading anything. It is the Android half of
+# mobile-release.yml's `store: review` for a binary testers already have:
+# a rebuild would make another binary and another Shorebird release.
+#
+# Same safeguards as mobile-release.yml: stable only, the `release`
+# environment, and per-run confirmation that Managed publishing is ON (Google
+# exposes no API to read it). `draft` puts the release on production as a
+# draft instead: no review, no rollout, no confirmation needed. Release after
+# approval is always a person's click in Play Console.
+# Guide: docs/ci/github-actions-release.md ("Promote an internal build").
+name: Mobile store promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: Android versionCode already on the internal track (must equal pubspec.yaml's build number)
+        type: string
+        required: true
+      managed_publishing_confirmed:
+        description: "I verified Google Play Managed publishing is ON for production ChessEver"
+        type: boolean
+        default: false
+      draft:
+        description: "Put the release on production as a draft, without review or rollout"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  android:
+    name: Promote internal build to production review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    # Shared with mobile-release.yml's Android job: one Play edit at a time.
+    concurrency:
+      group: mobile-release-android
+      cancel-in-progress: false
+    env:
+      PACKAGE_NAME: com.chessEver.app
+    steps:
+      - name: Require stable, a matching build and the Managed publishing check
+        env:
+          RELEASE_REF: ${{ github.ref }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          MANAGED_PUBLISHING_CONFIRMED: ${{ inputs.managed_publishing_confirmed }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          if [ "$RELEASE_REF" != refs/heads/stable ]; then
+            echo '::error::Store submissions must run from stable.'
+            exit 1
+          fi
+          if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo '::error::version_code must be a number.'
+            exit 1
+          fi
+          if [ "$DRAFT" != true ] && [ "$MANAGED_PUBLISHING_CONFIRMED" != true ]; then
+            echo '::error::Verify Managed publishing is ON in Google Play Publishing overview before submitting Android.'
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Match the source version
+        # The release notes on stable are written for this version.
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml | head -1)
+          if [ "${version##*+}" != "$VERSION_CODE" ]; then
+            echo "::error::pubspec.yaml is $version; versionCode $VERSION_CODE belongs to another source."
+            exit 1
+          fi
+          echo "Promoting $version" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install store CLI tools
+        run: python -m pip install --require-hashes -r scripts/ci/release-tools.txt
+
+      - name: Require the build on the internal track
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          google-play tracks get --package-name "$PACKAGE_NAME" --track internal --json > "$RUNNER_TEMP/internal.json"
+          python3 -I - "$RUNNER_TEMP/internal.json" "$VERSION_CODE" <<'EOF'
+          import json, sys
+          track = json.load(open(sys.argv[1]))
+          codes = {code for release in track.get('releases') or [] for code in release.get('versionCodes') or []}
+          if sys.argv[2] not in codes:
+              sys.exit(f'versionCode {sys.argv[2]} is not on the internal track; nothing was changed.')
+          print(f'versionCode {sys.argv[2]} is on the internal track.')
+          EOF
+          rm -f "$RUNNER_TEMP/internal.json"
+
+      - name: Send to production review (release stays manual), or save a draft
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          DRAFT: ${{ inputs.draft }}
+        # The same release `bundles publish --track production` makes in
+        # mobile-release.yml (full rollout, priority 5, the notes on stable),
+        # pointed at the bundle Play already holds instead of a new upload.
+        run: |
+          args=(tracks set-release
+            --package-name "$PACKAGE_NAME"
+            --track production
+            --version-code "$VERSION_CODE"
+            --in-app-update-priority 5
+            --release-notes @file:scripts/ci/mobile_release_notes.json)
+          if [ "$DRAFT" = true ]; then
+            args+=(--draft)
+          fi
+          google-play "${args[@]}"

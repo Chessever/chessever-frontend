@@ -1102,8 +1102,8 @@ class _SourceTabs extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = prepAccountsInOrder(profile);
     final entries = <PrepAccount?>[if (accounts.length > 1) null, ...accounts];
-    // The full source for its tooltip and a screen reader; the strip names
-    // only the accounts whose mark another one shares.
+    // The full source for its tooltip and a screen reader; a name only picks
+    // the badge of an account whose mark another one shares.
     String label(PrepAccount? a) => a == null
         ? 'All ${prepSourceNoun(profile, plural: true)}'
         : prepSourceSpoken(a);

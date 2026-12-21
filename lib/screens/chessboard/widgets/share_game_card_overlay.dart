@@ -82,7 +82,7 @@ class ShareGameCardOverlay extends StatefulWidget {
   isAtGameEnd; // Whether viewing the actual final position of the game
   final VoidCallback onClose;
   final String? shareUrl;
-  final String gameId; // CRITICAL: Include game ID for correct eval caching
+  final String gameId; // Include game ID for correct eval caching
 
   const ShareGameCardOverlay({
     super.key,
@@ -1453,7 +1453,7 @@ class _ShareCard extends ConsumerWidget {
   final bool isAtGameEnd;
   final bool isPreview;
   final bool showEvalBar;
-  final String gameId; // CRITICAL: Include game ID for correct eval caching
+  final String gameId; // Include game ID for correct eval caching
 
   const _ShareCard({
     required this.boardSettings,

@@ -241,7 +241,7 @@ class LibraryCombinedSearchNotifier
             );
           } else if (result.resource == 'game') {
             // Add game data from preview to games list
-            // IMPORTANT: Use preview's 'id' (actual game UUID) not result.id (search result ID)
+            // Use preview's 'id' (actual game UUID) not result.id (search result ID)
             final preview = result.preview ?? <String, dynamic>{};
             final gameUuid = preview['id']?.toString() ?? result.id;
             final gameData = <String, dynamic>{

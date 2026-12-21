@@ -173,7 +173,7 @@ final engineDepthStatusProvider = Provider<EngineDepthSnapshot?>((ref) {
 });
 
 /// How engine principal-variation lines are laid out everywhere in the app
-/// (board screen + Library opening explorer). Index order MUST match the
+/// (board screen + Library opening explorer). Index order must match the
 /// `engine_lines_view_index` column: 0 = cards, 1 = list.
 enum EngineLinesView {
   /// ChessEver style — horizontally swipeable PV cards.

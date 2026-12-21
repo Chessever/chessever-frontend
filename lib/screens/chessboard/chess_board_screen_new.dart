@@ -2694,7 +2694,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   /// Publishes the expanded games list / visible page index to global providers
   /// **after** the current frame.
   ///
-  /// DO NOT inline these writes back into [didUpdateWidget]. That method runs
+  /// Do not inline these writes back into [didUpdateWidget]. That method runs
   /// inside `BuildOwner.buildScope`'s element-update phase, where Riverpod
   /// asserts `_debugCanModifyProviders` and throws:
   ///
@@ -3474,7 +3474,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     _keepBoardProviderAlive(newIndex);
     unawaited(_syncPipGameSnapshot(selectedGame));
 
-    // CRITICAL: Update the global provider to track which page is visible
+    // Update the global provider to track which page is visible
     // This prevents off-screen games from playing audio
     // (User swipe only — programmatic jumps are gated above.)
     if (!_isRouteCovered) {
@@ -4056,7 +4056,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     }
 
     // Merge game data between gamesModel and widget.games
-    // CRITICAL: For "For You" and Favorites, widget.games has live updates from
+    // For "For You" and Favorites, widget.games has live updates from
     // liveGameCardProvider, while gamesModel is a static snapshot without live
     // streaming. So for those we use widget.games directly to preserve live state.
     // For tour/countryman views, gamesModel has live streaming, so prefer it.
@@ -15052,7 +15052,7 @@ class _PrincipalVariationListState
 
     int targetIndex;
 
-    // CRITICAL FIX: Only jump pages when position changes or user explicitly selects a variant
+    // Only jump pages when position changes or user explicitly selects a variant
     // During silent updates (depth increases), preserve the user's current scroll position
     if (positionChanged) {
       // Position changed - keep the user's last viewed variant when possible
@@ -15895,7 +15895,7 @@ class _PrincipalVariationListState
     }
 
     return Column(
-      // CRITICAL: No key here! Adding a key that changes with eval causes Flutter
+      // No key here! Adding a key that changes with eval causes Flutter
       // to rebuild the entire widget tree, resetting PageController position.
       // State is already managed via _currentPage and _lastUserSelectedIndex.
       crossAxisAlignment: CrossAxisAlignment.center,

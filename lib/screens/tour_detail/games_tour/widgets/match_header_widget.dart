@@ -1,5 +1,6 @@
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/utils/match_score_color.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/match_time_controls.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_time_control_segments_view.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -39,8 +40,9 @@ class MatchHeader extends ConsumerWidget {
     final player1Flag = _playerFlag(player1Card);
     final player2Flag = _playerFlag(player2Card);
     final setScores = match.setScores;
-    // A match that changes clocks (SCC: 5+1, 3+1, 1+1): one quiet line of
-    // its segments. Empty for every other match: no extra line.
+    // A match that changes clocks (SCC: 5+1, 3+1, 1+1): one line of its
+    // segments, scored in the main score's colours. Empty for every other
+    // match: no extra line.
     final timeControlSegments = watchMatchTimeControlSegments(ref, match);
 
     return Container(
@@ -120,15 +122,13 @@ class MatchHeader extends ConsumerWidget {
                                       SizedBox(width: 8.w),
                                       Text(
                                         '${match.player1Score}',
-                                        style: AppTypography.textSmMedium
-                                            .copyWith(
-                                              color: _matchScoreColor(
-                                                context,
-                                                match.player1Score,
-                                                match.player2Score,
-                                              ),
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                                        style: matchScoreTextStyle().copyWith(
+                                          color: matchScoreColor(
+                                            context,
+                                            match.player1Score,
+                                            match.player2Score,
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ],
@@ -167,15 +167,13 @@ class MatchHeader extends ConsumerWidget {
                                       SizedBox(width: 8.w),
                                       Text(
                                         '${match.player2Score}',
-                                        style: AppTypography.textSmMedium
-                                            .copyWith(
-                                              color: _matchScoreColor(
-                                                context,
-                                                match.player2Score,
-                                                match.player1Score,
-                                              ),
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                                        style: matchScoreTextStyle().copyWith(
+                                          color: matchScoreColor(
+                                            context,
+                                            match.player2Score,
+                                            match.player1Score,
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ],
@@ -215,7 +213,7 @@ class MatchHeader extends ConsumerWidget {
                               TextSpan(
                                 text: formatBroadcastScore(set.player1Score),
                                 style: TextStyle(
-                                  color: _matchScoreColor(
+                                  color: matchScoreColor(
                                     context,
                                     set.player1Score,
                                     set.player2Score,
@@ -226,7 +224,7 @@ class MatchHeader extends ConsumerWidget {
                               TextSpan(
                                 text: formatBroadcastScore(set.player2Score),
                                 style: TextStyle(
-                                  color: _matchScoreColor(
+                                  color: matchScoreColor(
                                     context,
                                     set.player2Score,
                                     set.player1Score,
@@ -246,7 +244,12 @@ class MatchHeader extends ConsumerWidget {
               if (timeControlSegments.isNotEmpty) ...[
                 SizedBox(height: 8.h),
                 Padding(
-                  padding: EdgeInsets.only(left: 3.w + 12.w),
+                  // The segments' inset gives the live one room for its
+                  // tonal fill; pull it back so the first icon lines up
+                  // with the names.
+                  padding: EdgeInsets.only(
+                    left: 3.w + 12.w - matchSegmentInset(),
+                  ),
                   child: MatchSegmentStrip(
                     segments: timeControlSegments,
                     hideScores: hideScores,
@@ -411,25 +414,6 @@ PlayerCard? _matchPlayerCard(MatchHeaderModel match, String playerName) {
     if (black.name == playerName) return black;
   }
   return null;
-}
-
-/// Reads a knockout match score the way the pairing does: whoever is ahead
-/// carries the brand ink, whoever trails carries the danger ink, and a level
-/// match stays neutral so a tie never looks like a result.
-///
-/// Both tokens are the historic cyan / red in dark. In light they deepen for
-/// paper (`accentText` 6.78:1, `danger` 5.17:1 on the card surface), where
-/// raw brand cyan only reaches 2.29:1.
-Color _matchScoreColor(
-  BuildContext context,
-  double score,
-  double opponentScore,
-) {
-  if (score == opponentScore) return context.colors.textPrimary;
-
-  return score > opponentScore
-      ? context.colors.accentText
-      : context.colors.danger;
 }
 
 Widget? _playerFlag(PlayerCard? player) {

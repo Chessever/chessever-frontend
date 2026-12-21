@@ -20,6 +20,7 @@ import 'package:chessever2/screens/my_likes/my_likes_screen.dart';
 
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/miniatures/miniatures_models.dart';
@@ -68,17 +69,14 @@ class _MiniaturesRepo extends Fake implements GamebaseRepository {
 }
 
 class _ReportsRepo extends Fake implements DiscoveryRepository {
-  final requests =
-      <({ReportGameType? type, DateTime? since, DateTime? until})>[];
+  final requests = <ReportsQuery>[];
   @override
-  Future<AnalyzedGamesPage> fetchAnalyzedGamesPage({
+  Future<AnalyzedGamesPage> fetchReportGamesPage({
     int pageSize = 30,
+    ReportsQuery query = const ReportsQuery(),
     AnalyzedGamesCursor? after,
-    DateTime? since,
-    DateTime? until,
-    ReportGameType? gameType,
   }) async {
-    requests.add((type: gameType, since: since, until: until));
+    requests.add(query);
     return const AnalyzedGamesPage(items: []);
   }
 }
@@ -175,8 +173,9 @@ void main() {
         extra: [discoveryRepositoryProvider.overrideWithValue(repo)],
       );
       final parent = ProviderScope.containerOf(context, listen: false);
-      ref.read(reportsGameTypeProvider.notifier).state =
-          ReportGameType.marathon;
+      ref.read(reportsGameTypeProvider.notifier).state = {
+        ReportGameType.marathon,
+      };
       ref.read(reportsDateProvider.notifier).state = DateTime.utc(2026, 9, 1);
       final rootSubscription = parent.listen(reportsGamesProvider, (_, __) {});
       await tester.pump();
@@ -193,14 +192,18 @@ void main() {
         );
         final subscription = child.listen(reportsGamesProvider, (_, __) {});
         await tester.pump(const Duration(milliseconds: 1));
-        expect(child.read(reportsGameTypeProvider), type);
+        expect(
+          child.read(reportsGameTypeProvider),
+          type == null ? isEmpty : {type},
+        );
         expect(child.read(reportsDateProvider), DateTime.utc(2026, 10, 28));
-        expect(repo.requests.last, (
-          type: type,
-          since: DateTime.utc(2026, 10, 28),
-          until: DateTime.utc(2026, 10, 29),
-        ));
-        expect(parent.read(reportsGameTypeProvider), ReportGameType.marathon);
+        expect(
+          repo.requests.last.types,
+          type == null ? isEmpty : {type},
+        );
+        expect(repo.requests.last.dateFrom, DateTime.utc(2026, 10, 28));
+        expect(repo.requests.last.dateTo, DateTime.utc(2026, 10, 28));
+        expect(parent.read(reportsGameTypeProvider), {ReportGameType.marathon});
         expect(parent.read(reportsDateProvider), DateTime.utc(2026, 9, 1));
         subscription.close();
         child.dispose();
@@ -211,6 +214,66 @@ void main() {
       expect(await open('/app/reports/comeback?date=2026-10-28'), isTrue);
       expect(opened, isEmpty);
       expect(requestedFeatures, everyElement('game_reports'));
+      rootSubscription.close();
+      await tester.pump(const Duration(milliseconds: 1));
+    },
+  );
+
+  testWidgets(
+    'a filtered Reports link opens Reports with its search and every filter',
+    (tester) async {
+      final repo = _ReportsRepo();
+      await host(
+        tester,
+        extra: [discoveryRepositoryProvider.overrideWithValue(repo)],
+      );
+      final parent = ProviderScope.containerOf(context, listen: false);
+      ref.read(reportsSearchQueryProvider.notifier).state = 'kept';
+      ref.read(reportsFiltersProvider.notifier).state = const ReportsQuery(
+        feds: {'USA'},
+      );
+      final rootSubscription = parent.listen(reportsGamesProvider, (_, __) {});
+      await tester.pump();
+      expect(
+        await open(
+          'https://chessever.com/app/reports/all?q=carlsen'
+          '&types=brilliant,comeback&player=1503014&presult=win&tc=blitz'
+          '&elo=2600-&basis=max&from=2026-12-01&to=2026-12-20&event=t1,t2',
+        ),
+        isTrue,
+      );
+      final scope = opened.single as ProviderScope;
+      final child = ProviderContainer(
+        parent: parent,
+        overrides: scope.overrides,
+      );
+      final subscription = child.listen(reportsGamesProvider, (_, __) {});
+      await tester.pump(const Duration(milliseconds: 1));
+      final sent = repo.requests.last;
+      expect(sent.searchText, 'carlsen');
+      expect(sent.types, {ReportGameType.brilliant, ReportGameType.comeback});
+      expect(sent.fideId, 1503014);
+      expect(sent.playerResults, {'win'});
+      expect(sent.timeControls, {'blitz'});
+      expect(sent.ratingMin, 2600);
+      expect(sent.effectiveRatingBasis, 'max');
+      expect(sent.tourIds, {'t1', 't2'});
+      // Nothing from the screen behind it leaks in.
+      expect(sent.feds, isEmpty);
+      // A range is a dialog filter, not the shared-day link.
+      expect(child.read(reportsDateProvider), isNull);
+      expect(
+        child.read(reportsFiltersProvider).dateFrom,
+        DateTime.utc(2026, 12, 1),
+      );
+      expect(
+        child.read(reportsFiltersProvider).dateTo,
+        DateTime.utc(2026, 12, 20),
+      );
+      expect(child.read(reportsSearchQueryProvider), 'carlsen');
+      expect(parent.read(reportsSearchQueryProvider), 'kept');
+      subscription.close();
+      child.dispose();
       rootSubscription.close();
       await tester.pump(const Duration(milliseconds: 1));
     },

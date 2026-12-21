@@ -17,6 +17,7 @@ import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_tiers.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
@@ -37,7 +38,6 @@ import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
     show warmEcoFilterBrowseTree;
 import 'package:chessever2/widgets/game_filter/game_filter_dialog.dart';
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/search/opening_position_preview.dart';
 import 'package:chessever2/widgets/popover_add_fab.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
@@ -52,26 +52,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Asks for Premium for [feature]: the paywall sheet, with the watch-an-ad
-/// unlock beside the subscription where [rewarded] allows it. Resolves to
-/// whether the reader may go on.
-typedef RepertoirePremiumPrompt =
-    Future<bool> Function(
-      BuildContext context,
-      String feature, {
-      required bool rewarded,
-    });
-
-/// The sheet Repertoire asks with, a provider so tests can stand in for it.
-final repertoirePremiumPromptProvider = Provider<RepertoirePremiumPrompt>(
-  (ref) =>
-      (context, feature, {required rewarded}) => showPremiumPaywallSheet(
-        context: context,
-        featureId: feature,
-        returnTo: 'my_space/my_repertoire',
-        allowRewarded: rewarded,
-      ),
-);
+export 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart'
+    show RepertoirePremiumPrompt, repertoirePremiumPromptProvider;
 
 class MyRepertoireScreen extends ConsumerWidget {
   const MyRepertoireScreen({super.key, this.positionKey, this.ecoCode});
@@ -124,10 +106,12 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
   static const _games = 0;
   static const _repertoire = 1;
 
-  // The screen opens on Games when there are games the reader may see
-  // without being asked; otherwise on the list, where Games asks first. A
-  // repertoire of positions alone opens on the list too where the server is
-  // known to answer by ECO code only: its feed could list nothing.
+  // The screen opens on Games when the reader has access, or saved
+  // positions alone; a free reader with an opening saved lands on the list,
+  // as before. Either way Games is a preview without access: its games ask
+  // first ([RepertoireSmartEventGames.premiumGated]). A repertoire of
+  // positions alone opens on the list where the server is known to answer
+  // by ECO code only: its feed could list nothing.
   late int _selectedTab = _hasEntries && _gamesAreOpen && !_unionUnreadable
       ? _games
       : _repertoire;
@@ -178,10 +162,12 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       ref.read(_provider).openings.isNotEmpty ||
       ref.read(_positionsProvider).isNotEmpty;
 
-  /// Opening games are Premium, with the watch-an-ad unlock beside the
-  /// subscription; a saved position's games are free. So the whole
-  /// repertoire's feed is open to a reader with access, and to one who
-  /// saved positions only.
+  /// Every Repertoire game is Premium, an opening's and a saved position's
+  /// alike (Trello #1529), with the watch-an-ad unlock beside the
+  /// subscription. A free reader still browses a feed's first games: opening
+  /// one of them, or scrolling past them, asks
+  /// ([RepertoireSmartEventGames.premiumGated]). This decides only where the
+  /// screen lands, which is unchanged since 40.6.14.
   bool get _gamesAreOpen =>
       ref.read(_provider).openings.isEmpty || ref.read(premiumAccessProvider);
 
@@ -474,20 +460,19 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     );
   }
 
-  /// One saved position's games. Free, as they always were.
+  /// One saved position's games. Any reader opens the page; without Premium
+  /// it is a preview whose games ask first, as an opening's (Trello #1529:
+  /// 39.35.0 to 40.7.0 opened a position's games unasked).
   void _showPosition(RepertoirePosition position) {
     if (!_sameAccount) return;
     _showEntry(_Entry.position(position), () => _removePosition(position));
   }
 
-  /// One saved opening's games: Premium like the whole repertoire's, asked
-  /// for the same way.
+  /// One saved opening's games. Any reader opens the page; without Premium
+  /// the feed is a preview whose games and further pages ask first
+  /// ([RepertoireSmartEventGames.premiumGated]).
   Future<void> _showOpening(RepertoireOpening opening) async {
     if (!_sameAccount) return;
-    if (!ref.read(premiumAccessProvider)) {
-      if (!await _ask('my_repertoire_games', rewarded: true)) return;
-      if (!_sameAccount) return;
-    }
     _showEntry(_Entry.opening(opening), () => _removeOpening(opening));
   }
 
@@ -544,6 +529,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                               lastMove: entry.lastMove,
                               match: entry.match,
                               historyFen: entry.historyFen,
+                              premiumGated: true,
                               filter: repertoire.filters,
                               onClose: () => Navigator.of(pageContext).pop(),
                               onRemove: saved
@@ -611,18 +597,12 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     if (!saved && _sameAccount) _showMessage('Couldn’t save your filters.');
   }
 
-  /// Games is the whole repertoire. With an opening saved it is Premium,
-  /// with the watch-an-ad unlock beside the subscription. Declined, the
-  /// list stays where it is.
+  /// Games is the whole repertoire. With an opening saved and no Premium it
+  /// is a preview: its games and its further pages ask first
+  /// ([RepertoireSmartEventGames.premiumGated]).
   Future<void> _select(int tab) async {
     if (!_sameAccount) return;
     _landed = false;
-    if (tab == _games && !_gamesAreOpen) {
-      // The switch stays on the list while access is asked for.
-      setState(() {});
-      if (!await _ask('my_repertoire_games', rewarded: true)) return;
-      if (!_sameAccount) return;
-    }
     setState(() {
       _selectedTab = tab;
       if (tab == _games) {
@@ -639,8 +619,6 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     final subscribed = ref.watch(
       subscriptionProvider.select((state) => state.isSubscribed),
     );
-    final gamesOpen =
-        repertoire.openings.isEmpty || ref.watch(premiumAccessProvider);
     final positions = ref.watch(_positionsProvider);
     final hasEntries = repertoire.openings.isNotEmpty || positions.isNotEmpty;
     final gamesSelected = _selectedTab == _games;
@@ -741,13 +719,13 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                   // The segments are pages, as on every other tabbed
                   // page: a swipe turns between them, a tap springs
                   // there ([_select]), and each page is kept once built.
-                  // Without access Games asks first ([_select]), so the
-                  // swipe is locked until it is open. A page off screen
+                  // Without access Games is a preview that asks on a game
+                  // or past its first games. A page off screen
                   // holds no live stream and does not refresh
                   // ([RepertoireSmartEventGames.active]).
                   child: PageView(
                     controller: _pages,
-                    physics: hasEntries && gamesOpen
+                    physics: hasEntries
                         ? null
                         : const NeverScrollableScrollPhysics(),
                     onPageChanged: (index) {
@@ -839,6 +817,8 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       key: ValueKey<RepertoireMatch>(match),
       filter: repertoire.filters,
       match: match,
+      // Every Repertoire game is Premium: an opening's and a position's.
+      premiumGated: true,
       replayFens: [
         for (final position in positions) position.fen,
         for (final opening

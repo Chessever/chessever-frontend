@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/screens/splash/splash_screen_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/foreground_task_scheduler.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/animated_brand_logo.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
@@ -30,8 +31,15 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   @override
   void initState() {
     super.initState();
-    // Pre-cache SVGs to improve performance in the app
-    unawaited(SvgAsset.preCacheAll(context));
+    // Only the marks Home's first frame draws; the rest wait until Home is
+    // up, out of the busiest startup frames (M6).
+    SvgAsset.preCacheHome();
+    ForegroundTaskScheduler.schedule(
+      key: 'startup_svg_precache',
+      delay: kStartupWarmupDelay,
+      runWhenResumed: true,
+      task: SvgAsset.preCacheRest,
+    );
     _runInitialization();
     // Lift the native splash once the first Flutter frame is painted so the
     // animated brand mark is visible while initialization runs. The native
@@ -39,6 +47,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     // hand-off is seamless (no flash). Routing later calls remove() again,
     // which is a harmless no-op.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      StartupTrace.mark('splash:firstFrame');
       FlutterNativeSplash.remove();
     });
   }
@@ -123,7 +132,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
             // Plays the piece-assemble during initialization; the resting frame
             // is identical to the app logo.
             Center(
-              child: AnimatedBrandLogo(width: 220.w, height: 220.w, showWordmark: true),
+              child: AnimatedBrandLogo(
+                width: 220.w,
+                height: 220.w,
+                showWordmark: true,
+              ),
             ),
 
             // Error UI overlay (only visible when there's an error)
@@ -147,7 +160,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                       _errorMessage!,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: context.colors.textPrimary.withValues(alpha: 0.8),
+                        color: context.colors.textPrimary.withValues(
+                          alpha: 0.8,
+                        ),
                         fontSize: 14.sp,
                         fontWeight: FontWeight.w400,
                       ),
@@ -170,23 +185,24 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                           ),
                           elevation: 0,
                         ),
-                        child:
-                            _isRetrying
-                                ? SizedBox(
-                                  width: 20.sp,
-                                  height: 20.sp,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: context.colors.textPrimary.withValues(alpha: 0.8),
-                                  ),
-                                )
-                                : Text(
-                                  'Retry',
-                                  style: TextStyle(
-                                    fontSize: 15.sp,
-                                    fontWeight: FontWeight.w600,
+                        child: _isRetrying
+                            ? SizedBox(
+                                width: 20.sp,
+                                height: 20.sp,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: context.colors.textPrimary.withValues(
+                                    alpha: 0.8,
                                   ),
                                 ),
+                              )
+                            : Text(
+                                'Retry',
+                                style: TextStyle(
+                                  fontSize: 15.sp,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                       ),
                     ),
                   ],

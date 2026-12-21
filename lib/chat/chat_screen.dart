@@ -10,6 +10,7 @@ import 'package:chessever2/chat/botvinnik_provider.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart'
     show authStateProvider;
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
@@ -30,7 +31,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -185,7 +185,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _loadClientMetadata() async {
     try {
-      final packageInfo = await PackageInfo.fromPlatform();
+      final packageInfo = await appPackageInfo();
       _appVersion = packageInfo.version;
       _buildNumber = packageInfo.buildNumber;
     } catch (_) {

@@ -58,6 +58,11 @@ class CustomUpgradeAlert extends StatefulWidget {
   final PhoneUpdateReminder? reminder;
   final bool? enabled;
 
+  /// How long the first automatic check waits once a safe screen (Home) is
+  /// up, so the store request and its parsing stay out of the first frames
+  /// and the first feed request (M15). A manual check never waits.
+  final Duration launchDelay;
+
   /// Remote rules for mandatory updates. Defaults to
   /// [ForcedUpdatePolicy.fallback], which never touches Firebase.
   final ForcedUpdatePolicySource? policySource;
@@ -71,6 +76,7 @@ class CustomUpgradeAlert extends StatefulWidget {
     this.reminder,
     this.enabled,
     this.policySource,
+    this.launchDelay = Duration.zero,
   });
 
   @override
@@ -102,6 +108,11 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
   int _generation = 0;
   int? _checkedGeneration;
 
+  /// The first automatic check's wait ([CustomUpgradeAlert.launchDelay]):
+  /// started on the first safe evaluation, done once it has run out.
+  Timer? _launchDelayTimer;
+  bool _launchDelayDone = false;
+
   bool get _enabled =>
       widget.enabled ?? (!kIsWeb && (Platform.isAndroid || Platform.isIOS));
   bool get _foreground =>
@@ -131,6 +142,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
   @override
   void dispose() {
     _snoozeTimer?.cancel();
+    _launchDelayTimer?.cancel();
     unawaited(_policyChanges?.cancel());
     widget.routeObserver.safeToPrompt.removeListener(_schedule);
     WidgetsBinding.instance.removeObserver(this);
@@ -214,6 +226,17 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
 
   Future<void> _evaluate() async {
     if (!mounted || !_enabled || _busy || !_entryArmed || !_safe) return;
+    if (!_launchDelayDone && !_manualPending) {
+      if (widget.launchDelay <= Duration.zero) {
+        _launchDelayDone = true;
+      } else {
+        _launchDelayTimer ??= Timer(widget.launchDelay, () {
+          _launchDelayDone = true;
+          _schedule();
+        });
+        return;
+      }
+    }
     final generation = _generation;
     _snoozeTimer?.cancel();
     _busy = true;

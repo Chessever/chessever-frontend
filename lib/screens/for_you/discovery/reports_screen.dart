@@ -6,10 +6,12 @@ import 'dart:async';
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/report_type_chips.dart';
+import 'package:chessever2/screens/for_you/discovery/widgets/reports_filter_dialog.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -21,6 +23,7 @@ import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -45,9 +48,28 @@ class ReportsScreen extends ConsumerStatefulWidget {
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   final SearchModeController _search = SearchModeController();
 
-  /// The names searched, as typed (trimmed): the list filters on every
-  /// keystroke, from what it already holds.
+  /// The settled query sent to the server (300 ms after typing pauses, or
+  /// immediately when the field is emptied/closed).
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // A link's search text: the search opens on its words, without the
+    // keyboard, as the list loads them.
+    final linked = ref.read(reportsSearchQueryProvider);
+    if (linked.isNotEmpty) {
+      _query = linked;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _search.isSearching) return;
+        _search.open(focus: false);
+        _search.text.value = TextEditingValue(
+          text: linked,
+          selection: TextSelection.collapsed(offset: linked.length),
+        );
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -58,11 +80,36 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   void _searchFor(String value) {
     final query = value.trim();
     if (query != _query) setState(() => _query = query);
+    if (ref.read(reportsSearchQueryProvider) != query) {
+      ref.read(reportsSearchQueryProvider.notifier).state = query;
+    }
+  }
+
+  Future<void> _openFilters() async {
+    if (!ref.read(reportsPaginationProvider).searchAvailable) return;
+    HapticFeedbackService.buttonPress();
+    final current = ref.read(reportsQueryProvider);
+    final result = await showReportsFilterDialog(
+      context: context,
+      currentQuery: current,
+    );
+    if (result == null || !mounted) return;
+    ref.read(reportsFiltersProvider.notifier).state = result;
+    // The dialog owns the dates from here on; drop a shared-day link so
+    // clearing the date range in the dialog really clears it.
+    if (ref.read(reportsDateProvider) != null) {
+      ref.read(reportsDateProvider.notifier).state = null;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     inAppMessageRoutes.identify(context, 'reports');
+    final types = ref.watch(reportsGameTypeProvider);
+    final filters = ref.watch(reportsQueryProvider);
+    final searchAvailable = ref.watch(
+      reportsPaginationProvider.select((state) => state.searchAvailable),
+    );
     return EventViewShell(
       title: 'Reports',
       titleIcon: Icon(Icons.assessment_rounded),
@@ -90,26 +137,32 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       // The chips scroll edge to edge and pad themselves.
       tabStripPadding: EdgeInsets.zero,
       tabStripOverride: ReportTypeChips(
-        onLongPress: (context, type) => showReportsShareMenu(context, type),
-        selected: ref.watch(reportsGameTypeProvider),
-        onSelected: (type) {
-          if (type == ref.read(reportsGameTypeProvider)) return;
+        // A chip shares its own type with everything else the list holds.
+        onLongPress: (context, type) => showReportsShareMenu(
+          context,
+          ref.read(reportsQueryProvider).copyWith(types: {?type}),
+        ),
+        selected: types,
+        onSelected: (next) {
+          if (setEquals(next, ref.read(reportsGameTypeProvider))) return;
           HapticFeedbackService.selection();
-          ref.read(reportsGameTypeProvider.notifier).state = type;
+          ref.read(reportsGameTypeProvider.notifier).state = next;
         },
       ),
-      // Names are searched in place: the floating button's glass becomes the
-      // field in the title row's place, over this list filtered as the reader
-      // types. The report types stay under the field, so the type searched
-      // in can change without leaving the search.
+      // The search runs on the server over every saved report, not only the
+      // pages already loaded. The report types stay under the field, so the
+      // types searched in can change without leaving the search.
       search: EventViewSearch(
         controller: _search,
         label: 'Search reports',
-        hintText: 'Search players',
+        hintText: 'Search players, event, opening',
         textFieldKey: const ValueKey('reports_search'),
         keepsTabStrip: true,
-        onChanged: _searchFor,
+        onQuery: _searchFor,
         onClose: () => _searchFor(''),
+        onFilters: searchAvailable ? _openFilters : null,
+        filterKey: const ValueKey('reports_filter_button'),
+        badgeCount: filters.activeFilterCount,
       ),
       pageBuilder:
           (context, _) =>
@@ -139,18 +192,15 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     _opening = true;
     try {
       if (!await ensureGameReportAccess(context) || !mounted) return;
+      final plies = ref.read(reportsPaginationProvider).storyPlies;
       openDiscoveryGame(
         context,
         ref,
         games,
         index,
-        initialMoveIndexByGameId: switch (ref.read(reportsGameTypeProvider)) {
-          ReportGameType.missedChance ||
-          ReportGameType.brilliant => reportBoardMovesBeforeMoment(
-            ref.read(reportsPaginationProvider).storyPlies,
-          ),
-          _ => null,
-        },
+        initialMoveIndexByGameId: plies.isEmpty
+            ? null
+            : reportBoardMovesBeforeMoment(plies),
       );
     } finally {
       _opening = false;
@@ -175,18 +225,6 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     if (oldWidget.query == widget.query) return;
     if (widget.query.isEmpty) _searchCollapsed.clear();
     _place.queryChanged(context, widget.query);
-  }
-
-  List<GamesTourModel> _visibleItems(List<GamesTourModel> items) {
-    final query = widget.query.toLowerCase();
-    if (query.isEmpty) return items;
-    return [
-      for (final game in items)
-        if ('${game.whitePlayer.name} ${game.blackPlayer.name}'
-            .toLowerCase()
-            .contains(query))
-          game,
-    ];
   }
 
   DateTime? _dayOf(GamesTourModel game) {
@@ -244,7 +282,7 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
           key: ValueKey('reports_day_$firstGameId'),
           padding: EdgeInsets.only(bottom: 12.h),
           child: ReportsDateShareHeader(
-            type: ref.read(reportsGameTypeProvider),
+            query: ref.read(reportsQueryProvider),
             date: day?.toIso8601String().split('T').first,
             dateLabel: _dateLabel(day),
             isExpanded: !_folds.contains(day),
@@ -299,29 +337,40 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     });
   }
 
+  void _resetForNewList() {
+    _collapsedDates.clear();
+    _searchCollapsed.clear();
+    // Another list: a search closed later starts it at its top, not at a
+    // place kept in the last one.
+    _place.forget();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final scroll = PrimaryScrollController.maybeOf(context);
+      if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(reportsGameTypeProvider, (previous, next) {
-      _collapsedDates.clear();
-      _searchCollapsed.clear();
-      // Another type is another list: a search closed later starts it at
-      // its top, not at a place kept in the last one.
-      _place.forget();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final scroll = PrimaryScrollController.maybeOf(context);
-        if (scroll != null && scroll.hasClients) scroll.jumpTo(0);
-      });
+      _resetForNewList();
     });
-    final gameType = ref.watch(reportsGameTypeProvider);
+    ref.listen(reportsFiltersProvider, (previous, next) {
+      if (previous != next) _resetForNewList();
+    });
+    final types = ref.watch(reportsGameTypeProvider);
     final reports = ref.watch(reportsPaginationProvider);
     final mode = ref.watch(gamesListViewModeProvider);
-    final items = _visibleItems(ref.watch(reportsGamesProvider));
+    final filterLabels = ref.watch(
+      reportsQueryProvider.select((query) => query.activeFilterLabels),
+    );
+    final items = ref.watch(reportsGamesProvider);
     return LayoutBuilder(
       builder: (context, constraints) => _buildContent(
         context,
         constraints.maxWidth,
-        gameType: gameType,
+        types: types,
+        filterLabels: filterLabels,
         reports: reports,
         mode: mode,
         items: items,
@@ -329,10 +378,19 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     );
   }
 
+  void _clearFilters() {
+    HapticFeedbackService.selection();
+    ref.read(reportsFiltersProvider.notifier).state = const ReportsQuery();
+    if (ref.read(reportsDateProvider) != null) {
+      ref.read(reportsDateProvider.notifier).state = null;
+    }
+  }
+
   Widget _buildContent(
     BuildContext context,
     double availableWidth, {
-    required ReportGameType? gameType,
+    required Set<ReportGameType> types,
+    required List<String> filterLabels,
     required ReportsPaginationState reports,
     required GamesListViewMode mode,
     required List<GamesTourModel> items,
@@ -358,22 +416,19 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     // query's results.
     _place.settle(context);
     final searching = widget.query.isNotEmpty;
-    // Searching through reports still to come: nothing loaded matches yet
-    // and older pages are on their way. The list says so quietly instead
-    // of putting skeleton cards up for hits that may not exist.
-    final lookingFurther =
-        searching &&
-        items.isEmpty &&
-        reports.items.isNotEmpty &&
-        reports.error == null &&
-        (reports.isLoading || reports.hasMore);
     // Every report searched and none matched: the one no-hits line every
     // searched list shows, on the list's gutter where its first row would
     // be ([SearchNoMatches] keeps that place itself).
     final noHits =
         searching &&
         items.isEmpty &&
-        !lookingFurther &&
+        reports.error == null &&
+        !reports.isLoading &&
+        !reports.hasMore;
+    final noFilterHits =
+        !searching &&
+        filterLabels.isNotEmpty &&
+        items.isEmpty &&
         reports.error == null &&
         !reports.isLoading &&
         !reports.hasMore;
@@ -412,6 +467,16 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
             ),
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: noHits ? 0 : 12.h)),
+              if (!reports.searchAvailable)
+                const SliverToBoxAdapter(
+                  child: DiscoveryNotice(
+                    text: "Search isn't available right now",
+                  ),
+                ),
+              if (filterLabels.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _activeFiltersBar(context, filterLabels),
+                ),
               if (items.isNotEmpty)
                 SliverPadding(
                   padding: EdgeInsets.symmetric(
@@ -425,10 +490,6 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
                       addAutomaticKeepAlives: false,
                     ),
                   ),
-                )
-              else if (lookingFurther)
-                const SliverToBoxAdapter(
-                  child: DiscoveryNotice(text: 'Looking through older reports'),
                 )
               else if (reports.error == null &&
                   (reports.isLoading || reports.hasMore))
@@ -455,12 +516,22 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
                   subject: 'reports',
                   onClear: widget.onClearQuery,
                 )
+              else if (noFilterHits)
+                SliverToBoxAdapter(
+                  child: DiscoveryNotice(
+                    text: 'No reports match these filters.',
+                    actionLabel: 'Clear filters',
+                    onAction: _clearFilters,
+                  ),
+                )
               else if (reports.error == null)
                 SliverToBoxAdapter(
                   child: DiscoveryNotice(
-                    text: gameType == null
+                    text: types.isEmpty
                         ? 'Analyzed games will appear here when a report is available.'
-                        : 'No ${gameType.label} reports yet.',
+                        : types.length == 1
+                        ? 'No ${types.single.label} reports yet.'
+                        : 'No reports match these types.',
                   ),
                 ),
               if (reports.error != null)
@@ -518,7 +589,57 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
         ),
       ),
     );
-    return EventViewSearchList(busy: lookingFurther, child: list);
+    return EventViewSearchList(
+      busy: reports.isLoading && reports.items.isNotEmpty,
+      child: list,
+    );
+  }
+
+  Widget _activeFiltersBar(BuildContext context, List<String> labels) {
+    final horizontalPadding = ResponsiveHelper.adaptive(
+      phone: 16.w,
+      tablet: 24.w,
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(horizontalPadding, 4.h, horizontalPadding, 4.h),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        primary: false,
+        child: Row(
+          children: [
+            for (final label in labels) ...[
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                decoration: BoxDecoration(
+                  color: context.colors.surfaceRecessed,
+                  borderRadius: BorderRadius.circular(8.br),
+                ),
+                child: Text(
+                  label,
+                  style: AppTypography.textXsMedium.copyWith(
+                    color: context.colors.textPrimary,
+                  ),
+                ),
+              ),
+              SizedBox(width: 8.w),
+            ],
+            GestureDetector(
+              key: const ValueKey('reports_clear_filters'),
+              onTap: _clearFilters,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 6.h),
+                child: Text(
+                  'Clear all',
+                  style: AppTypography.textXsBold.copyWith(
+                    color: context.colors.accentText,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

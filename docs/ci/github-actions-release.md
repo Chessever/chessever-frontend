@@ -272,6 +272,24 @@ logs contain a selected receipt (app, platform, version, build, review state and
 MANUAL release), rather than App Store resource dumps containing callback URLs
 or review-account metadata. Failed commands expose only numeric error codes.
 
+### Promote a build testers already have (no rebuild)
+
+A `store: testing` run keeps no artifacts, so `source_run` cannot reuse it,
+and a new run would make another binary and another Shorebird release.
+Send that exact build to review instead:
+
+- **Android:** Actions -> **Mobile store promote** (`mobile-store-promote.yml`)
+  on `stable`, `version_code` = the build number in `pubspec.yaml`. It checks
+  the version code is on the `internal` track, then sets the production
+  release to it (`google-play tracks set-release`: full rollout, priority 5,
+  `mobile_release_notes.json`). Nothing is uploaded. Same rules as `review`:
+  `managed_publishing_confirmed` after checking Publishing overview, or
+  `draft` to put it on production without review.
+- **iOS:** no workflow needed. In App Store Connect (or `asc`), create the
+  version with release type MANUAL, attach the VALID build, set What's New
+  from `mobile_release_notes.txt`, and submit. Stop if another version is
+  waiting for review or for developer release.
+
 - Release notes live in `scripts/ci/mobile_release_notes.txt` and the matching
   Play JSON file. Update them when preparing the next store submission.
 - Both jobs require the protected `release` environment. Inspect the exact

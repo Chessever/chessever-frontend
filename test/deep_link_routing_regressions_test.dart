@@ -43,6 +43,7 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
@@ -53,6 +54,7 @@ import 'package:chessever2/services/app_destination_service.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/services/editorial_link_service.dart';
 import 'package:chessever2/services/onesignal_push_payload.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/utils/own_web_page.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/guest_session_gate_listener.dart';
@@ -351,6 +353,11 @@ void main() {
           overrides: [
             gameRepositoryProvider.overrideWithValue(games),
             roundRepositoryProvider.overrideWithValue(_Rounds()),
+            premiumAccessProvider.overrideWithValue(true),
+            repertoirePremiumPromptProvider.overrideWithValue(
+              (_, _, {required rewarded}) async =>
+                  fail('Premium is never asked'),
+            ),
           ],
         );
         DeepLinkService.notifyAppReady();
@@ -358,6 +365,51 @@ void main() {
         await settle(tester);
         expect(find.text('board XBnzfSW7'), findsOneWidget);
         expect(games.byId, ['XBnzfSW7']);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    // Trello #1529: a Repertoire game is Premium wherever it is opened. The
+    // push named one and opened it for a free reader with no paywall.
+    for (final grant in [false, true]) {
+      testWidgets('a free reader is asked first, the ad offered; '
+          '${grant ? 'granted, the board opens' : 'declined, nothing opens'}', (
+        tester,
+      ) async {
+        final games = _Games({'XBnzfSW7'});
+        final asked = <(String, bool)>[];
+        await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            roundRepositoryProvider.overrideWithValue(_Rounds()),
+            premiumAccessProvider.overrideWithValue(false),
+            repertoirePremiumPromptProvider.overrideWithValue((
+              _,
+              feature, {
+              required rewarded,
+            }) async {
+              asked.add((feature, rewarded));
+              return grant;
+            }),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.ingestNotificationData({
+          'type': 'repertoire_game_added',
+          'game_id': 'XBnzfSW7',
+          'eco_code': 'B90',
+        });
+        await settle(tester);
+        expect(asked, [(kRepertoirePushGameFeature, true)]);
+        expect(
+          find.text('board XBnzfSW7'),
+          grant ? findsOneWidget : findsNothing,
+        );
+        if (!grant) {
+          // Nothing was selected or pushed: the reader is where they were.
+          expect(stack.names, ['/home_screen']);
+        }
         expect(tester.takeException(), isNull);
       });
     }

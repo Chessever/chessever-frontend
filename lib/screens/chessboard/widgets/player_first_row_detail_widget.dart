@@ -512,7 +512,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
         ? timeStyleBase
         : timeStyleBase.copyWith(fontSize: fontOverride.f, height: 1.2);
 
-    // CRITICAL: Pixel-perfect alignment with board edges
+    // Pixel-perfect alignment with board edges
     // Structure: [Container Padding] [EvalBar] [Flag at board LEFT edge] [Name] [Clock at board RIGHT edge] [Container Padding]
     //
     // ListView: Container ALREADY has 24.sp padding, so NO additional margin needed!
@@ -615,7 +615,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
           ) ??
           fallbackPlayer;
 
-      // IMPORTANT: If standings player has null fideId but game data has it,
+      // If standings player has null fideId but game data has it,
       // use the fideId from game data (playerCard) - this is more reliable
       // since games.players always has fideId from broadcast while tours.players
       // may sometimes be missing it
@@ -1359,7 +1359,7 @@ class _PlayerClock extends StatelessWidget {
 
     // Determine if this player's clock should be counting down
     // Only countdown for live games when at the latest move and it's this player's turn
-    // NEVER countdown when exploring analysis variations - always show static clock time
+    // Never countdown when exploring analysis variations - always show static clock time
     final isClockRunning =
         effectiveGameModel.source == GameSource.supabase &&
         effectiveGameModel.gameStatus.isOngoing &&
@@ -1518,7 +1518,7 @@ _PlayerNameFit _fitPlayerName({
     textScaler: textScaler,
   );
 
-  // Smart truncation: ALWAYS prioritize showing full surname
+  // Smart truncation: always prioritize showing full surname
   // Only abbreviate/truncate other parts, never reduce surname to initials
   String displaySurname = surname;
   String displayFirstName = firstName.isNotEmpty ? ', $firstName' : '';

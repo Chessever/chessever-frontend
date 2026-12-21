@@ -230,7 +230,7 @@ const UPDATE_PRIORITY = normalizeLiveActivityPriority(
 // NSE ships first. It is hard-disabled here so the `LIVE_ACTIVITY_ANDROID_ENABLED`
 // env var alone can no longer turn it back on. With this false, selectSubscriptions
 // never even queries android rows, so no android push can leave this function.
-// (These were NEVER the notification-outbox / sendLiveGameAlert path that flooded
+// (These were never the notification-outbox / sendLiveGameAlert path that flooded
 // users on 2026-06-06 — different transport, same symptom.)
 const ANDROID_ENABLED = false;
 const LIVE_ACTIVITY_REFRESH_ALLOWED_KEYS = parseAllowedKeys(

@@ -8,7 +8,13 @@ import 'package:chessever2/providers/guest_session_provider.dart';
 import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
+import 'package:chessever2/providers/for_you_games_provider.dart';
+import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/theme/app_page_transitions.dart';
+import 'package:chessever2/utils/chessground_image_cache.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/widgets/event_card/starred_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:flutter/foundation.dart';
@@ -24,6 +30,28 @@ class NoNetworkException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// Replaces the splash with the app's [routeName] page through
+/// [StartupHandoffRoute], a short fade instead of the platform's full page
+/// transition. The page comes from the app's own route table, so it is the
+/// page `pushNamed` would build, under the same name.
+void openStartupRoute(BuildContext context, String routeName) {
+  final navigator = Navigator.of(context);
+  final builder = context
+      .findAncestorWidgetOfExactType<MaterialApp>()
+      ?.routes?[routeName];
+  if (builder == null) {
+    navigator.pushNamedAndRemoveUntil(routeName, (_) => false);
+    return;
+  }
+  navigator.pushAndRemoveUntil(
+    StartupHandoffRoute<void>(
+      builder: builder,
+      settings: RouteSettings(name: routeName),
+    ),
+    (_) => false,
+  );
 }
 
 final splashScreenProvider = AutoDisposeProvider<_SplashScreenProvider>((ref) {
@@ -104,170 +132,242 @@ class _SplashScreenProvider {
     );
   }
 
+  Future<bool> _readHasSeenOnboarding() async {
+    try {
+      return await ref
+          .read(onboardingRepositoryProvider)
+          .hasSeenOnboarding()
+          .timeout(const Duration(seconds: 3));
+    } catch (e) {
+      if (kDebugMode) {
+        print('⚠️ Onboarding check failed/timeout: $e');
+      }
+      return true;
+    }
+  }
+
+  Future<bool> _readIsLoggedIn() async {
+    // Resolve auth token state up-front so subsequent Supabase calls don't
+    // race against token refresh on cold start.
+    try {
+      return await ref
+          .read(sessionManagerProvider)
+          .isLoggedIn()
+          .timeout(const Duration(seconds: 5));
+    } catch (e) {
+      if (kDebugMode) {
+        print('⚠️ Startup session warm-up failed/timeout: $e');
+      }
+      return false;
+    }
+  }
+
   Future<void> _routeAfterStartup(
     BuildContext context, {
     required bool isLoggedIn,
+    required bool hasSeenOnboarding,
   }) async {
     if (!context.mounted) {
       DeepLinkService.notifyAppReady();
       return;
     }
 
-    final onboardingRepo = ref.read(onboardingRepositoryProvider);
-    bool hasSeenOnboarding = true;
-    try {
-      hasSeenOnboarding = await onboardingRepo.hasSeenOnboarding().timeout(
-        const Duration(seconds: 3),
-      );
-    } catch (e) {
-      if (kDebugMode) {
-        print('⚠️ Onboarding check failed/timeout: $e');
-      }
-      hasSeenOnboarding = true;
-    }
-
-    if (!context.mounted) {
-      DeepLinkService.notifyAppReady();
-      return;
-    }
-
-    if (!hasSeenOnboarding) {
-      ref.read(countryDropdownProvider);
-      FlutterNativeSplash.remove();
-      Navigator.pushNamedAndRemoveUntil(context, '/onboarding', (_) => false);
-      DeepLinkService.notifyAppReady();
-      return;
-    }
-
-    FlutterNativeSplash.remove();
-
-    if (isLoggedIn) {
-      ref.read(countryDropdownProvider);
-      ref.read(favoritePlayersProviderNew);
-      Navigator.pushNamedAndRemoveUntil(context, '/home_screen', (_) => false);
-    } else {
-      Navigator.pushNamedAndRemoveUntil(context, '/auth_screen', (_) => false);
+    switch (startupDestination(
+      isLoggedIn: isLoggedIn,
+      hasSeenOnboarding: hasSeenOnboarding,
+    )) {
+      case StartupDestination.onboarding:
+        ref.read(countryDropdownProvider);
+        FlutterNativeSplash.remove();
+        StartupTrace.mark('route:onboarding');
+        openStartupRoute(context, '/onboarding');
+      case StartupDestination.home:
+        // Home's first boards paint with pieces: the preload main() started.
+        await ChessgroundPieceImageCache.awaitStartupPreload();
+        if (!context.mounted) {
+          DeepLinkService.notifyAppReady();
+          return;
+        }
+        FlutterNativeSplash.remove();
+        ref.read(countryDropdownProvider);
+        ref.read(favoritePlayersProviderNew);
+        StartupTrace.mark('route:home');
+        openStartupRoute(context, '/home_screen');
+      case StartupDestination.auth:
+        FlutterNativeSplash.remove();
+        StartupTrace.mark('route:auth');
+        openStartupRoute(context, '/auth_screen');
     }
 
     DeepLinkService.notifyAppReady();
   }
 
-  /// Check if we have network connectivity by attempting DNS lookup
-  Future<bool> _hasNetworkConnectivity() async {
+  /// Fills the Current list before the splash lets go, for a reader whose
+  /// start section is Events and who has none saved (first launch, cleared
+  /// data). Errors are the splash's: no network is [NoNetworkException].
+  Future<void> _fetchCurrentEventsForStart(
+    GroupBroadcastLocalStorage currentStorage,
+  ) async {
     try {
-      final result = await InternetAddress.lookup(
-        'google.com',
-      ).timeout(const Duration(seconds: 3));
-      return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
-    } on SocketException catch (_) {
-      return false;
-    } on TimeoutException catch (_) {
-      return false;
+      await Future.wait([
+        currentStorage.fetchAndSaveGroupBroadcasts(),
+        ref
+            .read(starredProvider(GroupEventCategory.current.name).notifier)
+            .init(),
+      ]).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw NoNetworkException('Connection timed out. Please try again.');
+    } catch (e) {
+      if (kDebugMode) {
+        print('⚠️ Tournament data fetch failed: $e');
+      }
+      if (isNetworkUnavailableError(e)) {
+        throw NoNetworkException(
+          'Network error. Please check your connection.',
+        );
+      }
+      rethrow;
     }
   }
 
   Future<void> runAuthenticationPreProcessor(BuildContext context) async {
-    final sessionManager = ref.read(sessionManagerProvider);
-
-    // Resolve auth token state up-front so subsequent Supabase calls don't race
-    // against token refresh on cold start.
-    bool isLoggedIn = false;
-    try {
-      isLoggedIn = await sessionManager.isLoggedIn().timeout(
-        const Duration(seconds: 5),
-      );
-    } catch (e) {
-      if (kDebugMode) {
-        print('⚠️ Startup session warm-up failed/timeout: $e');
-      }
-      isLoggedIn = false;
-    }
-
-    // A guest (anonymous) session counts as logged in: they use the app exactly
-    // like a free signed-in account. Their clock is stamped here so legacy anon
-    // installs — created before guest mode shipped — get a full window rather
-    // than being asked to sign up on their very next launch.
-    bool isGuest = false;
-    try {
-      isGuest = Supabase.instance.client.auth.currentUser?.isAnonymous == true;
-    } catch (_) {
-      // Supabase unavailable — routing below already handles "not logged in".
-    }
-    if (isGuest) {
-      unawaited(ref.read(guestSessionProvider.notifier).startGuestSession());
-    }
+    StartupTrace.mark('splash:start');
 
     if (E2eConfig.isEnabled) {
+      final isLoggedIn = await _readIsLoggedIn();
+      _startGuestClockIfGuest();
       _warmTournamentDataInBackground();
       _warmPastTournamentDataInBackground();
       if (!context.mounted) {
         DeepLinkService.notifyAppReady();
         return;
       }
-      await _routeAfterStartup(context, isLoggedIn: isLoggedIn);
+      await _routeAfterStartup(
+        context,
+        isLoggedIn: isLoggedIn,
+        hasSeenOnboarding: await _readHasSeenOnboarding(),
+      );
       return;
     }
 
-    // Tournament data: use local cache when available to avoid blocking on
-    // slow network / auth-token refresh race during cold start.
+    // Only a reader who starts on Events waits for its list (M18). Everyone
+    // else goes straight on: Today has its own loading and Retry, and the
+    // Events tab fetches a missing list when it opens. The saved list is
+    // only checked for, never decoded here (M4).
+    final startsOnEvents = startSectionIsEvents(readDefaultBottomTab());
     final currentStorage = ref.read(
       groupBroadcastLocalStorage(GroupEventCategory.current),
     );
+    final checks = await Future.wait<bool>([
+      _readIsLoggedIn(),
+      _readHasSeenOnboarding(),
+      startsOnEvents
+          ? currentStorage.hasCachedGroupBroadcasts()
+          : Future<bool>.value(true),
+    ]);
+    final isLoggedIn = checks[0];
+    final hasSeenOnboarding = checks[1];
+    final hasCachedEvents = checks[2];
+    StartupTrace.mark('splash:checks');
 
-    bool hasCachedData = false;
-    try {
-      hasCachedData = (await currentStorage.getGroupBroadcasts()).isNotEmpty;
-    } catch (_) {}
+    final isGuest = _startGuestClockIfGuest();
 
-    if (!hasCachedData) {
-      // No cache (first launch or cleared data) — need network fetch.
-      final hasNetwork = await _hasNetworkConnectivity();
-      if (!hasNetwork) {
-        throw NoNetworkException(
-          'No internet connection. Please check your network and try again.',
-        );
-      }
+    if (shouldPrefetchTodayFromSplash(
+      isLoggedIn: isLoggedIn,
+      isGuest: isGuest,
+      hasSeenOnboarding: hasSeenOnboarding,
+      startSection: readDefaultBottomTab(),
+      forYouTab: readDefaultForYouTab(),
+    )) {
+      // Today's first page is asked for now, not after the route and Home's
+      // first frame (M9). The provider keeps itself alive for Home.
+      StartupTrace.mark('today:prefetch');
+      ref.read(forYouEventsProvider);
+    }
 
-      try {
-        await Future.wait([
-          currentStorage.fetchAndSaveGroupBroadcasts(),
-          ref
-              .read(starredProvider(GroupEventCategory.current.name).notifier)
-              .init(),
-        ]).timeout(const Duration(seconds: 15));
-      } on TimeoutException {
-        throw NoNetworkException('Connection timed out. Please try again.');
-      } catch (e) {
-        if (kDebugMode) {
-          print('⚠️ Tournament data fetch failed: $e');
-        }
-        if (e.toString().contains('SocketException') ||
-            e.toString().contains('Failed host lookup') ||
-            e.toString().contains('No address associated')) {
-          throw NoNetworkException(
-            'Network error. Please check your connection.',
-          );
-        }
-        rethrow;
-      }
+    if (startsOnEvents && !hasCachedEvents) {
+      await _fetchCurrentEventsForStart(currentStorage);
+      _warmUpcomingTournamentDataInBackground();
     } else {
-      // Cache exists — proceed immediately, refresh in background.
-      // Warm up starred providers (constructor calls init).
+      // Refresh in the background. Warm up starred providers (constructor
+      // calls init).
       ref.read(starredProvider(GroupEventCategory.current.name).notifier);
       ref.read(starredProvider(GroupEventCategory.upcoming.name).notifier);
       _warmTournamentDataInBackground();
     }
-
-    // Non-critical: Upcoming (first launch only; the cached path above already
-    // refreshed it) and Past load in the background.
-    if (!hasCachedData) {
-      _warmUpcomingTournamentDataInBackground();
-    }
     _warmPastTournamentDataInBackground();
+
     if (!context.mounted) {
       DeepLinkService.notifyAppReady();
       return;
     }
-    await _routeAfterStartup(context, isLoggedIn: isLoggedIn);
+    await _routeAfterStartup(
+      context,
+      isLoggedIn: isLoggedIn,
+      hasSeenOnboarding: hasSeenOnboarding,
+    );
   }
+
+  /// A guest (anonymous) session counts as logged in: they use the app
+  /// exactly like a free signed-in account. Their clock is stamped here so
+  /// legacy anon installs — created before guest mode shipped — get a full
+  /// window rather than being asked to sign up on their very next launch.
+  bool _startGuestClockIfGuest() {
+    bool isGuest = false;
+    try {
+      isGuest = Supabase.instance.client.auth.currentUser?.isAnonymous == true;
+    } catch (_) {
+      // Supabase unavailable — routing already handles "not logged in".
+    }
+    if (isGuest) {
+      unawaited(ref.read(guestSessionProvider.notifier).startGuestSession());
+    }
+    return isGuest;
+  }
+}
+
+/// Where the splash sends the reader.
+enum StartupDestination { onboarding, home, auth }
+
+@visibleForTesting
+StartupDestination startupDestination({
+  required bool isLoggedIn,
+  required bool hasSeenOnboarding,
+}) {
+  if (!hasSeenOnboarding) return StartupDestination.onboarding;
+  return isLoggedIn ? StartupDestination.home : StartupDestination.auth;
+}
+
+/// Whether the launch opens on Events, the only start section whose list
+/// the splash may wait for.
+bool startSectionIsEvents(BottomNavBarItem startSection) =>
+    startSection == BottomNavBarItem.tournaments;
+
+/// Whether the splash may start Today's feed: a signed-in (not guest)
+/// reader past onboarding whose launch opens on Home's Today page. Anyone
+/// else would fetch a feed they are not about to see, or one a guest gate or
+/// onboarding stands in front of.
+@visibleForTesting
+bool shouldPrefetchTodayFromSplash({
+  required bool isLoggedIn,
+  required bool isGuest,
+  required bool hasSeenOnboarding,
+  required BottomNavBarItem startSection,
+  required ForYouTab forYouTab,
+}) =>
+    isLoggedIn &&
+    !isGuest &&
+    hasSeenOnboarding &&
+    startSection == BottomNavBarItem.forYou &&
+    forYouTab == ForYouTab.today;
+
+/// A failed request that only means the phone is offline or cannot reach
+/// the server.
+@visibleForTesting
+bool isNetworkUnavailableError(Object error) {
+  if (error is SocketException) return true;
+  final text = error.toString();
+  return text.contains('SocketException') ||
+      text.contains('Failed host lookup') ||
+      text.contains('No address associated');
 }

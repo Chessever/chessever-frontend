@@ -10,6 +10,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/utils/match_time_contr
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_list_view.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_header_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/match_time_control_segments_view.dart';
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/match_time_control_segments.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -120,17 +121,19 @@ Future<void> _pumpMatch(
   WidgetTester tester,
   GamesTourFlattenedLayout layout, {
   bool hideScores = false,
+  bool light = false,
+  Size size = const Size(393, 4000),
   List<Override> overrides = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(393, 4000);
+  tester.view.physicalSize = size;
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetPhysicalSize);
   await tester.pumpWidget(
     ProviderScope(
       overrides: overrides,
       child: MaterialApp(
-        theme: AppTheme.darkTheme,
+        theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
@@ -239,7 +242,9 @@ void main() {
       for (final text in tester.widgetList<Text>(
         find.descendant(of: strip, matching: find.byType(Text)),
       ))
-        text.data,
+        (text.data ?? text.textSpan!.toPlainText())
+            .replaceAll('\uFFFC', '')
+            .trim(),
     ].join(' ');
     expect(stripText(), '5+1 3–4 3+1 3–5 1+1 2.5–4.5');
     final icons = [
@@ -291,8 +296,50 @@ void main() {
 
     expect(find.byType(MatchSegmentStrip), findsOneWidget);
     expect(find.byType(MatchSegmentDivider), findsNWidgets(3));
-    expect(find.text('1+1'), findsNWidgets(2));
+    expect(find.textContaining('1+1'), findsNWidgets(2));
     expect(find.textContaining('–'), findsNothing);
+    final semanticsLabels = [
+      for (final semantics in tester.widgetList<Semantics>(
+        find.byType(Semantics),
+      ))
+        if (semantics.properties.label case final label?)
+          if (label.contains('games 1 to 7')) label,
+    ];
+    expect(semanticsLabels, isNotEmpty);
+    expect(semanticsLabels.join(' '), isNot(contains('–')));
+    expect(semanticsLabels.join(' '), contains('5+1, games 1 to 7'));
+  });
+
+  // Type scale, colours, live fill, wrapping and the header height are
+  // proven with real fonts in match_time_control_segments_preview_test.dart.
+
+  testWidgets('the game-list divider is legible and matches the scorecard', (
+    tester,
+  ) async {
+    await _pumpMatch(tester, _layout(_matchGames()));
+    final divider = find.byType(MatchSegmentDivider).first;
+    final texts = tester
+        .widgetList<Text>(
+          find.descendant(of: divider, matching: find.byType(Text)),
+        )
+        .toList();
+    expect(texts, hasLength(2));
+    final label = texts[0];
+    final score = texts[1];
+    expect(score.style!.fontSize!, greaterThan(label.style!.fontSize!));
+    expect(score.style!.fontWeight, FontWeight.w700);
+    final context = tester.element(divider);
+    expect(
+      wcagContrast(label.style!.color!, context.colors.background),
+      greaterThanOrEqualTo(4.5),
+    );
+    // 2.5–4.5: Caruana trails, so red, a neutral dash, then cyan, as the
+    // main score colours the two players.
+    final sides = (score.textSpan! as TextSpan).children!.cast<TextSpan>();
+    expect([for (final side in sides) side.text], ['2.5', '–', '4.5']);
+    expect(sides[0].style!.color, context.colors.danger);
+    expect(sides[1].style!.color, context.colors.textSecondary);
+    expect(sides[2].style!.color, context.colors.accentText);
   });
 
   testWidgets('a match at one clock renders as before', (tester) async {

@@ -21,6 +21,8 @@ import 'package:app_links/app_links.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart'
+    show askRepertoireGameAccess, kRepertoirePushGameFeature;
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
@@ -29,8 +31,11 @@ import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/round/round_repository.dart';
+import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/memorial_player_local_search.dart';
@@ -1886,6 +1891,27 @@ class DeepLinkService {
     }
   }
 
+  /// The round, its tour and the tour's broadcast for a linked game: reads
+  /// only, so they can run before the app is ready. A missing broadcast id
+  /// gives a null broadcast; any failure is the caller's.
+  Future<({Round round, List<Tour> tour, GroupBroadcast? broadcast})>
+  _lookupGameContext(WidgetRef ref, String roundId) async {
+    final roundRepo = ref.read(roundRepositoryProvider);
+    final tourRepo = ref.read(tourRepositoryProvider);
+    final broadcastRepo = ref.read(groupBroadcastRepositoryProvider);
+    final round = await roundRepo.getRoundById(roundId).timeout(_fetchTimeout);
+    final tour = await tourRepo
+        .getToursByIds([round.tourId])
+        .timeout(_fetchTimeout);
+    final broadcastId = tour.isEmpty ? null : tour.first.groupBroadcastId;
+    final broadcast = broadcastId == null
+        ? null
+        : await broadcastRepo
+              .getGroupBroadcastById(broadcastId)
+              .timeout(_fetchTimeout);
+    return (round: round, tour: tour, broadcast: broadcast);
+  }
+
   /// Fetch game by ID, load full tournament context for swiping,
   /// and navigate to chess board screen.
   ///
@@ -1904,6 +1930,7 @@ class DeepLinkService {
     int? initialMoveIndex,
     bool preferGamebase = false,
     bool preserveCurrentRoute = false,
+    Future<bool> Function(BuildContext context)? beforeOpen,
   }) async {
     // Guard: Debounce duplicate links (same game within short time). Before
     // taking a generation: the duplicate must not supersede the original.
@@ -2015,32 +2042,33 @@ class DeepLinkService {
         ),
       ], priority: true);
 
+      // Tournament context, so swiping and the tournament button work. The
+      // round, tour and broadcast reads start now and overlap the splash
+      // (M12); they only read. Everything they select waits below for the
+      // app and the caller's gate, in the same order as before.
+      final contextLookup = _lookupGameContext(ref, game.roundId);
+      // A declined gate or a newer tap leaves it unawaited.
+      unawaited(contextLookup.then<void>((_) {}, onError: (Object _) {}));
+
       await appReadyFuture;
       if (superseded()) return true;
 
-      // Resolve tournament context so swiping and tournament button works.
-      final roundRepo = ref.read(roundRepositoryProvider);
-      final tourRepo = ref.read(tourRepositoryProvider);
-      final broadcastRepo = ref.read(groupBroadcastRepositoryProvider);
+      // A caller's own gate (a repertoire push's paywall), once the app can
+      // show it and before anything is selected or pushed. Declined, the
+      // reader stays where they are.
+      if (beforeOpen != null) {
+        final askContext = navigatorKey.currentState?.overlay?.context;
+        if (askContext == null || !askContext.mounted) return false;
+        if (!await beforeOpen(askContext)) return true;
+        if (superseded()) return true;
+      }
 
       try {
-        final round = await roundRepo
-            .getRoundById(game.roundId)
-            .timeout(_fetchTimeout);
-        if (superseded()) return true;
-        final tour = await tourRepo
-            .getToursByIds([round.tourId])
-            .timeout(_fetchTimeout);
+        final (:round, :tour, :broadcast) = await contextLookup;
         if (superseded()) return true;
 
         if (tour.isNotEmpty) {
-          final broadcastId = tour.first.groupBroadcastId;
-          if (broadcastId != null) {
-            final broadcast = await broadcastRepo
-                .getGroupBroadcastById(broadcastId)
-                .timeout(_fetchTimeout);
-
-            if (superseded()) return true;
+          if (broadcast != null) {
             // Pre-select tour and round so the tournament button in board screen works
             await _preselectTourAndRound(
               ref,
@@ -2492,12 +2520,19 @@ class DeepLinkService {
         ]);
         if (gameId != null && gameId.isNotEmpty) {
           // The push is about this exact game: open it, landed on the
-          // saved position it matched when the push names one.
+          // saved position it matched when the push names one. A
+          // Repertoire game is Premium: a free reader is asked first, with
+          // the watch-an-ad choice, as in the feed (Trello #1529).
           _navigateToGame(
             gameId,
             navigatorKey,
             ref,
             initialFen: repertoirePositionKey,
+            beforeOpen: (context) => askRepertoireGameAccess(
+              context,
+              ref,
+              kRepertoirePushGameFeature,
+            ),
           );
         } else if (repertoireAccount != null &&
             !repertoireAccount.isAnonymous &&
@@ -4328,7 +4363,7 @@ class _DeepLinkedChessBoardRouteState
 
   @override
   Widget build(BuildContext context) {
-    // Key MUST stay stable across the event-games hydrate above. It used to
+    // Key must stay stable across the event-games hydrate above. It used to
     // carry `_games.length`, which changed 1 -> N when the round list landed
     // and remounted ChessBoardScreenNew wholesale. That skipped its
     // didUpdateWidget, and with it `syncPageIndex` — so the surviving

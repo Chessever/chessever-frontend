@@ -52,6 +52,7 @@ class _FakeUpdater implements ShorebirdUpdater {
 class _Policy implements AppPatchPolicySource {
   int? required;
   bool fail = false;
+  int reads = 0;
   final _changes = StreamController<void>.broadcast();
 
   void change(int? value) {
@@ -66,6 +67,7 @@ class _Policy implements AppPatchPolicySource {
   }) async {
     expect(platform, 'ios');
     expect(releaseVersion, '40.6.11+4176');
+    reads++;
     if (fail) return null; // the real source fails open the same way
     return required;
   }
@@ -84,6 +86,7 @@ Future<void> _pumpGate(
   required _FakeUpdater updater,
   required _Policy policy,
   Future<bool> Function()? restart,
+  Future<void> Function()? startAfter,
 }) async {
   tester.view.devicePixelRatio = 3;
   tester.view.physicalSize = const Size(393, 852) * 3;
@@ -101,6 +104,7 @@ Future<void> _pumpGate(
         releaseVersion: () async => '40.6.11+4176',
         restart: restart ?? () async => true,
         preferences: SharedPreferences.getInstance,
+        startAfter: startAfter,
         child: child!,
       ),
       home: Builder(
@@ -128,6 +132,29 @@ void main() {
     expect(_dialog, findsNothing);
     // The automatic updater (auto_update) owns silent downloads.
     expect(updater.updateCalls, 0);
+  });
+
+  testWidgets('the first check waits for startAfter (Today first page)', (
+    tester,
+  ) async {
+    final todayPublished = Completer<void>();
+    final updater = _FakeUpdater(current: 1, next: 1, published: 2);
+    final policy = _Policy()..required = 2;
+    await _pumpGate(
+      tester,
+      updater: updater,
+      policy: policy,
+      startAfter: () => todayPublished.future,
+    );
+    expect(policy.reads, 0, reason: 'no policy read before the first page');
+    expect(_dialog, findsNothing);
+
+    todayPublished.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(policy.reads, greaterThan(0));
+    await tester.pumpAndSettle();
+    expect(_dialog, findsOneWidget);
   });
 
   testWidgets('an unreadable policy fails open (silent)', (tester) async {

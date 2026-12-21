@@ -20,6 +20,8 @@ import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.da
     show repertoireFeedQuery;
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart'
+    show kRepertoireOlderGamesFeature;
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
@@ -457,10 +459,24 @@ void main() {
             },
           ),
         );
-      final container = ProviderContainer(
+      // A free reader; the paywall stands in, and answers with an ad watched.
+      final access = StateProvider<bool>((_) => false);
+      final asked = <(String, bool)>[];
+      late final ProviderContainer container;
+      container = ProviderContainer(
         overrides: [
           authStateProvider.overrideWith(() => _ReaderAuthForPosition()),
           subscriptionProvider.overrideWith((_) => _FreeSubscription()),
+          premiumAccessProvider.overrideWith((ref) => ref.watch(access)),
+          repertoirePremiumPromptProvider.overrideWithValue((
+            _,
+            feature, {
+            required rewarded,
+          }) async {
+            asked.add((feature, rewarded));
+            container.read(access.notifier).state = true;
+            return true;
+          }),
           boardSettingsProviderNew.overrideWith(_Settings.new),
           engineSettingsProviderNew.overrideWith(_EngineSettings.new),
           dateTimeProvider.overrideWith(
@@ -602,7 +618,7 @@ void main() {
       await tester.pumpAndSettle();
       // The position's own games, from the same feed the openings read: it
       // is asked by the position's key alone, never with the Sicilian saved
-      // beside it, and a free reader is not asked to pay for it.
+      // beside it. A free reader opens the page unasked.
       expect(strip, findsOneWidget);
       expect(find.text('Finished today'), findsNothing);
       expect(broadcast.matches, isNotEmpty);
@@ -613,12 +629,15 @@ void main() {
       expect(find.text('No recent games here yet.'), findsOneWidget);
       expect(older, findsOneWidget);
       expect(positionReads(), isEmpty);
+      expect(asked, isEmpty);
       // That tap opens the Explorer's own list for the position, with no
-      // day in the question.
+      // day in the question. Its games open on the board, so a free reader
+      // is asked first, the ad offered (Trello #1529); granted, it opens.
       await tester.tap(
         find.bySemanticsLabel('All games that reached this position'),
       );
       await tester.pumpAndSettle();
+      expect(asked, [(kRepertoireOlderGamesFeature, true)]);
       expect(find.byType(PositionGamesSheet), findsOneWidget);
       final read = positionReads().last;
       expect(read.queryParameters['fen'], expectedFen);
@@ -879,8 +898,9 @@ void main() {
       await _add(tester, 'Add Opening');
       final board = find.byKey(const ValueKey('repertoire-opening-board'));
       expect(board, findsOneWidget);
-      // Never empty: the whole catalog stands under the search, folded.
-      expect(find.text('All openings'), findsOneWidget);
+      // Never empty: the whole catalog stands under the search, folded,
+      // with no head of its own.
+      expect(find.text('All openings'), findsNothing);
       expect(find.text('Flank Openings'), findsOneWidget);
       expect(find.text('Play moves'), findsOneWidget);
       expect(
@@ -1272,85 +1292,83 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a server without Repertoire alerts gets the plain star',
-    (tester) async {
-      final user = AppUser(
-        id: 'star-no-alerts-fixture',
-        displayName: 'Vasif',
-        createdAt: DateTime(2026),
-      );
-      final writes = <RepertoireMatch?>[];
-      var probes = 0;
-      final scope = ProviderContainer(
-        overrides: [
-          currentUserProvider.overrideWithValue(user),
-          repertoireAlertWriterProvider.overrideWithValue((
-            _,
-            match,
-            filter,
-          ) async {
-            writes.add(match);
-          }),
-          repertoireAlertProbeProvider.overrideWithValue((_) async {
-            probes++;
-            return false;
-          }),
-        ],
-      );
-      addTearDown(scope.dispose);
-      await scope
-          .read(myRepertoireProvider(user.id).notifier)
-          .save(
-            OpeningSearchSelection.forFilter(GameEcoFilter.forCode('B97')),
-            premium: false,
-          );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: scope,
-          child: MaterialApp(
-            theme: AppTheme.darkTheme,
-            home: Builder(
-              builder: (context) {
-                ResponsiveHelper.init(context);
-                return const Scaffold(
-                  body: Center(
-                    child: RepertoireStar(title: "Vasif's Repertoire"),
-                  ),
-                );
-              },
-            ),
+  testWidgets('a server without Repertoire alerts gets the plain star', (
+    tester,
+  ) async {
+    final user = AppUser(
+      id: 'star-no-alerts-fixture',
+      displayName: 'Vasif',
+      createdAt: DateTime(2026),
+    );
+    final writes = <RepertoireMatch?>[];
+    var probes = 0;
+    final scope = ProviderContainer(
+      overrides: [
+        currentUserProvider.overrideWithValue(user),
+        repertoireAlertWriterProvider.overrideWithValue((
+          _,
+          match,
+          filter,
+        ) async {
+          writes.add(match);
+        }),
+        repertoireAlertProbeProvider.overrideWithValue((_) async {
+          probes++;
+          return false;
+        }),
+      ],
+    );
+    addTearDown(scope.dispose);
+    await scope
+        .read(myRepertoireProvider(user.id).notifier)
+        .save(
+          OpeningSearchSelection.forFilter(GameEcoFilter.forCode('B97')),
+          premium: false,
+        );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const Scaffold(
+                body: Center(
+                  child: RepertoireStar(title: "Vasif's Repertoire"),
+                ),
+              );
+            },
           ),
         ),
+      ),
+    );
+    for (var round = 0; round < 2; round++) {
+      await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      expect(find.text('Notify me'), findsNothing);
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.quiet,
       );
-      for (var round = 0; round < 2; round++) {
-        await tester.tap(find.bySemanticsLabel("Star Vasif's Repertoire"));
-        await tester.pumpAndSettle();
-        expect(find.text('Notify me'), findsNothing);
-        expect(
-          scope.read(myRepertoireProvider(user.id)).star,
-          RepertoireStarChoice.quiet,
-        );
-        await tester.tap(find.bySemanticsLabel("Unstar Vasif's Repertoire"));
-        await tester.pumpAndSettle();
-        expect(
-          scope.read(myRepertoireProvider(user.id)).star,
-          RepertoireStarChoice.off,
-        );
-      }
-      // A false answer is not cached for the session: each star-on tap
-      // probes again, so a server that gains alerts mid-session is found.
-      expect(probes, 4);
-      expect(writes, isEmpty);
-      expect(tester.takeException(), isNull);
-    },
-  );
+      await tester.tap(find.bySemanticsLabel("Unstar Vasif's Repertoire"));
+      await tester.pumpAndSettle();
+      expect(
+        scope.read(myRepertoireProvider(user.id)).star,
+        RepertoireStarChoice.off,
+      );
+    }
+    // A false answer is not cached for the session: each star-on tap
+    // probes again, so a server that gains alerts mid-session is found.
+    expect(probes, 4);
+    expect(writes, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
-  testWidgets('a free reader keeps four entries, and watches an ad or '
-      'subscribes before opening games', (tester) async {
+  testWidgets('a free reader keeps four entries, and browses Games as a '
+      'preview', (tester) async {
     final repo = _Repository();
     final asked = <(String, bool)>[];
-    var grant = false;
     final scope = ProviderContainer(
       overrides: [
         authStateProvider.overrideWith(_ReaderAuthForGate.new),
@@ -1363,7 +1381,7 @@ void main() {
           required rewarded,
         }) async {
           asked.add((feature, rewarded));
-          return grant;
+          return false;
         }),
         gameRepositoryProvider.overrideWithValue(repo),
         dateTimeProvider.overrideWith((_) => Stream.value(repo.today)),
@@ -1439,27 +1457,22 @@ void main() {
     ]);
     expect(find.byType(RepertoireOpeningPicker), findsNothing);
 
-    // Games asks with the ad beside the subscription; declined, the list
-    // stays.
+    // The glyph's place is held on the list; it is neither seen nor tapped.
+    expect(find.byTooltip('Filters').hitTestable(), findsNothing);
+
+    // Games opens unasked: the feed's preview, whose games ask first
+    // (repertoire_entry_games_test.dart).
     final games = find.descendant(
       of: find.byType(SegmentedSwitcher),
       matching: find.text('Games'),
     );
     await tester.tap(games);
     await tester.pumpAndSettle();
-    expect(asked.last, ('my_repertoire_games', true));
-    expect(find.text('4 of 4 free'), findsOneWidget);
-    // The glyph's place is held on the list; it is neither seen nor tapped.
-    expect(find.byTooltip('Filters').hitTestable(), findsNothing);
-
-    // The ad watched, Games opens.
-    grant = true;
-    await tester.tap(games);
-    await tester.pumpAndSettle();
+    expect(asked, hasLength(2));
     expect(find.byTooltip('Filters').hitTestable(), findsOneWidget);
     expect(find.text('Openings'), findsNothing);
 
-    // The unlock opens Games, never a fifth entry.
+    // Games is never a fifth entry.
     asked.clear();
     await tester.tap(
       find.descendant(
@@ -1710,7 +1723,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('All openings'), findsOneWidget);
+      expect(find.text('All openings'), findsNothing);
+      expect(find.text('Flank Openings'), findsOneWidget);
       final sicilian = find.byKey(const ValueKey('repertoire-tree:B20-B99'));
       await _reach(tester, sicilian);
       await tester.pumpAndSettle();
@@ -1753,7 +1767,8 @@ void main() {
       await _reach(tester, field, by: -300);
       await tester.enterText(field, '');
       await tester.pumpAndSettle();
-      expect(find.text('All openings'), findsOneWidget);
+      expect(find.text('All openings'), findsNothing);
+      expect(find.text('Flank Openings'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

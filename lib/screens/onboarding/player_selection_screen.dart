@@ -680,7 +680,7 @@ Widget _buildPlayerList(
   );
 }
 
-/// Toggle favorite - MUST be instant for UI, async ops fire in background
+/// Toggle favorite - must be instant for UI, async ops fire in background
 void _toggleFavorite(
   BuildContext context,
   WidgetRef ref,

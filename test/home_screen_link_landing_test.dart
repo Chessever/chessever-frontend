@@ -66,6 +66,7 @@ import 'package:chessever2/screens/onboarding/player_selection_screen.dart'
     show markOnboardingComplete;
 import 'package:chessever2/screens/search/search_tab_screen.dart'
     show searchRouteName;
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
@@ -653,6 +654,36 @@ void main() {
       });
     },
   );
+
+  // ---------------------------------------------------------------------------
+  testWidgets('a cold game link reads its tournament while the splash runs, '
+      'and selects it only once the app is ready (M12)', (tester) async {
+    final rounds = _CountingRounds();
+    await pumpHome(
+      tester,
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(_Games({'XBnzfSW7'})),
+        ..._eventRepos(),
+        roundRepositoryProvider.overrideWithValue(rounds),
+      ],
+    );
+    DeepLinkService.instance.ingestNotificationData({
+      'type': 'game_started',
+      'game_id': 'XBnzfSW7',
+    });
+    await settle(tester);
+    // The splash is still up: the round was read, nothing selected or opened.
+    expect(rounds.reads, ['R0000001']);
+    expect(container().read(selectedBroadcastModelProvider), isNull);
+    expect(find.text('board XBnzfSW7'), findsNothing);
+
+    DeepLinkService.notifyAppReady();
+    await settle(tester);
+    expect(find.text('board XBnzfSW7'), findsOneWidget);
+    expect(container().read(selectedBroadcastModelProvider)?.id, 'gb_mKgqPByN');
+    expect(rounds.reads, ['R0000001'], reason: 'read once');
+    await finish(tester);
+  });
 
   // ---------------------------------------------------------------------------
   group('the tablet rail routes as the phone dock does', () {
@@ -1302,6 +1333,16 @@ class _Rounds implements RoundRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CountingRounds extends _Rounds {
+  final reads = <String>[];
+
+  @override
+  Future<Round> getRoundById(String id) {
+    reads.add(id);
+    return super.getRoundById(id);
+  }
 }
 
 class _Tours implements TourRepository {

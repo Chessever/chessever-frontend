@@ -2,9 +2,9 @@ import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/clarity_bridge.dart';
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 /// `premium` (a subscription) or `free`.
 String premiumTierFor({required bool subscribed}) =>
@@ -60,7 +60,7 @@ final telemetryContextProvider = Provider<void>((ref) {
     });
   } catch (_) {}
 
-  PackageInfo.fromPlatform()
+  appPackageInfo()
       .then((info) {
         ClarityBridge.instance.setTag('app_version', info.version);
         ClarityBridge.instance.setTag('build_number', info.buildNumber);

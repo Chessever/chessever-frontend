@@ -12,6 +12,7 @@ import 'package:chessever2/screens/collections/collections_screen.dart'
 import 'package:chessever2/screens/collections/open_collection_game.dart'
     show resolvePlayableCollectionGames;
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
+import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart'
     show reportsGameTypeProvider;
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
@@ -77,7 +78,9 @@ final storyCollectionPageProvider =
         if (report == null) return CollectionScreen(collection: collection);
         return ProviderScope(
           overrides: [
-            reportsGameTypeProvider.overrideWith((ref) => report.topic),
+            reportsGameTypeProvider.overrideWith(
+              (ref) => <ReportGameType>{report.topic},
+            ),
           ],
           child: const ReportsScreen(),
         );

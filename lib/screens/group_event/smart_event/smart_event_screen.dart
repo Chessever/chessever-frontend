@@ -5,8 +5,10 @@ import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart'
     show ensureEventGameAccess;
+
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart'
@@ -19,6 +21,7 @@ import 'package:chessever2/screens/group_event/smart_event/smart_event_shortcut.
 import 'package:chessever2/screens/group_event/smart_event/starred_smart_events_screen.dart';
 import 'package:chessever2/utils/smart_event_mutation.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+
 export 'smart_event_shortcut.dart';
 
 import 'package:chessever2/main.dart' show routeObserver;
@@ -37,6 +40,7 @@ import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_feed_refresher.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -52,6 +56,8 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart'
+    show premiumAccessProvider;
 import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -722,6 +728,111 @@ class _PageRetry extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Where a gated Repertoire feed's preview stops ([RepertoireSmartEventGames
+/// .premiumGated]): the last cards fade into the page, then the lock, what
+/// is left, and the one way on, the paywall with its watch-an-ad choice.
+/// Drawn as the Explorer's own Premium stop is.
+class _RepertoireUnlockRow extends StatelessWidget {
+  const _RepertoireUnlockRow({required this.onUnlock, required this.fade});
+
+  final VoidCallback onUnlock;
+
+  /// The list's side gutter: the fade reaches across the cards' full width.
+  final double fade;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final fadeHeight = 96.h;
+    return Stack(
+      key: const ValueKey('repertoire_unlock_row'),
+      clipBehavior: Clip.none,
+      children: [
+        // Over the last cards, painted after them: they fade into the page.
+        Positioned(
+          top: -fadeHeight,
+          left: -fade,
+          right: -fade,
+          height: fadeHeight,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    colors.background.withValues(alpha: 0),
+                    colors.background,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(16.sp, 4.h, 16.sp, 24.h),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 360.w),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 24.ic,
+                    color: colors.textSecondary,
+                  ),
+                  SizedBox(height: 10.sp),
+                  Text(
+                    'More games are waiting',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13.f,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                    ),
+                  ),
+                  SizedBox(height: 4.sp),
+                  Text(
+                    'Watch an ad or upgrade to open these games and see '
+                    'all of them.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 11.f,
+                      height: 1.3,
+                    ),
+                  ),
+                  SizedBox(height: 14.sp),
+                  FilledButton(
+                    key: const ValueKey('repertoire_unlock_games'),
+                    onPressed: onUnlock,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colors.brand,
+                      foregroundColor: colors.inkOnAccent,
+                      minimumSize: Size(0, 44.sp),
+                      padding: EdgeInsets.symmetric(horizontal: 20.sp),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8.br),
+                      ),
+                      textStyle: TextStyle(
+                        fontSize: 14.f,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Unlock all games'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1972,6 +2083,7 @@ class RepertoireSmartEventGames extends StatelessWidget {
     this.footer,
     this.narrowable = true,
     this.replayFens = const [],
+    this.premiumGated = false,
     super.key,
   });
 
@@ -2001,6 +2113,13 @@ class RepertoireSmartEventGames extends StatelessWidget {
   final bool narrowable;
   final List<String> replayFens;
 
+  /// The feed holds Premium games (a saved opening's). Without Premium
+  /// access, a rewarded window included ([premiumAccessProvider]), it shows
+  /// its first [kRepertoireFreePreviewGames] games and then its unlock row;
+  /// opening a game, or scrolling on past the last one, opens the paywall
+  /// with the watch-an-ad choice ([repertoirePremiumPromptProvider]).
+  final bool premiumGated;
+
   @override
   Widget build(BuildContext context) {
     final view = filter.copyWith(eco: GameEcoFilter.all);
@@ -2024,6 +2143,7 @@ class RepertoireSmartEventGames extends StatelessWidget {
           refreshActive: active,
           emptyMessage: emptyMessage,
           footer: footer,
+          premiumGated: premiumGated,
         ),
       ),
     );
@@ -2038,6 +2158,7 @@ class _GamesTab extends ConsumerStatefulWidget {
     this.refreshActive = true,
     this.emptyMessage,
     this.footer,
+    this.premiumGated = false,
   });
 
   final bool isRepertoire;
@@ -2055,6 +2176,9 @@ class _GamesTab extends ConsumerStatefulWidget {
 
   /// A Repertoire feed's last row once every day is loaded.
   final Widget? footer;
+
+  /// See [RepertoireSmartEventGames.premiumGated].
+  final bool premiumGated;
 
   @override
   ConsumerState<_GamesTab> createState() => _GamesTabState();
@@ -2094,6 +2218,64 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   String get _liveCardsPauseReason => 'smart_event_games_scroll_$hashCode';
 
   bool _repertoireLiveFirst = false;
+
+  /// A gated feed without access ([_GamesTab.premiumGated]).
+  bool get _locked => widget.premiumGated && !ref.read(premiumAccessProvider);
+
+  /// Set by [build]: the gated list stops at its unlock row, with games
+  /// left out. Then older days are not read, and pushing on past the row
+  /// asks for Premium ([_scrollGate]).
+  bool _previewCut = false;
+  final RepertoireFeedScrollGate _scrollGate = RepertoireFeedScrollGate();
+  bool _askingPremium = false;
+
+  /// One paywall at a time; true when the reader may go on.
+  Future<bool> _askPremium(String feature) async {
+    if (_askingPremium || !mounted) return false;
+    _askingPremium = true;
+    try {
+      return await ref.read(repertoirePremiumPromptProvider)(
+        context,
+        feature,
+        rewarded: true,
+      );
+    } finally {
+      _askingPremium = false;
+    }
+  }
+
+  /// The paywall asked from the list itself: past its last preview row, or
+  /// from the unlock row. Unlocked, the next days load at once.
+  Future<void> _askToSeeMore(String feature) async {
+    var granted = false;
+    try {
+      granted = await _askPremium(feature);
+    } finally {
+      _scrollGate.closed();
+    }
+    if (granted && mounted && !_locked) _requestOlderDays();
+  }
+
+  /// Pushing on past a gated list's last row (a drag, or a fling that runs
+  /// into its end) opens the paywall once ([RepertoireFeedScrollGate]).
+  void _gateScroll(ScrollNotification notification) {
+    if (notification is ScrollStartNotification) {
+      if (notification.dragDetails != null) _scrollGate.dragStarted();
+      return;
+    }
+    final delta = switch (notification) {
+      ScrollUpdateNotification(:final scrollDelta) => scrollDelta ?? 0,
+      OverscrollNotification(:final overscroll) => overscroll,
+      _ => 0.0,
+    };
+    if (_askingPremium) return;
+    if (_scrollGate.shouldOpen(
+      extentAfter: notification.metrics.extentAfter,
+      delta: delta,
+    )) {
+      unawaited(_askToSeeMore(kRepertoireScrollFeature));
+    }
+  }
 
   /// Only a Repertoire feed keeps itself current; see [_refreshRepertoire].
   RepertoireFeedRefresher? _repertoireRefresher;
@@ -2387,7 +2569,10 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   bool _handleScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
 
-    if (notification.metrics.extentAfter <= 420 && !_olderDaysFailed) {
+    if (_previewCut) {
+      // A preview reads no older day: the reader is asked instead.
+      _gateScroll(notification);
+    } else if (notification.metrics.extentAfter <= 420 && !_olderDaysFailed) {
       _requestOlderDays();
     }
 
@@ -2522,6 +2707,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
         widget.isRepertoire && (_repertoireLiveFirst || promoted.isNotEmpty);
     final viewMode = ref.watch(gamesListViewModeProvider);
     final inset = _listInset();
+    final locked = widget.premiumGated && !ref.watch(premiumAccessProvider);
 
     Widget buildLoaded(
       SmartAggregateEvent event,
@@ -2548,9 +2734,26 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       final liveIds = _repertoireLiveFirst
           ? {for (final game in promoted) game.gameId}
           : const <String>{};
-      final rest = games
-          .where((game) => !liveIds.contains(game.gameId))
-          .toList();
+      var lead = liveIds.isEmpty ? const <GamesTourModel>[] : promoted;
+      var rest = games.where((game) => !liveIds.contains(game.gameId)).toList();
+      // A day header counts its day's games, those past the preview too.
+      final dayCounts = <String, int>{};
+      for (final game in rest) {
+        final key = DateFormat('yyyy-MM-dd').format(_gameDay(game));
+        dayCounts[key] = (dayCounts[key] ?? 0) + 1;
+      }
+      var cut = false;
+      if (locked) {
+        final preview = repertoirePreview(
+          lead: lead,
+          rest: rest,
+          cap: kRepertoireFreePreviewGames,
+        );
+        lead = preview.lead;
+        rest = preview.rest;
+        cut = preview.hidden;
+      }
+      _previewCut = cut;
       final flatSort =
           widget.isRepertoire &&
           _filter.sorts.isNotEmpty &&
@@ -2560,14 +2763,19 @@ class _GamesTabState extends ConsumerState<_GamesTab>
           _GameListRow.header(
             _DateHeaderData(dateKey: 'live', gameCount: liveIds.length),
           ),
-          ..._flatRows(promoted, columns),
+          ..._flatRows(lead, columns),
         ],
         if (flatSort)
           ..._flatRows(rest, columns)
         else
-          ..._buildDayRows(rest, gridColumns: columns, expandAll: hitsOpen),
+          ..._buildDayRows(
+            rest,
+            gridColumns: columns,
+            expandAll: hitsOpen,
+            dayCounts: dayCounts,
+          ),
       ];
-      final displayed = [if (liveIds.isNotEmpty) ...promoted, ...rest];
+      final displayed = [...lead, ...rest];
       // The board swipes in the order the cards show. A Repertoire feed
       // groups its days (or keeps its own sort), so it takes the rows' order;
       // a collapsed day is not on screen and not in the swipe. Emptiness is
@@ -2595,13 +2803,15 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       );
       // A Repertoire feed's way on (an entry's older games) comes after its
       // last day, never between two pages.
-      final footer = event.hasMore || event.isLoadingMore
+      // A preview ends in its unlock row instead.
+      final footer = cut || event.hasMore || event.isLoadingMore
           ? null
           : widget.footer;
       final rowCount =
           (displayed.isEmpty
               ? 1
-              : rows.length + (event.hasMore || event.isLoadingMore ? 1 : 0)) +
+              : rows.length +
+                    (cut || event.hasMore || event.isLoadingMore ? 1 : 0)) +
           (footer == null ? 0 : 1);
       // The row at [i]: the list's end, a Repertoire feed's footer, the
       // empty line, the older-days slot, a day header, a grid row or a card.
@@ -2636,6 +2846,13 @@ class _GamesTabState extends ConsumerState<_GamesTab>
                   key: const ValueKey('smart_games_filter_empty'),
                   message: widget.emptyMessage ?? _EmptyState.noGamesNow,
                 );
+        }
+        if (i >= rows.length && cut) {
+          return _RepertoireUnlockRow(
+            fade: inset,
+            onUnlock: () =>
+                unawaited(_askToSeeMore(kRepertoireUnlockRowFeature)),
+          );
         }
         if (i >= rows.length) {
           final failure = widget.isRepertoire ? event.loadMoreError : null;
@@ -3017,10 +3234,16 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     };
   }
 
-  Future<bool> _guardGameOpen(BuildContext context, GamesTourModel game) =>
-      widget.isRepertoire
-      ? ensureEventGameAccess(context, tourId: game.tourId)
-      : ensureSmartEventGameAccess(context);
+  /// A game of a gated feed opens only with Premium access: the paywall
+  /// first, with its watch-an-ad choice. Granted, the tap goes on.
+  Future<bool> _guardGameOpen(BuildContext context, GamesTourModel game) async {
+    if (!widget.isRepertoire) return ensureSmartEventGameAccess(context);
+    if (_locked) {
+      if (!await _askPremium(kRepertoireGameTapFeature)) return false;
+      if (!context.mounted) return false;
+    }
+    return ensureEventGameAccess(context, tourId: game.tourId);
+  }
 
   Widget _buildGridGame(
     GamesTourModel game,
@@ -3089,6 +3312,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     List<GamesTourModel> games, {
     int gridColumns = 1,
     bool expandAll = false,
+    Map<String, int>? dayCounts,
   }) {
     final gamesByDate = <String, List<GamesTourModel>>{};
     for (final game in games) {
@@ -3105,7 +3329,10 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       final dateGames = gamesByDate[dateKey]!;
       rows.add(
         _GameListRow.header(
-          _DateHeaderData(dateKey: dateKey, gameCount: dateGames.length),
+          _DateHeaderData(
+            dateKey: dateKey,
+            gameCount: dayCounts?[dateKey] ?? dateGames.length,
+          ),
         ),
       );
       if (!expandAll && _collapsedDates.contains(dateKey)) continue;

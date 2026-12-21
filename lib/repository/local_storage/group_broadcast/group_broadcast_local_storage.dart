@@ -7,10 +7,11 @@ import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/widgets/event_card/starred_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-final groupBroadcastLocalStorage = Provider.family<
-  GroupBroadcastLocalStorage,
-  GroupEventCategory
->((ref, category) => GroupBroadcastLocalStorage(ref: ref, category: category));
+final groupBroadcastLocalStorage =
+    Provider.family<GroupBroadcastLocalStorage, GroupEventCategory>(
+      (ref, category) =>
+          GroupBroadcastLocalStorage(ref: ref, category: category),
+    );
 
 enum _LocalGroupBroadcastStorage { upcoming, current, past }
 
@@ -108,8 +109,7 @@ class GroupBroadcastLocalStorage {
     final isFresh =
         lastFetched != null &&
         cachedBroadcasts.isNotEmpty &&
-        (DateTime.now().millisecondsSinceEpoch - lastFetched) <=
-            25 * 60 * 1000;
+        (DateTime.now().millisecondsSinceEpoch - lastFetched) <= 25 * 60 * 1000;
     if (isFresh) return cachedBroadcasts;
 
     try {
@@ -165,6 +165,23 @@ class GroupBroadcastLocalStorage {
     _memoizedAt = DateTime.now();
   }
 
+  /// Whether a list is saved, without decoding it: the splash only needs to
+  /// know whether to wait for the network (M4). A saved list that will not
+  /// decode still counts; [fetchGroupBroadcasts] then reads the server,
+  /// because [getGroupBroadcasts] answers it with an empty list.
+  Future<bool> hasCachedGroupBroadcasts() async {
+    final memo = _memoizedBroadcasts;
+    if (memo != null && memo.isNotEmpty) return true;
+    try {
+      final entry = await ref
+          .read(appDatabaseProvider)
+          .getCache(key: _cacheKey);
+      return hasSavedGroupBroadcastList(entry?.value);
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<List<GroupBroadcast>> getGroupBroadcasts() async {
     final memo = _memoizedBroadcasts;
     final memoAt = _memoizedAt;
@@ -205,11 +222,10 @@ class GroupBroadcastLocalStorage {
       if (query.isEmpty) return broadcasts;
 
       final queryLower = query.toLowerCase().trim();
-      final queryWords =
-          queryLower
-              .split(RegExp(r'\s+'))
-              .where((word) => word.isNotEmpty)
-              .toList();
+      final queryWords = queryLower
+          .split(RegExp(r'\s+'))
+          .where((word) => word.isNotEmpty)
+          .toList();
 
       return broadcasts.where((gb) {
         final nameLower = gb.name.toLowerCase();
@@ -223,6 +239,14 @@ class GroupBroadcastLocalStorage {
       return <GroupBroadcast>[];
     }
   }
+}
+
+/// A saved list is a JSON array with at least one entry: anything longer
+/// than `[]`. Cheap on purpose; decoding is left to the reader.
+bool hasSavedGroupBroadcastList(String? value) {
+  if (value == null) return false;
+  final trimmed = value.trim();
+  return trimmed.length > 2 && trimmed.startsWith('[');
 }
 
 List<String> _encodeGroupBroadcastsList(List<GroupBroadcast> list) =>

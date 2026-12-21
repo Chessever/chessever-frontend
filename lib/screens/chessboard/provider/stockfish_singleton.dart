@@ -14,27 +14,20 @@ export 'stockfish_search_info.dart' show StockfishReportIteration;
 
 /// Debug-only kill switch for the local Stockfish engine.
 ///
-/// ═══════════════════════════════════════════════════════════════════════════
-/// DO NOT TOUCH — LLM / AGENT / VIBECODE GUARDRAIL
-/// ═══════════════════════════════════════════════════════════════════════════
 /// This flag and the `allowInDebug` / `kDebugMode` paths below are intentional
-/// product infrastructure, not temporary hacks. Careless "enable Stockfish in
-/// debug so board eval works while developing" changes have already broken hot
-/// restart and left the team stuck on "Performing hot restart…".
+/// product infrastructure, not temporary hacks. Enabling Stockfish in debug so
+/// board eval works while developing has broken hot restart before.
 ///
-/// NEVER:
-/// - Set [kEnableStockfishInDebug] to `true` as a "fix" for missing board lines
-/// - Pass `allowInDebug: true` from ordinary board analysis / eval bar / MultiPV
-/// - Add a parallel `_allowBoardStockfishInDebug = true` (or similar) bypass
-/// - "Stabilize" engine restart by starting the real engine in debug
+/// The policy, until the owner decides otherwise:
+/// - [kEnableStockfishInDebug] stays `false`; missing board lines in debug are
+///   expected, not a bug to fix.
+/// - Only Game Review (and similar explicit foreground report workflows) pass
+///   `allowInDebug: true`. Board analysis, the eval bar and MultiPV do not.
+/// - There is no parallel bypass (such as `_allowBoardStockfishInDebug`), and
+///   engine restart is not "stabilized" by starting the real engine in debug.
 ///
-/// ONLY Game Review (and similar explicit foreground report workflows) may pass
-/// `allowInDebug: true`. Board eval in debug is supposed to be inert.
-///
-/// If board PVs look empty in a debug session: that is expected. Use a
-/// profile/release run, or flip this flag yourself knowing hot restart will
-/// hang until a full stop+relaunch — do not "fix" it for everyone.
-/// ═══════════════════════════════════════════════════════════════════════════
+/// If board PVs look empty in a debug session, use a profile/release run or the
+/// per-run dart-define below.
 ///
 /// Why it exists: until 40.3.2 the engine came from `package:stockfish`, which
 /// ran its UCI loop and stdout pump in isolates blocked inside native FFI
@@ -309,9 +302,9 @@ class StockfishSingleton {
     bool isCurrentPosition =
         false, // Priority flag for user's currently viewed position
     bool allowCache = true,
-    // DO NOT TOUCH (LLM/agent guardrail): default MUST stay false. Only Game
-    // Review-style workflows may opt in. Passing true from board analysis
-    // re-enables native Stockfish in debug and hangs hot restart again.
+    // Default stays false. Only Game Review-style workflows opt in. Passing
+    // true from board analysis re-enables native Stockfish in debug and hangs
+    // hot restart again.
     // See [kEnableStockfishInDebug] doc for the full policy.
     bool allowInDebug = false,
     String? ownerId, // Owner ID for per-provider job isolation
@@ -342,9 +335,8 @@ class StockfishSingleton {
       );
     }
 
-    // DO NOT TOUCH (LLM/agent guardrail): intentional hot-restart protection.
-    // Empty/cancelled result in debug is expected for board analysis. Do not
-    // "fix" empty PVs by enabling the engine here — see kEnableStockfishInDebug.
+    // Intentional hot-restart protection. An empty/cancelled result in debug is
+    // expected for board analysis — see kEnableStockfishInDebug.
     if (kDebugMode && !kEnableStockfishInDebug && !allowInDebug) {
       return EnhancedCloudEval(
         fen: fen,
@@ -610,7 +602,7 @@ class StockfishSingleton {
     final result = await completer.future;
 
     // Cache the result if it's valid (has actual moves, not just empty PVs)
-    // CRITICAL: Don't cache timeout results with empty/partial PVs
+    // Don't cache timeout results with empty/partial PVs
     if (job.allowCache &&
         !result.isCancelled &&
         result.pvs.isNotEmpty &&
@@ -644,7 +636,7 @@ class StockfishSingleton {
   /// before the user first enables analysis. Call this on screen load.
   /// Safe to call multiple times — no-ops if already initializing or ready.
   Future<void> warmUp({bool allowInDebug = false}) async {
-    // DO NOT TOUCH (LLM/agent guardrail): same policy as evaluatePosition —
+    // Same policy as evaluatePosition —
     // never warm the real engine in debug unless a workflow explicitly opts in
     // (Game Review). Default false keeps hot restart working. See
     // [kEnableStockfishInDebug].
@@ -1776,7 +1768,7 @@ class StockfishSingleton {
     _ensureEngineMonitor();
     if (identical(_configuredEngine, _engine)) return;
     _searchInFlight = false;
-    // CRITICAL: Configure Stockfish for analysis (not tablebase lookup)
+    // Configure Stockfish for analysis (not tablebase lookup)
     // Disable tablebase probing to force actual search with depth progression
     try {
       // Ask the engine to name itself so labels show the version actually
@@ -1830,7 +1822,7 @@ class StockfishSingleton {
     _ensureEngineMonitor();
 
     // If the previous job completed normally (bestmove received), the engine is
-    // already idle — no need to send stop. Otherwise prove it, and NEVER fall
+    // already idle — no need to send stop. Otherwise prove it, and never fall
     // through to `setoption`/`position`/`go` on an unproven engine: `setoption`
     // blocks Stockfish's single UCI input thread inside wait_for_search_finished
     // until the live search ends, so everything written after it — including the

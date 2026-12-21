@@ -335,7 +335,7 @@ class _GamebaseExplorerScreenState extends ConsumerState<GamebaseExplorerScreen>
     super.dispose();
   }
 
-  static final double _evalBarWidth = 20.sp;
+  static double get _evalBarWidth => 20.sp;
 
   Future<void> _toggleEngineAnalysis() async {
     final current = ref.read(engineSettingsProviderNew).valueOrNull;

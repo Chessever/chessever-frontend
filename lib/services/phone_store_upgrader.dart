@@ -1,4 +1,7 @@
+import 'dart:isolate';
+
 import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
 import 'package:upgrader/upgrader.dart';
 
 /// Keeps Upgrader's store/version/URL contracts, but the app shell owns
@@ -8,7 +11,10 @@ class PhoneStoreUpgrader extends Upgrader {
     required super.messages,
     this.storeCheckTimeout = defaultStoreCheckTimeout,
   }) : super(
-         storeController: UpgraderStoreController(oniOS: PhoneAppStore.new),
+         storeController: UpgraderStoreController(
+           onAndroid: PhonePlayStore.new,
+           oniOS: PhoneAppStore.new,
+         ),
        );
 
   /// Upgrader's store requests have no timeout of their own. One that never
@@ -42,6 +48,57 @@ class PhoneStoreUpgrader extends Upgrader {
       return null;
     } finally {
       _inFlight = null;
+    }
+  }
+}
+
+/// Upgrader's Play Store check, run on a background isolate: it downloads
+/// the app's Play listing (a few hundred KB of HTML) and parses it with
+/// `package:html`, which took 50-300 ms of the UI isolate on budget phones
+/// (M15). The isolate makes its own HTTP client; the result is the same
+/// [UpgraderVersionInfo]. Should the isolate fail, the check runs here.
+class PhonePlayStore extends UpgraderStore {
+  PhonePlayStore();
+
+  @override
+  Future<UpgraderVersionInfo> getVersionInfo({
+    required UpgraderState state,
+    // Loosely typed so the transitive `version` package need not be imported.
+    required dynamic installedVersion,
+    required String? country,
+    required String? language,
+  }) async {
+    final packageInfo = state.packageInfo;
+    if (packageInfo == null) return UpgraderVersionInfo();
+    final headers = state.clientHeaders;
+    final debugLogging = state.debugLogging;
+    try {
+      return await Isolate.run(() async {
+        final client = http.Client();
+        try {
+          return await UpgraderPlayStore().getVersionInfo(
+            state: UpgraderState(
+              client: client,
+              clientHeaders: headers,
+              debugLogging: debugLogging,
+              packageInfo: packageInfo,
+              upgraderOS: UpgraderOS(),
+            ),
+            installedVersion: installedVersion,
+            country: country,
+            language: language,
+          );
+        } finally {
+          client.close();
+        }
+      });
+    } catch (_) {
+      return UpgraderPlayStore().getVersionInfo(
+        state: state,
+        installedVersion: installedVersion,
+        country: country,
+        language: language,
+      );
     }
   }
 }

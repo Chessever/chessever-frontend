@@ -11,8 +11,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// Marks a surface where starring something also keeps it in My Space: the
 /// Search tab (product decision, 2026-11-19). A star tapped under this
 /// scope pins its event or smart event too; unstarring never takes the pin
-/// back (AGENTS.md: removal preserves the source, and the reverse holds:
-/// a star's end leaves My Space alone).
+/// back (docs/agents/my-space-and-prep.md: removal preserves the source,
+/// and the reverse holds: a star's end leaves My Space alone).
 ///
 /// Routes pushed from the scope (an event page, a smart event screen) sit
 /// outside it, so their stars stay stars only.

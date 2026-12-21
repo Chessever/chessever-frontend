@@ -1056,7 +1056,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
       _accessMoveNumberOffset = startingMoveNumber - 1;
 
       // ═══════════════════════════════════════════════════════════════════
-      // CRITICAL: lock the query line BEFORE any tree rebuild logic.
+      // Lock the query line BEFORE any tree rebuild logic.
       // Desktop never lets a tree miss clear the lineUcis it just received.
       // ═══════════════════════════════════════════════════════════════════
       _queryFromInitial = fromInitial;

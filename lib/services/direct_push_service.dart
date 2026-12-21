@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/services/firebase_app.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -10,7 +11,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:http/http.dart' as http;
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config/app_environment.dart';
@@ -289,7 +289,7 @@ class DirectPushService with WidgetsBindingObserver {
         _retryRegistration();
         return;
       }
-      final package = await PackageInfo.fromPlatform();
+      final package = await appPackageInfo();
       final timezone = await deviceTimezone();
       Future<http.Response> register({required bool withTimezone}) async => http
           .post(

@@ -1,5 +1,7 @@
 import 'package:chessever2/widgets/game_date_header.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_link.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -9,7 +11,10 @@ import 'package:share_plus/share_plus.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 
-/// Dates identify the UTC calendar day displayed by Reports.
+/// The legacy one-type, one-day link (`/app/reports/<type|all>?date=`) that
+/// older builds shared and the web fixture pins. Dates identify the UTC
+/// calendar day displayed by Reports. Shares now use [reportsLinkUri], which
+/// reads these links the same way.
 Uri reportsShareUri(ReportGameType? type, {String? date}) {
   if (date != null) {
     final parsed = DateTime.tryParse(date);
@@ -26,11 +31,12 @@ Uri reportsShareUri(ReportGameType? type, {String? date}) {
   );
 }
 
+/// Shares exactly what Reports shows for [query]: the type chips, the search
+/// text and every filter, as the shared codec writes it ([reportsLinkUri]).
 Future<void> showReportsShareMenu(
   BuildContext context,
-  ReportGameType? type, {
-  String? date,
-}) async {
+  ReportsQuery query,
+) async {
   final box = context.findRenderObject() as RenderBox?;
   final overlay =
       Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
@@ -46,10 +52,15 @@ Future<void> showReportsShareMenu(
   );
   if (selected != true || !context.mounted) return;
   try {
+    final types = query.types;
+    final from = query.dateFrom;
+    final day = from != null && from == query.dateTo
+        ? formatReportDay(from)
+        : null;
     final shareResult = await Share.share(
-      reportsShareUri(type, date: date).toString(),
+      reportsLinkUri(query).toString(),
       subject:
-          'ChessEver Reports · ${type?.label ?? 'All'}${date == null ? '' : ' · $date'}',
+          'ChessEver Reports · ${types.length == 1 ? types.single.label : 'All'}${day == null ? '' : ' · $day'}',
       sharePositionOrigin: origin,
     );
     Telemetry.log(TelemetryEvents.contentShared, {
@@ -64,18 +75,19 @@ Future<void> showReportsShareMenu(
   }
 }
 
-/// The date heading keeps its collapse tap and exposes sharing on hold.
+/// The date heading keeps its collapse tap and exposes sharing on hold: the
+/// list's whole [query], narrowed to the heading's day.
 class ReportsDateShareHeader extends StatelessWidget {
   const ReportsDateShareHeader({
     super.key,
     required this.date,
-    required this.type,
+    required this.query,
     required this.dateLabel,
     required this.isExpanded,
     this.onToggle,
   });
   final String? date;
-  final ReportGameType? type;
+  final ReportsQuery query;
   final String dateLabel;
   final bool isExpanded;
   final VoidCallback? onToggle;
@@ -87,6 +99,12 @@ class ReportsDateShareHeader extends StatelessWidget {
     onToggle: onToggle,
     onLongPress: date == null
         ? null
-        : () => showReportsShareMenu(context, type, date: date),
+        : () => showReportsShareMenu(
+            context,
+            query.copyWith(
+              dateFrom: parseReportDay(date),
+              dateTo: parseReportDay(date),
+            ),
+          ),
   );
 }

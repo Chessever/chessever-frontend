@@ -1,0 +1,177 @@
+# Knockouts, round order, match play, Combined, consultation pairs
+
+Most rules here exist in two to four repos (phone, desktop/app.chessever.com,
+chessever.com, notifications). Change one, change all, each with its tests.
+
+## Games tab round order
+
+`sortRoundsForDisplay` (`round_ordering.dart`) feeds the Games tab, round
+picker and Combined.
+
+- Newest real round on top. Started rounds sort newest first; the next round
+  is pinned above them only once everything started is played.
+- A knockout stage row's time is `knockoutStageSortTime`: the latest of its
+  rounds with games, else its first scheduled round. Never the stage's last
+  slot, the tour's last day or a creation time.
+- Every round comparison is `compareRoundsByStart` (Games tab, picker, For
+  You, Combined; the watch mirrors it): live first, undated last in both
+  directions. Never flip a whole comparison for newest-first, because that
+  lifts undated rounds to the top.
+- A round with no games and no start never moves a real round; the picker
+  drops the `created_at` fallback for it (`roundEventDate`).
+- Shared with desktop (stage parser, Final / Third place split, bracket
+  columns, opening camera never below 0.72x, game order in a match). Tests:
+  `test/screens/tour_detail/bracket/turkish_championship_2026_test.dart`,
+  `test/tour_detail_knockout_stage_order_test.dart`.
+
+## Knockout round names
+
+Contract: `../_hubs/chessever/contracts/knockout-round-names-contract.md`.
+Parser: `lib/screens/tour_detail/bracket/utils/knockout_round_name.dart` (pure
+Dart), read first by `resolveLogicalKnockoutStage`.
+
+- Never English-only and never a per-event or per-language word list in
+  callers. Names are folded (diacritics, case) and split at `|`, `:`, spaced
+  or en/em dash, and a `.` before a word. Extend the vocabulary in the parser.
+- A known stage before a pipe is the stage, whatever the leg after it is
+  called.
+- Never "Other pairings". An unknown prefix before a separator is its own
+  stage, labelled as written. A bare leg ("Armageddon", "Tiebreak 1 | Game 2")
+  joins the stage its players met in (bracket) or whose time window holds it
+  (Games tab).
+- Double elimination is one stage per lane; the Bracket tab shows a stage list
+  (`KnockoutBracket.isStageList`), never a broken tree.
+- Game order in a match (`[Round "A.B"]`): when A varies across the match's
+  games, A is the game; only when A is constant is B the game.
+- Corpus `test/fixtures/knockout_round_names_corpus.json` is byte-identical
+  in all three repos and the hub. Change it everywhere at once;
+  `test/knockout_round_names_corpus_test.dart` runs it.
+
+## Match-play knockouts
+
+Speed Chess Championship style: every match of a stage in one round file,
+game 1 of each match present from the start as a 0-move `*` shell. Copies:
+here, chessever_web_frontend `src/broadcast/components/knockout.ts`,
+desktop `lib/desktop/knockout/match_play.dart`, and notifications
+(`docs/agents/edge-functions.md`).
+
+- Home previews (Today, desktop For You) use `public.get_for_you_top_games`
+  (this repo's migrations). It locks one category and round and ranks live
+  games before board number; never take the first boards and sort in the
+  client. Fixture: `supabase/tests/for_you_live_board_preview.sql`.
+- The gate is per match: a round is match play when it belongs to a knockout
+  and one unordered pair has 2+ games (`KnockoutMatchDetector.isMatchPlayRound`);
+  a match gets match-play presentation when all its games sit in such rounds
+  (`matchPlayMatchKeys`). Everything else renders exactly as before.
+- Identity: unordered pair of FIDE ids, else an order-independent name key.
+  Game position comes from the PGN `[Round]` tag (trusted only when all games
+  share one stage S and none collide, because Lichess writes round.board in
+  the same `5.3` shape), then `board_nr`, then game id.
+  `board_nr` alone never identifies a game (the ingest renumbers it). Ignore
+  `[Board]`.
+- Side A is White of game 1 and stays left/top/bottom-of-board everywhere.
+- Gate, side, score and order read the whole round, never a filtered or paged
+  subset (`fullGamesByRound` in search mode).
+- Live means a game with a move that is not finished; a match of shells is not
+  started.
+- Order: live matches in bracket order, then played by latest activity, then
+  unstarted by kickoff (unknown last). Inside a match: game in play, finished
+  newest first, shells last.
+- Header dates are kickoffs from `tours.info.matchSchedule` or a round holding
+  that match alone. Shared stage dates and last-move times never become
+  kickoff labels.
+- A completed stage row (24 hours after the round file's start) stays open
+  only while a match-play match in it is unplayed or live
+  (`namedPairingPolicyForKnockoutStage`).
+- Time-control segments (clock changes between games):
+  `lib/utils/match_time_control_segments.dart`, pure Dart, byte for byte with
+  desktop. Active only with 2+ runs and no clock coming back. Tags come from
+  inline PGN or one fetch per visible match
+  (`games_tour/utils/match_time_controls.dart`). No Spoilers keeps clocks and
+  drops scores.
+
+### Confirmed match finals and projected brackets
+
+`tours.info.matchPlayBracket` carries `seeds` (`roundId`, ordered `fideIds`
+pairs) and `results` (`roundId`, `fideIds`, `scores`, `gameCount`,
+`winnerFideId`, `sourceUrl`, `finishedAt`).
+
+- A confirmed final must match the loaded match's identities, terminal game
+  count and aggregate score. Duplicates, partial reads, new games or corrected
+  results invalidate it. A pause is never a finalization signal. It is written
+  only from a confirmed organizer result, never inferred from a score lead.
+- A complete seed order reserves the whole future tree with TBD opponents.
+  Published pairings fill their slots without shifting; conflicting pairings
+  are never guessed into a slot. Third place sits below the final.
+- Projected cards are view-only: no fake games, scores, live status or board
+  navigation. Keep this and its SCC 12-8 fixture in all three apps.
+
+## Combined categories
+
+Combined shows every category of an event in one Games list. Copies: here
+(`lib/screens/tour_detail/combined/combined_round_sections.dart`), desktop
+(`lib/desktop/combined/combined_round_sections.dart`), chessever.com
+(`src/broadcast/lib/combined-event.ts`).
+
+- Combined never invents a round order. Each category uses its platform's
+  single-category order (here `selectGamesTourDisplayRounds`).
+- One round card is the same round name on the same UTC day across categories
+  (`combinedRoundKey`), strongest category first.
+- Categories sharing no round are separate blocks: in play, finished, not
+  started. Blocks never interleave.
+- No dialog asks to combine on entering an event. It was removed twice; do
+  not bring it back.
+- Test against Total Chess World Championship Tour Pilot 2026 (groups, a
+  blitz tiebreak reusing round names, an organizer "Combined" mirror).
+
+### Combined standings (phone only so far)
+
+`combined/combined_standings.dart`. When desktop and web add it, these rules
+apply there too.
+
+- Tables are never summed across categories; each keeps its own ranked table
+  under a pinned header, in the picker's order (`CombinedCategory.order`).
+- Pages of one board-paginated tournament are one table. Mirror sections and
+  empty categories are left out.
+- A row from a non-selected category must name its own category: use the
+  `category*` providers and wrap sections in `StandingsCategoryScope`, which
+  `openPlayerScoreCard` and `TeamStandingRow` read. Anything new opened from a
+  standings row goes through them.
+- A team opened from another category is scoped by identity
+  (`selectedTeamCategoryProvider`), never by team name (Open and Women both
+  field "India").
+
+## Consultation pairs
+
+Each side of a board is a pair (e.g. a pro and a partner) given as one string
+(`GM Nihal Sarin & Etan IIfeld`) with no FIDE data;
+`tours.info.consultationPairs` names the members. Copies: here
+`lib/utils/consultation_pairs.dart`, desktop
+`lib/utils/consultation_pairs.dart` (byte-identical), web
+`src/broadcast/lib/consultation-pairs.ts`. Fixture:
+`test/fixtures/consultation_pairs_y4zMp0Kj.json`. The data hub preserves but
+never writes the field.
+
+- Additive only: pair behaviour applies only when the tour's map has a valid
+  entry whose `side` equals the side name (trimmed, case-insensitive). Never
+  split on " & " by itself, because team names like `BOSNIA & HERZEGOVINA1`
+  exist.
+- The side string stays the identity everywhere (standings, scorecards,
+  favourites, search, pins). `PlayerCard.pair` is display data only; never put
+  a member's FIDE id on the side's `PlayerCard`/`PlayerStandingModel`.
+- Game lists build models in an isolate where `ConsultationPairRegistry` is
+  empty, so widgets resolve pairs at render time (`watchConsultationPair`)
+  and rebuild via `consultationPairsRevisionProvider`.
+- A member name opens the pair's scorecard; profiles are per member by FIDE
+  id. No profile action without a FIDE id.
+- No by-name lookups for a pair side, gated on the side's own tour
+  (`_scorecardConsultationPair`, `searchByName: false`).
+  `ConsultationPairRegistry.isPairSide` is not tour-scoped and is never a gate
+  on its own.
+- Show the side's own rating; never invent a pair rating.
+- Surname slots that know the game's tour use the pair short label
+  ("Sarin & Ilfeld"): game chip and pin title, `hubFeedCaption`,
+  `feedResultDetail`, the Feed favourite/streak header and the streak pin.
+- Known gaps: surfaces for a tour this app has not parsed yet, and player pins
+  (`spaceSurname`, `SearchRecentTile`), still show only the last word of the
+  side string.

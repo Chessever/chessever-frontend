@@ -6,6 +6,7 @@ import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_share.dart';
@@ -17,6 +18,7 @@ import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.da
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
+import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -49,18 +51,27 @@ class _NoSpoilers extends EventNoSpoilersController {
 }
 
 class _Reports implements DiscoveryRepository {
-  final types = <ReportGameType?>[];
+  final queries = <ReportsQuery>[];
 
   @override
-  Future<AnalyzedGamesPage> fetchAnalyzedGamesPage({
+  Future<AnalyzedGamesPage> fetchReportGamesPage({
     int pageSize = 30,
+    ReportsQuery query = const ReportsQuery(),
     AnalyzedGamesCursor? after,
-    DateTime? since,
-    DateTime? until,
-    ReportGameType? gameType,
   }) async {
-    types.add(gameType);
-    return AnalyzedGamesPage(items: _page);
+    queries.add(query);
+    final text = query.searchText.trim().toLowerCase();
+    return AnalyzedGamesPage(
+      items: text.isEmpty
+          ? _page
+          : [
+              for (final game in _page)
+                if ('${game.whitePlayer.name} ${game.blackPlayer.name}'
+                    .toLowerCase()
+                    .contains(text))
+                  game,
+            ],
+    );
   }
 
   @override
@@ -130,7 +141,11 @@ CloudEval _cached(String fen) => CloudEval(
   requestedMultiPv: 1,
 );
 
-Future<ProviderContainer> _pump(WidgetTester tester, _Reports reports) async {
+Future<ProviderContainer> _pump(
+  WidgetTester tester,
+  _Reports reports, {
+  String linkedSearch = '',
+}) async {
   tester.view.physicalSize = const Size(393, 852);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -152,6 +167,8 @@ Future<ProviderContainer> _pump(WidgetTester tester, _Reports reports) async {
       ),
       discoveryRepositoryProvider.overrideWithValue(reports),
       premiumAccessProvider.overrideWithValue(true),
+      if (linkedSearch.isNotEmpty)
+        reportsSearchQueryProvider.overrideWith((ref) => linkedSearch),
     ],
   );
   await tester.pumpWidget(
@@ -233,11 +250,11 @@ void main() {
       find.byKey(const ValueKey('report_type_missed_chance')).hitTestable(),
     );
     await _settle(tester);
-    expect(
-      container.read(reportsGameTypeProvider),
+    expect(container.read(reportsGameTypeProvider), {
       ReportGameType.missedChance,
-    );
-    expect(reports.types.last, ReportGameType.missedChance);
+    });
+    expect(reports.queries.last.types, {ReportGameType.missedChance});
+    expect(reports.queries.last.searchText, 'carlsen');
     expect(_field, findsOneWidget);
     expect(tester.widget<TextField>(_field).controller!.text, 'carlsen');
     expect(_shown(tester), unorderedEquals(['carlsen', 'firouzja']));
@@ -248,6 +265,26 @@ void main() {
     expect(_fab.hitTestable(), findsOneWidget);
     expect(_shown(tester), unorderedEquals(['carlsen', 'gukesh', 'firouzja']));
     expect(tester.state<ScrollableState>(_list), same(list));
+    expect(tester.takeException(), isNull);
+    await _teardown(tester, container);
+  });
+
+  testWidgets('a link\'s search text opens the search on its words, without '
+      'the keyboard', (tester) async {
+    final reports = _Reports();
+    final container = await _pump(tester, reports, linkedSearch: 'carlsen');
+    expect(_field, findsOneWidget);
+    final field = tester.widget<TextField>(_field);
+    expect(field.controller!.text, 'carlsen');
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(reports.queries.last.searchText, 'carlsen');
+    expect(_shown(tester), unorderedEquals(['carlsen', 'firouzja']));
+
+    await tester.tap(_close);
+    await _settle(tester);
+    expect(_field, findsNothing);
+    expect(container.read(reportsSearchQueryProvider), '');
+    expect(_shown(tester), unorderedEquals(['carlsen', 'gukesh', 'firouzja']));
     expect(tester.takeException(), isNull);
     await _teardown(tester, container);
   });
@@ -282,12 +319,64 @@ void main() {
     await _teardown(tester, container);
   });
 
-  testWidgets('the search button counts nothing: Reports has no filters', (
-    tester,
-  ) async {
+  testWidgets('the filter button sits in the header and counts nothing until '
+      'a filter is applied', (tester) async {
     final container = await _pump(tester, _Reports());
     expect(tester.widget<SearchInkFab>(_fab).badgeCount, 0);
-    expect(find.byKey(const ValueKey('event_view_filters')), findsNothing);
+    final filters = find.byKey(const ValueKey('event_view_filters'));
+    expect(filters, findsOneWidget);
+    expect(tester.widget<SearchModeFilterButton>(filters).count, 0);
+    expect(tester.takeException(), isNull);
+    await _teardown(tester, container);
+  });
+
+  testWidgets('the filter dialog applies and resets filters on the server '
+      'query', (tester) async {
+    final reports = _Reports();
+    final container = await _pump(tester, reports);
+    await tester.tap(find.byKey(const ValueKey('event_view_filters')));
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('reports_filter_apply')), findsOneWidget);
+    // Result section: White wins is unique (player result says Win).
+    await tester.ensureVisible(find.text('White wins'));
+    await tester.tap(find.text('White wins'));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('reports_filter_apply')));
+    await _settle(tester);
+    expect(reports.queries.last.results, {'white'});
+    expect(container.read(reportsQueryProvider).results, {'white'});
+    expect(find.text('Result: White wins'), findsOneWidget);
+    expect(
+      tester
+          .widget<SearchModeFilterButton>(
+            find.byKey(const ValueKey('event_view_filters')),
+          )
+          .count,
+      1,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('event_view_filters')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('reports_filter_reset')));
+    await _settle(tester);
+    // Back to the default query, which reuses the cached first page.
+    expect(container.read(reportsQueryProvider).isDefault, isTrue);
+    expect(container.read(reportsQueryProvider).results, isEmpty);
+    expect(find.text('Result: White wins'), findsNothing);
+
+    // Report types are multi-select (OR).
+    final missed = find.byKey(const ValueKey('report_type_missed_chance'));
+    await tester.ensureVisible(missed);
+    await tester.tap(missed);
+    await _settle(tester);
+    final brilliant = find.byKey(const ValueKey('report_type_brilliant'));
+    await tester.ensureVisible(brilliant);
+    await tester.tap(brilliant);
+    await _settle(tester);
+    expect(reports.queries.last.types, {
+      ReportGameType.missedChance,
+      ReportGameType.brilliant,
+    });
     expect(tester.takeException(), isNull);
     await _teardown(tester, container);
   });

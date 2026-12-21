@@ -27,7 +27,6 @@ import 'package:chessever2/services/import_jobs/import_progress_copy.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_options_dialog.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_empty_state.dart';
-import 'package:chessever2/screens/player_profile/widgets/source_bar_collapse.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -37,6 +36,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart' show GestureBinding;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -298,31 +298,58 @@ String speedLabel(String speed) => switch (speed) {
 
 /// One segment of [PrepSourceTabs]: "All" when [source] is null, else the
 /// source's mark. [label] is what its tooltip and a screen reader say, in
-/// full ("@kai on Chess.com", "ChessEver database").
+/// full ("Chess.com · kai", "ChessEver database").
 typedef PrepSourceTab = ({PrepSource? source, String label});
 
-/// What the open bar says once, under its strip, about the chosen source:
-/// [name] in the ink ("@kai", "ChessEver database", "Najdorf files"), then
-/// the quieter [detail] ("Chess.com · 1,204 games"), which may be empty.
-typedef PrepSourceCaption = ({String name, String detail});
+/// How long a tapped segment's tooltip stays, and how long a held one stays
+/// after the finger lifts.
+const _sourceTooltipFlash = Duration(milliseconds: 1500);
+
+/// The badge on each segment whose mark another segment wears too, from
+/// that source's account [names] (null where a segment has none): its
+/// name's first letter or digit, upper-cased, so the same account always
+/// wears the same badge. When two accounts on one platform share a first
+/// letter (or one has none), that platform's segments are numbered in
+/// strip order instead. Null for every segment alone on its platform,
+/// "All" and the ChessEver database.
+List<String?> prepSourceBadges(List<PrepSourceTab> tabs, List<String?>? names) {
+  final groups = <PrepSource, List<int>>{};
+  for (final (i, tab) in tabs.indexed) {
+    final source = tab.source;
+    if (source == null || source == PrepSource.chessever) continue;
+    (groups[source] ??= []).add(i);
+  }
+  final badges = List<String?>.filled(tabs.length, null);
+  final initial = RegExp(r'[\p{L}\p{N}]', unicode: true);
+  for (final members in groups.values) {
+    if (members.length < 2) continue;
+    final letters = [
+      for (final i in members)
+        initial.firstMatch(names?.elementAtOrNull(i) ?? '')?[0]?.toUpperCase(),
+    ];
+    final distinct =
+        !letters.contains(null) && letters.toSet().length == letters.length;
+    for (final (n, i) in members.indexed) {
+      badges[i] = distinct ? letters[n] : '${n + 1}';
+    }
+  }
+  return badges;
+}
 
 /// The source switch under a profile's tabs, the same on a player's profile,
 /// a Prep player and My Games: "All", then each source's mark, then Add.
 ///
-/// One rule for names: a segment is its mark alone, the same optical size
-/// in every segment, unless another segment wears the same mark (two
-/// Chess.com accounts, two PGN files). Only then does it carry its name
-/// beside the mark, long enough to tell them apart, and the strip scrolls
-/// sideways rather than squeeze a name to a few letters. Segments are sized
-/// to what they hold; when they all fit, the spare width is shared out
-/// evenly so the strip spans the page tabs above it edge to edge.
+/// A segment is its mark alone, the same optical size in every segment, and
+/// the strip is one line with nothing under it. Where two segments wear the
+/// same mark (two Chess.com accounts, two PGN files), each carries a small
+/// round badge on its mark ([prepSourceBadges]) so they never read alike; a
+/// platform with one account shows none. Segments share the strip's width
+/// evenly when they fit, and the strip scrolls sideways when they do not.
 ///
-/// The whole name of the chosen source is said in one place: with
-/// [collapse] and a [caption], the line under the strip ("@kai · Chess.com
-/// · 1,204 games") while the list is at its top. Scrolling on, that line
-/// slides up under the strip and the bar is compact; the strip itself
-/// never changes. Every segment's tooltip and screen-reader label is its
-/// full [PrepSourceTab.label].
+/// Which source a segment is lives in an overlay tooltip, never in the
+/// layout: a hold shows it, and a tap selects the segment and flashes it for
+/// [_sourceTooltipFlash]. Its screen-reader label says the same
+/// [PrepSourceTab.label].
 class PrepSourceTabs extends StatelessWidget {
   const PrepSourceTabs({
     super.key,
@@ -332,8 +359,6 @@ class PrepSourceTabs extends StatelessWidget {
     this.onAdd,
     this.addLabel = 'Add source',
     this.names,
-    this.caption,
-    this.collapse,
     this.onRemove,
     this.removeHint = 'Detach source',
   });
@@ -344,54 +369,33 @@ class PrepSourceTabs extends StatelessWidget {
   final VoidCallback? onAdd;
   final String addLabel;
 
-  /// Each tab's account name as a reader says it ([prepAccountName]), null
-  /// where a tab has none ("All", the ChessEver database). The strip shows
-  /// one only beside a mark that another tab shares.
+  /// Each tab's account name as a reader knows it ([prepAccountName]), null
+  /// where a tab has none ("All", the ChessEver database). Only the badges
+  /// read it, for the tabs that share a mark.
   final List<String?>? names;
-
-  /// The chosen source, said in full under the open bar ([collapse]).
-  final PrepSourceCaption? caption;
-
-  /// Opens and folds the bar with the list under it. Without it, or
-  /// without a [caption], the bar keeps the compact height.
-  final SourceBarCollapse? collapse;
 
   /// Opt-in, the reader's own sources only (My Games): what holding tab
   /// `index` does, or null for a tab that cannot be removed. Null
-  /// altogether, a hold does nothing (a player's public profile).
+  /// altogether, a hold shows the tooltip (a player's public profile).
   final VoidCallback? Function(int index)? onRemove;
 
   /// What a screen reader announces for a removable tab's hold.
   final String removeHint;
 
-  /// The strip's height: the compact bar's.
+  /// The strip's height, all the room the bar takes.
   static double compactHeight(BuildContext context) => context.textExtent(40.h);
 
-  /// The caption line's room under the strip.
-  static double captionHeight(BuildContext context) => context.textExtent(24.h);
-
-  /// The open bar's height: the strip and its caption.
-  static double openHeight(BuildContext context) =>
-      compactHeight(context) + captionHeight(context);
-
-  /// Which tabs carry their name in the strip: those whose mark another tab
-  /// wears too.
-  List<String?> get stripNames => [
-    for (final (i, tab) in tabs.indexed)
-      tab.source != null &&
-              tabs.where((other) => other.source == tab.source).length > 1
-          ? names?.elementAtOrNull(i)
-          : null,
-  ];
+  /// Each tab's badge, null for a tab alone on its platform.
+  List<String?> get badges => prepSourceBadges(tabs, names);
 
   @override
   Widget build(BuildContext context) {
     final selected = tabs.isEmpty
         ? 0
         : math.min(math.max(current, 0), tabs.length - 1);
-    final strip = _SourceStrip(
+    return _SourceStrip(
       tabs: tabs,
-      names: stripNames,
+      badges: badges,
       current: selected,
       onSelect: onSelect,
       onAdd: onAdd,
@@ -399,90 +403,6 @@ class PrepSourceTabs extends StatelessWidget {
       onRemove: onRemove,
       removeHint: removeHint,
       height: compactHeight(context),
-    );
-    final collapse = this.collapse;
-    final caption = this.caption;
-    if (collapse == null || caption == null) {
-      collapse?.range = 0;
-      return strip;
-    }
-    final compact = compactHeight(context);
-    final room = captionHeight(context);
-    collapse.range = room;
-    final line = _SourceCaptionLine(caption: caption);
-    return SourceBarCarry(
-      controller: collapse,
-      child: ValueListenableBuilder<double>(
-        valueListenable: collapse,
-        child: strip,
-        builder: (context, t, strip) => SizedBox(
-          height: compact + room * t,
-          child: Stack(
-            children: [
-              // The caption slides up under the strip as the bar folds,
-              // fading as it goes, so no edge ever slices a line of it.
-              Positioned(
-                top: compact - room * (1 - t),
-                left: 0,
-                right: 0,
-                height: room,
-                child: Opacity(opacity: t * t, child: line),
-              ),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: compact,
-                child: strip!,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The chosen source said once, in full, under the strip.
-class _SourceCaptionLine extends StatelessWidget {
-  const _SourceCaptionLine({required this.caption});
-
-  final PrepSourceCaption caption;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Padding(
-      padding: EdgeInsetsDirectional.only(start: 12.w, end: 12.w, top: 2.h),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: caption.name,
-                style: AppTypography.textXsMedium.copyWith(
-                  color: colors.textPrimary,
-                ),
-              ),
-              if (caption.detail.isNotEmpty)
-                TextSpan(
-                  text: ' · ${caption.detail}',
-                  // Counts in even figures; a name keeps its own.
-                  style: const TextStyle(
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-            ],
-          ),
-          key: const ValueKey('source-caption'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTypography.textXsRegular.copyWith(
-            color: colors.textSecondary,
-          ),
-        ),
-      ),
     );
   }
 }
@@ -494,7 +414,7 @@ class _SourceCaptionLine extends StatelessWidget {
 class _SourceStrip extends StatefulWidget {
   const _SourceStrip({
     required this.tabs,
-    required this.names,
+    required this.badges,
     required this.current,
     required this.onSelect,
     required this.onAdd,
@@ -505,7 +425,7 @@ class _SourceStrip extends StatefulWidget {
   });
 
   final List<PrepSourceTab> tabs;
-  final List<String?> names;
+  final List<String?> badges;
   final int current;
   final ValueChanged<int> onSelect;
   final VoidCallback? onAdd;
@@ -521,6 +441,14 @@ class _SourceStrip extends StatefulWidget {
 class _SourceStripState extends State<_SourceStrip> {
   final _scroll = ScrollController();
 
+  /// Each segment's tooltip, by position, for the tap's flash.
+  final _tooltips = <int, GlobalKey<TooltipState>>{};
+
+  /// The flashed tooltip's dismissal, pending until it fires or a finger
+  /// lands anywhere (which hands the tooltips back to Flutter's own rules).
+  Timer? _flash;
+  bool _watchingPointers = false;
+
   /// Where each segment starts and how wide it is, from the last layout.
   List<double> _starts = const [];
   List<double> _widths = const [];
@@ -529,8 +457,42 @@ class _SourceStripState extends State<_SourceStrip> {
 
   @override
   void dispose() {
+    _endFlash();
     _scroll.dispose();
     super.dispose();
+  }
+
+  GlobalKey<TooltipState> _tooltipKey(int index) =>
+      _tooltips[index] ??= GlobalKey<TooltipState>();
+
+  /// Shows segment [index]'s tooltip and hides it after
+  /// [_sourceTooltipFlash]. A finger landing first ends the flash: a touch
+  /// elsewhere already hides this tooltip, and the timer must never hide one
+  /// that touch opens.
+  void _flashTooltip(int index) {
+    _endFlash();
+    final tooltip = _tooltipKey(index).currentState;
+    if (tooltip == null) return;
+    tooltip.ensureTooltipVisible();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    _watchingPointers = true;
+    _flash = Timer(_sourceTooltipFlash, () {
+      _endFlash();
+      Tooltip.dismissAllToolTips();
+    });
+  }
+
+  void _onPointer(PointerEvent event) {
+    if (event is PointerDownEvent) _endFlash();
+  }
+
+  void _endFlash() {
+    _flash?.cancel();
+    _flash = null;
+    if (_watchingPointers) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+      _watchingPointers = false;
+    }
   }
 
   /// Scrolls the chosen segment into the middle of the strip: at once the
@@ -568,7 +530,6 @@ class _SourceStripState extends State<_SourceStrip> {
     final addIndex = widget.onAdd == null ? null : tabs.length;
     final count = tabs.length + (widget.onAdd == null ? 0 : 1);
     final pad = 12.w;
-    final gap = 6.w;
     final mark = 20.sp;
     final addSize = 22.sp;
     // Even leading, so a word's glyphs sit on the strip's middle, as the
@@ -576,9 +537,6 @@ class _SourceStripState extends State<_SourceStrip> {
     final wordStyle = AppTypography.textSmMedium.copyWith(
       height: 1.25,
       leadingDistribution: TextLeadingDistribution.even,
-    );
-    final nameStyle = wordStyle.copyWith(
-      fontSize: (wordStyle.fontSize ?? 14) * 13 / 14,
     );
     double measure(String text, TextStyle style) {
       final painter = TextPainter(
@@ -595,27 +553,12 @@ class _SourceStripState extends State<_SourceStrip> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final bounded = constraints.hasBoundedWidth;
-        // A name is never squeezed below a readable length: past this the
-        // strip scrolls, and only a very long handle ends in an ellipsis
-        // (the caption and the tooltip still say it whole).
-        final nameCap =
-            math.max(88.w, (bounded ? constraints.maxWidth : 390) * .36) *
-            math.min(context.textGrowth, 1.5);
-        final nameWidths = <int, double>{};
         final naturals = <double>[
           for (var i = 0; i < count; i++)
             if (i == addIndex)
               addSize + 2 * pad
             else if (tabs[i].source == null)
               measure('All', wordStyle) + 2 * pad
-            else if (widget.names[i] case final name? when name.isNotEmpty)
-              mark +
-                  gap +
-                  (nameWidths[i] = math.min(
-                    measure(name, nameStyle),
-                    nameCap,
-                  )) +
-                  2 * pad
             else
               mark + 2 * pad,
         ].map((w) => math.max(w, 44.0)).toList();
@@ -645,6 +588,13 @@ class _SourceStripState extends State<_SourceStrip> {
         final inset = 3.h;
         final seatStart = tabs.isEmpty ? 0.0 : starts[selected];
         final seatWidth = tabs.isEmpty ? 0.0 : widths[selected];
+        final strip = colors.popup;
+        // One tone off the strip, from its own ink: lighter in the dark
+        // theme, deeper in the light one.
+        final seat = Color.alphaBlend(
+          colors.textPrimary.withValues(alpha: .09),
+          strip,
+        );
 
         Widget segment(int i) {
           final isAdd = i == addIndex;
@@ -662,6 +612,8 @@ class _SourceStripState extends State<_SourceStrip> {
               widget.onAdd!();
               return;
             }
+            // Every tap says which source it is, the chosen one too.
+            _flashTooltip(i);
             if (i == selected) return;
             unawaited(HapticFeedbackService.selection());
             widget.onSelect(i);
@@ -675,42 +627,15 @@ class _SourceStripState extends State<_SourceStrip> {
               color: colors.textSecondary,
             );
           } else if (tabs[i].source case final source?) {
-            final sourceMark = _SourceMarkTone(
+            face = _SourceMarkTone(
               source: source,
               size: mark,
               on: on,
               calm: calm,
+              badge: widget.badges.elementAtOrNull(i),
+              badgeKey: ValueKey('source-badge-$i'),
+              ring: on ? seat : strip,
             );
-            final name = widget.names[i];
-            face = name == null || name.isEmpty
-                ? sourceMark
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      sourceMark,
-                      SizedBox(width: gap),
-                      SizedBox(
-                        width: nameWidths[i],
-                        child: AnimatedDefaultTextStyle(
-                          duration: calm
-                              ? Duration.zero
-                              : const Duration(milliseconds: 200),
-                          style: nameStyle.copyWith(
-                            color: on
-                                ? colors.textPrimary
-                                : colors.textSecondary,
-                          ),
-                          child: Text(
-                            name,
-                            key: ValueKey('source-name-$name'),
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
           } else {
             face = AnimatedDefaultTextStyle(
               duration: calm
@@ -724,10 +649,12 @@ class _SourceStripState extends State<_SourceStrip> {
           }
 
           return Tooltip(
+            key: isAdd ? null : _tooltipKey(i),
             message: label,
             excludeFromSemantics: true,
+            showDuration: _sourceTooltipFlash,
             // A hold removes a removable source, so it never opens the
-            // tooltip there.
+            // tooltip there; a tap still flashes it.
             triggerMode: hold == null ? null : TooltipTriggerMode.manual,
             child: Semantics(
               container: true,
@@ -771,12 +698,7 @@ class _SourceStripState extends State<_SourceStrip> {
                   bottom: inset,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      // One tone off the strip, from its own ink: lighter in
-                      // the dark theme, deeper in the light one.
-                      color: Color.alphaBlend(
-                        colors.textPrimary.withValues(alpha: .09),
-                        colors.popup,
-                      ),
+                      color: seat,
                       borderRadius: BorderRadius.circular(
                         math.max(0, radius - inset),
                       ),
@@ -794,7 +716,7 @@ class _SourceStripState extends State<_SourceStrip> {
           key: const ValueKey('source-strip'),
           height: widget.height,
           decoration: BoxDecoration(
-            color: colors.popup,
+            color: strip,
             borderRadius: BorderRadius.circular(radius),
           ),
           clipBehavior: Clip.antiAlias,
@@ -818,18 +740,28 @@ class _SourceStripState extends State<_SourceStrip> {
 /// the monochrome ones do. Every mark is drawn in one box and brought to
 /// one optical size: the PGN glyph's page and Chess.com's narrow pawn sit
 /// inside their boxes, so both are drawn a little larger.
+///
+/// A [badge] sits on the mark's top corner, outside the segment's layout:
+/// the app's count badge (accent coin, ringed in what it sits on, [ring]),
+/// toned with the mark so an unchosen one recedes with it.
 class _SourceMarkTone extends StatelessWidget {
   const _SourceMarkTone({
     required this.source,
     required this.size,
     required this.on,
     required this.calm,
+    this.badge,
+    this.badgeKey,
+    required this.ring,
   });
 
   final PrepSource source;
   final double size;
   final bool on;
   final bool calm;
+  final String? badge;
+  final Key? badgeKey;
+  final Color ring;
 
   static const _optical = {PrepSource.manual: 1.14, PrepSource.chesscom: 1.06};
 
@@ -846,10 +778,52 @@ class _SourceMarkTone extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final drawn = Transform.scale(
+    final mark = Transform.scale(
       scale: _optical[source] ?? 1,
       child: PrepSourceMark(source: source, size: size),
     );
+    final badge = this.badge;
+    final diameter = 15.sp;
+    final drawn = badge == null
+        ? mark
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              mark,
+              PositionedDirectional(
+                top: -diameter * .4,
+                end: -diameter * .55,
+                child: ExcludeSemantics(
+                  child: Container(
+                    key: badgeKey,
+                    width: diameter,
+                    height: diameter,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: context.colors.accentText,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: ring, width: 1.5),
+                    ),
+                    child: Text(
+                      badge,
+                      maxLines: 1,
+                      softWrap: false,
+                      textAlign: TextAlign.center,
+                      textScaler: MediaQuery.textScalerOf(
+                        context,
+                      ).clamp(maxScaleFactor: 1.15),
+                      style: AppTypography.textXsMedium.copyWith(
+                        color: context.colors.background,
+                        fontSize: diameter * .6,
+                        height: 1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
     return TweenAnimationBuilder<double>(
       tween: Tween(end: on ? 1 : 0),
       duration: calm ? Duration.zero : const Duration(milliseconds: 200),
@@ -876,44 +850,6 @@ const _sourceOrder = [
   PrepSource.manual,
 ];
 
-/// The chosen pool said in full under the open source bar: who ("@kai",
-/// "ChessEver database", "Najdorf files", "All sources"), then where and
-/// how many ("Chess.com · 1,204 games"). Null [pool] is the ChessEver
-/// database read live.
-PrepSourceCaption playerPoolCaption(PlayerPrepPool? pool) {
-  String games(int n) => n > 0 ? prepGamesLabel(n) : '';
-  String join(List<String> parts) =>
-      parts.where((p) => p.isNotEmpty).join(' · ');
-  if (pool == null) return (name: 'ChessEver database', detail: '');
-  if (pool.combined) {
-    final accounts = pool.profile?.accounts ?? const <PrepAccount>[];
-    // In the strip's order.
-    final platforms = [
-      for (final source in _sourceOrder)
-        if (accounts.any((a) => a.source == source)) source.label,
-    ];
-    return (
-      name: 'All sources',
-      detail: join([platforms.join(', '), games(pool.profile?.gameCount ?? 0)]),
-    );
-  }
-  final account = pool.account!;
-  return switch (account.source) {
-    PrepSource.lichess || PrepSource.chesscom => (
-      name: '@${account.username}',
-      detail: join([account.source.label, games(account.gameCount)]),
-    ),
-    PrepSource.chessever => (
-      name: 'ChessEver database',
-      detail: games(account.gameCount),
-    ),
-    PrepSource.manual => (
-      name: prepAccountName(account),
-      detail: join(['PGN file', games(account.gameCount)]),
-    ),
-  };
-}
-
 class PlayerProfileSourcePicker extends StatelessWidget {
   const PlayerProfileSourcePicker({
     super.key,
@@ -923,7 +859,6 @@ class PlayerProfileSourcePicker extends StatelessWidget {
     this.onAdd,
     this.includeDatabase = true,
     this.addLabel = 'Add source',
-    this.collapse,
     this.onRemoveSource,
   });
 
@@ -933,10 +868,6 @@ class PlayerProfileSourcePicker extends StatelessWidget {
   final PlayerPrepPool? selected;
   final ValueChanged<PlayerPrepPool?> onSelect;
   final VoidCallback? onAdd;
-
-  /// Opens the bar at the top of the list and folds it as the list scrolls
-  /// ([PrepSourceTabs.collapse]).
-  final SourceBarCollapse? collapse;
 
   /// My Games only, where the sources are the reader's own: holding an
   /// attached account asks to detach it. Null, a hold does nothing: a
@@ -958,7 +889,7 @@ class PlayerProfileSourcePicker extends StatelessWidget {
       ...sources,
     ];
     // Every segment's tooltip and screen-reader label says the source in
-    // full; the strip shows a name only beside a mark two segments share.
+    // full; a name only picks the badge of a mark two segments share.
     String label(PlayerPrepPool? pool) =>
         pool == null ? 'ChessEver database' : pool.label;
 
@@ -976,7 +907,6 @@ class PlayerProfileSourcePicker extends StatelessWidget {
         ? entries.indexWhere((p) => p?.combined == true)
         : entries.indexWhere((p) => p?.id == selected!.id);
     final remove = onRemoveSource;
-    final chosen = found < 0 ? null : entries[found];
     return PrepSourceTabs(
       tabs: [
         for (final pool in entries)
@@ -988,10 +918,6 @@ class PlayerProfileSourcePicker extends StatelessWidget {
           ),
       ],
       names: [for (final pool in entries) name(pool)],
-      caption: entries.isEmpty
-          ? null
-          : playerPoolCaption(found < 0 ? entries.first : chosen),
-      collapse: collapse,
       current: found < 0 ? 0 : found,
       onSelect: (index) => onSelect(entries[index]),
       onAdd: onAdd,

@@ -779,8 +779,8 @@ class GameAnalysisReportController extends ChangeNotifier {
         await _stockfish.waitForBoardIdle();
         if (_disposed || generation != _generation) return;
         // Intentional exception: Game Review may start Stockfish in debug.
-        // Board analysis must NOT copy allowInDebug: true — see
-        // kEnableStockfishInDebug (LLM/agent guardrail; hangs hot restart).
+        // Board analysis must not copy allowInDebug: true — see
+        // kEnableStockfishInDebug (it can hang hot restart).
         await _stockfish.warmUp(allowInDebug: true);
         if (_disposed || generation != _generation) return;
       }
@@ -1652,7 +1652,7 @@ GameReportPosition _uncertainReportPosition(
 /// Candidate-only consistency pass. The adapter owns stopping the actual engine
 /// at request time/node limits; this layer independently bounds count, depth,
 /// elapsed time, cancellation and late writes. No partial pair is committed.
-/// Official-source reports MUST NOT be sent through this native controller.
+/// Official-source reports must not be sent through this native controller.
 Future<List<GameReportPosition>> confirmGameReportConsistency({
   required ChessGame game,
   required List<GameReportPosition> positions,

@@ -24,6 +24,7 @@ import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dar
 import 'package:chessever2/screens/my_space/providers/repertoire_feed_refresher.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_widget.dart';
@@ -399,18 +400,24 @@ class _Scene {
   final asked = <(String, bool)>[];
   int alertWrites = 0;
 
-  late final scope = ProviderContainer(
+  /// What the paywall answers: true stands for an ad watched or a
+  /// subscription bought, and gives access as either does.
+  bool grant = false;
+  late final _access = StateProvider<bool>((_) => premium);
+
+  late final ProviderContainer scope = ProviderContainer(
     overrides: [
       authStateProvider.overrideWith(() => _Reader(account)),
       subscriptionProvider.overrideWith((_) => _FreeSubscription()),
-      premiumAccessProvider.overrideWithValue(premium),
+      premiumAccessProvider.overrideWith((ref) => ref.watch(_access)),
       repertoirePremiumPromptProvider.overrideWithValue((
         _,
         feature, {
         required rewarded,
       }) async {
         asked.add((feature, rewarded));
-        return false;
+        if (grant) scope.read(_access.notifier).state = true;
+        return grant;
       }),
       repertoireAlertWriterProvider.overrideWithValue((_, _, _) async {
         alertWrites++;
@@ -1456,6 +1463,281 @@ void main() {
       await undo(tester, 'Opening removed');
       expect(scene.repertoire.openings.single.id, opening.id);
       semantics.dispose();
+    });
+  });
+
+  group('a free reader previews an opening feed', () {
+    List<Games> thirty(_Scene scene) => [
+      for (var i = 0; i < 30; i++) scene.feed.finished('g$i', 2700 - i),
+    ];
+
+    Finder feedList() => find.byWidgetPredicate(
+      (widget) =>
+          widget is Scrollable &&
+          widget.axisDirection == AxisDirection.down &&
+          widget.restorationId == null,
+    );
+
+    const unlockRow = ValueKey('repertoire_unlock_row');
+
+    Future<_Scene> openPetrov(
+      WidgetTester tester, {
+      required bool premium,
+    }) async {
+      tester.view.physicalSize = const Size(786, 1704);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final scene = _Scene(
+        premium ? 'repertoire-preview-premium' : 'repertoire-preview-free',
+        premium: premium,
+      );
+      addTearDown(scene.clear);
+      final petrov = await scene.addOpening('C42');
+      scene.feed
+        ..games = true
+        ..day = thirty(scene);
+      await scene.show(tester);
+      await _segment(tester, 'Saved');
+      await tester.tap(find.byKey(ValueKey(petrov.id)));
+      await tester.pumpAndSettle();
+      return scene;
+    }
+
+    testWidgets('it opens unasked; a game asks with the ad; the list stops '
+        'at its unlock row and pushing past it asks once', (tester) async {
+      final scene = await openPetrov(tester, premium: false);
+
+      // The opening's page and its games, with nothing asked.
+      expect(scene.asked, isEmpty);
+      expect(find.byKey(_strip), findsOneWidget);
+      expect(find.byKey(const ValueKey('smart_g0')), findsOneWidget);
+
+      // A game asks first, the ad beside the subscription. Declined, the
+      // page stays.
+      await tester.tap(find.byKey(const ValueKey('smart_g0')));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
+      expect(find.byKey(_strip), findsOneWidget);
+      // The day counts every game it holds, those past the preview too.
+      expect(find.textContaining('• 30 games'), findsOneWidget);
+
+      // The first twenty games, then the unlock row; the rest stay out.
+      final list = feedList();
+      await tester.scrollUntilVisible(
+        find.byKey(unlockRow),
+        300,
+        scrollable: list,
+      );
+      expect(
+        find.byKey(
+          ValueKey('smart_g${kRepertoireFreePreviewGames - 1}'),
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(
+          ValueKey('smart_g$kRepertoireFreePreviewGames'),
+          skipOffstage: false,
+        ),
+        findsNothing,
+      );
+
+      // Reaching the end and pushing on past it, over many scroll frames
+      // and a second drag: asked once.
+      int scrollAsks() => scene.asked
+          .where((ask) => ask == (kRepertoireScrollFeature, true))
+          .length;
+      await tester.drag(list, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(scrollAsks(), 1);
+
+      // Back up the list and down to its end again: asked again, once.
+      await tester.drag(list, const Offset(0, 1200));
+      await tester.pumpAndSettle();
+      await tester.drag(list, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(scrollAsks(), 2);
+      expect(scene.asked, hasLength(3));
+
+      // The row's own button asks too.
+      await tester.tap(find.byKey(const ValueKey('repertoire_unlock_games')));
+      await tester.pumpAndSettle();
+      expect(scene.asked.last, (kRepertoireUnlockRowFeature, true));
+      expect(
+        find.byKey(
+          ValueKey('smart_g$kRepertoireFreePreviewGames'),
+          skipOffstage: false,
+        ),
+        findsNothing,
+      );
+      // The scroll's idle timer runs out before the page goes.
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an ad watched from the unlock row shows every game', (
+      tester,
+    ) async {
+      final scene = await openPetrov(tester, premium: false);
+      final list = feedList();
+      await tester.scrollUntilVisible(
+        find.byKey(unlockRow),
+        300,
+        scrollable: list,
+      );
+      scene
+        ..asked.clear()
+        ..grant = true;
+      await tester.tap(find.byKey(const ValueKey('repertoire_unlock_games')));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireUnlockRowFeature, true)]);
+      expect(find.byKey(unlockRow, skipOffstage: false), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('smart_g29')),
+        300,
+        scrollable: list,
+      );
+      expect(find.byKey(const ValueKey('smart_g29')), findsOneWidget);
+      // The scroll's idle timer runs out before the page goes.
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Premium sees every game and is never asked', (tester) async {
+      final scene = await openPetrov(tester, premium: true);
+      final list = feedList();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('smart_g29')),
+        300,
+        scrollable: list,
+      );
+      await tester.drag(list, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+      expect(find.byKey(unlockRow, skipOffstage: false), findsNothing);
+      expect(scene.asked, isEmpty);
+      // The scroll's idle timer runs out before the page goes.
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  // Trello #1529: "Added position to repertoire. The game opening was free."
+  // Until this fix a saved position's games, the whole repertoire's feed of
+  // positions alone, Gamebase's list for a position and its older games all
+  // opened a game with no paywall.
+  group('a free reader asks before any Repertoire game opens', () {
+    Future<(_Scene, RepertoirePosition)> positionsOnly(
+      WidgetTester tester,
+      String account, {
+      bool premium = false,
+    }) async {
+      tester.view.physicalSize = const Size(786, 1704);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final scene = _Scene(account, premium: premium);
+      addTearDown(scene.clear);
+      final position = await scene.addPosition();
+      scene.feed.games = true;
+      await scene.show(tester);
+      return (scene, position);
+    }
+
+    testWidgets('a game in the feed of saved positions asks first', (
+      tester,
+    ) async {
+      final (scene, _) = await positionsOnly(tester, 'repertoire-1529-union');
+      // The feed is still there to read, unasked.
+      expect(scene.asked, isEmpty);
+      expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('smart_finished')));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
+      // Declined: no board, the feed stays.
+      expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("a game on a saved position's own page asks first, and so "
+        'does its way to older games', (tester) async {
+      final (scene, position) = await positionsOnly(
+        tester,
+        'repertoire-1529-entry',
+      );
+      await _segment(tester, 'Saved');
+      await tester.tap(find.byKey(ValueKey(position.id)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_strip), findsOneWidget);
+      expect(scene.asked, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('smart_finished')));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
+      expect(find.byKey(_strip), findsOneWidget);
+
+      // "Older games" opens Gamebase's every game: it asks first, and
+      // declined, no sheet comes up.
+      final older = find.descendant(
+        of: find.byKey(_olderGames),
+        matching: find.textContaining('All games', findRichText: true),
+      );
+      await tester.scrollUntilVisible(older, 200);
+      await tester.tap(older);
+      await tester.pumpAndSettle();
+      expect(scene.asked.last, (kRepertoireOlderGamesFeature, true));
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Premium opens a saved position game unasked', (tester) async {
+      final (scene, _) = await positionsOnly(
+        tester,
+        'repertoire-1529-premium',
+        premium: true,
+      );
+      // With access nothing is held back: no unlock row, nothing asked.
+      expect(
+        find.byKey(
+          const ValueKey('repertoire_unlock_row'),
+          skipOffstage: false,
+        ),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('smart_finished')), findsOneWidget);
+      expect(scene.asked, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets("Gamebase's list for a saved position asks before a game "
+        'opens: a tap, and the menu', (tester) async {
+      await _meetServerWithoutFeed(tester);
+      final scene = _Scene('repertoire-1529-archive', premium: false);
+      addTearDown(scene.clear);
+      final position = await scene.addPosition();
+      await scene.show(tester);
+      await tester.tap(find.byKey(ValueKey(position.id)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_archiveList), findsOneWidget);
+      expect(scene.asked, isEmpty);
+
+      await tester.tap(find.text('First Page'));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
+
+      await tester.longPress(find.text('First Page'));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Open game'));
+      await tester.pumpAndSettle();
+      expect(scene.asked, [
+        (kRepertoireGameTapFeature, true),
+        (kRepertoireGameTapFeature, true),
+      ]);
+      expect(tester.takeException(), isNull);
     });
   });
 }

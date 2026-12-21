@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class SvgAsset {
@@ -90,77 +89,31 @@ class SvgAsset {
   static const settings = 'assets/svgs/hamburger/settings.svg';
   static const versionIcon = 'assets/svgs/hamburger/version_icon.svg';
 
-  static Future<void> preCacheAll(BuildContext context) async {
-    final List<String> assets = [
-      favouriteIcon,
-      favouriteIcon2,
-      favouriteRedIcon,
-      starIcon,
-      starFilledIcon,
-      listFilterIcon,
-      searchIcon,
-      searchClearIcon,
-      headsetIcon,
-      appleIcon,
-      googleIcon,
-      playersIcon,
-      threeDots,
-      boardSettings,
-      languageIcon,
-      timezoneIcon,
-      boardColorDefault,
-      boardColorBrown,
-      boardColorGreen,
-      boardColorGrey,
-      boardColorOrange,
-      boardColorPurple,
-      boardColorBlue,
-      boardColorPink,
-      bookIcon,
-      addToLibraryIcon,
-      tournamentPgnIcon,
-      calendarIcon,
-      tournamentIcon,
-      calendarNavIcon,
-      forYouNavIcon,
-      libraryNavIcon,
-      feedNavIcon,
-      botvinnikNavIcon,
-      eventsNavIcon,
-      searchNavIcon,
-      websiteIcon,
-      infoIcon,
-      premiumSelected,
-      premiumUnselected,
-      selectedSvg,
-      chase_grid,
-      classicalToolbar,
-      boat,
-      countryMan,
-      pin,
-      unpine,
-      active,
-      share,
-      zero_ads,
-      tour_list,
-      libary_book,
-      laptop,
-      refresh,
-      left_arrow,
-      right_arrow,
-      chat,
-      check,
-      twemoji_notebook,
-      folderOutline,
-      analysisBoard,
-      email,
-      leaveFeedback,
-      openingExplorer,
-      privacyPolicy,
-      settings,
-      versionIcon,
-    ];
+  /// The marks Home's first frame draws: the dock, Today's search button
+  /// and the event cards' star and heart. The splash precaches only these
+  /// (M6); [preCacheRest] takes the others after Home is up.
+  static const List<String> homeFirstFrameAssets = [
+    forYouNavIcon,
+    eventsNavIcon,
+    botvinnikNavIcon,
+    feedNavIcon,
+    searchNavIcon,
+    searchIcon,
+    starIcon,
+    starFilledIcon,
+    favouriteIcon2,
+    favouriteRedIcon,
+  ];
 
+  /// Precaches [homeFirstFrameAssets].
+  static void preCacheHome() => _preCache(homeFirstFrameAssets);
+
+  /// Precaches every other mark in [allAssets], away from the first frames.
+  static void preCacheRest() => _preCache(
+    allAssets.where((asset) => !homeFirstFrameAssets.contains(asset)),
+  );
+
+  static void _preCache(Iterable<String> assets) {
     for (final asset in assets) {
       final loader = SvgAssetLoader(asset);
       svg.cache.putIfAbsent(
@@ -169,4 +122,75 @@ class SvgAsset {
       );
     }
   }
+
+  /// Every mark the app precaches.
+  static const List<String> allAssets = [
+    favouriteIcon,
+    favouriteIcon2,
+    favouriteRedIcon,
+    starIcon,
+    starFilledIcon,
+    listFilterIcon,
+    searchIcon,
+    searchClearIcon,
+    headsetIcon,
+    appleIcon,
+    googleIcon,
+    playersIcon,
+    threeDots,
+    boardSettings,
+    languageIcon,
+    timezoneIcon,
+    boardColorDefault,
+    boardColorBrown,
+    boardColorGreen,
+    boardColorGrey,
+    boardColorOrange,
+    boardColorPurple,
+    boardColorBlue,
+    boardColorPink,
+    bookIcon,
+    addToLibraryIcon,
+    tournamentPgnIcon,
+    calendarIcon,
+    tournamentIcon,
+    calendarNavIcon,
+    forYouNavIcon,
+    libraryNavIcon,
+    feedNavIcon,
+    botvinnikNavIcon,
+    eventsNavIcon,
+    searchNavIcon,
+    websiteIcon,
+    infoIcon,
+    premiumSelected,
+    premiumUnselected,
+    selectedSvg,
+    chase_grid,
+    classicalToolbar,
+    boat,
+    countryMan,
+    pin,
+    unpine,
+    active,
+    share,
+    zero_ads,
+    tour_list,
+    libary_book,
+    laptop,
+    refresh,
+    left_arrow,
+    right_arrow,
+    chat,
+    check,
+    twemoji_notebook,
+    folderOutline,
+    analysisBoard,
+    email,
+    leaveFeedback,
+    openingExplorer,
+    privacyPolicy,
+    settings,
+    versionIcon,
+  ];
 }

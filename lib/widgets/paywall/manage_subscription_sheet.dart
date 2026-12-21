@@ -1,13 +1,16 @@
 import 'dart:io' show Platform;
 
 import 'package:app_settings/app_settings.dart';
+import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
+import 'package:purchases_flutter/purchases_flutter.dart' show PackageType;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -43,13 +46,47 @@ Future<void> showManageSubscriptionSheet(BuildContext context) {
 /// the Stripe customer portal with a valid web return URL.
 final Uri _kAccountUrl = Uri.https('chessever.com', '/account');
 
+/// The stores' own subscription pages, for a subscription billed by a store
+/// other than this device's (the device's settings would open the wrong one).
+final Uri _kAppStoreSubscriptionsUrl = Uri.https(
+  'apps.apple.com',
+  '/account/subscriptions',
+);
+final Uri _kPlaySubscriptionsUrl = Uri.https(
+  'play.google.com',
+  '/store/account/subscriptions',
+);
+
+/// The plan Manage subscription offers to switch to, or null when the store
+/// cannot change it here or the offering has no other plan.
+@visibleForTesting
+PlanType? switchTargetFor(CurrentPlan? plan, SubscriptionState state) {
+  if (plan == null || !plan.canSwitch) return null;
+  bool offered(PackageType type) =>
+      state.products.any((package) => package.packageType == type);
+  if (plan.period != PlanPeriod.annual && offered(PackageType.annual)) {
+    return PlanType.annual;
+  }
+  if (plan.period != PlanPeriod.monthly && offered(PackageType.monthly)) {
+    return PlanType.monthly;
+  }
+  return null;
+}
+
 class _ManageSubscriptionSheet extends ConsumerWidget {
   const _ManageSubscriptionSheet();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(subscriptionProvider);
-    final isStripe = state.provider == 'stripe';
+    final plan = ref.watch(currentPlanProvider);
+    final isStripe =
+        plan?.store == PlanStore.web ||
+        (plan?.store != PlanStore.appStore &&
+            plan?.store != PlanStore.playStore &&
+            plan?.store != PlanStore.macAppStore &&
+            state.provider == 'stripe');
+    final switchTo = switchTargetFor(plan, state);
 
     // Frosted glass toned to the popup surface it used to be painted on.
     return GlassSheet(
@@ -86,9 +123,25 @@ class _ManageSubscriptionSheet extends ConsumerWidget {
               ),
             ),
             SizedBox(height: 8.h),
-            _StatusLine(state: state),
+            _StatusLine(state: state, plan: plan),
             SizedBox(height: 20.h),
-            if (isStripe) const _StripeBody() else const _StoreBody(),
+            if (plan?.isLifetime ?? false)
+              const _LifetimeBody()
+            else if (isStripe)
+              const _StripeBody()
+            else
+              _StoreBody(plan: plan),
+            if (switchTo != null) ...[
+              SizedBox(height: 10.h),
+              _SecondaryAction(
+                label: switchPlanLabel(switchTo),
+                onTap: () async {
+                  HapticFeedbackService.buttonPress();
+                  // Over this sheet, which is still here when it closes.
+                  await showPremiumPlansSheet(context, select: switchTo);
+                },
+              ),
+            ],
             SizedBox(height: 8.h),
             Center(
               child: TextButton(
@@ -109,9 +162,10 @@ class _ManageSubscriptionSheet extends ConsumerWidget {
 }
 
 class _StatusLine extends StatelessWidget {
-  const _StatusLine({required this.state});
+  const _StatusLine({required this.state, this.plan});
 
   final SubscriptionState state;
+  final CurrentPlan? plan;
 
   @override
   Widget build(BuildContext context) {
@@ -125,9 +179,17 @@ class _StatusLine extends StatelessWidget {
     }
     final renew = state.willRenew;
     final expiry = state.expirationDate;
-    final tail = expiry != null
-        ? ' · ${renew ? 'renews' : 'access until'} ${_formatDate(expiry)}'
-        : '';
+    final period = plan?.periodLabel;
+    final head = period == null ? 'Premium' : 'Premium · $period';
+    final String text;
+    if (plan?.isLifetime ?? false) {
+      text = head;
+    } else {
+      final tail = expiry != null
+          ? ' · ${renew ? 'Renews' : 'Ends'} ${_formatDate(expiry)}'
+          : '';
+      text = '${renew ? head : '$head · cancels at term end'}$tail';
+    }
     return Row(
       children: [
         Icon(
@@ -138,7 +200,7 @@ class _StatusLine extends StatelessWidget {
         SizedBox(width: 6.w),
         Flexible(
           child: Text(
-            '${renew ? 'Premium' : 'Premium · cancels at term end'}$tail',
+            text,
             style: AppTypography.textSmMedium.copyWith(
               color: context.colors.textPrimary,
             ),
@@ -185,11 +247,20 @@ class _StripeBody extends StatelessWidget {
 
 /// Store-billed (App Store / Google Play): management lives in the store.
 class _StoreBody extends ConsumerWidget {
-  const _StoreBody();
+  const _StoreBody({this.plan});
+
+  final CurrentPlan? plan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isIOS = Platform.isIOS;
+    // The store that bills it, which is not always this device's.
+    final store = switch (plan?.store) {
+      PlanStore.appStore || PlanStore.macAppStore => PlanStore.appStore,
+      PlanStore.playStore => PlanStore.playStore,
+      _ => Platform.isIOS ? PlanStore.appStore : PlanStore.playStore,
+    };
+    final isIOS = store == PlanStore.appStore;
+    final otherStore = plan != null && !plan!.isSameStore;
     final steps = isIOS
         ? 'To cancel, open the Settings app → tap your name at the top → '
               'Subscriptions → ChessEver → Cancel Subscription. Or tap below to '
@@ -202,7 +273,10 @@ class _StoreBody extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Your subscription is managed by ${isIOS ? 'the App Store' : 'Google Play'}.',
+          otherStore
+              ? "You're subscribed via ${isIOS ? 'App Store' : 'Google Play'}. "
+                    'Manage it there.'
+              : 'Your subscription is managed by ${isIOS ? 'the App Store' : 'Google Play'}.',
           style: AppTypography.textSmMedium.copyWith(
             color: context.colors.textPrimary,
           ),
@@ -218,7 +292,7 @@ class _StoreBody extends ConsumerWidget {
         SizedBox(height: 16.h),
         _PrimaryAction(
           icon: Icons.settings_outlined,
-          label: 'Open subscription settings',
+          label: 'Manage subscription',
           onTap: () async {
             HapticFeedbackService.buttonPress();
             final url = ref.read(subscriptionProvider).managementUrl;
@@ -230,13 +304,70 @@ class _StoreBody extends ConsumerWidget {
                 return;
               }
             }
-            await AppSettings.openAppSettings(
-              type: AppSettingsType.subscriptions,
-            );
+            if (otherStore) {
+              await launchUrl(
+                isIOS ? _kAppStoreSubscriptionsUrl : _kPlaySubscriptionsUrl,
+                mode: LaunchMode.externalApplication,
+              );
+            } else {
+              await AppSettings.openAppSettings(
+                type: AppSettingsType.subscriptions,
+              );
+            }
             if (context.mounted) Navigator.of(context).pop();
           },
         ),
       ],
+    );
+  }
+}
+
+/// Lifetime: nothing renews and nothing needs cancelling.
+class _LifetimeBody extends StatelessWidget {
+  const _LifetimeBody();
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      'Your Lifetime plan includes every Premium plan. Nothing renews, so '
+      "there's nothing to manage or cancel.",
+      style: AppTypography.textSmRegular.copyWith(
+        color: context.colors.textPrimaryMuted,
+        height: 1.45,
+      ),
+    );
+  }
+}
+
+/// The outlined button under the primary one ("Switch to annual").
+class _SecondaryAction extends StatelessWidget {
+  const _SecondaryAction({required this.label, required this.onTap});
+
+  final String label;
+  final Future<void> Function() onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 20.sp, vertical: 13.sp),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10.br),
+            border: Border.all(color: context.colors.divider),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: AppTypography.textSmMedium.copyWith(
+              color: context.colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

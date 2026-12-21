@@ -10,6 +10,7 @@ import 'package:chessever2/screens/gamebase/widgets/position_games_sheet.dart'
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart'
     show RepertoireSmartEventGames;
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_position_games.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -68,6 +69,7 @@ class RepertoireEntryGames extends ConsumerWidget {
     this.lastMove,
     this.historyFen,
     this.active = true,
+    this.premiumGated = true,
   });
 
   final String title;
@@ -92,6 +94,11 @@ class RepertoireEntryGames extends ConsumerWidget {
   /// False while the view is kept but not seen ([RepertoireSmartEventGames
   /// .active]).
   final bool active;
+
+  /// Every Repertoire game is Premium, an opening's and a position's: without
+  /// it the feed is a preview ([RepertoireSmartEventGames.premiumGated]),
+  /// and Gamebase's list and its older games ask before a game opens.
+  final bool premiumGated;
 
   /// Leaves the entry: back to the whole repertoire.
   final VoidCallback onClose;
@@ -122,6 +129,7 @@ class RepertoireEntryGames extends ConsumerWidget {
                   key: const ValueKey('repertoire_entry_archive'),
                   fen: history!,
                   filter: filter,
+                  premiumGated: premiumGated,
                   // A pull asks the position feed again: answered, this
                   // view goes back to it.
                   feedMatch: match,
@@ -132,12 +140,16 @@ class RepertoireEntryGames extends ConsumerWidget {
                   match: match,
                   replayFens: [?boardFen],
                   active: active,
+                  premiumGated: premiumGated,
                   emptyMessage: history == null
                       ? 'No recent games in this opening yet.'
                       : 'No recent games here yet.',
                   footer: history == null
                       ? null
-                      : RepertoireOlderGames(fen: history),
+                      : RepertoireOlderGames(
+                          fen: history,
+                          premiumGated: premiumGated,
+                        ),
                 ),
         ),
       ],
@@ -237,20 +249,40 @@ class _EntryStrip extends StatelessWidget {
 
 /// Under an entry's last day: the way to every game Gamebase holds for its
 /// position, in the Explorer's own games sheet. A section head as Discovery
-/// writes one, its action at the row's end.
-class RepertoireOlderGames extends StatelessWidget {
-  const RepertoireOlderGames({super.key, required this.fen});
+/// writes one, its action at the row's end. Gated ([premiumGated]), it asks
+/// for Premium before the sheet opens: the sheet's games open on the board.
+class RepertoireOlderGames extends ConsumerWidget {
+  const RepertoireOlderGames({
+    super.key,
+    required this.fen,
+    this.premiumGated = true,
+  });
 
   final String fen;
 
+  /// See [RepertoireEntryGames.premiumGated].
+  final bool premiumGated;
+
   @override
-  Widget build(BuildContext context) {
-    void open() => showPositionGamesSheet(
-      context,
-      fen: fen,
-      title: 'All games',
-      useFenEndpoint: true,
-    );
+  Widget build(BuildContext context, WidgetRef ref) {
+    Future<void> open() async {
+      if (premiumGated &&
+          !await askRepertoireGameAccess(
+            context,
+            ref,
+            kRepertoireOlderGamesFeature,
+          )) {
+        return;
+      }
+      if (!context.mounted) return;
+      await showPositionGamesSheet(
+        context,
+        fen: fen,
+        title: 'All games',
+        useFenEndpoint: true,
+      );
+    }
+
     return Padding(
       key: const ValueKey('repertoire_older_games'),
       padding: EdgeInsets.only(top: 4.h, bottom: 8.h),

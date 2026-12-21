@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -77,7 +78,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
   void initState() {
     super.initState();
     if (!Platform.isIOS && !Platform.isAndroid) return;
-    _package = PackageInfo.fromPlatform();
+    _package = appPackageInfo();
     _preferences = SharedPreferences.getInstance();
     _account = _client.auth.currentUser?.id;
     _auth = _client.auth.onAuthStateChange.listen((_) => _authChanged());
