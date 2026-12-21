@@ -1,8 +1,10 @@
 import 'dart:isolate';
 
 import 'package:flutter/widgets.dart';
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:http/http.dart' as http;
 import 'package:upgrader/upgrader.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Keeps Upgrader's store/version/URL contracts, but the app shell owns
 /// launch/resume checks so they can be serialized and safely deferred.
@@ -25,6 +27,32 @@ class PhoneStoreUpgrader extends Upgrader {
   final Duration storeCheckTimeout;
 
   Future<UpgraderVersionInfo?>? _inFlight;
+  static const _localTimeout = Duration(seconds: 3);
+
+  @override
+  Future<bool> initialize() async {
+    // Upgrader memoizes initialization, even when the platform could not
+    // supply a package. Let a subsequent entry retry that step.
+    if (state.packageInfo == null) {
+      final info = await appPackageInfo().timeout(_localTimeout);
+      if (info.packageName.isEmpty || info.version.isEmpty) {
+        throw StateError('Package metadata unavailable');
+      }
+      updateState(state.copyWith(packageInfo: info));
+    }
+    return super.initialize();
+  }
+
+  @override
+  Future<bool> getSavedPrefs() async {
+    try {
+      return await super.getSavedPrefs().timeout(_localTimeout);
+    } catch (_) {
+      // Corrupt legacy alert metadata must not poison initialize() for
+      // this process. The phone reminder owns its separate 72-hour record.
+      return false;
+    }
+  }
 
   @override
   Future<void> didChangeAppLifecycleState(
@@ -33,21 +61,64 @@ class PhoneStoreUpgrader extends Upgrader {
 
   @override
   Future<UpgraderVersionInfo?> updateVersionInfo() {
-    return _inFlight ??= _refresh();
+    return _inFlight ??= _refresh().whenComplete(() => _inFlight = null);
   }
 
   Future<UpgraderVersionInfo?> _refresh() async {
+    UpgraderVersionInfo? info;
     try {
-      final info = await super.updateVersionInfo().timeout(storeCheckTimeout);
-      // Upgrader's copyWith retains old info on a null store response.
-      // Failed checks must never redisplay a stale offer.
-      if (info == null) updateState(state.copyWithNull(versionInfo: true));
-      return info;
+      // Bound the store read itself. Timing out super.updateVersionInfo()
+      // still lets it write an obsolete result into state after the timeout.
+      final store = storeController.getUpgraderStore(state.upgraderOS);
+      final package = state.packageInfo;
+      final version = Upgrader.parseVersion(
+        package?.version,
+        'installed',
+        false,
+      );
+      if (store != null &&
+          package != null &&
+          package.packageName.isNotEmpty &&
+          version != null) {
+        final locale = findLocale();
+        info = await store
+            .getVersionInfo(
+              state: state,
+              installedVersion: version,
+              country:
+                  state.countryCodeOverride ?? findCountryCode(locale: locale),
+              language:
+                  state.languageCodeOverride ??
+                  findLanguageCode(locale: locale),
+            )
+            .timeout(storeCheckTimeout);
+      }
     } catch (_) {
-      updateState(state.copyWithNull(versionInfo: true));
-      return null;
-    } finally {
-      _inFlight = null;
+      // Retry on the next entry. No stale offer on failure.
+    }
+    updateState(
+      info == null
+          ? state.copyWithNull(versionInfo: true)
+          : state.copyWith(versionInfo: info),
+    );
+    return info;
+  }
+
+  @override
+  Future<void> sendUserToAppStore() async {
+    // Upgrader swallows a failed launch. Preserve its URL and launch modes,
+    // but let the dialog show retry feedback when no store opened.
+    final uri = Uri.tryParse(currentAppStoreListingURL ?? '');
+    if (uri == null ||
+        !uri.hasScheme ||
+        !await canLaunchUrl(uri).timeout(_localTimeout) ||
+        !await launchUrl(
+          uri,
+          mode: state.upgraderOS.isAndroid
+              ? LaunchMode.externalNonBrowserApplication
+              : LaunchMode.platformDefault,
+        ).timeout(storeCheckTimeout)) {
+      throw StateError('Store unavailable');
     }
   }
 }
@@ -155,9 +226,13 @@ class PhoneAppStore extends UpgraderStore {
       return UpgraderVersionInfo(installedVersion: installedVersion);
     }
     final version = iTunes.version(response);
+    final listing = Uri.tryParse(iTunes.trackViewUrl(response) ?? '');
+    if (listing == null || !listing.hasScheme || listing.host.isEmpty) {
+      return UpgraderVersionInfo(installedVersion: installedVersion);
+    }
     return UpgraderVersionInfo(
       installedVersion: installedVersion,
-      appStoreListingURL: iTunes.trackViewUrl(response),
+      appStoreListingURL: listing.toString(),
       appStoreVersion: version == null
           ? null
           : Upgrader.parseVersion(version, 'appStoreVersion', false),
