@@ -1,0 +1,975 @@
+-- Database-wide Reports search and filters (Trello #1535).
+--
+-- Contract: docs/reports_search_contract.md. One server contract for the
+-- phone, desktop and app.chessever.com; the three apps call
+-- public.search_report_games and public.count_report_games and never filter
+-- the result again.
+--
+-- Why a side table. The saved-report subset is ~81k of 1.41M games rows and
+-- each lives on its own heap page of a 12 GB table: any walk of the subset
+-- costs 235-280 ms before a single filter runs, a text search that matches
+-- nothing 300-800 ms, and the planner estimates the subset at 1 row (the
+-- PGN LIKE predicates have no usable statistics), so it never picks a
+-- selective index on its own. public.report_search holds one narrow row per
+-- saved report (~25 MB), kept exact by a trigger on games in the same
+-- transaction as the write, so a search never misses a report and never
+-- shows one the table no longer holds.
+--
+-- What is a saved report here (report_search_row):
+--   status in ('1-0','0-1','1/2-1/2','½-½','1/2')   -- draws in every spelling
+--   and not is_mirror
+--   and pgn like '%[\%eval %'
+--   and (pgn like '%$24%' or pgn ilike '%chessever_annotation%')
+-- This is the old clients' predicate plus the two legacy draw spellings: 441
+-- reports stored as '½-½' were invisible on every platform.
+--
+-- Additive only. games gets three AFTER row triggers (insert, update,
+-- delete) that write public.report_search and nothing else; tours and
+-- group_broadcasts get one AFTER UPDATE trigger each that fires only when an
+-- event is renamed, regrouped or given another time control. No column, no
+-- index and no other trigger changes on those tables, and no row of them is
+-- written. A live move (status '*' before and after) never fires the games
+-- trigger. Older builds keep their direct games read and
+-- games_saved_reports_page_idx. report_games_by_type and every report writer
+-- are untouched.
+--
+-- Cost on the write path (prod rehearsal, 2026-12-21): ~0.5 ms for a write
+-- to a finished game that changes a column the row reads; nothing for any
+-- other write.
+--
+-- The trigger is created here; the table is filled by the backfill in
+-- supabase/manual/20261221120200_report_search_backfill.sql, run once after
+-- this file. Until then the RPCs answer from a partial table: no client
+-- calls them before the backfill reports zero drift.
+--
+-- Off switch (no DROP, no REVOKE: a revoked function answers 42501, which
+-- clients show as an error): replace the two RPC bodies with ones that
+-- raise 42883 naming the function. Clients treat PGRST202 / 42883 as "search
+-- unavailable" and fall back to the unfiltered legacy read. To stop the
+-- trigger: alter table public.games disable trigger report_search_sync.
+
+begin;
+
+-- Fail fast instead of queueing games writers behind this file's locks.
+set local lock_timeout = '3s';
+
+-- ---------------------------------------------------------------- Folding
+
+-- One fold for the query and the stored text: lower case, Latin diacritics
+-- removed (NFD, then combining marks U+0300-036F dropped), the letters NFD
+-- does not decompose spelled out (ß ẞ→ss, æ→ae, œ→oe, þ→th, ø→o, đ ð→d,
+-- ł ŀ→l, ı→i, ħ→h, ŧ→t), and every run of characters that is not a letter
+-- or digit (in any script) becomes one space. Cyrillic, CJK and other
+-- scripts are kept as written (lower-cased where the script has case).
+-- Mirrors lib/screens/standings/standings_search_text.dart (_latinFold +
+-- the combining-mark strip + _nonWord), on the server only: clients send
+-- the raw text.
+create or replace function public.report_search_fold(p_text text)
+returns text
+language sql
+immutable
+strict
+parallel safe
+set search_path = ''
+as $$
+  select pg_catalog.btrim(pg_catalog.regexp_replace(
+    pg_catalog.translate(
+      pg_catalog.regexp_replace(
+        pg_catalog.normalize(
+          pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(
+          pg_catalog.replace(pg_catalog.replace(
+            pg_catalog.lower(p_text),
+            'ß', 'ss'), 'ẞ', 'ss'), 'æ', 'ae'), 'œ', 'oe'), 'þ', 'th'),
+          'NFD'),
+        '[\u0300-\u036f]', '', 'g'),
+      'øđðłŀıħŧ','oddlliht'),
+    '[^[:alnum:]]+', ' ', 'g'));
+$$;
+
+comment on function public.report_search_fold(text) is
+  'Reports search fold (Trello #1535): lower, Latin diacritics and ß/æ/œ/þ/ø/đ/ð/ł/ı/ħ/ŧ folded, non letter/digit runs to one space. Used for the query and the stored text.';
+
+-- The German spelling of umlauts (ä→ae, ö→oe, ü→ue), as standings search
+-- also accepts it: "Mueller" finds "Müller". Stored text holds both forms;
+-- the query is folded once with report_search_fold.
+create or replace function public.report_search_fold_de(p_text text)
+returns text
+language sql
+immutable
+strict
+parallel safe
+set search_path = ''
+as $$
+  select public.report_search_fold(
+    pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(
+      pg_catalog.normalize(pg_catalog.lower(p_text), 'NFC'),
+      'ä', 'ae'), 'ö', 'oe'), 'ü', 'ue'));
+$$;
+
+-- The event's time control as every Games list shows it (Games.timeControl,
+-- group_broadcasts.time_control), in the three FIDE lists. AGENTS.md: the
+-- event label "stays what Games.timeControl means, because filters, cards,
+-- likes and Toby match the server on it".
+create or replace function public.report_search_time_control(p_label text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select case pg_catalog.lower(pg_catalog.btrim(coalesce(p_label, '')))
+    when 'standard' then 'standard'
+    when 'classical' then 'standard'
+    when 'rapid' then 'rapid'
+    when 'blitz' then 'blitz'
+    when 'bullet' then 'blitz'
+    else 'unknown'
+  end;
+$$;
+
+-- ---------------------------------------------------------------- Table
+
+create table if not exists public.report_search (
+  game_id text primary key,
+  -- games.last_move_time, and the contract order: last_move_time desc nulls
+  -- last, then id in byte order ("C"), as one ascending bigint key.
+  last_move_time timestamptz,
+  sort_key bigint not null,
+  game_id_c text collate "C" not null,
+  -- UTC day the apps group the card under: last_move_time, else game_day,
+  -- else date_start.
+  day date not null,
+  tour_id text not null,
+  -- white | black | draw
+  result text not null,
+  white_fide text,
+  black_fide text,
+  white_fed text,
+  black_fed text,
+  white_title text,
+  black_title text,
+  white_rating integer,
+  black_rating integer,
+  -- effectiveAverageGameRating: an unrated side counts 1800, half up.
+  avg_rating integer not null,
+  -- the higher known rating; null when neither side is rated.
+  max_rating integer,
+  -- What the card shows: games.eco, else the PGN [ECO] tag; only a valid
+  -- A00-E99 code, otherwise null ("unknown ECO").
+  eco text collate "C",
+  -- The event's list (group_broadcasts.time_control through the tour, as
+  -- Games.timeControl): standard | rapid | blitz | unknown.
+  time_control text not null,
+  -- Folded players, game name, opening, ECO, teams and the event's names
+  -- (tours.name, group_broadcasts.name), both umlaut forms.
+  search_text text not null,
+  -- Report types whose classification still binds this game: tag listed,
+  -- classification result = status, pgnHash = md5(pgn).
+  tags text[] not null default '{}',
+  updated_at timestamptz not null default pg_catalog.now()
+);
+
+comment on table public.report_search is
+  'One row per saved game report (Trello #1535), maintained by the games trigger report_search_sync. Read through search_report_games / count_report_games. Contract: docs/reports_search_contract.md.';
+
+create unique index if not exists report_search_order_idx
+  on public.report_search (sort_key, game_id_c);
+create index if not exists report_search_text_trgm_idx
+  on public.report_search using gin (search_text extensions.gin_trgm_ops);
+create index if not exists report_search_tags_idx
+  on public.report_search using gin (tags);
+create index if not exists report_search_tour_idx
+  on public.report_search (tour_id);
+create index if not exists report_search_white_fide_idx
+  on public.report_search (white_fide) where white_fide is not null;
+create index if not exists report_search_black_fide_idx
+  on public.report_search (black_fide) where black_fide is not null;
+create index if not exists report_search_day_idx
+  on public.report_search (day);
+
+alter table public.report_search enable row level security;
+drop policy if exists "Reports search rows are public" on public.report_search;
+create policy "Reports search rows are public" on public.report_search
+  for select to anon, authenticated using (true);
+revoke all on table public.report_search from public, anon, authenticated;
+grant select on table public.report_search to anon, authenticated;
+grant all on table public.report_search to service_role;
+
+-- ---------------------------------------------------------------- Row
+
+-- The report_search row for one games row, or null when it is not a saved
+-- report. Never raises on any games row (the trigger must not fail ingest):
+-- every cast is guarded. Reads the game's tour and group broadcast for the
+-- event names and time control.
+create or replace function public.report_search_row(g public.games)
+returns public.report_search
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  r public.report_search;
+  w jsonb;
+  b jsonb;
+  v_eco text;
+  v_opening text;
+  v_raw text;
+  v_fold text;
+  v_fold_de text;
+  v_class jsonb := g.report_game_classification;
+  v_tour_name text;
+  v_event_name text;
+  v_event_tc text;
+  -- Read once: every g.pgn reference detoasts the PGN again (~30 us each).
+  v_pgn text;
+begin
+  if g.status is null
+    or g.status not in ('1-0', '0-1', '1/2-1/2', '½-½', '1/2')
+    or g.is_mirror is distinct from false
+    or g.id is null
+    or g.tour_id is null then
+    return null;
+  end if;
+  v_pgn := g.pgn;
+  if v_pgn is null
+    or v_pgn not like '%[\%eval %'
+    or not (v_pgn like '%$24%' or v_pgn ilike '%chessever_annotation%') then
+    return null;
+  end if;
+
+  if pg_catalog.jsonb_typeof(g.players) = 'array' then
+    w := g.players->0;
+    b := g.players->1;
+  end if;
+  if pg_catalog.jsonb_typeof(w) is distinct from 'object' then w := '{}'; end if;
+  if pg_catalog.jsonb_typeof(b) is distinct from 'object' then b := '{}'; end if;
+
+  r.game_id := g.id;
+  r.game_id_c := g.id;
+  r.last_move_time := g.last_move_time;
+  r.sort_key := case when g.last_move_time is null
+    then 9223372036854775807
+    else -(extract(epoch from g.last_move_time) * 1000000)::bigint end;
+  r.day := coalesce((g.last_move_time at time zone 'UTC')::date, g.game_day, g.date_start, date '1970-01-01');
+  r.tour_id := g.tour_id;
+  r.result := case g.status when '1-0' then 'white' when '0-1' then 'black' else 'draw' end;
+
+  r.white_fide := case when pg_catalog.jsonb_typeof(w->'fideId') in ('number', 'string')
+    then nullif(pg_catalog.btrim(w->>'fideId'), '') end;
+  r.black_fide := case when pg_catalog.jsonb_typeof(b->'fideId') in ('number', 'string')
+    then nullif(pg_catalog.btrim(b->>'fideId'), '') end;
+  r.white_fed := nullif(pg_catalog.upper(pg_catalog.btrim(case when pg_catalog.jsonb_typeof(w->'fed') = 'string' then w->>'fed' end)), '');
+  r.black_fed := nullif(pg_catalog.upper(pg_catalog.btrim(case when pg_catalog.jsonb_typeof(b->'fed') = 'string' then b->>'fed' end)), '');
+  r.white_title := nullif(pg_catalog.upper(pg_catalog.btrim(case when pg_catalog.jsonb_typeof(w->'title') = 'string' then w->>'title' end)), '');
+  r.black_title := nullif(pg_catalog.upper(pg_catalog.btrim(case when pg_catalog.jsonb_typeof(b->'title') = 'string' then b->>'title' end)), '');
+  -- Player.fromJson: (rating as num?)?.toInt(), and <= 0 means unrated.
+  r.white_rating := case when pg_catalog.jsonb_typeof(w->'rating') = 'number'
+      and (w->>'rating')::numeric >= 1 and (w->>'rating')::numeric < 10000
+    then pg_catalog.trunc((w->>'rating')::numeric)::integer end;
+  r.black_rating := case when pg_catalog.jsonb_typeof(b->'rating') = 'number'
+      and (b->>'rating')::numeric >= 1 and (b->>'rating')::numeric < 10000
+    then pg_catalog.trunc((b->>'rating')::numeric)::integer end;
+  r.avg_rating := pg_catalog.round(
+    (coalesce(r.white_rating, 1800) + coalesce(r.black_rating, 1800))::numeric / 2)::integer;
+  r.max_rating := greatest(r.white_rating, r.black_rating);
+
+  -- GamesTourModel: the column (trimmed, '?' / 'UNKNOWN' mean none), else
+  -- the first PGN tag.
+  v_eco := nullif(pg_catalog.btrim(g.eco), '');
+  if v_eco is not null and pg_catalog.upper(v_eco) in ('?', 'UNKNOWN') then v_eco := null; end if;
+  if v_eco is null then
+    v_eco := nullif(pg_catalog.btrim(pg_catalog.substring(v_pgn, '\[ECO\s+"([^"]+)"\]')), '');
+    if v_eco is not null and pg_catalog.upper(v_eco) in ('?', 'UNKNOWN') then v_eco := null; end if;
+  end if;
+  r.eco := case when pg_catalog.upper(v_eco) ~ '^[A-E][0-9]{2}$' then pg_catalog.upper(v_eco) end;
+
+  v_opening := nullif(pg_catalog.btrim(g.opening_name), '');
+  if v_opening is not null and pg_catalog.upper(v_opening) in ('?', 'UNKNOWN') then v_opening := null; end if;
+  if v_opening is null then
+    v_opening := nullif(pg_catalog.btrim(pg_catalog.substring(v_pgn, '\[Opening\s+"([^"]+)"\]')), '');
+    if v_opening is not null and pg_catalog.upper(v_opening) in ('?', 'UNKNOWN') then v_opening := null; end if;
+  end if;
+
+  select t.name, gb.name, gb.time_control
+    into v_tour_name, v_event_name, v_event_tc
+  from public.tours t
+  left join public.group_broadcasts gb on gb.id = t.group_broadcast_id
+  where t.id = g.tour_id;
+  r.time_control := public.report_search_time_control(v_event_tc);
+
+  v_raw := pg_catalog.concat_ws(' ',
+    case when pg_catalog.jsonb_typeof(w->'name') = 'string' then w->>'name' end,
+    case when pg_catalog.jsonb_typeof(b->'name') = 'string' then b->>'name' end,
+    g.name,
+    v_opening,
+    v_eco,
+    case when pg_catalog.jsonb_typeof(w->'team') = 'string' then w->>'team' end,
+    case when pg_catalog.jsonb_typeof(b->'team') = 'string' then b->>'team' end,
+    v_tour_name,
+    nullif(v_event_name, v_tour_name));
+  v_fold := coalesce(public.report_search_fold(v_raw), '');
+  v_fold_de := coalesce(public.report_search_fold_de(v_raw), '');
+  r.search_text := case when v_fold_de = v_fold then v_fold else v_fold || ' ' || v_fold_de end;
+
+  -- reportClassificationBinds, stored: the type lists only show a game whose
+  -- classification still describes its PGN and result.
+  r.tags := '{}';
+  if pg_catalog.jsonb_typeof(v_class) = 'object'
+    and pg_catalog.jsonb_typeof(v_class->'tags') = 'array'
+    and v_class->>'result' = g.status
+    and v_class->>'pgnHash' = pg_catalog.md5(v_pgn) then
+    r.tags := coalesce(array(
+      select distinct t.tag
+      from pg_catalog.jsonb_array_elements(v_class->'tags') e(value)
+      cross join lateral (select e.value #>> '{}' as tag) t
+      where pg_catalog.jsonb_typeof(e.value) = 'string' and t.tag <> ''
+      order by 1), '{}');
+  end if;
+
+  r.updated_at := pg_catalog.now();
+  return r;
+end;
+$$;
+
+-- Writes the current state of one games row into report_search.
+create or replace function public.report_search_apply(g public.games)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  r public.report_search := public.report_search_row(g);
+begin
+  if r.game_id is null then
+    delete from public.report_search s where s.game_id = g.id;
+    return;
+  end if;
+  insert into public.report_search as s (
+    game_id, last_move_time, sort_key, game_id_c, day, tour_id, result,
+    white_fide, black_fide, white_fed, black_fed, white_title, black_title,
+    white_rating, black_rating, avg_rating, max_rating, eco, time_control,
+    search_text, tags, updated_at)
+  values (
+    r.game_id, r.last_move_time, r.sort_key, r.game_id_c, r.day, r.tour_id,
+    r.result, r.white_fide, r.black_fide, r.white_fed, r.black_fed,
+    r.white_title, r.black_title, r.white_rating, r.black_rating,
+    r.avg_rating, r.max_rating, r.eco, r.time_control, r.search_text, r.tags,
+    r.updated_at)
+  on conflict (game_id) do update set
+    last_move_time = excluded.last_move_time,
+    sort_key = excluded.sort_key,
+    game_id_c = excluded.game_id_c,
+    day = excluded.day,
+    tour_id = excluded.tour_id,
+    result = excluded.result,
+    white_fide = excluded.white_fide,
+    black_fide = excluded.black_fide,
+    white_fed = excluded.white_fed,
+    black_fed = excluded.black_fed,
+    white_title = excluded.white_title,
+    black_title = excluded.black_title,
+    white_rating = excluded.white_rating,
+    black_rating = excluded.black_rating,
+    avg_rating = excluded.avg_rating,
+    max_rating = excluded.max_rating,
+    eco = excluded.eco,
+    time_control = excluded.time_control,
+    search_text = excluded.search_text,
+    tags = excluded.tags,
+    updated_at = excluded.updated_at
+  where (s.last_move_time, s.sort_key, s.day, s.tour_id, s.result,
+         s.white_fide, s.black_fide, s.white_fed, s.black_fed, s.white_title,
+         s.black_title, s.white_rating, s.black_rating, s.avg_rating,
+         s.max_rating, s.eco, s.time_control, s.search_text, s.tags)
+    is distinct from
+        (excluded.last_move_time, excluded.sort_key, excluded.day,
+         excluded.tour_id, excluded.result, excluded.white_fide,
+         excluded.black_fide, excluded.white_fed, excluded.black_fed,
+         excluded.white_title, excluded.black_title, excluded.white_rating,
+         excluded.black_rating, excluded.avg_rating, excluded.max_rating,
+         excluded.eco, excluded.time_control, excluded.search_text,
+         excluded.tags);
+end;
+$$;
+
+revoke all on function public.report_search_row(public.games) from public, anon, authenticated;
+revoke all on function public.report_search_apply(public.games) from public, anon, authenticated;
+grant execute on function public.report_search_row(public.games) to service_role;
+grant execute on function public.report_search_apply(public.games) to service_role;
+
+-- ---------------------------------------------------------------- Trigger
+
+create or replace function public.report_search_sync()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    delete from public.report_search s where s.game_id = old.id;
+    return null;
+  end if;
+  if tg_op = 'UPDATE' and old.id is distinct from new.id then
+    delete from public.report_search s where s.game_id = old.id;
+  end if;
+  perform public.report_search_apply(new);
+  return null;
+end;
+$$;
+
+revoke all on function public.report_search_sync() from public, anon, authenticated;
+
+-- Only a write that can change membership or a stored field fires it: a
+-- live move (status '*' before and after) never does, and neither does a
+-- rewrite of a finished game that changes none of the columns read above.
+drop trigger if exists report_search_sync_ins on public.games;
+create trigger report_search_sync_ins
+  after insert on public.games
+  for each row
+  when (new.status in ('1-0', '0-1', '1/2-1/2', '½-½', '1/2'))
+  execute function public.report_search_sync();
+
+drop trigger if exists report_search_sync_upd on public.games;
+create trigger report_search_sync_upd
+  after update on public.games
+  for each row
+  when ((old.status in ('1-0', '0-1', '1/2-1/2', '½-½', '1/2')
+         or new.status in ('1-0', '0-1', '1/2-1/2', '½-½', '1/2'))
+    and (old.id, old.status, old.is_mirror, old.pgn, old.players,
+         old.report_game_classification, old.last_move_time, old.game_day,
+         old.date_start, old.eco, old.opening_name, old.name, old.tour_id)
+      is distinct from
+        (new.id, new.status, new.is_mirror, new.pgn, new.players,
+         new.report_game_classification, new.last_move_time, new.game_day,
+         new.date_start, new.eco, new.opening_name, new.name, new.tour_id))
+  execute function public.report_search_sync();
+
+drop trigger if exists report_search_sync_del on public.games;
+create trigger report_search_sync_del
+  after delete on public.games
+  for each row
+  when (old.status in ('1-0', '0-1', '1/2-1/2', '½-½', '1/2'))
+  execute function public.report_search_sync();
+
+-- An event renamed, moved to another group broadcast, or given another time
+-- control: its report rows are written again (their search text and list
+-- come from the event). Fires only on those columns; a rename touches as
+-- many rows as the event has reports (the Olympiad Open, the largest, has
+-- ~2.3k).
+create or replace function public.report_search_sync_tour()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  g public.games;
+begin
+  for g in
+    select x.* from public.games x
+    where x.tour_id = new.id
+      and exists (select 1 from public.report_search s where s.game_id = x.id)
+  loop
+    perform public.report_search_apply(g);
+  end loop;
+  return null;
+end;
+$$;
+
+create or replace function public.report_search_sync_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  g public.games;
+begin
+  for g in
+    select x.* from public.games x
+    join public.tours t on t.id = x.tour_id
+    where t.group_broadcast_id = new.id
+      and exists (select 1 from public.report_search s where s.game_id = x.id)
+  loop
+    perform public.report_search_apply(g);
+  end loop;
+  return null;
+end;
+$$;
+
+revoke all on function public.report_search_sync_tour() from public, anon, authenticated;
+revoke all on function public.report_search_sync_event() from public, anon, authenticated;
+
+drop trigger if exists report_search_sync_tour on public.tours;
+create trigger report_search_sync_tour
+  after update on public.tours
+  for each row
+  when (old.name is distinct from new.name
+    or old.group_broadcast_id is distinct from new.group_broadcast_id)
+  execute function public.report_search_sync_tour();
+
+drop trigger if exists report_search_sync_event on public.group_broadcasts;
+create trigger report_search_sync_event
+  after update on public.group_broadcasts
+  for each row
+  when (old.name is distinct from new.name
+    or old.time_control is distinct from new.time_control)
+  execute function public.report_search_sync_event();
+
+-- ---------------------------------------------------------------- Maintenance
+
+-- Recomputes report_search for the given games ids from their current rows
+-- (the backfill and any repair). Locks those games rows FOR SHARE while it
+-- reads them, so a concurrent write cannot be overwritten by an older read;
+-- ids with no games row lose their report_search row. Service role only.
+create or replace function public.report_search_refresh(p_ids text[])
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '2s'
+as $$
+declare
+  g public.games;
+  n integer := 0;
+begin
+  for g in
+    select x.* from public.games x
+    where x.id = any(p_ids)
+    order by x.id
+    for share
+  loop
+    perform public.report_search_apply(g);
+    n := n + 1;
+  end loop;
+  delete from public.report_search s
+  where s.game_id = any(p_ids)
+    and not exists (select 1 from public.games x where x.id = s.game_id);
+  return n;
+end;
+$$;
+
+revoke all on function public.report_search_refresh(text[]) from public, anon, authenticated;
+grant execute on function public.report_search_refresh(text[]) to service_role;
+
+-- Ground truth against report_search: which saved reports are missing, which
+-- rows are extra, and (p_values) which stored rows differ from a fresh
+-- computation. Reads every finished legacy-draw game once (no index covers
+-- '½-½'), so it is a maintenance read: service role, no 3 s cap. Run after
+-- the backfill and whenever drift is suspected; repair with
+-- report_search_refresh(ids).
+create or replace function public.report_search_drift(p_values boolean default false)
+returns table(kind text, game_id text)
+language plpgsql
+volatile
+set search_path = ''
+as $$
+begin
+  create temp table if not exists report_search_truth (id text primary key) on commit drop;
+  truncate report_search_truth;
+  insert into report_search_truth
+  select g.id from public.games g
+  where g.status in ('1-0', '0-1', '1/2-1/2')
+    and g.pgn like '%[\%eval %'
+    and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
+    and not g.is_mirror;
+  insert into report_search_truth
+  select g.id from public.games g
+  where g.status in ('½-½', '1/2')
+    and g.pgn like '%[\%eval %'
+    and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
+    and not g.is_mirror
+  on conflict do nothing;
+
+  return query
+    select 'missing'::text, t.id from report_search_truth t
+    where not exists (select 1 from public.report_search s where s.game_id = t.id)
+    union all
+    select 'extra'::text, s.game_id from public.report_search s
+    where not exists (select 1 from report_search_truth t where t.id = s.game_id);
+  if p_values then
+    return query
+      select 'stale'::text, s.game_id
+      from public.report_search s
+      join public.games g on g.id = s.game_id
+      cross join lateral public.report_search_row(g) f
+      where (s.last_move_time, s.sort_key, s.game_id_c, s.day, s.tour_id,
+             s.result, s.white_fide, s.black_fide, s.white_fed, s.black_fed,
+             s.white_title, s.black_title, s.white_rating, s.black_rating,
+             s.avg_rating, s.max_rating, s.eco, s.time_control,
+             s.search_text, s.tags)
+        is distinct from
+            (f.last_move_time, f.sort_key, f.game_id_c, f.day, f.tour_id,
+             f.result, f.white_fide, f.black_fide, f.white_fed, f.black_fed,
+             f.white_title, f.black_title, f.white_rating, f.black_rating,
+             f.avg_rating, f.max_rating, f.eco, f.time_control,
+             f.search_text, f.tags);
+  end if;
+end;
+$$;
+
+revoke all on function public.report_search_drift(boolean) from public, anon, authenticated;
+grant execute on function public.report_search_drift(boolean) to service_role;
+
+-- ---------------------------------------------------------------- RPCs
+
+-- Parameters, normalised once for both RPCs. Raises 22023 (PostgREST 400)
+-- with a readable message on a value the contract does not define.
+create or replace function public.report_search_where(
+  p_query text,
+  p_types text[],
+  p_fide_id bigint,
+  p_color text,
+  p_results text[],
+  p_player_results text[],
+  p_time_controls text[],
+  p_eco text[],
+  p_rating_min integer,
+  p_rating_max integer,
+  p_rating_basis text,
+  p_feds text[],
+  p_titles text[],
+  p_date_from date,
+  p_date_to date,
+  out o_sql text,
+  out o_tokens text[],
+  out o_types text[],
+  out o_fide text,
+  out o_results text[],
+  out o_player_results text[],
+  out o_time_controls text[],
+  out o_eco_lo text[],
+  out o_eco_hi text[],
+  out o_eco_unknown boolean,
+  out o_feds text[],
+  out o_titles text[]
+)
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_parts text[] := '{}';
+  v_color text := nullif(pg_catalog.lower(pg_catalog.btrim(p_color)), '');
+  v_basis text := coalesce(nullif(pg_catalog.lower(pg_catalog.btrim(p_rating_basis)), ''), 'average');
+  v_item text;
+  v_lo text;
+  v_hi text;
+  v_match text[];
+  i integer;
+begin
+  -- Search words.
+  if p_query is not null and pg_catalog.length(p_query) > 200 then
+    raise exception 'p_query is longer than 200 characters' using errcode = '22023';
+  end if;
+  o_tokens := array(
+    select distinct t
+    from pg_catalog.unnest(pg_catalog.string_to_array(
+      coalesce(public.report_search_fold(p_query), ''), ' ')) t
+    where t <> ''
+    order by 1);
+  if pg_catalog.cardinality(o_tokens) > 16 then
+    raise exception 'p_query has more than 16 words' using errcode = '22023';
+  end if;
+  for i in 1 .. coalesce(pg_catalog.cardinality(o_tokens), 0) loop
+    -- A word matches the game's text or its event's names.
+    v_parts := v_parts || pg_catalog.format(
+      'r.search_text like (''%%'' || $1[%s] || ''%%'')', i);
+  end loop;
+
+  -- Report types: any of them (OR), each bound to the current PGN.
+  o_types := array(
+    select distinct pg_catalog.lower(pg_catalog.btrim(t))
+    from pg_catalog.unnest(p_types) t
+    where nullif(pg_catalog.btrim(t), '') is not null
+    order by 1);
+  if exists (select 1 from pg_catalog.unnest(o_types) t where t !~ '^[a-z_]{1,40}$') then
+    raise exception 'p_types holds an invalid report type key' using errcode = '22023';
+  end if;
+  if pg_catalog.cardinality(o_types) > 0 then
+    v_parts := v_parts || 'r.tags && $2'::text;
+  end if;
+
+  -- Player (FIDE id), colour and player-relative result.
+  if p_fide_id is not null and p_fide_id <= 0 then
+    raise exception 'p_fide_id must be a positive FIDE id' using errcode = '22023';
+  end if;
+  o_fide := p_fide_id::text;
+  if v_color is not null and v_color not in ('white', 'black') then
+    raise exception 'p_color must be white or black' using errcode = '22023';
+  end if;
+  if v_color is not null and o_fide is null then
+    raise exception 'p_color needs p_fide_id' using errcode = '22023';
+  end if;
+  o_player_results := array(
+    select distinct pg_catalog.lower(pg_catalog.btrim(t))
+    from pg_catalog.unnest(p_player_results) t
+    where nullif(pg_catalog.btrim(t), '') is not null
+    order by 1);
+  if exists (select 1 from pg_catalog.unnest(o_player_results) t where t not in ('win', 'draw', 'loss')) then
+    raise exception 'p_player_results values are win, draw or loss' using errcode = '22023';
+  end if;
+  if pg_catalog.cardinality(o_player_results) > 0 and o_fide is null then
+    raise exception 'p_player_results needs p_fide_id' using errcode = '22023';
+  end if;
+  if o_fide is not null then
+    if pg_catalog.cardinality(o_player_results) > 0 then
+      v_parts := v_parts || pg_catalog.format('(%s)', pg_catalog.concat_ws(' or ',
+        case when v_color is distinct from 'black' then
+          '(r.white_fide = $3 and (case r.result when ''white'' then ''win'' when ''black'' then ''loss'' else ''draw'' end) = any($5))' end,
+        case when v_color is distinct from 'white' then
+          '(r.black_fide = $3 and (case r.result when ''black'' then ''win'' when ''white'' then ''loss'' else ''draw'' end) = any($5))' end));
+    elsif v_color = 'white' then
+      v_parts := v_parts || 'r.white_fide = $3'::text;
+    elsif v_color = 'black' then
+      v_parts := v_parts || 'r.black_fide = $3'::text;
+    else
+      v_parts := v_parts || '(r.white_fide = $3 or r.black_fide = $3)'::text;
+    end if;
+  end if;
+
+  -- Result, as the board shows it. Accepts the PGN spellings too.
+  o_results := array(
+    select distinct case pg_catalog.lower(pg_catalog.btrim(t))
+      when '1-0' then 'white' when '0-1' then 'black'
+      when '1/2-1/2' then 'draw' when '½-½' then 'draw' when '1/2' then 'draw'
+      else pg_catalog.lower(pg_catalog.btrim(t)) end
+    from pg_catalog.unnest(p_results) t
+    where nullif(pg_catalog.btrim(t), '') is not null
+    order by 1);
+  if exists (select 1 from pg_catalog.unnest(o_results) t where t not in ('white', 'black', 'draw')) then
+    raise exception 'p_results values are white, black or draw (or 1-0, 0-1, 1/2-1/2)' using errcode = '22023';
+  end if;
+  if pg_catalog.cardinality(o_results) > 0 then
+    v_parts := v_parts || 'r.result = any($4)'::text;
+  end if;
+
+  -- Time control: the event's list (Games.timeControl), or unknown.
+  o_time_controls := array(
+    select distinct case pg_catalog.lower(pg_catalog.btrim(t))
+      when 'classical' then 'standard' when 'bullet' then 'blitz'
+      else pg_catalog.lower(pg_catalog.btrim(t)) end
+    from pg_catalog.unnest(p_time_controls) t
+    where nullif(pg_catalog.btrim(t), '') is not null
+    order by 1);
+  if exists (select 1 from pg_catalog.unnest(o_time_controls) t
+             where t not in ('standard', 'rapid', 'blitz', 'unknown')) then
+    raise exception 'p_time_controls values are standard, rapid, blitz or unknown' using errcode = '22023';
+  end if;
+  if pg_catalog.cardinality(o_time_controls) > 0 then
+    v_parts := v_parts || 'r.time_control = any($6)'::text;
+  end if;
+
+  -- ECO: a code (B90), a family (B9, B), a range (B20-B99, B2-C), or ? for
+  -- none. A partial low end pads with 0, a partial high end with 9.
+  o_eco_lo := '{}';
+  o_eco_hi := '{}';
+  o_eco_unknown := false;
+  foreach v_item in array coalesce(p_eco, '{}'::text[]) loop
+    v_item := pg_catalog.upper(pg_catalog.regexp_replace(coalesce(v_item, ''), '\s', '', 'g'));
+    continue when v_item = '';
+    if v_item = '?' then
+      o_eco_unknown := true;
+      continue;
+    end if;
+    v_match := pg_catalog.regexp_match(v_item, '^([A-E][0-9]{0,2})(?:-([A-E][0-9]{0,2}))?$');
+    if v_match is null then
+      raise exception 'p_eco value % is not an ECO code, family, range or ?', v_item using errcode = '22023';
+    end if;
+    v_lo := pg_catalog.rpad(v_match[1], 3, '0');
+    v_hi := pg_catalog.rpad(coalesce(v_match[2], v_match[1]), 3, '9');
+    if v_lo > v_hi then
+      raise exception 'p_eco range % runs backwards', v_item using errcode = '22023';
+    end if;
+    o_eco_lo := o_eco_lo || v_lo;
+    o_eco_hi := o_eco_hi || v_hi;
+  end loop;
+  if pg_catalog.cardinality(o_eco_lo) > 0 or o_eco_unknown then
+    v_parts := v_parts || pg_catalog.format('(%s)', pg_catalog.concat_ws(' or ',
+      case when o_eco_unknown then 'r.eco is null' end,
+      case when pg_catalog.cardinality(o_eco_lo) > 0 then
+        'exists (select 1 from rows from (pg_catalog.unnest($7), pg_catalog.unnest($8)) e(lo, hi) where r.eco >= e.lo collate "C" and r.eco <= e.hi collate "C")' end));
+  end if;
+
+  -- Rating, inclusive. average: an unrated side counts 1800 (card order);
+  -- max: the higher known rating, and a game with no rating fails any bound.
+  if v_basis not in ('average', 'max') then
+    raise exception 'p_rating_basis is average or max' using errcode = '22023';
+  end if;
+  if p_rating_min is not null and p_rating_max is not null and p_rating_min > p_rating_max then
+    raise exception 'p_rating_min is above p_rating_max' using errcode = '22023';
+  end if;
+  if p_rating_min is not null then
+    v_parts := v_parts || case v_basis when 'average' then 'r.avg_rating >= $9' else 'r.max_rating >= $9' end;
+  end if;
+  if p_rating_max is not null then
+    v_parts := v_parts || case v_basis when 'average' then 'r.avg_rating <= $10' else 'r.max_rating <= $10' end;
+  end if;
+
+  -- Federation and title: either player (OR within each).
+  o_feds := array(
+    select distinct pg_catalog.upper(pg_catalog.btrim(t))
+    from pg_catalog.unnest(p_feds) t
+    where nullif(pg_catalog.btrim(t), '') is not null
+    order by 1);
+  if pg_catalog.cardinality(o_feds) > 0 then
+    v_parts := v_parts || '(r.white_fed = any($11) or r.black_fed = any($11))'::text;
+  end if;
+  o_titles := array(
+    select distinct pg_catalog.upper(pg_catalog.btrim(t))
+    from pg_catalog.unnest(p_titles) t
+    where nullif(pg_catalog.btrim(t), '') is not null
+    order by 1);
+  if pg_catalog.cardinality(o_titles) > 0 then
+    v_parts := v_parts || '(r.white_title = any($12) or r.black_title = any($12))'::text;
+  end if;
+
+  -- UTC days, inclusive, on the day the card is listed under.
+  if p_date_from is not null and p_date_to is not null and p_date_from > p_date_to then
+    raise exception 'p_date_from is after p_date_to' using errcode = '22023';
+  end if;
+  if p_date_from is not null then
+    v_parts := v_parts || 'r.day >= $13'::text;
+  end if;
+  if p_date_to is not null then
+    v_parts := v_parts || 'r.day <= $14'::text;
+  end if;
+
+  o_sql := coalesce(nullif(pg_catalog.array_to_string(v_parts, ' and '), ''), 'true');
+end;
+$$;
+
+revoke all on function public.report_search_where(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date) from public;
+grant execute on function public.report_search_where(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date) to anon, authenticated, service_role;
+
+-- One page of saved reports, in contract order:
+--   last_move_time desc nulls last, id ascending in byte order (collate "C").
+-- Cursor: the last row of the previous page, (p_after_time, p_after_id);
+-- p_after_time null with p_after_id set continues among undated games.
+-- Do not send PostgREST order=: on a function returning games it answers
+-- 42703 (verified 2026-12-21). Embeds (tours!games_tour_id_fkey(...)) work.
+create or replace function public.search_report_games(
+  p_query text default null,
+  p_types text[] default null,
+  p_fide_id bigint default null,
+  p_color text default null,
+  p_results text[] default null,
+  p_player_results text[] default null,
+  p_time_controls text[] default null,
+  p_eco text[] default null,
+  p_rating_min integer default null,
+  p_rating_max integer default null,
+  p_rating_basis text default null,
+  p_feds text[] default null,
+  p_titles text[] default null,
+  p_date_from date default null,
+  p_date_to date default null,
+  p_after_time timestamptz default null,
+  p_after_id text default null,
+  p_limit integer default 30
+)
+returns setof public.games
+language plpgsql
+stable
+set search_path = ''
+set plan_cache_mode = force_custom_plan
+as $$
+declare
+  w record;
+  v_limit integer := least(greatest(coalesce(p_limit, 30), 1), 100);
+  v_after_key bigint;
+  v_ids text[];
+begin
+  if p_after_time is not null and p_after_id is null then
+    raise exception 'p_after_time needs p_after_id' using errcode = '22023';
+  end if;
+  if p_after_id is not null then
+    v_after_key := case when p_after_time is null
+      then 9223372036854775807
+      else -(extract(epoch from p_after_time) * 1000000)::bigint end;
+  end if;
+
+  w := public.report_search_where(p_query, p_types, p_fide_id, p_color,
+    p_results, p_player_results, p_time_controls, p_eco, p_rating_min,
+    p_rating_max, p_rating_basis, p_feds, p_titles, p_date_from, p_date_to);
+
+  execute pg_catalog.format(
+    'select array(select r.game_id from public.report_search r where %s%s '
+    'order by r.sort_key, r.game_id_c limit $17)',
+    w.o_sql,
+    case when p_after_id is not null
+      then ' and (r.sort_key, r.game_id_c) > ($15, $16::text collate "C")' else '' end)
+  into v_ids
+  using w.o_tokens, w.o_types, w.o_fide, w.o_results, w.o_player_results,
+    w.o_time_controls, w.o_eco_lo, w.o_eco_hi, p_rating_min, p_rating_max,
+    w.o_feds, w.o_titles, p_date_from, p_date_to, v_after_key, p_after_id,
+    v_limit;
+
+  return query
+    select g.*
+    from pg_catalog.unnest(v_ids) with ordinality u(id, ord)
+    join public.games g on g.id = u.id
+    order by u.ord;
+end;
+$$;
+
+comment on function public.search_report_games(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date, timestamptz, text, integer) is
+  'Reports search and filters, one page (Trello #1535). Contract: docs/reports_search_contract.md.';
+
+-- How many saved reports match (same filters, no cursor).
+create or replace function public.count_report_games(
+  p_query text default null,
+  p_types text[] default null,
+  p_fide_id bigint default null,
+  p_color text default null,
+  p_results text[] default null,
+  p_player_results text[] default null,
+  p_time_controls text[] default null,
+  p_eco text[] default null,
+  p_rating_min integer default null,
+  p_rating_max integer default null,
+  p_rating_basis text default null,
+  p_feds text[] default null,
+  p_titles text[] default null,
+  p_date_from date default null,
+  p_date_to date default null
+)
+returns bigint
+language plpgsql
+stable
+set search_path = ''
+set plan_cache_mode = force_custom_plan
+as $$
+declare
+  w record;
+  v_count bigint;
+begin
+  w := public.report_search_where(p_query, p_types, p_fide_id, p_color,
+    p_results, p_player_results, p_time_controls, p_eco, p_rating_min,
+    p_rating_max, p_rating_basis, p_feds, p_titles, p_date_from, p_date_to);
+  execute pg_catalog.format(
+    'select count(*) from public.report_search r where %s', w.o_sql)
+  into v_count
+  using w.o_tokens, w.o_types, w.o_fide, w.o_results, w.o_player_results,
+    w.o_time_controls, w.o_eco_lo, w.o_eco_hi, p_rating_min, p_rating_max,
+    w.o_feds, w.o_titles, p_date_from, p_date_to;
+  return v_count;
+end;
+$$;
+
+comment on function public.count_report_games(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date) is
+  'Number of saved reports matching the search_report_games filters (Trello #1535).';
+
+revoke all on function public.search_report_games(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date, timestamptz, text, integer) from public;
+revoke all on function public.count_report_games(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date) from public;
+grant execute on function public.search_report_games(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date, timestamptz, text, integer) to anon, authenticated, service_role;
+grant execute on function public.count_report_games(text, text[], bigint, text, text[], text[], text[], text[], integer, integer, text, text[], text[], date, date) to anon, authenticated, service_role;
+grant execute on function public.report_search_fold(text) to anon, authenticated, service_role;
+grant execute on function public.report_search_fold_de(text) to anon, authenticated, service_role;
+grant execute on function public.report_search_time_control(text) to anon, authenticated, service_role;
+
+commit;
+
+notify pgrst, 'reload schema';
