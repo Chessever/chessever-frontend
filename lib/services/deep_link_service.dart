@@ -28,8 +28,11 @@ import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/round/round_repository.dart';
+import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/memorial_player_local_search.dart';
@@ -1907,6 +1910,27 @@ class DeepLinkService {
     }
   }
 
+  /// The round, its tour and the tour's broadcast for a linked game: reads
+  /// only, so they can run before the app is ready. A missing broadcast id
+  /// gives a null broadcast; any failure is the caller's.
+  Future<({Round round, List<Tour> tour, GroupBroadcast? broadcast})>
+  _lookupGameContext(WidgetRef ref, String roundId) async {
+    final roundRepo = ref.read(roundRepositoryProvider);
+    final tourRepo = ref.read(tourRepositoryProvider);
+    final broadcastRepo = ref.read(groupBroadcastRepositoryProvider);
+    final round = await roundRepo.getRoundById(roundId).timeout(_fetchTimeout);
+    final tour = await tourRepo
+        .getToursByIds([round.tourId])
+        .timeout(_fetchTimeout);
+    final broadcastId = tour.isEmpty ? null : tour.first.groupBroadcastId;
+    final broadcast = broadcastId == null
+        ? null
+        : await broadcastRepo
+              .getGroupBroadcastById(broadcastId)
+              .timeout(_fetchTimeout);
+    return (round: round, tour: tour, broadcast: broadcast);
+  }
+
   /// Fetch game by ID, load full tournament context for swiping,
   /// and navigate to chess board screen.
   ///
@@ -2030,6 +2054,14 @@ class DeepLinkService {
         ),
       ], priority: true);
 
+      // Tournament context, so swiping and the tournament button work. The
+      // round, tour and broadcast reads start now and overlap the splash
+      // (M12); they only read. Everything they select waits below for the
+      // app and the caller's gate, in the same order as before.
+      final contextLookup = _lookupGameContext(ref, game.roundId);
+      // A declined gate or a newer tap leaves it unawaited.
+      unawaited(contextLookup.then<void>((_) {}, onError: (Object _) {}));
+
       await appReadyFuture;
       if (superseded()) return true;
 
@@ -2043,26 +2075,12 @@ class DeepLinkService {
         if (superseded()) return true;
       }
 
-      // Resolve tournament context so swiping and tournament button works.
-      final roundRepo = ref.read(roundRepositoryProvider);
-      final tourRepo = ref.read(tourRepositoryProvider);
-      final broadcastRepo = ref.read(groupBroadcastRepositoryProvider);
-
       try {
-        final round = await roundRepo
-            .getRoundById(game.roundId)
-            .timeout(_fetchTimeout);
-        final tour = await tourRepo
-            .getToursByIds([round.tourId])
-            .timeout(_fetchTimeout);
+        final (:round, :tour, :broadcast) = await contextLookup;
+        if (superseded()) return true;
 
         if (tour.isNotEmpty) {
-          final broadcastId = tour.first.groupBroadcastId;
-          if (broadcastId != null) {
-            final broadcast = await broadcastRepo
-                .getGroupBroadcastById(broadcastId)
-                .timeout(_fetchTimeout);
-
+          if (broadcast != null) {
             // Pre-select tour and round so the tournament button in board screen works
             await _preselectTourAndRound(
               ref,
