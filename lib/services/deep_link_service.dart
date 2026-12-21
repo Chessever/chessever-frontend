@@ -778,10 +778,43 @@ class DeepLinkService {
   /// Prevents deep link navigation from racing with splash screen navigation.
   static Completer<void> _appReadyCompleter = Completer<void>();
 
-  /// Call after the splash screen has completed navigation.
+  /// Call after the splash screen has completed navigation, or once it is
+  /// gone without routing (whatever replaced it is on screen).
   static void notifyAppReady() {
+    _startupFailed = false;
     if (!_appReadyCompleter.isCompleted) {
       _appReadyCompleter.complete();
+    }
+  }
+
+  /// True while the splash shows its error and Retry. Links and taps that
+  /// arrived meanwhile stay held: opening them over the error page left the
+  /// user on it, and the route Retry installs replaced them anyway.
+  static bool _startupFailed = false;
+
+  /// Call when the splash fails and shows Retry instead of routing.
+  static void notifyStartupFailed() {
+    if (!_appReadyCompleter.isCompleted) _startupFailed = true;
+  }
+
+  @visibleForTesting
+  static Future<void> debugAwaitAppReadyToRoute() => _awaitAppReadyToRoute();
+
+  /// Waits for the splash to route. After 30 s a destination goes ahead
+  /// anyway (a splash that never reports must not strand it), unless the
+  /// splash is showing its error: then it waits for Retry to route.
+  static Future<void> _awaitAppReadyToRoute() async {
+    try {
+      await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
+    } on TimeoutException {
+      if (_startupFailed) {
+        debugPrint('DeepLinkService: Splash failed, holding until it routes');
+        await _appReadyCompleter.future;
+        return;
+      }
+      debugPrint(
+        'DeepLinkService: Timed out waiting for app ready, proceeding',
+      );
     }
   }
 
@@ -1363,10 +1396,7 @@ class DeepLinkService {
     );
     final generation = ++_destinationGeneration;
     unawaited(() async {
-      await _appReadyCompleter.future.timeout(
-        const Duration(seconds: 30),
-        onTimeout: () {},
-      );
+      await _awaitAppReadyToRoute();
       if (generation != _destinationGeneration) return;
       final opened = await openOwnWebPage(
         uri,
@@ -1503,13 +1533,7 @@ class DeepLinkService {
     bool superseded() => generation != _destinationGeneration;
 
     try {
-      try {
-        await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-      } catch (_) {
-        debugPrint(
-          'DeepLinkService: Timed out waiting for app ready, proceeding',
-        );
-      }
+      await _awaitAppReadyToRoute();
       if (superseded()) return;
 
       final ready = await _readyToOpen(
@@ -1561,13 +1585,7 @@ class DeepLinkService {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
 
-    try {
-      await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-    } catch (_) {
-      debugPrint(
-        'DeepLinkService: Timed out waiting for app ready, proceeding',
-      );
-    }
+    await _awaitAppReadyToRoute();
     if (superseded()) return;
     // A collection opens for any session, a guest's too. With none (a
     // cold start signed out, onboarding on screen) it waits for Home
@@ -1689,13 +1707,7 @@ class DeepLinkService {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
 
-    try {
-      await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-    } catch (_) {
-      debugPrint(
-        'DeepLinkService: Timed out waiting for app ready, proceeding',
-      );
-    }
+    await _awaitAppReadyToRoute();
     if (superseded()) return;
     if (!await _readyToOpen(
           ref,
@@ -1755,13 +1767,7 @@ class DeepLinkService {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
 
-    try {
-      await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-    } catch (_) {
-      debugPrint(
-        'DeepLinkService: Timed out waiting for app ready, proceeding',
-      );
-    }
+    await _awaitAppReadyToRoute();
     if (superseded()) return;
     if (!await _readyToOpen(
           ref,
@@ -1821,13 +1827,7 @@ class DeepLinkService {
     bool superseded() => generation != _destinationGeneration;
 
     try {
-      try {
-        await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-      } catch (_) {
-        debugPrint(
-          'DeepLinkService: Timed out waiting for app ready, proceeding',
-        );
-      }
+      await _awaitAppReadyToRoute();
       if (superseded()) return;
 
       final ready = await _readyToOpen(
@@ -1961,14 +1961,7 @@ class DeepLinkService {
       _addBreadcrumb('fetching game', data: {'gameId': gameId});
 
       final authFuture = _waitForAuthenticatedSession(ref);
-      final appReadyFuture = _appReadyCompleter.future.timeout(
-        const Duration(seconds: 30),
-        onTimeout: () {
-          debugPrint(
-            'DeepLinkService: Timed out waiting for app ready, proceeding',
-          );
-        },
-      );
+      final appReadyFuture = _awaitAppReadyToRoute();
 
       // Auth is required before we can proceed.
       final isAuthenticated = await authFuture;
@@ -3312,13 +3305,7 @@ class DeepLinkService {
     final askPastEventAccess = gatePastEvent ?? preserveCurrentRoute;
 
     try {
-      try {
-        await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-      } catch (_) {
-        debugPrint(
-          'DeepLinkService: Timed out waiting for app ready, proceeding',
-        );
-      }
+      await _awaitAppReadyToRoute();
       if (superseded()) return true;
 
       final ready = await _readyToOpen(
@@ -3510,13 +3497,7 @@ class DeepLinkService {
     var landedOnEvent = false;
 
     try {
-      try {
-        await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-      } catch (_) {
-        debugPrint(
-          'DeepLinkService: Timed out waiting for app ready, proceeding',
-        );
-      }
+      await _awaitAppReadyToRoute();
       if (superseded()) return true;
 
       final ready = await _readyToOpen(
@@ -3653,13 +3634,7 @@ class DeepLinkService {
     var landedOnEvent = false;
 
     try {
-      try {
-        await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-      } catch (_) {
-        debugPrint(
-          'DeepLinkService: Timed out waiting for app ready, proceeding',
-        );
-      }
+      await _awaitAppReadyToRoute();
       if (superseded()) return true;
 
       final ready = await _readyToOpen(
@@ -3810,13 +3785,7 @@ class DeepLinkService {
     bool superseded() => generation != _destinationGeneration;
 
     try {
-      try {
-        await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
-      } catch (_) {
-        debugPrint(
-          'DeepLinkService: Timed out waiting for app ready, proceeding',
-        );
-      }
+      await _awaitAppReadyToRoute();
       if (superseded()) return;
 
       final ready = await _readyToOpen(
@@ -4210,6 +4179,7 @@ class DeepLinkService {
     _lastOutsideLinkAt = null;
     debugClock = DateTime.now;
     _appReadyCompleter = Completer<void>();
+    _startupFailed = false;
   }
 
   void _addBreadcrumb(String message, {Map<String, dynamic>? data}) {
