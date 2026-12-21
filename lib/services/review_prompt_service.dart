@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/services/telegram_notification_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/review_prompt/direct_feedback_dialog.dart';
@@ -75,7 +76,7 @@ class ReviewPromptService {
 
     PackageInfo? packageInfo;
     try {
-      packageInfo = await PackageInfo.fromPlatform();
+      packageInfo = await appPackageInfo();
     } catch (_) {
       // Feedback should still be deliverable when package metadata is absent.
     }
@@ -251,7 +252,7 @@ class ReviewPromptService {
     await _db.setInt(_keyLastPromptAt, now);
 
     try {
-      final packageInfo = await PackageInfo.fromPlatform();
+      final packageInfo = await appPackageInfo();
       await _db.setString(_keyLastPromptVersion, packageInfo.version);
     } catch (_) {
       // Ignore package info failures.
@@ -279,7 +280,7 @@ class ReviewPromptService {
     }
 
     try {
-      final packageInfo = await PackageInfo.fromPlatform();
+      final packageInfo = await appPackageInfo();
       final lastPromptVersion = await _db.getString(_keyLastPromptVersion);
       if (lastPromptVersion == packageInfo.version) return false;
     } catch (_) {
@@ -337,7 +338,7 @@ class ReviewPromptService {
       return;
     }
 
-    final packageInfo = await PackageInfo.fromPlatform();
+    final packageInfo = await appPackageInfo();
     debugPrint('[Feedback] Inserting to Supabase...');
     try {
       await supabase.from('app_feedback').insert({

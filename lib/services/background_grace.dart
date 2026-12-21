@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 
 /// Off with `--dart-define=CHESSEVER_BACKGROUND_GRACE=false`.
 const bool kBackgroundGraceEnabled = bool.fromEnvironment(
@@ -51,9 +51,7 @@ class BackgroundGrace {
       return _available = false;
     }
     try {
-      final build = int.tryParse(
-        (await PackageInfo.fromPlatform()).buildNumber,
-      );
+      final build = int.tryParse((await appPackageInfo()).buildNumber);
       _available = build != null && build >= kBackgroundGraceFirstBuild;
     } catch (_) {
       _available = false;

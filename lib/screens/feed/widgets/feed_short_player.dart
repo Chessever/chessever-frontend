@@ -5,9 +5,9 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/screens/chessboard/video/video_player.dart'
     show eventVideoGestureRecognizers, openVideoExternally, youtubeExternalLink;
 import 'package:chessever2/screens/feed/models/feed_entry.dart';
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
@@ -47,7 +47,7 @@ ImageProvider feedShortFallbackCover(String id) =>
 /// YouTube identifies the mobile WebView by the installed app's package or
 /// bundle ID in the HTTPS referrer.
 Future<Uri> feedShortAppOrigin() async {
-  final package = await PackageInfo.fromPlatform();
+  final package = await appPackageInfo();
   return Uri.https(package.packageName.toLowerCase());
 }
 

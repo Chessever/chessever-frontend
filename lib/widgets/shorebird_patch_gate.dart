@@ -4,12 +4,12 @@ import 'dart:io';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/services/shorebird_patch_policy.dart';
 import 'package:chessever2/widgets/glass_dialog_route.dart';
 import 'package:chessever2/widgets/shorebird_update_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:terminate_restart/terminate_restart.dart';
@@ -129,7 +129,7 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   }
 
   static Future<String?> _packageRelease() async {
-    final info = await PackageInfo.fromPlatform();
+    final info = await appPackageInfo();
     return shorebirdReleaseVersion(info.version, info.buildNumber);
   }
 
