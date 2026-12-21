@@ -18,9 +18,13 @@ Future<void> _pumpGate(
   required FakePatchPolicy policy,
   Future<bool> Function()? restart,
   Future<void> Function()? startAfter,
+  Future<String?> Function()? releaseVersion,
+  bool enabled = true,
+  Size size = const Size(393, 852),
 }) async {
+  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   tester.view.devicePixelRatio = 3;
-  tester.view.physicalSize = const Size(393, 852) * 3;
+  tester.view.physicalSize = size * 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
@@ -28,11 +32,11 @@ Future<void> _pumpGate(
       navigatorKey: _navigatorKey,
       builder: (context, child) => ShorebirdPatchGate(
         navigatorKey: _navigatorKey,
-        enabled: true,
+        enabled: enabled,
         updater: updater,
         policySource: policy,
         platform: 'ios',
-        releaseVersion: () async => '40.6.11+4176',
+        releaseVersion: releaseVersion ?? () async => '40.6.11+4176',
         restart: restart ?? () async => true,
         preferences: SharedPreferences.getInstance,
         startAfter: startAfter,
@@ -226,6 +230,300 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(_dialog, findsOneWidget);
+  });
+
+  group('patch recovery', () {
+    void background(WidgetTester tester) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    }
+
+    void resume(WidgetTester tester) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+
+    testWidgets('a build without an updater does no patch work', (
+      tester,
+    ) async {
+      final updater = FakePatchUpdater(published: 2);
+      final policy = FakePatchPolicy()..required = 2;
+      await _pumpGate(tester, updater: updater, policy: policy, enabled: false);
+      background(tester);
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect(
+        [
+          updater.reads,
+          updater.updateCalls,
+          policy.checks,
+          policy.subscriptions,
+        ],
+        [0, 0, 0, 0],
+      );
+      expect(_dialog, findsNothing);
+    });
+
+    testWidgets('retry metadata after a failed launch lookup', (tester) async {
+      final policy = FakePatchPolicy()..required = 2;
+      var attempts = 0;
+      await _pumpGate(
+        tester,
+        updater: FakePatchUpdater(next: 2),
+        policy: policy,
+        releaseVersion: () async {
+          if (++attempts == 1) throw StateError('no package info');
+          return '40.6.11+4176';
+        },
+      );
+      expect(_dialog, findsNothing);
+      background(tester);
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect(attempts, 2);
+      expect(policy.requests, [('ios', '40.6.11+4176')]);
+      expect(_dialog, findsOneWidget);
+      expect(policy.subscriptions, 1);
+    });
+
+    testWidgets('failed Realtime subscription still checks and recovers', (
+      tester,
+    ) async {
+      final policy = FakePatchPolicy()
+        ..required = 2
+        ..failSubscription = true;
+      await _pumpGate(
+        tester,
+        updater: FakePatchUpdater(next: 2),
+        policy: policy,
+      );
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+      policy.failSubscription = false;
+      background(tester);
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect(policy.listening, isTrue);
+      policy.change(null);
+      await tester.pumpAndSettle();
+      expect(_dialog, findsNothing);
+    });
+
+    testWidgets('a policy delivered after disposal cannot start a download', (
+      tester,
+    ) async {
+      final policy = FakePatchPolicy()..pending = Completer<int?>();
+      final updater = FakePatchUpdater(published: 2);
+      await _pumpGate(tester, updater: updater, policy: policy);
+      final before = updater.reads;
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(policy.listening, isFalse);
+      policy.pending!.complete(2);
+      await tester.pump();
+      expect(updater.updateCalls, 0);
+      expect(updater.reads, before);
+    });
+
+    testWidgets('no work from Realtime or retry timers in the background', (
+      tester,
+    ) async {
+      final updater = FakePatchUpdater();
+      final policy = FakePatchPolicy()..required = 2;
+      await _pumpGate(tester, updater: updater, policy: policy);
+      expect(updater.updateCalls, 1);
+      background(tester);
+      await tester.pump(const Duration(minutes: 1));
+      policy.change(3);
+      await tester.pump();
+      expect([policy.checks, updater.updateCalls], [1, 1]);
+      updater.published = 3;
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect([policy.checks, updater.updateCalls], [2, 2]);
+      expect(_dialog, findsOneWidget);
+    });
+
+    testWidgets('withdrawal releases Restart even if patch reads now fail', (
+      tester,
+    ) async {
+      final updater = FakePatchUpdater(next: 2);
+      final policy = FakePatchPolicy()..required = 2;
+      await _pumpGate(tester, updater: updater, policy: policy);
+      expect(_dialog, findsOneWidget);
+      updater.failRead = true;
+      policy.change(null);
+      await tester.pumpAndSettle();
+      expect(_dialog, findsNothing);
+      expect(updater.updateCalls, 0);
+    });
+
+    testWidgets('a higher requirement cannot leave a stale Restart button', (
+      tester,
+    ) async {
+      final updater = FakePatchUpdater(next: 2);
+      final policy = FakePatchPolicy()..required = 2;
+      await _pumpGate(tester, updater: updater, policy: policy);
+      expect(_dialog, findsOneWidget);
+      policy.change(3);
+      await tester.pumpAndSettle();
+      expect(_dialog, findsNothing);
+      expect(updater.updateCalls, 1);
+      updater.published = 3;
+      await tester.pump(const Duration(seconds: 16));
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+      expect(updater.next, 3);
+    });
+
+    testWidgets(
+      'a stuck download cannot block policy checks or start a second download',
+      (tester) async {
+        final pending = Completer<void>();
+        final updater = FakePatchUpdater(published: 2)..download = pending;
+        final policy = FakePatchPolicy()..required = 2;
+        await _pumpGate(tester, updater: updater, policy: policy);
+        expect(updater.updateCalls, 1);
+        await tester.pump(const Duration(minutes: 2));
+        background(tester);
+        resume(tester);
+        await tester.pump();
+        policy.change(null);
+        await tester.pumpAndSettle();
+        expect(policy.checks, greaterThan(1));
+        expect(updater.updateCalls, 1);
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(_dialog, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'interrupted download backs off and rereads the disk before retrying',
+      (tester) async {
+        final pending = Completer<void>();
+        final updater = FakePatchUpdater()..download = pending;
+        final policy = FakePatchPolicy()..required = 2;
+        await _pumpGate(tester, updater: updater, policy: policy);
+        pending.completeError(StateError('network lost'));
+        await tester.pump();
+        updater.download = null;
+        await tester.pump(const Duration(seconds: 14));
+        expect(updater.updateCalls, 1);
+        expect(_dialog, findsNothing);
+        updater.next = 2;
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        expect(updater.updateCalls, 1);
+        expect(_dialog, findsOneWidget);
+      },
+    );
+
+    testWidgets('hung native patch read can recover on resume', (tester) async {
+      final pending = Completer<void>();
+      final updater = FakePatchUpdater(next: 2)..nextRead = pending;
+      final policy = FakePatchPolicy()..required = 2;
+      await _pumpGate(tester, updater: updater, policy: policy);
+      await tester.pump(const Duration(seconds: 12));
+      expect(_dialog, findsNothing);
+      updater.nextRead = null;
+      background(tester);
+      resume(tester);
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+      expect(updater.updateCalls, 0);
+    });
+
+    testWidgets(
+      'a burst of resumes discards stale checks, including old downloads',
+      (tester) async {
+        final pending = Completer<int?>();
+        final policy = FakePatchPolicy()..pending = pending;
+        final updater = FakePatchUpdater(published: 2);
+        await _pumpGate(tester, updater: updater, policy: policy);
+        for (int i = 0; i < 20; i++) {
+          background(tester);
+          resume(tester);
+        }
+        policy.pending = null;
+        pending.complete(2);
+        await tester.pumpAndSettle();
+        expect(policy.checks, 2);
+        expect(policy.subscriptions, 1);
+        expect(updater.updateCalls, 0);
+        expect(_dialog, findsNothing);
+      },
+    );
+
+    testWidgets(
+      'consecutive cold starts use the running patch without auto restart',
+      (tester) async {
+        final policy = FakePatchPolicy()..required = 3;
+        final updater = FakePatchUpdater(published: 3);
+        var restarts = 0;
+        for (int launch = 0; launch < 4; launch++) {
+          await _pumpGate(
+            tester,
+            updater: updater,
+            policy: policy,
+            restart: () async {
+              restarts++;
+              return true;
+            },
+          );
+          await tester.pumpAndSettle();
+          expect(_dialog, launch == 0 ? findsOneWidget : findsNothing);
+          if (launch == 0) {
+            await tester.tap(find.text('Restart'));
+            await tester.pump();
+          }
+          await tester.pumpWidget(const SizedBox.shrink());
+          updater.current = updater.next;
+        }
+        expect(restarts, 1);
+        expect(updater.updateCalls, 1);
+        expect(policy.checks, 4);
+        expect(policy.listening, isFalse);
+      },
+    );
+  });
+
+  testWidgets(
+    'a known requirement retries a transient engine failure with backoff',
+    (tester) async {
+      final policy = FakePatchPolicy()..required = 2;
+      final updater = FakePatchUpdater(next: 2)..failRead = true;
+      await _pumpGate(tester, updater: updater, policy: policy);
+      expect(_dialog, findsNothing);
+      updater.failRead = false;
+      await tester.pump(const Duration(seconds: 14));
+      expect(policy.checks, 1);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(policy.checks, 2);
+      expect(updater.updateCalls, 0);
+      expect(_dialog, findsOneWidget);
+    },
+  );
+
+  testWidgets('background navigation cannot bury a required prompt on resume', (
+    tester,
+  ) async {
+    final policy = FakePatchPolicy()..required = 2;
+    await _pumpGate(tester, updater: FakePatchUpdater(next: 2), policy: policy);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    _navigatorKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('pending tournament')),
+      ),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Restart').hitTestable(), findsOneWidget);
+    policy.change(null);
+    await tester.pumpAndSettle();
+    expect(find.text('pending tournament'), findsOneWidget);
   });
 
   group('App Patch Applied', () {

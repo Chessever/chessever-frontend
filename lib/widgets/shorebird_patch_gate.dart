@@ -81,7 +81,13 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   int _attempt = 0;
   bool _busy = false;
   bool _again = false;
+  bool _downloading = false;
+  int? _dialogRequirement;
+  static const _nativeReadTimeout = Duration(seconds: 5);
   GlassDialogRoute<void>? _dialogRoute;
+
+  /// False until [_start] has waited for [ShorebirdPatchGate.startAfter].
+  bool _started = false;
 
   bool get _foreground {
     final state = WidgetsBinding.instance.lifecycleState;
@@ -101,6 +107,13 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
             _updater.isAvailable);
     if (!enabled) return;
     WidgetsBinding.instance.addObserver(this);
+    _platform =
+        widget.platform ??
+        (Platform.isIOS
+            ? 'ios'
+            : Platform.isAndroid
+            ? 'android'
+            : null);
     unawaited(_start());
   }
 
@@ -108,10 +121,12 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _retry?.cancel();
-    unawaited(_changes?.cancel());
+    _changes?.cancel().ignore();
     super.dispose();
   }
 
+  /// Waits for [ShorebirdPatchGate.startAfter] (Today's first page) before
+  /// the first policy read; launch, resume and Realtime checks follow.
   Future<void> _start() async {
     final startAfter = widget.startAfter;
     if (startAfter != null) {
@@ -120,26 +135,23 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
       } catch (_) {}
       if (!mounted) return;
     }
-    try {
-      _platform =
-          widget.platform ??
-          (Platform.isIOS
-              ? 'ios'
-              : Platform.isAndroid
-              ? 'android'
-              : null);
-      _release = await (widget.releaseVersion ?? _packageRelease)();
-    } catch (_) {
-      _release = null;
-    }
-    final release = _release;
-    final platform = _platform;
-    if (!mounted || release == null || platform == null) return;
-    unawaited(_recordAppliedPatch(release, platform));
-    _changes = _source
-        .changes(platform: platform, releaseVersion: release)
-        .listen((_) => _evaluate(), onError: (Object _) {});
+    _started = true;
     unawaited(_evaluate());
+  }
+
+  void _listen(String release, String platform) {
+    if (_changes != null) return;
+    try {
+      _changes = _source
+          .changes(platform: platform, releaseVersion: release)
+          .listen(
+            (_) => _evaluate(),
+            onDone: () => _changes = null,
+            onError: (Object _) {},
+          );
+    } catch (_) {
+      // Realtime is an extra signal. Still check the row on launch/resume.
+    }
   }
 
   static Future<String?> _packageRelease() async {
@@ -149,65 +161,107 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
     _retry?.cancel();
+    if (state != AppLifecycleState.resumed) return;
     _attempt = 0;
     unawaited(_evaluate());
   }
 
   Future<int?> _patchNumber(Future<Patch?> Function() read) async {
-    final patch = await read();
+    final patch = await read().timeout(_nativeReadTimeout);
     return patch?.number;
   }
 
+  // A newer signal invalidates a pending decision. Keep at most one follow-up.
+  bool get _current => mounted && _foreground && !_again;
+
+  Future<PatchPolicyDecision> _decision(int required) async {
+    final current = await _patchNumber(_updater.readCurrentPatch);
+    return decidePatchPolicy(
+      requiredPatch: required,
+      currentPatch: current,
+      nextPatch: _current && (current ?? 0) < required
+          ? await _patchNumber(_updater.readNextPatch)
+          : null,
+    );
+  }
+
+  Future<void> _download() async {
+    if (_downloading) return;
+    _downloading = true;
+    try {
+      await _updater.update();
+    } catch (_) {
+      // Not published yet, interrupted, or held by the automatic updater.
+      // Only the numbers on disk determine whether we can offer Restart.
+    } finally {
+      _downloading = false;
+    }
+  }
+
   Future<void> _evaluate() async {
-    final release = _release;
     final platform = _platform;
-    if (!mounted || release == null || platform == null) return;
+    if (!mounted || !_started || !_foreground || platform == null) return;
     if (_busy) {
       _again = true;
       return;
     }
     _busy = true;
     _retry?.cancel();
+    var patchRequired = false;
     try {
-      final required = await _source.requiredPatch(
-        platform: platform,
-        releaseVersion: release,
-      );
-      var decision = decidePatchPolicy(
-        requiredPatch: required,
-        currentPatch: await _patchNumber(_updater.readCurrentPatch),
-        nextPatch: await _patchNumber(_updater.readNextPatch),
-      );
-      if (decision == PatchPolicyDecision.download) {
-        try {
-          // Returns at once when the automatic updater is already
-          // downloading (no second download); throws when nothing newer is
-          // published yet.
-          await _updater.update();
-        } catch (_) {}
-        decision = decidePatchPolicy(
-          requiredPatch: required,
-          currentPatch: await _patchNumber(_updater.readCurrentPatch),
-          nextPatch: await _patchNumber(_updater.readNextPatch),
-        );
+      if (_release == null) {
+        final release = await (widget.releaseVersion ?? _packageRelease)()
+            .timeout(_nativeReadTimeout);
+        if (!mounted || release == null || release.isEmpty) return;
+        _release = release;
+        unawaited(_recordAppliedPatch(release, platform));
       }
-      if (!mounted) return;
+      if (!_current) return;
+      final release = _release!;
+      _listen(release, platform);
+      final required = await _source
+          .requiredPatch(platform: platform, releaseVersion: release)
+          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      if (!_current) return;
+      // Withdrawal is independent of the engine's availability.
+      if (required == null || required <= 0) {
+        _attempt = 0;
+        _closeDialog();
+        return;
+      }
+      patchRequired = true;
+      if (_dialogRequirement != null && _dialogRequirement != required) {
+        _closeDialog();
+      }
+      var decision = await _decision(required);
+      if (!_current) return;
+      if (decision == PatchPolicyDecision.download) {
+        _closeDialog();
+        // A timeout frees policy checks. The native work is not cancellable,
+        // so keep the lock until the underlying call actually finishes.
+        await _download().timeout(patchRetryDelay(0), onTimeout: () {});
+        if (!_current) return;
+        decision = await _decision(required);
+      }
+      if (!_current) return;
       switch (decision) {
         case PatchPolicyDecision.silent:
           _attempt = 0;
-          // Un-forced while the dialog is up: the patch still applies on the
-          // next cold start, as every silent one does.
           _closeDialog();
         case PatchPolicyDecision.restart:
           _attempt = 0;
-          _showRestart(required!);
+          _showRestart(required);
         case PatchPolicyDecision.download:
           _retry = Timer(patchRetryDelay(_attempt++), _evaluate);
       }
-    } catch (error) {
-      if (kDebugMode) debugPrint('[PatchPolicy] check failed: $error');
+    } catch (_) {
+      // Back off on a transient engine failure only after the server has
+      // confirmed a requirement, never for a silent patch or missing row.
+      if (_current && patchRequired) {
+        _retry = Timer(patchRetryDelay(_attempt++), _evaluate);
+      }
+      if (kDebugMode) debugPrint('[PatchPolicy] check unavailable');
     } finally {
       _busy = false;
       if (_again && mounted) {
@@ -218,7 +272,11 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   }
 
   void _showRestart(int requiredPatch) {
-    if (_dialogRoute != null) return;
+    final existing = _dialogRoute;
+    if (existing != null) {
+      if (existing.isCurrent || !_foreground) return;
+      _closeDialog();
+    }
     final navigatorContext = widget.navigatorKey.currentContext;
     if (!_foreground || navigatorContext == null || !navigatorContext.mounted) {
       // A resume evaluates again; a navigator not built yet is a moment away.
@@ -264,6 +322,7 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
         );
       },
     );
+    _dialogRequirement = requiredPatch;
     _dialogRoute = route;
     unawaited(
       Navigator.of(
@@ -271,15 +330,20 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
         rootNavigator: true,
       ).push(route).whenComplete(() {
         if (_dialogRoute != route) return;
+        _dialogRequirement = null;
         _dialogRoute = null;
         // Stack reset: re-read the policy before showing it again.
-        if (mounted) _retry = Timer(const Duration(seconds: 1), _evaluate);
+        if (mounted && _foreground) {
+          _retry?.cancel();
+          _retry = Timer(const Duration(seconds: 1), _evaluate);
+        }
       }),
     );
   }
 
   void _closeDialog() {
     final route = _dialogRoute;
+    _dialogRequirement = null;
     _dialogRoute = null;
     if (route == null || !route.isActive) return;
     route.navigator?.removeRoute(route);
@@ -307,13 +371,15 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   Future<void> _recordAppliedPatch(String release, String platform) async {
     try {
       final current = await _patchNumber(_updater.readCurrentPatch) ?? 0;
+      if (!mounted) return;
       await Sentry.configureScope(
         (scope) => scope.setTag('shorebird_patch', '$current'),
       );
+      if (!mounted) return;
       final prefs =
           await (widget.preferences ??
               SharedPreferencesService.instance.ensureInitialized)();
-      if (prefs == null) return;
+      if (!mounted || prefs == null) return;
       final stored = prefs.getString(ShorebirdPatchGate.lastPatchKey);
       final value = '$release#$current';
       if (stored == value) return;
@@ -322,7 +388,7 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
           : null;
       await prefs.setString(ShorebirdPatchGate.lastPatchKey, value);
       // A fresh store install or update runs no patch: nothing to report.
-      if (current == 0 && previous == null) return;
+      if (!mounted || (current == 0 && previous == null)) return;
       Telemetry.log(TelemetryEvents.appPatchApplied, {
         'patch_number': current,
         'previous_patch': previous ?? 0,
