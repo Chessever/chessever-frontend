@@ -602,9 +602,10 @@ Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
   - A games write updates its own row in its own transaction. Two writes to
     one game are serialised by the games row lock.
   - An event change only queues the event's tours. pg_cron
-    (`report_search_process_dirty`, every minute) rewrites them through
-    `report_search_refresh`, and its `FOR SHARE` read waits for any games
-    write still in flight. A games write that read the old event name is
+    (`call report_search_process_dirty()`, every minute) rewrites them through
+    `report_search_refresh`, 200 rows per transaction, so it never holds
+    games rows for more than about 100 ms. Its `FOR SHARE` read waits for any
+    games write still in flight. A games write that read the old event name is
     therefore corrected by the queued refresh.
   - Nothing takes an advisory lock, and no trigger path waits on another
     table's writers, so the triggers cannot deadlock with ingest.

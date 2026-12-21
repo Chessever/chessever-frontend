@@ -632,46 +632,66 @@ revoke all on function public.report_search_refresh(text[]) from public, anon, a
 grant execute on function public.report_search_refresh(text[]) to service_role;
 
 -- Rewrites the rows of queued tours (event renames, regroupings, time-control
--- changes). A marker is removed only if nobody queued the tour again while
--- it ran; a tour that fails (a lock timeout) keeps its marker for the next
--- run. Run by pg_cron every minute; safe to run by hand or concurrently.
-create or replace function public.report_search_process_dirty(p_max integer default 50)
-returns integer
+-- changes), 200 rows per transaction: report_search_refresh holds FOR SHARE
+-- on the games rows it reads until commit, so a large event (the Olympiad has
+-- ~3.4k reports) never blocks ingest or the classification writer for more
+-- than ~100 ms. A marker is removed only after all of its tour's rows are
+-- rewritten and only if nobody queued the tour again meanwhile; a tour that
+-- hits a lock timeout keeps its marker for the next run.
+--
+-- A procedure, so it can commit between batches; a procedure that commits may
+-- not be SECURITY DEFINER or carry SET clauses, so every name in it is
+-- schema-qualified. pg_cron (cron.use_background_workers = off on prod, so
+-- jobs run as plain queries over libpq) calls it every minute as postgres;
+-- it is safe to call by hand or concurrently (outside a transaction block).
+create or replace procedure public.report_search_process_dirty(p_max integer default 50)
 language plpgsql
-security definer
-set search_path = ''
 as $$
 declare
   d record;
-  n integer := 0;
+  v_ids text[];
+  v_from integer;
+  v_ok boolean;
 begin
   for d in
     select x.tour_id, x.queued_at from public.report_search_dirty_tours x
     order by x.queued_at
     limit greatest(coalesce(p_max, 50), 1)
   loop
-    begin
-      perform public.report_search_refresh(array(
-        select s.game_id from public.report_search s where s.tour_id = d.tour_id));
+    v_ids := array(
+      select s.game_id from public.report_search s
+      where s.tour_id = d.tour_id
+      order by s.game_id);
+    v_ok := true;
+    v_from := 1;
+    while v_from <= coalesce(pg_catalog.cardinality(v_ids), 0) loop
+      begin
+        perform public.report_search_refresh(v_ids[v_from : v_from + 199]);
+      exception when lock_not_available or deadlock_detected then
+        v_ok := false;
+        raise warning 'report_search: tour % left queued: %', d.tour_id, sqlerrm;
+      end;
+      commit;
+      exit when not v_ok;
+      v_from := v_from + 200;
+    end loop;
+    if v_ok then
       delete from public.report_search_dirty_tours x
       where x.tour_id = d.tour_id and x.queued_at = d.queued_at;
-      n := n + 1;
-    exception when lock_not_available or deadlock_detected then
-      raise warning 'report_search: tour % left queued: %', d.tour_id, sqlerrm;
-    end;
+      commit;
+    end if;
   end loop;
-  return n;
 end;
 $$;
 
-revoke all on function public.report_search_process_dirty(integer) from public, anon, authenticated;
-grant execute on function public.report_search_process_dirty(integer) to service_role;
+revoke all on procedure public.report_search_process_dirty(integer) from public, anon, authenticated;
+grant execute on procedure public.report_search_process_dirty(integer) to service_role;
 
 do $cron$
 begin
   if exists (select 1 from pg_catalog.pg_extension where extname = 'pg_cron') then
     perform cron.schedule('report-search-dirty-tours', '* * * * *',
-      'select public.report_search_process_dirty(50)');
+      'call public.report_search_process_dirty(50)');
   end if;
 end;
 $cron$;

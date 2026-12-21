@@ -277,7 +277,7 @@ do $$ begin
   assert pg_temp.ids('{"p_query":"renamed masters"}') = '', 'not yet applied';
 end $$;
 update public.group_broadcasts set time_control = 'BLITZ ' where id = 'gb1';  -- same list: not queued again
-select public.report_search_process_dirty();
+call public.report_search_process_dirty();
 do $$ begin
   assert (select count(*) from public.report_search_dirty_tours) = 0, 'queue drained';
 end $$;
