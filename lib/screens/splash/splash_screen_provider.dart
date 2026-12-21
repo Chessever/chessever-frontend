@@ -9,6 +9,7 @@ import 'package:chessever2/repository/local_storage/group_broadcast/group_broadc
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/widgets/event_card/starred_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:flutter/foundation.dart';
@@ -134,6 +135,7 @@ class _SplashScreenProvider {
     if (!hasSeenOnboarding) {
       ref.read(countryDropdownProvider);
       FlutterNativeSplash.remove();
+      StartupTrace.mark('route:onboarding');
       Navigator.pushNamedAndRemoveUntil(context, '/onboarding', (_) => false);
       DeepLinkService.notifyAppReady();
       return;
@@ -144,8 +146,10 @@ class _SplashScreenProvider {
     if (isLoggedIn) {
       ref.read(countryDropdownProvider);
       ref.read(favoritePlayersProviderNew);
+      StartupTrace.mark('route:home');
       Navigator.pushNamedAndRemoveUntil(context, '/home_screen', (_) => false);
     } else {
+      StartupTrace.mark('route:auth');
       Navigator.pushNamedAndRemoveUntil(context, '/auth_screen', (_) => false);
     }
 
@@ -167,6 +171,7 @@ class _SplashScreenProvider {
   }
 
   Future<void> runAuthenticationPreProcessor(BuildContext context) async {
+    StartupTrace.mark('splash:start');
     final sessionManager = ref.read(sessionManagerProvider);
 
     // Resolve auth token state up-front so subsequent Supabase calls don't race

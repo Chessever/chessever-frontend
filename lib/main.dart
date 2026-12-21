@@ -25,6 +25,7 @@ import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/config/test_network_isolation.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/release_console.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/localization/locale_provider.dart';
 import 'package:chessever2/screens/authentication/auth_screen.dart';
 import 'package:chessever2/screens/calendar/calendar_detail_screen.dart';
@@ -290,6 +291,7 @@ void _e2eStartupLog(String message) {
 }
 
 Future<void> main() async {
+  StartupTrace.start();
   if (FlutterWatchosPlatform.isWatch) {
     watch.main();
     return;
@@ -298,6 +300,8 @@ Future<void> main() async {
 }
 
 Future<void> runChessEver(AppFlavor flavor) async {
+  StartupTrace.start();
+  StartupTrace.mark('main');
   AppEnvironment.configure(flavor);
   installTestNetworkIsolation();
   ReleaseConsole.install();
@@ -313,6 +317,7 @@ Future<void> runChessEver(AppFlavor flavor) async {
         widgetsBinding = SentryWidgetsFlutterBinding.ensureInitialized();
       }
       _e2eStartupLog('binding initialized: ${widgetsBinding.runtimeType}');
+      StartupTrace.mark('binding');
 
       // Warm the small reviewed Memorial index only after first paint. Its JSON
       // parse runs in a worker isolate and never enters the normal network
@@ -370,6 +375,7 @@ Future<void> runChessEver(AppFlavor flavor) async {
       // Sentry init with timeout - don't let it block app startup indefinitely
       try {
         _e2eStartupLog('starting SentryFlutter.init');
+        StartupTrace.mark('sentry:start');
         await SentryFlutter.init(
           (options) {
             options.dsn = _getOptionalEnv('SENTRY_FLUTTER');
@@ -441,6 +447,7 @@ Future<void> runChessEver(AppFlavor flavor) async {
           },
         );
         _e2eStartupLog('SentryFlutter.init completed');
+        StartupTrace.mark('sentry:done');
       } catch (e) {
         _e2eStartupLog('Sentry init failed: $e');
         debugPrint('⚠️ Sentry init failed: $e - starting app anyway');
@@ -472,7 +479,9 @@ Future<void> runChessEver(AppFlavor flavor) async {
 
 Future<void> _preloadStartupChessgroundAssets() async {
   try {
+    StartupTrace.mark('pieces:start');
     await ChessgroundPieceImageCache.ensurePieceSetLoaded(PieceSet.cburnett);
+    StartupTrace.mark('pieces:done');
     _e2eStartupLog('default chessground piece images preloaded');
   } catch (e, st) {
     debugPrint('⚠️ Chessground piece image preload failed: $e');
@@ -725,18 +734,22 @@ Future<void> _initializeSupabaseWithRecovery({
 }
 
 Future<void> _initializeCoreServices() async {
+  StartupTrace.mark('sqlite:start');
   await _initializeSqliteWithRecovery();
+  StartupTrace.mark('sqlite:done');
 
   final supabaseUrl = _getEnv('SUPABASE_URL');
   final supabaseAnonKey = _getEnv('SUPABASE_ANON_KEY');
   AppEnvironment.validateSupabaseUrl(supabaseUrl);
   final persistSessionKey = _buildPersistSessionKey(supabaseUrl);
 
+  StartupTrace.mark('supabase:start');
   await _initializeSupabaseWithRecovery(
     supabaseUrl: supabaseUrl,
     supabaseAnonKey: supabaseAnonKey,
     persistSessionKey: persistSessionKey,
   );
+  StartupTrace.mark('supabase:done');
 }
 
 Future<void> _bootstrapE2eSession(WidgetRef ref) async {
@@ -960,6 +973,12 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   @override
   void initState() {
     super.initState();
+    StartupTrace.mark('runApp');
+    unawaited(
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then(
+        (_) => StartupTrace.mark('firstFrame:rasterized'),
+      ),
+    );
     _startInitialization();
   }
 
@@ -1015,6 +1034,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
       }
       if (!mounted) return;
       FlutterNativeSplash.remove();
+      StartupTrace.mark('core:ready');
       _e2eStartupLog('StartupGate: splash removed, app ready');
       setState(() {
         _ready = true;

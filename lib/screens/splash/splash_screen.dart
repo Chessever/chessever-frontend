@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/screens/splash/splash_screen_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/animated_brand_logo.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
@@ -39,6 +39,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     // hand-off is seamless (no flash). Routing later calls remove() again,
     // which is a harmless no-op.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      StartupTrace.mark('splash:firstFrame');
       FlutterNativeSplash.remove();
     });
   }

@@ -32,6 +32,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/utils/transient_request_retry.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -473,6 +474,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   Future<void> _loadInitial() async {
     // Start the server request immediately. A slow disk read must not delay it,
     // and a late cache read must never overwrite a successful server response.
+    StartupTrace.mark('today:rpc:start');
     final fetch = _fetchPage(isInitial: true);
     await _showCachedFeed(budget: _kForYouLaunchCacheBudget);
     await fetch;
@@ -518,6 +520,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           events: _present(_sortLikeCurrentTab(models)),
           hasMore: cached.hasMore,
         );
+        StartupTrace.mark('today:cache:published');
       }
     } catch (_) {
       // An unavailable cache leaves the normal network load in charge.
@@ -972,6 +975,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           isLoading: false,
           hasMore: dbHasMore,
         );
+        StartupTrace.mark('today:published');
         _lastRefreshAt = _now();
         // Events that went live below the first page since, and boards for
         // live rows kept while this page was in flight.
