@@ -84,15 +84,20 @@ class _FakePolicySource implements ForcedUpdatePolicySource {
   ForcedUpdatePolicy policy = ForcedUpdatePolicy.fallback;
   final _changes = StreamController<void>.broadcast();
   int loads = 0;
+  Completer<ForcedUpdatePolicy>? pending;
+  bool unavailable = false;
 
   @override
   Future<ForcedUpdatePolicy> load() async {
     loads++;
+    if (pending != null) return pending!.future;
     return policy;
   }
 
   @override
-  Stream<void> get changes => _changes.stream;
+  Stream<void> get changes => unavailable
+      ? Stream<void>.error(StateError('Firebase unavailable'))
+      : _changes.stream;
 
   /// Publishes [next] the way a Remote Config real-time update would.
   void publish(ForcedUpdatePolicy next) {
@@ -907,6 +912,92 @@ void main() {
       expect(find.text('Remind me in 3 days'), findsOneWidget);
       expect(find.text(CustomUpgraderMessages.requiredTitle), findsNothing);
     });
+
+    testWidgets(
+      'locking while the reminder is being saved keeps the dialog mandatory',
+      (tester) async {
+        final saving = Completer<SharedPreferences?>();
+        var delay = false;
+        reminder = PhoneUpdateReminder(
+          now: () => now,
+          preferences: () => delay ? saving.future : Future.value(prefs),
+        );
+        await pumpShell(tester);
+        delay = true;
+        await tester.tap(find.text('Remind me in 3 days'));
+        await tester.pump();
+        policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+        saving.complete(prefs);
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+        expect(updater.checks, 1);
+      },
+    );
+
+    testWidgets('a slower old policy read cannot undo a newer live minimum', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      final old = Completer<ForcedUpdatePolicy>();
+      policy.pending = old;
+      policy.publish(ForcedUpdatePolicy.fallback);
+      await tester.pump();
+      policy.pending = null;
+      policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+      await tester.pumpAndSettle();
+      await expectLocked(tester);
+      old.complete(ForcedUpdatePolicy.fallback);
+      await tester.pumpAndSettle();
+      await expectLocked(tester);
+    });
+
+    testWidgets(
+      'a stalled policy fetch cannot suppress the default major rule forever',
+      (tester) async {
+        updater.offered = '36.0.0';
+        policy.pending = Completer<ForcedUpdatePolicy>();
+        await pumpShell(tester);
+        await tester.pump(const Duration(seconds: 16));
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+        policy.pending!.complete(ForcedUpdatePolicy.fallback);
+        await tester.pumpAndSettle();
+        expect(updater.checks, 1);
+      },
+    );
+
+    testWidgets('a minimum arriving just before dismissal is still enforced', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      final change = Completer<ForcedUpdatePolicy>();
+      policy.pending = change;
+      policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+      await tester.pump();
+      await tester.tap(find.text('Remind me in 3 days'));
+      await tester.pump();
+      policy.pending = null;
+      change.complete(policy.policy);
+      await tester.pumpAndSettle();
+      await expectLocked(tester);
+      expect(updater.checks, 1);
+    });
+
+    testWidgets(
+      'resume restores live policy updates after initial Firebase failure',
+      (tester) async {
+        policy.unavailable = true;
+        await pumpShell(tester);
+        expect(find.text('Remind me in 3 days'), findsOneWidget);
+        policy.unavailable = false;
+        await resume(tester);
+        policy.publish(const ForcedUpdatePolicy(minimumVersion: '35.25.4'));
+        await tester.pumpAndSettle();
+        await expectLocked(tester);
+      },
+    );
 
     testWidgets('disabled host never subscribes to policy updates', (
       tester,
