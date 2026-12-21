@@ -342,10 +342,12 @@ Future<bool> openAppDestination(
               if (destination.section != null) ...[
                 reportsGameTypeProvider.overrideWith(
                   (ref) => destination.section == 'all'
-                      ? null
-                      : ReportGameType.values.firstWhere(
-                          (type) => type.key == destination.section,
-                        ),
+                      ? const <ReportGameType>{}
+                      : <ReportGameType>{
+                          ReportGameType.values.firstWhere(
+                            (type) => type.key == destination.section,
+                          ),
+                        },
                 ),
                 reportsDateProvider.overrideWith(
                   (ref) => destination.query['date'] == null

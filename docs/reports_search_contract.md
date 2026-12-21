@@ -10,11 +10,14 @@ time-scramble rule (§6).
 - Backfill: `supabase/manual/20261221120200_report_search_backfill.sql`
 - Scratch test: `supabase/tests/report_search.sql` (PostgreSQL 15+)
 
-**Status (2026-12-21): designed, reviewed, and rehearsed on prod inside a
-rolled-back transaction. Not applied.** Applying it needs Berkay's go.
+**Status (2026-12-21): applied to production (`oelbsuggrzyqwzmvidju`), backfilled
+and verified.** 81,922 rows, drift check 0 missing / 0 extra / 0 stale; see
+`docs/reports_search_migration_journal.md`. The desktop/web clients can call
+the RPCs now. Berkay approved every default in §10 (hub relay, 2026-12-21);
+the journal records the decisions.
 
-Items marked **DEFAULT** are hub defaults waiting for Berkay's answer. Each
-one is a single switch in the SQL.
+Items marked **DEFAULT** were hub defaults; Berkay approved each one on
+2026-12-21 and they are now the contract.
 
 ---
 
@@ -551,7 +554,10 @@ zero missing, zero extra, zero duplicates.
   both `report_search_fold` and the Dart standings fold. Like
   `repertoire_position_keys_fixture_test`, this catches a fold bug that
   would otherwise hit both sides of the comparison the same way.
-- The matrix script is committed with Phase 2.
+- The matrix script is `scripts/reports_search_matrix.py` (read-only on
+  prod; builds its own ground-truth temp table from `games`, `tours` and
+  `group_broadcasts`; batches in `REPEATABLE READ` with a 100 s statement
+  timeout).
 
 ---
 

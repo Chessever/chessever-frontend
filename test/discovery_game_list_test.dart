@@ -13,6 +13,7 @@ import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_card
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -63,25 +64,34 @@ class _NoSpoilers extends EventNoSpoilersController {
 }
 
 class _ReportsRepository implements DiscoveryRepository {
+  List<GamesTourModel> Function(ReportsQuery query)? autoRespond;
   final requests =
       <
         ({
           AnalyzedGamesCursor? after,
           ReportGameType? gameType,
+          ReportsQuery query,
           Completer<AnalyzedGamesPage> result,
         })
       >[];
 
   @override
-  Future<AnalyzedGamesPage> fetchAnalyzedGamesPage({
+  Future<AnalyzedGamesPage> fetchReportGamesPage({
     int pageSize = 30,
+    ReportsQuery query = const ReportsQuery(),
     AnalyzedGamesCursor? after,
-    DateTime? since,
-    DateTime? until,
-    ReportGameType? gameType,
   }) {
+    final respond = autoRespond;
+    if (respond != null) {
+      return Future.value(AnalyzedGamesPage(items: respond(query)));
+    }
     final result = Completer<AnalyzedGamesPage>();
-    requests.add((after: after, gameType: gameType, result: result));
+    requests.add((
+      after: after,
+      gameType: query.types.length == 1 ? query.types.single : null,
+      query: query,
+      result: result,
+    ));
     return result.future;
   }
 
@@ -427,6 +437,11 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('report_type_comeback')));
         await _settle(tester);
+        // Types are multi-select: Comeback is added to Missed Chance.
+        expect(repository.requests.last.query.types, {
+          ReportGameType.missedChance,
+          ReportGameType.comeback,
+        });
         await complete(tester, repository, 3, [_game('c')]);
         expect(container.read(reportsPaginationProvider).storyPlies, isEmpty);
         expect(tester.takeException(), isNull);
@@ -450,37 +465,33 @@ void main() {
         await tester.ensureVisible(upside);
         await tester.tap(upside);
         await _settle(tester);
-        expect(repository.requests.last.gameType, ReportGameType.upsideDown);
+        expect(repository.requests.last.query.types, {
+          ReportGameType.upsideDown,
+        });
         final comeback = find.byKey(const ValueKey('report_type_comeback'));
         await tester.ensureVisible(comeback);
         await tester.tap(comeback);
         await _settle(tester);
-        expect(repository.requests.last.gameType, ReportGameType.comeback);
+        expect(repository.requests.last.query.types, {
+          ReportGameType.upsideDown,
+          ReportGameType.comeback,
+        });
         await complete(tester, repository, 2, [_game('comeback')]);
         await complete(tester, repository, 1, [_game('late-upside')]);
         expect(
           container.read(reportsPaginationProvider).items.single.gameId,
           'comeback',
         );
-        final marathon = find.byKey(const ValueKey('report_type_marathon'));
-        await tester.ensureVisible(marathon);
-        await tester.tap(marathon);
-        await _settle(tester);
-        expect(repository.requests.last.gameType, ReportGameType.marathon);
-        await complete(tester, repository, 3, []);
-        expect(find.text('No Marathon reports yet.'), findsOneWidget);
+        // Tapping the two selected chips again leaves an empty selection
+        // (All), which reuses its cached first page.
         final all = find.byKey(const ValueKey('report_type_all'));
         await tester.ensureVisible(all);
         await tester.tap(all);
         await _settle(tester);
+        expect(repository.requests, hasLength(3));
         expect(
           container.read(reportsPaginationProvider).items.single.gameId,
           'all',
-        );
-        expect(
-          repository.requests,
-          hasLength(4),
-          reason: 'All reuses only its own first-page cache',
         );
         // Exercise every actual chip through a pointer, including ones which
         // begin off-screen at this narrow width and large text size.
@@ -489,7 +500,7 @@ void main() {
           await tester.ensureVisible(chip);
           await tester.tap(chip);
           await _settle(tester);
-          expect(repository.requests.last.gameType, type);
+          expect(repository.requests.last.query.types, {type});
           await complete(
             tester,
             repository,
@@ -497,6 +508,9 @@ void main() {
             [],
           );
           expect(find.text('No ${type.label} reports yet.'), findsOneWidget);
+          await tester.ensureVisible(all);
+          await tester.tap(all);
+          await _settle(tester);
         }
         expect(tester.takeException(), isNull);
         await _teardown(tester, container);
@@ -736,6 +750,22 @@ void main() {
         _game('gukesh', white: 'Gukesh, D', black: 'Nakamura, Hikaru'),
         _game('firouzja', white: 'Firouzja, Alireza', black: 'Carlsen, Magnus'),
       ]);
+      final all = [
+        _game('carlsen', white: 'Carlsen, Magnus', black: 'Caruana, Fabiano'),
+        _game('gukesh', white: 'Gukesh, D', black: 'Nakamura, Hikaru'),
+        _game('firouzja', white: 'Firouzja, Alireza', black: 'Carlsen, Magnus'),
+      ];
+      repository.autoRespond = (query) {
+        final text = query.searchText.trim().toLowerCase();
+        if (text.isEmpty) return all;
+        return [
+          for (final game in all)
+            if ('${game.whitePlayer.name} ${game.blackPlayer.name}'
+                .toLowerCase()
+                .contains(text))
+              game,
+        ];
+      };
       final field = find.byKey(const ValueKey('reports_search'));
       final fab = find.byKey(const ValueKey('event_view_search_fab'));
       final close = find.byKey(const ValueKey('event_view_search_close'));
@@ -762,11 +792,10 @@ void main() {
         lessThan(tester.getRect(allChip).top),
       );
       semantics.dispose();
-      // The toggle's slot balances the back button, so the title keeps the
-      // centre of the screen.
+      // The title stays clear of the trailing board toggle and Filters glyph.
       expect(
-        tester.getCenter(find.byType(PageTitle)).dx,
-        moreOrLessEquals(_phone.width / 2, epsilon: 0.5),
+        tester.getRect(find.byType(PageTitle)).right,
+        lessThanOrEqualTo(tester.getRect(toggle).left),
       );
       expect(shown(), unorderedEquals(everyReport));
 
@@ -836,11 +865,14 @@ void main() {
       final missedChance = find.byKey(
         const ValueKey('report_type_missed_chance'),
       );
+      repository.autoRespond = null;
       await tester.tap(missedChance);
       await _settle(tester);
       await complete(tester, repository, 1, [
         _game('miss', white: 'Carlsen, Magnus'),
       ]);
+      repository.autoRespond = (query) =>
+          query.searchText.trim().isEmpty ? [_game('miss')] : const [];
       await tester.tap(fab);
       await _settle(tester);
       await tester.enterText(field, 'nobody');

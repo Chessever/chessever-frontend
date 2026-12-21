@@ -20,6 +20,7 @@ import 'package:chessever2/screens/my_likes/my_likes_screen.dart';
 
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/reports_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/miniatures/miniatures_models.dart';
@@ -68,17 +69,14 @@ class _MiniaturesRepo extends Fake implements GamebaseRepository {
 }
 
 class _ReportsRepo extends Fake implements DiscoveryRepository {
-  final requests =
-      <({ReportGameType? type, DateTime? since, DateTime? until})>[];
+  final requests = <ReportsQuery>[];
   @override
-  Future<AnalyzedGamesPage> fetchAnalyzedGamesPage({
+  Future<AnalyzedGamesPage> fetchReportGamesPage({
     int pageSize = 30,
+    ReportsQuery query = const ReportsQuery(),
     AnalyzedGamesCursor? after,
-    DateTime? since,
-    DateTime? until,
-    ReportGameType? gameType,
   }) async {
-    requests.add((type: gameType, since: since, until: until));
+    requests.add(query);
     return const AnalyzedGamesPage(items: []);
   }
 }
@@ -175,8 +173,9 @@ void main() {
         extra: [discoveryRepositoryProvider.overrideWithValue(repo)],
       );
       final parent = ProviderScope.containerOf(context, listen: false);
-      ref.read(reportsGameTypeProvider.notifier).state =
-          ReportGameType.marathon;
+      ref.read(reportsGameTypeProvider.notifier).state = {
+        ReportGameType.marathon,
+      };
       ref.read(reportsDateProvider.notifier).state = DateTime.utc(2026, 9, 1);
       final rootSubscription = parent.listen(reportsGamesProvider, (_, __) {});
       await tester.pump();
@@ -193,14 +192,18 @@ void main() {
         );
         final subscription = child.listen(reportsGamesProvider, (_, __) {});
         await tester.pump(const Duration(milliseconds: 1));
-        expect(child.read(reportsGameTypeProvider), type);
+        expect(
+          child.read(reportsGameTypeProvider),
+          type == null ? isEmpty : {type},
+        );
         expect(child.read(reportsDateProvider), DateTime.utc(2026, 10, 28));
-        expect(repo.requests.last, (
-          type: type,
-          since: DateTime.utc(2026, 10, 28),
-          until: DateTime.utc(2026, 10, 29),
-        ));
-        expect(parent.read(reportsGameTypeProvider), ReportGameType.marathon);
+        expect(
+          repo.requests.last.types,
+          type == null ? isEmpty : {type},
+        );
+        expect(repo.requests.last.dateFrom, DateTime.utc(2026, 10, 28));
+        expect(repo.requests.last.dateTo, DateTime.utc(2026, 10, 28));
+        expect(parent.read(reportsGameTypeProvider), {ReportGameType.marathon});
         expect(parent.read(reportsDateProvider), DateTime.utc(2026, 9, 1));
         subscription.close();
         child.dispose();

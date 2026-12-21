@@ -12,6 +12,7 @@ import 'package:chessever2/screens/chessboard/game_review/saved_game_report.dart
 import 'package:chessever2/screens/for_you/discovery/data/missed_chance_topic.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_access.dart';
 import 'package:chessever2/screens/library/utils/gamebase_game_to_games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -362,8 +363,11 @@ class DiscoveryRepository {
                 ))) {
           continue;
         }
-        final game = GamesTourModel.fromGame(
-          Games.fromJson(Map<String, dynamic>.from(raw)),
+        final game = _normalizeUndatedReportDay(
+          GamesTourModel.fromGame(
+            Games.fromJson(Map<String, dynamic>.from(raw)),
+          ),
+          raw,
         );
         if (!game.gameStatus.isFinished) continue;
         // Topic presentation only: preserve normal reports, stored stories and
@@ -396,6 +400,80 @@ class DiscoveryRepository {
               lastMoveTime: rows.last['last_move_time'] as String?,
               gameId: rows.last['id'] as String,
             ),
+    );
+  }
+
+  /// One Reports page from the database-wide `search_report_games` RPC
+  /// (`docs/reports_search_contract.md`). Every filter, the search text and
+  /// the keyset cursor run on the server; the returned rows are in contract
+  /// order (`last_move_time desc nulls last, id`), so this never sends an
+  /// `order=` (a database re-sort is a different order and repeats rows).
+  ///
+  /// When the RPC is missing (PGRST202 / 42883), All, one type and one UTC
+  /// day fall back to the legacy table read with `searchAvailable: false`;
+  /// every other query throws [ReportsSearchUnavailable] instead of silently
+  /// searching only loaded pages.
+  Future<AnalyzedGamesPage> fetchReportGamesPage({
+    int pageSize = 30,
+    ReportsQuery query = const ReportsQuery(),
+    AnalyzedGamesCursor? after,
+  }) async {
+    if (pageSize <= 0) return const AnalyzedGamesPage(items: []);
+    final params = query.toRpcParams(
+      limit: pageSize,
+      afterTime: after?.lastMoveTime,
+      afterId: after?.gameId,
+    );
+    final stopwatch = Stopwatch()..start();
+    final List<Map<String, dynamic>> rows;
+    try {
+      rows = await client()
+          .rpc('search_report_games', params: params)
+          .select(_reportGameColumns)
+          .retry(enabled: false, requestTimeout: const Duration(seconds: 10));
+    } on PostgrestException catch (error) {
+      if (_isMissingReportSearchRpc(error)) {
+        if (query.canUseLegacyFallback) {
+          final type = query.types.isEmpty ? null : query.types.first;
+          final day = query.dateFrom;
+          final page = await fetchAnalyzedGamesPage(
+            pageSize: pageSize,
+            after: after,
+            gameType: type,
+            since: day == null
+                ? null
+                : DateTime.utc(day.year, day.month, day.day),
+            until: day == null
+                ? null
+                : DateTime.utc(day.year, day.month, day.day + 1),
+          );
+          return AnalyzedGamesPage(
+            items: page.items,
+            nextCursor: page.nextCursor,
+            storyPlies: page.storyPlies,
+            searchAvailable: false,
+          );
+        }
+        throw const ReportsSearchUnavailable();
+      }
+      final cause = 'database ${error.code ?? 'unknown'}';
+      talker.warning(
+        '[Reports] RPC request failed: $cause '
+        '(${stopwatch.elapsedMilliseconds} ms)',
+      );
+      rethrow;
+    } catch (error) {
+      talker.warning(
+        '[Reports] RPC request failed: ${error.runtimeType} '
+        '(${stopwatch.elapsedMilliseconds} ms)',
+      );
+      rethrow;
+    }
+    return _mapReportRows(
+      rows,
+      pageSize: pageSize,
+      selectedTypes: query.types,
+      searchAvailable: true,
     );
   }
 
@@ -568,6 +646,118 @@ const String _gameListColumnsWithoutPgn = '''
           )
         ''';
 
+/// A report with no `last_move_time` is listed under its `game_day` (or
+/// `date_start`) as a UTC day. `Games.fromJson` parses a bare `YYYY-MM-DD`
+/// as local midnight, so east of UTC the card would otherwise group under
+/// the day before (contract §6).
+GamesTourModel _normalizeUndatedReportDay(
+  GamesTourModel game,
+  Map<String, dynamic> raw,
+) {
+  if (raw['last_move_time'] != null) return game;
+  final day =
+      parseReportDay(raw['game_day'] as String?) ??
+      parseReportDay(raw['date_start'] as String?);
+  return day == null ? game : game.copyWith(lastMoveTime: day);
+}
+
+/// Rows of one RPC page: every row the server returns is a report that
+/// matches the query. The client keeps only the `hasSavedGameReport`
+/// assertion (skip and keep paging), the Missed Chance time-scramble rule
+/// per selected tag, and the story ply of the first selected type.
+AnalyzedGamesPage _mapReportRows(
+  List<Map<String, dynamic>> rows, {
+  required int pageSize,
+  required Set<ReportGameType> selectedTypes,
+  required bool searchAvailable,
+}) {
+  final finished = <GamesTourModel>[];
+  final storyPlies = <String, int>{};
+  for (final raw in rows) {
+    try {
+      final rawPgn = raw['pgn'];
+      if (!hasSavedGameReport(rawPgn)) continue;
+      var game = GamesTourModel.fromGame(
+        Games.fromJson(Map<String, dynamic>.from(raw)),
+      );
+      game = _normalizeUndatedReportDay(game, raw);
+      if (!game.gameStatus.isFinished) continue;
+      int? storyPly;
+      if (selectedTypes.isNotEmpty) {
+        final classification = raw['report_game_classification'];
+        final tags = _classificationTags(classification);
+        final carried = [
+          for (final type in kReportsTypePriority)
+            if (selectedTypes.contains(type) && tags.contains(type.key)) type,
+        ];
+        if (carried.isEmpty) continue;
+        ({bool include, int? ply})? miss;
+        if (carried.contains(ReportGameType.missedChance)) {
+          miss = missedChanceTopicSelection(
+            classification,
+            game.pgn ?? (rawPgn is String ? rawPgn : ''),
+            timeControlText: game.timeControlText,
+          );
+        }
+        final onlyMissed =
+            carried.length == 1 &&
+            carried.first == ReportGameType.missedChance;
+        if (onlyMissed) {
+          if (miss != null && !miss.include) continue;
+          storyPly =
+              miss?.ply ??
+              reportStoryPly(classification, ReportGameType.missedChance);
+        } else {
+          for (final type in carried) {
+            if (type == ReportGameType.missedChance) {
+              if (miss != null && !miss.include) continue;
+              storyPly =
+                  miss?.ply ?? reportStoryPly(classification, type);
+              break;
+            }
+            storyPly = reportStoryPly(classification, type);
+            break;
+          }
+        }
+      }
+      finished.add(game);
+      if (storyPly != null) storyPlies[game.gameId] = storyPly;
+    } catch (e) {
+      talker.debug('[Discovery] skipped unreadable analyzed game: $e');
+    }
+  }
+  final last = rows.isEmpty ? null : rows.last;
+  return AnalyzedGamesPage(
+    items: finished,
+    storyPlies: storyPlies,
+    nextCursor: rows.length < pageSize || last == null
+        ? null
+        : (
+            // The raw JSON string, never parsed: a millisecond cursor skips
+            // the 34,937 reports with sub-millisecond times (contract §4).
+            lastMoveTime: last['last_move_time'] as String?,
+            gameId: last['id'] as String,
+          ),
+    searchAvailable: searchAvailable,
+  );
+}
+
+Set<String> _classificationTags(Object? classification) {
+  if (classification is! Map) return const {};
+  final tags = classification['tags'];
+  if (tags is! List) return const {};
+  return {for (final tag in tags) if (tag is String) tag};
+}
+
+bool _isMissingReportSearchRpc(PostgrestException error) {
+  if (error.code == 'PGRST202') return true;
+  if (error.code == '42883') {
+    final message = error.message.toLowerCase();
+    return message.contains('search_report_games');
+  }
+  return false;
+}
+
 /// What `report_games_by_type` checked on the server: the classification is
 /// tagged [type], and its stored result and PGN hash are still this game's.
 /// A classification left behind by an edited result or PGN never lists.
@@ -640,3 +830,8 @@ const String _analyzedGameColumns = '''
             group_broadcasts!tours_group_broadcast_id_fkey(name, time_control)
           )
         ''';
+
+/// Columns of one `search_report_games` row. `report_game_classification`
+/// is always read for the story ply of a selected report type; the embed
+/// keeps the card's event and time control identical to the table read.
+const String _reportGameColumns = '$_analyzedGameColumns, report_game_classification';

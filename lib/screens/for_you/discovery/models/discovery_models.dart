@@ -14,6 +14,7 @@ class AnalyzedGamesPage {
     required this.items,
     this.nextCursor,
     this.storyPlies = const {},
+    this.searchAvailable = true,
   });
 
   final List<GamesTourModel> items;
@@ -22,6 +23,16 @@ class AnalyzedGamesPage {
   /// Under a type filter, the ply where that story starts in each game, by
   /// game id. Lengths carry no evidence, and All pages carry none.
   final Map<String, int> storyPlies;
+
+  /// False when the server's Reports search RPC is missing or switched off
+  /// and this page came from the legacy table read (contract §2.1).
+  final bool searchAvailable;
+}
+
+/// The Reports search RPC is missing or switched off, and the query needs a
+/// filter the legacy table read cannot answer.
+class ReportsSearchUnavailable implements Exception {
+  const ReportsSearchUnavailable();
 }
 
 // ---------------------------------------------------------------- Most Liked

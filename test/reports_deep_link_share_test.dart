@@ -39,7 +39,7 @@ void main() {
       await tester.pumpWidget(
         host(
           ReportTypeChips(
-            selected: ReportGameType.comeback,
+            selected: {ReportGameType.comeback},
             onSelected: (_) => selections++,
             onLongPress: showReportsShareMenu,
           ),

@@ -6,6 +6,7 @@ import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever2/screens/for_you/discovery/data/discovery_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -53,6 +54,13 @@ class _ReportsRepository implements DiscoveryRepository {
     DateTime? since,
     DateTime? until,
     ReportGameType? gameType,
+  }) async => AnalyzedGamesPage(items: page);
+
+  @override
+  Future<AnalyzedGamesPage> fetchReportGamesPage({
+    int pageSize = 30,
+    ReportsQuery query = const ReportsQuery(),
+    AnalyzedGamesCursor? after,
   }) async => AnalyzedGamesPage(items: page);
 
   @override
