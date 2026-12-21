@@ -1456,6 +1456,9 @@ class MyApp extends HookConsumerWidget {
                         navigatorKey: navigatorKey,
                         routeObserver: updateRouteObserver,
                         policySource: forcedUpdatePolicy,
+                        // The first store check waits until Home has been up
+                        // a moment (M15).
+                        launchDelay: kStartupWarmupDelay,
                         // Required Shorebird patches (app_patch_policy);
                         // every other patch stays silent.
                         child: ShorebirdPatchGate(

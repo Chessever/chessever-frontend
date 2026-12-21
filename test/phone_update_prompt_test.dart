@@ -136,6 +136,7 @@ void main() {
     String initial = '/home_screen',
     bool enabled = true,
     Widget home = const Scaffold(body: Text('Home')),
+    Duration launchDelay = Duration.zero,
   }) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpWidget(
@@ -160,6 +161,7 @@ void main() {
             reminder: reminder,
             enabled: enabled,
             policySource: policy,
+            launchDelay: launchDelay,
             child: child!,
           );
         },
@@ -192,6 +194,31 @@ void main() {
       expect(prefs.containsKey(PhoneUpdateReminder.preferencesKey), isTrue);
     },
   );
+
+  testWidgets('the first store check waits for the launch delay (M15); a '
+      'manual check does not', (tester) async {
+    await pumpShell(tester, launchDelay: const Duration(seconds: 2));
+    expect(updater.checks, 0, reason: 'nothing in the first frames');
+    await tester.pump(const Duration(milliseconds: 1700));
+    expect(updater.checks, 0);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(updater.checks, 1);
+    expect(find.text('Remind me in 3 days'), findsOneWidget);
+  });
+
+  testWidgets('a manual check during the launch delay runs at once', (
+    tester,
+  ) async {
+    await pumpShell(tester, launchDelay: const Duration(seconds: 2));
+    expect(updater.checks, 0);
+    alert.currentState!.checkForUpdate(manual: true);
+    await tester.pump();
+    await tester.pump();
+    expect(updater.checks, 1);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('resume before, exactly at and after 72h honors click deadline', (
     tester,
