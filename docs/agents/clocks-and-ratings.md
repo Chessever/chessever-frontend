@@ -1,0 +1,84 @@
+# Broadcast clocks and FIDE rating changes
+
+## Clocks: the event's time control is only a guess for a game
+
+`lib/utils/time_control_bonus.dart` adds a classical event's second period
+("+30 min after move 40") to clocks the relay has not credited yet. It reads
+the period from `tours.info->>'tc'`, the event's main control, so a shorter
+control under the same tour (a rapid playoff) would get a bonus it never had.
+
+- `secondaryPeriodFitsGame` guards both paths:
+  `applySecondaryBonusToLiveClocks` (cards, countdowns) and
+  `applySecondaryBonusToMoveClocks` (move lists, shares). It takes each side's
+  earliest reading in the first 10 moves; when every side with a reading is
+  under half the base (or under the bonus when no base is named), the game
+  keeps its raw clocks. One low side is a late arrival and still gets the
+  bonus.
+- New clock surfaces go through one of those two helpers. Calling
+  `secondaryBonusOffsetSeconds` directly skips the fit check.
+- A clock off by exactly one period (30:00, 15:00, 50:00) comes from this
+  rule, not broadcast delay. Compare the organizer file and Lichess before
+  changing anything.
+- Old builds stay wrong until users update. The emergency fix is data: rewrite
+  `tours.info.tc` into a form the parser declines (a `|` or `Round N-M`), e.g.
+  `Rounds 1-11: … | Playoff: 15+10 …`.
+- Three copies, one rule: chessever-broadcasting
+  `packages/domain/src/clockRule.ts` (ingest), chessever_web_frontend
+  `src/broadcast/lib/clock-rule.ts`, and here, with tests in
+  `test/time_control_bonus_test.dart`.
+
+## Rating changes: the section decides the list
+
+The scorecard, the standings fallback and the team average need the FIDE list
+(`standard`, `rapid`, `blitz`) for K-factor and rating. `ratingPoolForGame`
+(`lib/screens/standings/utils/fide_rating_change.dart`) decides it per game and
+`teamRatingPool` per team; both end in `resolveTourFidePool`
+(`lib/utils/fide_time_control_pool.dart`). Nothing else may decide it.
+
+- Order: round name, the game's `[TimeControl]` tag, stage name, then the
+  section: its clock (`tours.info.tc`), then `tours.info.fideTC` when it says
+  rapid or blitz, and only then `group_broadcasts.time_control`.
+- `fideTC: standard` is not a statement: Lichess pre-fills it. It never
+  outranks a fast clock. Read both spellings (`fideTC`, `fideTc`) via
+  `Games.fideTimeControl`.
+- The event label is one value for all sections (the data hub writes the
+  slowest and misreads `90/40 + 30 min`). It stays what `Games.timeControl`
+  means for filters and server matching, but never use it alone for rating
+  math.
+- `fidePoolFromTimeControlText` returns null for several controls in one
+  text, an unplaceable number, or ten minutes with no increment. Add a new
+  shape to `test/utils/fide_time_control_pool_test.dart` (production strings)
+  first.
+- A cloned section keeps another section's clock. When the section's own part
+  of the name (after `|` or `:`) names a list the clock contradicts, the name
+  wins (`Games.sectionName`), or when a rapid/blitz `fideTC` agrees with it. A
+  list word in the event's part of the name is not read against a clock.
+- With no clock, the name comes before the event label: the section's own
+  part, then a rapid/blitz `fideTC`, then a list anywhere in the name.
+- A PGN tag under 300 is usually minutes (`90+30`); 180 and 240 are seconds;
+  60, 120, a lone number under 60 and ten minutes flat are left to the
+  section.
+- A game Black never moved in is not rated (`isUnplayedGame`); it scores but
+  stays out of rating change and performance. With no move, only the PGN tells
+  a no-show (`[Termination "Unplayed"]`, or chess.com `timeout` with no
+  movetext), so the list loads PGN for such rows (`tourIndexNeedsPgn`).
+  `Time forfeit` is a loss; a game both sides moved in is always rated.
+- A live-patched row keeps its position and PGN; a row with `[Result "*"]` is
+  never read as a forfeit.
+- Only broadcast rows describe a section. Imported PGN keeps its own header in
+  `timeControlText`, in seconds.
+- The section fields are not part of `GamesTourModel ==`. Change checks over
+  the list's rows name them explicitly: `games_tour_screen_provider.dart`,
+  Combined's `_hasSameListInputs`, `standingsGamesSignature`. A new check
+  needs them too.
+- Fixture: `test/standings/fide_rating_change_test.dart` (nine games,
+  total -3).
+- Known limits: `get_for_you_top_games` rows and `getGameWithPGN` carry no
+  section fields, so cards falling back to them rate by the event label.
+- Three copies, one rule: desktop and app.chessever.com carry
+  `fide_time_control_pool.dart` byte for byte plus their own
+  `fide_rating_change.dart`; chessever.com ports both to
+  `src/broadcast/lib/fide-time-control-pool.ts` and `fide-rating-change.ts`
+  with twinned test tables. The data hub
+  (`chessever_data_hub_monorepo/models/group_broadcast.py`) is the source of
+  the wrong event labels older builds still read.

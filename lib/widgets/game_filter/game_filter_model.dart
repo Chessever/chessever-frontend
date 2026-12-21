@@ -533,7 +533,8 @@ class GameFilterHelper {
   /// Whether [game] is in play by its own row: what "See N live" and Live
   /// first fall back on while the server cannot say (`get_live_game_ids`
   /// unknown, or missing on the backend). The server's rule, as far as one
-  /// row can tell it (AGENTS.md: "a game with a move that is not finished"):
+  /// row can tell it (docs/agents/tournament-structure.md: "a game with a
+  /// move that is not finished"):
   /// marked ongoing, with a move, and moved today (UTC) or within
   /// [inPlayCarry].
   ///

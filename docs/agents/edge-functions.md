@@ -1,0 +1,167 @@
+# Edge functions, pushes and server-side jobs
+
+Production project ref: `oelbsuggrzyqwzmvidju`.
+
+## verify_jwt is always false
+
+Every ChessEver edge function ships with `verify_jwt = false`. Each function
+authenticates its own callers, and the gateway check only makes it
+unreachable, silently:
+
+- Stripe, RevenueCat, GitHub and our stream pipeline sign requests their own
+  way (HMAC or a shared secret). With the gateway check on, Supabase answers
+  `401 UNAUTHORIZED_NO_AUTH_HEADER` before the function runs, so nothing is
+  logged and the provider retries forever.
+- The project uses ES256 signing keys, and the Functions gateway rejects the
+  legacy anon key (`401 UNAUTHORIZED_LEGACY_JWT`), so functions called before
+  sign-in break for every new user.
+
+These must stay false, whichever repo owns them:
+
+```
+stripe-webhook             revenuecat-webhook        revenuecat-sync
+onesignal-dispatch         github-webhook            fetch-fide-photo-webp
+fetch-lichess-annotations  stripe-checkout           stripe-portal
+entitlement                prep-games-check          finish-live-saved-games
+collection-purchase        collection-stripe-webhook gift
+index-game-positions
+```
+
+### Deploy
+
+```bash
+supabase functions deploy <slug> --project-ref oelbsuggrzyqwzmvidju --no-verify-jwt
+```
+
+`supabase/config.toml` pins `verify_jwt = false` per function; keep those
+blocks and add one for every new function. Pass the flag anyway: the Supabase
+MCP `deploy_edge_function` tool, the dashboard and the Management API ignore
+config.toml and default to `true` (the MCP tool's description even says to
+enable it).
+
+After any deploy, by any route:
+
+```bash
+../chessever_frontend_desktop_oss/scripts/check_edge_function_auth.sh   # must exit 0
+```
+
+Read the response body, not the status: a healthy `revenuecat-webhook`
+answers 401 from its own auth. Only the gateway says
+`UNAUTHORIZED_NO_AUTH_HEADER`.
+
+### Ownership
+
+Before deploying a function that exists in more than one repo:
+
+```bash
+../chessever_frontend_desktop_oss/scripts/which_repo_owns_function.sh <slug>
+```
+
+Deploying a stale copy rolls production back. `onesignal-dispatch`,
+`fetch-fide-photo-webp` and `revenuecat-webhook` have stale copies elsewhere;
+this repo owns the notification, RevenueCat and photo functions.
+
+`create-news` and `partner-news-sync` are owned and deployed from
+`chessever_web_frontend/supabase/functions/`. Do not add or deploy a mobile
+copy. Their historical SQL migrations and DB tests stay here unchanged.
+
+## Stars ask before they notify
+
+A new star on an event, smart event, collection, player or Prep profile asks
+"Get notifications for this ...?" (Notify me / Just star,
+`lib/widgets/star_notifications.dart`). Dismissing is Just star.
+
+- The choice is written with the first insert: `metadata.starAlertsOptIn` on
+  `user_favorite_events` / `user_favorite_players`; collections use
+  `metadata.notificationsEnabled`.
+- Only an explicit `false` is quiet; stars from older builds, desktop and web
+  have no choice and still notify. Every server read of stars for pushes
+  filters `metadata->'starAlertsOptIn' IS DISTINCT FROM 'false'`
+  (`match_notification_favorite_players`, `smart_event_stories_since`,
+  `queue_smart_event_digests`, `onesignal-dispatch` REST lookups). A new push
+  path that reads stars must apply the same filter.
+- An event star turns on `favorite_event_alerts` only through Notify me
+  (`activateEventStarNotifications`).
+
+## Starred smart event pushes
+
+At most two pushes per local day per reader, never while they sleep, at least
+four hours apart, one smart event per push. Queue: `queue_smart_event_digests`
+(cron `0 */4 * * *`); copy: `supabase/functions/onesignal-dispatch/smart_event_copy.ts`.
+
+- 12:00-18:59 local (`smart_event_live`): the strongest live board, with
+  titles and the move.
+- 19:00-22:59 local (`smart_event_digest`): the day's story. An upset (winner
+  150-450 below, both 1600+; wider gaps are usually bad relay ratings)
+  outranks a decisive strongest game, which outranks a count title.
+- Both push `type: smart_event_games`, which builds since 37.0.4 route to the
+  smart event's Games tab (the queue gates on build). The queue also refuses a
+  push within 3h50m of the last.
+- Deploy `onesignal-dispatch` before a migration that adds a type, because an
+  older dispatcher does not know it. Rehearse queue changes in
+  `begin; ... rollback;` and read the queued payloads.
+
+## Notifications in match-play knockout rounds
+
+Gate: `supabase/functions/onesignal-dispatch/match_play.ts` (tests in
+`match_play_test.ts`). A match-play round is a player-knockout round where one
+unordered pair (FIDE ids, else names without titles; "TBD" and "Winner of ..."
+never pair) has 2+ games. Other rounds behave as before.
+
+- Knockout as the app decides it: never a team event (`resolveIsTeamEvent`
+  precedence), never Swiss/round-robin/league; then a knockout/elimination
+  format, or an elimination stage in the round or tour name.
+- `round_started` announces only boards with a move that are not finished.
+  Each later board gets its own `game_started` at its first move. A 0-move
+  board is never announced as live.
+- `round_heads_up` names every favorite when the round holds one match. With
+  several, it names only matches `tours.info.matchSchedule` lists at this
+  start; nobody when shells were published 2+ days ahead.
+- Known limit: a stage published with only game 1 of each match is not match
+  play until a game 2 appears (pinned in `match_play_test.ts`).
+
+## Games liked or saved while live finish on the server
+
+A like or save copies the game into `user_saved_analyses.chess_game` with
+`Result "*"` if still live. No client updates it afterwards; the edge function
+`finish-live-saved-games` (pg_cron every two minutes while there is work) adds
+later moves and the result once `games.status` has one.
+
+- Do not add client-side finishing in any repo. Every app reads the server
+  row, so old builds benefit too.
+- The reader's work is kept: moves, variations, marks and comments stay, and
+  the game's moves are added after them. A saved line that left the game
+  becomes a variation. Saved moves give way only when all carry the relay's
+  clock, nothing of the reader's is in the row and it links by
+  `source_game_id` (desktop puts a reader's own moves on the main line, with
+  no clock). Rows with `variation_comments` or `move_nags` only gain moves at
+  the end. A row a client writes back with `Result "*"` is finished again on
+  the next run. A row sharing no move with the game is left alone.
+- Shared moves take the broadcast's evals, codes and command comments (never
+  over the reader's), and `[ChessEverReport]` is copied.
+- Moves match by FEN, never by `u` or `t` (navigator and parsed PGN store them
+  differently). Placed moves are renumbered (`t`, `n`) like the line they join.
+- Each changed row's prior `chess_game` is in
+  `user_saved_analysis_live_finishes` with a hash of the job's write; a row
+  still equal to that write is refinished when its game changes. After
+  changing merge rules, run body `{"reprocess":true,"limit":100}`, with
+  `"dryRun":true` first.
+- Rows link by `source_game_id` or `chess_game.id`, because desktop board
+  saves leave `source_game_id` empty (`local_`, `imported_`, `desktop-` ids
+  never link). Max 100 rows per call (more runs out of CPU).
+  Draws appear as `1/2-1/2` and `½-½`.
+
+## Gift subscriptions (chessever.com/gift)
+
+A year of Premium bought for someone else. This repo owns the `gift` function
+(self-contained, no `_shared` Stripe helper) and its migrations.
+
+- Price is the buyer's tier annual price (`web_tier{n}_annual`), one-off
+  Checkout. No promotion-code box, because Checkout's box accepts any active
+  code, 100% ones included. The first active code in `GIFT_PROMOTION_CODES`
+  (default `CYBER,NEWYEAR`) applies automatically.
+- Own Stripe endpoint (`/gift/webhook`, `GIFT_STRIPE_WEBHOOK_SECRET`);
+  `stripe-webhook` ignores gift sessions. `gift_fulfil()` is locked and
+  idempotent; `/gift/status` also fulfils when the webhook is late.
+- Emails go through the admin portal's SES queue (`gift_queue_email`). Never
+  add a Supabase Auth email here: the project mailer sends 2 emails an hour.

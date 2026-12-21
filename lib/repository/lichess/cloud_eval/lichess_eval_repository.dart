@@ -86,7 +86,7 @@ class _LichessEvalRepository {
       "🔍 LICHESS: Received ${cloudEval.pvs.length} PVs (multiPv=$multiPv), side=$sideToMove, cp=$originalCp",
     );
 
-    // CRITICAL: Lichess API already returns evaluations in white's perspective!
+    // Lichess API already returns evaluations in white's perspective!
     // Positive = white advantage, Negative = black advantage
     // We just need to mark the PVs with whitePerspective flag
     final adjustedPvs =

@@ -68,7 +68,7 @@ void main() {
       'matches Countrymen threshold (not the old fixed 200px gap only)',
       () {
         // Old Miniatures check: maxScroll - pixels < 200 → would NOT load
-        // (gap is 400). Countrymen: gap <= viewport → MUST load.
+        // (gap is 400). Countrymen: gap <= viewport → must load.
         expect(
           miniaturesListNeedsMoreAfterLayout(
             maxScrollExtent: 500,

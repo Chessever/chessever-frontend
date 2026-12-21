@@ -345,8 +345,8 @@ List<NotationDisplayToken> buildNotationTokens(
     pointerMap[pointerId] = node;
     final isVariationHead = variationContext != null && i == 0;
 
-    // CRITICAL FIX: Never suppress black move prefix for proper PGN notation
-    // Variations starting with black moves MUST show ellipsis (e.g., "1... c5")
+    // Never suppress black move prefix for proper PGN notation
+    // Variations starting with black moves must show ellipsis (e.g., "1... c5")
     final text = formatMoveText(node);
     final variationMovesList = variationContext?.moves;
     final variationHeadPointer =

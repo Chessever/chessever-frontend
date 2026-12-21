@@ -1221,7 +1221,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       _applyLikedAnalysis(liked);
     });
 
-    // CRITICAL: Wrap with Material to prevent yellow underline bug
+    // Wrap with Material to prevent yellow underline bug
     return Material(
       key: e2eKey(E2eIds.saveAnalysisSheet),
       type: MaterialType.transparency,

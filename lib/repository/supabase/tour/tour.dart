@@ -22,7 +22,7 @@ class TournamentPlayer {
   /// broadcast feed has computed an official ranking (including custom
   /// scoring + official tiebreaks like DE/SB/KS that we cannot reproduce
   /// client-side). When every player in a tour has this, downstream code
-  /// MUST trust the input order — see [PlayerTourScreenNotifier].
+  /// must trust the input order — see [PlayerTourScreenNotifier].
   final int? rank;
   final List<PublishedTiebreak> tiebreaks;
 

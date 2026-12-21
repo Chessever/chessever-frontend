@@ -519,7 +519,7 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
       Setup.parseFen(state.currentFen),
     );
 
-    // CRITICAL: Add error handling for illegal moves
+    // Add error handling for illegal moves
     try {
       if (!position.isLegal(playedMove)) {
         debugPrint(
@@ -539,7 +539,7 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
 
     final (newPosition, san) = position.makeSan(playedMove);
 
-    // CRITICAL: Preserve move number context when creating variations
+    // Preserve move number context when creating variations
     // position.turn = who is about to move (before the move)
     // newPosition.turn = who will move next (after the move)
     final movingColor =

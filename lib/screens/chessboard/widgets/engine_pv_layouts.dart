@@ -221,7 +221,7 @@ class _PvRowState extends State<_PvRow> {
   /// Animate the row so the highlighted (cursor) move stays visible when the
   /// user traverses the line with the arrow keys.
   ///
-  /// IMPORTANT: this drives ONLY this row's own [ScrollController]. We must not
+  /// This drives only this row's own [ScrollController]. We must not
   /// use [Scrollable.ensureVisible] here — it recursively scrolls every
   /// scrollable ancestor, which would nudge the parent board PageView and make
   /// the whole page twitch/swipe on each arrow press.

@@ -812,7 +812,7 @@ void _initializePostStartupServices(WidgetRef ref) {
         // due to background native thread activity. The engine will lazily
         // reinitialize on the next evaluatePosition() call after resume.
         //
-        // IMPORTANT: Skip this in debug mode to prevent hot-restarts from
+        // Skip this in debug mode to prevent hot-restarts from
         // triggering native FFI teardowns that crash the VM (Service disappeared).
         if (!kDebugMode) {
           await StockfishSingleton().disposeAsync();

@@ -223,7 +223,7 @@ class AudioPlayerService with WidgetsBindingObserver {
   static const Duration _minimumSameSoundSpacing = SfxPriorityGate.echoWindow;
   static const Duration _backgroundTeardownGrace = Duration(milliseconds: 300);
 
-  // Note: These MUST NOT be `final` - recovery reloads them after
+  // Note: These must not be `final` - recovery reloads them after
   // the native SoLoud engine is torn down and reinitialized.
   late AudioSource pieceMoveSfx;
   late AudioSource pieceCastlingSfx;
@@ -1031,7 +1031,7 @@ class AudioPlayerService with WidgetsBindingObserver {
   }
 
   /// Tear down the native engine only during explicit recovery.
-  // SoLoud.instance is per-isolate state, so deinit MUST run on the main
+  // SoLoud.instance is per-isolate state, so deinit must run on the main
   // isolate. A previous version off-loaded this to Isolate.run, which both
   // failed to sendport-encode the closure (it captured `this`, which holds a
   // non-sendable Future) and would have deinit'd an empty fresh SoLoud

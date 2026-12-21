@@ -14,7 +14,7 @@ verify_jwt = false
 # numeric fide_id, returns only public storage URLs, gates force_refresh behind
 # a separate secret, and rate-limits per IP in fide_photo_guard.ts.
 #
-# NEVER set this to true. The same applies to every other function in this
+# Never set this to true. The same applies to every other function in this
 # project — verification is enforced inside the function, not at the gateway.
 [functions.fetch-fide-photo-webp]
 verify_jwt = false
@@ -42,7 +42,7 @@ verify_jwt = false
 
 # Called by the data hub with a shared refresh token, not a user JWT. Gateway
 # verification would 401 every clock tick and Live Activities would freeze.
-# NEVER set this to true.
+# Never set this to true.
 [functions.live-activity-refresh]
 verify_jwt = false
 
@@ -58,7 +58,7 @@ verify_jwt = false
 
 # Started hourly by pg_cron (kick_prep_games_check) with the dispatcher's
 # x-stream-token, never a user JWT. Gateway verification would 401 every run
-# and starred Prep players would never notify. NEVER set this to true.
+# and starred Prep players would never notify. Never set this to true.
 [functions.prep-games-check]
 verify_jwt = false
 
@@ -68,7 +68,7 @@ verify_jwt = false
 # Started every two minutes by pg_cron (kick_finish_live_saved_games) with the
 # dispatcher's x-stream-token, never a user JWT. Gateway verification would
 # 401 every run and games liked while live would stay frozen at the like.
-# NEVER set this to true.
+# Never set this to true.
 [functions.finish-live-saved-games]
 verify_jwt = false
 
@@ -76,28 +76,28 @@ verify_jwt = false
 # reader's bearer itself and refuses anonymous accounts; the phone, the desktop
 # app and app.chessever.com all call it. The project's ES256 signing keys make
 # the gateway reject legacy anon keys, so gateway verification would only break
-# it. NEVER set this to true.
+# it. Never set this to true.
 [functions.collection-purchase]
 verify_jwt = false
 
 # Stripe posts collection Checkout, refund and dispute events here with its own
 # signature (STRIPE_COLLECTION_WEBHOOK_SECRET), which the function verifies.
 # Stripe sends no Supabase JWT: gateway verification would 401 every event and
-# no web or desktop purchase would ever unlock. NEVER set this to true.
+# no web or desktop purchase would ever unlock. Never set this to true.
 [functions.collection-stripe-webhook]
 verify_jwt = false
 
 # Gift subscriptions (chessever.com/gift). Stripe calls POST /gift/webhook
 # (HMAC against GIFT_STRIPE_WEBHOOK_SECRET, its own endpoint); signed-out
 # buyers and recipients call checkout, status, card and email-sign-in. Only
-# /claim needs a user, and it checks the Bearer JWT itself. NEVER true.
+# /claim needs a user, and it checks the Bearer JWT itself. Never true.
 [functions.gift]
 verify_jwt = false
 
 # Started by pg_cron (kick_index_game_positions) when there is work, with the
 # dispatcher's x-stream-token, never a user JWT; it answers 202 at once and
 # indexes in the background. Gateway verification would 401 every run and the
-# Repertoire would stop finding games by position. NEVER set this to true.
+# Repertoire would stop finding games by position. Never set this to true.
 [functions.index-game-positions]
 verify_jwt = false
 
