@@ -704,10 +704,9 @@ void main() {
 
   group('provider wiring (shipped control path is used)', () {
     test('board provider imports and calls the restart policy', () {
-      final source =
-          io.File(
-            'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
-          ).readAsStringSync();
+      final source = io.File(
+        'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
+      ).readAsStringSync();
       expect(
         source.contains(
           "import 'package:chessever2/screens/chessboard/provider/board_eval_restart_policy.dart';",
@@ -745,10 +744,9 @@ void main() {
     test(
       'stockfish always re-asserts MultiPV; no mid-search self-heal stop',
       () {
-        final source =
-            io.File(
-              'lib/screens/chessboard/provider/stockfish_singleton.dart',
-            ).readAsStringSync();
+        final source = io.File(
+          'lib/screens/chessboard/provider/stockfish_singleton.dart',
+        ).readAsStringSync();
         expect(
           source.contains("setoption name MultiPV value \$multiPV"),
           isTrue,
@@ -766,17 +764,25 @@ void main() {
     );
 
     test('board analysis must not pass allowInDebug: true', () {
-      final source =
-          io.File(
-            'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
-          ).readAsStringSync();
-      // Guardrail comment must remain; actual call sites must not opt in.
-      expect(source.contains('DO NOT pass allowInDebug: true'), isTrue);
-      // No evaluatePosition/warmUp call may pass allowInDebug: true.
-      final callSites = RegExp(
-        r'evaluatePosition\s*\([^)]*allowInDebug\s*:\s*true',
+      final source = io.File(
+        'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
+      ).readAsStringSync();
+      // Check the code, not the wording of its comments: with comments
+      // stripped, the board provider must not mention allowInDebug at all,
+      // so no evaluatePosition/warmUp call (however wrapped) can opt in.
+      final code = source
+          .split('\n')
+          .map((line) {
+            final comment = line.indexOf('//');
+            return comment < 0 ? line : line.substring(0, comment);
+          })
+          .join('\n');
+      expect(code.contains('allowInDebug'), isFalse);
+      expect(
+        source.contains('evaluatePosition('),
+        isTrue,
+        reason: 'the guard above must still be looking at the board eval call',
       );
-      expect(callSites.hasMatch(source), isFalse);
       expect(source.contains('_allowBoardStockfishInDebug'), isFalse);
       expect(
         source.contains('kDebugMode && !kEnableStockfishInDebug'),
@@ -786,10 +792,9 @@ void main() {
     });
 
     test('cancelled and incomplete evaluations use a bounded retry path', () {
-      final source =
-          io.File(
-            'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
-          ).readAsStringSync();
+      final source = io.File(
+        'lib/screens/chessboard/provider/chess_board_screen_provider_new.dart',
+      ).readAsStringSync();
       expect(source.contains('_abandonPendingEvaluation'), isTrue);
       expect(
         source.contains('Future.delayed(const Duration(milliseconds: 250)'),
@@ -808,7 +813,10 @@ void main() {
         isTrue,
         reason: 'finally must resolve pending eval for lastEvaluatedFen always',
       );
-      expect(source.contains('_resolvePendingEvaluation(lastEvaluatedFen)'), isTrue);
+      expect(
+        source.contains('_resolvePendingEvaluation(lastEvaluatedFen)'),
+        isTrue,
+      );
     });
   });
 
