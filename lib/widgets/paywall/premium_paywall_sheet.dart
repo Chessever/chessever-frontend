@@ -2,7 +2,8 @@ import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'premium_paywall_view.dart';
-export 'premium_paywall_view.dart' show PaywallTrigger, PlanType;
+export 'premium_paywall_view.dart'
+    show PaywallTrigger, PlanType, switchPlanLabel;
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_ads.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
@@ -10,8 +11,11 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
+import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
 import 'package:chessever2/services/appsflyer_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -185,8 +189,13 @@ Future<bool> showPremiumPaywallSheet({
         RevenueCatService.premiumEntitlement,
       ) ==
       true;
+  // The app's own verdict counts too: a subscriber whose live checks fail
+  // (offline, an outage) keeps the Premium the last confirmation granted,
+  // and must never meet a paywall that sells the plan they are on.
   final hasActiveSubscription =
-      hasStoreEntitlement || await revenueCat.isSubscribed();
+      hasStoreEntitlement ||
+      await revenueCat.isSubscribed() ||
+      (context.mounted && subscribedInApp(context));
   if (!context.mounted) return hasActiveSubscription;
   if (hasActiveSubscription) {
     return resumePremiumAction(context, onEntitled: onEntitled);
@@ -236,6 +245,47 @@ Future<bool> showPremiumPaywallSheet({
     context,
     onEntitled: onEntitled,
     after: handoff.celebration,
+  );
+}
+
+/// Whether the app's subscription state already holds Premium (a rewarded-ad
+/// grant does not count).
+@visibleForTesting
+bool subscribedInApp(BuildContext context) {
+  try {
+    return ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(subscriptionProvider).isSubscribed;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// The paywall for a subscriber, from Manage subscription: their plan marked
+/// "Current plan" and not buyable, the other plan a switch when their store
+/// can change it here, Lifetime and other stores with no buy button.
+/// [select] preselects a plan (the one the switch button named).
+Future<void> showPremiumPlansSheet(
+  BuildContext context, {
+  PlanType? select,
+}) async {
+  Telemetry.log(TelemetryEvents.paywallViewed, {
+    'paywall_kind': 'current_plan',
+    'trigger': PaywallTrigger.settings.name,
+  });
+  await showGlassModalBottomSheet<bool>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: ResponsiveHelper.bottomSheetConstraints,
+    builder: (_) => _PremiumPaywallSheet(
+      hostContext: context,
+      trigger: PaywallTrigger.settings,
+      initialPlan: select,
+      overManageSheet: true,
+    ),
   );
 }
 
@@ -331,10 +381,14 @@ class _PremiumPaywallSheet extends StatelessWidget {
     required this.hostContext,
     this.handoff,
     required this.trigger,
+    this.initialPlan,
+    this.overManageSheet = false,
   });
   final BuildContext hostContext;
   final _PaywallHandoff? handoff;
   final PaywallTrigger trigger;
+  final PlanType? initialPlan;
+  final bool overManageSheet;
   @override
   Widget build(BuildContext context) => SizedBox(
     height: MediaQuery.sizeOf(context).height,
@@ -342,8 +396,21 @@ class _PremiumPaywallSheet extends StatelessWidget {
       hostContext: hostContext,
       handoff: handoff,
       trigger: trigger,
+      initialPlan: initialPlan,
+      overManageSheet: overManageSheet,
     ),
   );
+}
+
+/// The plan a paywall opens on: [requested] when given, else the
+/// subscriber's own plan (so the button reads "Current plan"), else annual.
+@visibleForTesting
+PlanType initialPaywallPlan(CurrentPlan? current, {PlanType? requested}) {
+  if (requested != null) return requested;
+  return switch (current?.period) {
+    PlanPeriod.monthly => PlanType.monthly,
+    _ => PlanType.annual,
+  };
 }
 
 class _PaywallContent extends HookConsumerWidget {
@@ -351,17 +418,28 @@ class _PaywallContent extends HookConsumerWidget {
     required this.hostContext,
     this.handoff,
     required this.trigger,
+    this.initialPlan,
+    this.overManageSheet = false,
   });
 
   final PaywallTrigger trigger;
 
+  /// Opened from Manage subscription, which closing this sheet returns to.
+  final bool overManageSheet;
+
   final BuildContext hostContext;
   final _PaywallHandoff? handoff;
+  final PlanType? initialPlan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final subscriptionState = ref.watch(subscriptionProvider);
-    final selectedPlan = useState<PlanType>(PlanType.annual);
+    // A subscriber sees their plan marked, never a buyable copy of it; a
+    // rewarded-ad grant is not a subscription, so its plans stay buyable.
+    final currentPlan = ref.watch(currentPlanProvider);
+    final selectedPlan = useState<PlanType>(
+      initialPaywallPlan(currentPlan, requested: initialPlan),
+    );
     final isLoading = useState(false);
 
     // Self-heal: offerings are fetched once when SubscriptionNotifier is
@@ -432,6 +510,30 @@ class _PaywallContent extends HookConsumerWidget {
           : monthlyPackage;
 
       if (package == null) return;
+
+      if (currentPlan != null) {
+        // A subscriber: never buy the plan they are on, and change the
+        // other only where their store can (CurrentPlan.canSwitch).
+        if (!currentPlan.canSwitch || currentPlan.isPackage(package)) return;
+        isLoading.value = true;
+        final result = await ref
+            .read(subscriptionProvider.notifier)
+            .changePlan(package, currentPlan);
+        if (!context.mounted) return;
+        isLoading.value = false;
+        if (result.success) {
+          closePaywall(true);
+          final host = hostContext.mounted ? hostContext : null;
+          if (host != null) {
+            showAppSnack(
+              host,
+              'Plan change confirmed by ${planStoreLabel(currentPlan.store)}.',
+              tone: AppSnackTone.success,
+            );
+          }
+        }
+        return;
+      }
 
       AnalyticsService.instance.trackEventDetached(
         "paywall_purchase_started",
@@ -530,6 +632,16 @@ class _PaywallContent extends HookConsumerWidget {
         ref.read(subscriptionProvider.notifier).loadProducts(force: true),
       ),
       onOpenUrl: _launchUrl,
+      current: currentPlan,
+      onManage: currentPlan == null
+          ? null
+          : () {
+              final host = hostContext.mounted ? hostContext : null;
+              closePaywall();
+              if (host != null && !overManageSheet) {
+                unawaited(showManageSubscriptionSheet(host));
+              }
+            },
     );
   }
 }

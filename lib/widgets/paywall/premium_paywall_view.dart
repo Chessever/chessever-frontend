@@ -1,3 +1,4 @@
+import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
@@ -74,7 +75,23 @@ class _C {
   static const divider = Color(0xFF3A414B);
   static const handle = Color(0xFF30363F);
   static const radioInset = Color(0xFF0E1A20);
+
+  /// The inactive grey of a plan that cannot be bought (the current plan,
+  /// or one Lifetime includes).
+  static const inactive = Color(0xFF2A3039);
+  static const inactiveInk = Color(0xFF8B95A3);
 }
+
+/// Copy a subscriber's paywall shows: the same for each trigger.
+const _subscriberCopy = _Copy(
+  'Your Premium.',
+  'Your plan.',
+  'Your current plan, and the ways to change it.',
+);
+
+/// The CTA label for switching to [plan].
+String switchPlanLabel(PlanType plan) =>
+    plan == PlanType.annual ? 'Switch to annual' : 'Switch to monthly';
 
 class PremiumPaywallView extends StatelessWidget {
   const PremiumPaywallView({
@@ -95,6 +112,8 @@ class PremiumPaywallView extends StatelessWidget {
     required this.onRetry,
     required this.onOpenUrl,
     this.pricingOnly = false,
+    this.current,
+    this.onManage,
   });
   final PaywallTrigger trigger;
   final PlanType plan;
@@ -104,6 +123,26 @@ class PremiumPaywallView extends StatelessWidget {
   final ValueChanged<PlanType> onSelect;
   final VoidCallback onPurchase, onRestore, onRedeem, onClose, onRetry;
   final ValueChanged<String> onOpenUrl;
+
+  /// The subscriber's plan; null for a reader without Premium (the paywall
+  /// as before). With it the paywall marks the current plan, which cannot
+  /// be bought again, and offers only what the store can change.
+  final CurrentPlan? current;
+
+  /// Opens the subscription's management (store settings, or chessever.com
+  /// for a web subscription).
+  final VoidCallback? onManage;
+
+  bool get _subscriber => current != null;
+  bool get _lifetime => current?.isLifetime ?? false;
+
+  /// Plans can be picked: a free reader, or a subscriber whose store can
+  /// change the plan here.
+  bool get _plansSelectable =>
+      current == null || (current!.canSwitch && !_lifetime);
+  bool _isCurrent(PlanType p) =>
+      current != null &&
+      current!.isPackage(p == PlanType.annual ? annual : monthly);
   PlanType get _plan => plan;
   Package? get _annual => annual;
   Package? get _monthly => monthly;
@@ -133,6 +172,35 @@ class PremiumPaywallView extends StatelessWidget {
   }
 
   String get _renewLine {
+    final current = this.current;
+    if (current != null) {
+      if (current.isLifetime) {
+        return 'Lifetime Premium. Nothing renews.';
+      }
+      if (!current.canSwitch) {
+        final where = switch (current.store) {
+          PlanStore.unknown ||
+          PlanStore.promotional => 'Premium is active on this account.',
+          _ when current.isSameStore =>
+            'Manage it in your ${planStoreLabel(current.store)} settings.',
+          _ =>
+            "You're subscribed via ${planStoreLabel(current.store)}. "
+                'Manage it there.',
+        };
+        final renewal = current.renewalLine;
+        return renewal == null ? where : '$where $renewal.';
+      }
+      if (_isCurrent(_plan)) {
+        final renewal = current.renewalLine;
+        return renewal == null ? 'Your current plan.' : '$renewal.';
+      }
+      final price = _selected?.storeProduct.priceString;
+      final per = _plan == PlanType.annual ? 'year' : 'month';
+      return [
+        if (price != null) 'Renews at $price/$per after the change.',
+        '${planStoreLabel(current.store)} applies the change and any proration.',
+      ].join(' ');
+    }
     final price = _selected?.storeProduct.priceString;
     if (price == null) return 'Cancel anytime in your store settings.';
     final per = _plan == PlanType.annual ? 'year' : 'month';
@@ -141,7 +209,7 @@ class PremiumPaywallView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final copy = _Copy.forTrigger(trigger);
+    final copy = _subscriber ? _subscriberCopy : _Copy.forTrigger(trigger);
 
     if (pricingOnly) {
       return Column(
@@ -459,6 +527,7 @@ class PremiumPaywallView extends StatelessWidget {
           _monthlyRow(monthlyPrice),
           const SizedBox(height: 12),
           _cta(),
+          if (_subscriber && onManage != null) _manageLink(),
           if (_error != null) ...[
             const SizedBox(height: 8),
             Text(
@@ -480,15 +549,18 @@ class PremiumPaywallView extends StatelessWidget {
   }
 
   Widget _annualRow(String price) {
-    final on = _plan == PlanType.annual;
-    final badge = _saveBadge;
+    final on = _plan == PlanType.annual && _plansSelectable;
+    final inactive = _rowInactive(PlanType.annual);
+    final status = _statusBadge(PlanType.annual);
+    final badge = _subscriber ? null : _saveBadge;
     return _planShell(
       selected: on,
+      inactive: inactive,
       onTap: () => _select(PlanType.annual),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
-          _radio(on),
+          _radio(on, inactive: inactive),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -505,6 +577,7 @@ class PremiumPaywallView extends StatelessWidget {
                         color: _C.textPrimary,
                       ),
                     ),
+                    if (status != null) ...[const SizedBox(width: 8), status],
                     if (badge != null) ...[
                       const SizedBox(width: 8),
                       Container(
@@ -575,23 +648,34 @@ class PremiumPaywallView extends StatelessWidget {
   }
 
   Widget _monthlyRow(String price) {
-    final on = _plan == PlanType.monthly;
+    final on = _plan == PlanType.monthly && _plansSelectable;
+    final inactive = _rowInactive(PlanType.monthly);
+    final status = _statusBadge(PlanType.monthly);
     return _planShell(
       selected: on,
+      inactive: inactive,
       onTap: () => _select(PlanType.monthly),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
-          _radio(on),
+          _radio(on, inactive: inactive),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              'Monthly',
-              style: _inter(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: _C.icon,
-              ),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Text(
+                  'Monthly',
+                  style: _inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: _C.icon,
+                  ),
+                ),
+                ?status,
+              ],
             ),
           ),
           Flexible(
@@ -619,49 +703,91 @@ class PremiumPaywallView extends StatelessWidget {
     );
   }
 
-  Widget _planShell({
-    required bool selected,
-    required VoidCallback onTap,
-    required EdgeInsets padding,
-    required Widget child,
-  }) {
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: Material(
-        color: selected
-            ? _C.accent.withValues(alpha: 0.08)
-            : Colors.white.withValues(alpha: 0.02),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: selected ? _C.accent : _C.border),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: _purchasing || _loadingOffer ? null : onTap,
-          child: Padding(padding: padding, child: child),
+  /// A row that cannot be bought: the current plan, one Lifetime includes,
+  /// or any row while the subscription is billed elsewhere.
+  bool _rowInactive(PlanType p) =>
+      _subscriber && (_lifetime || !_plansSelectable || _isCurrent(p));
+
+  /// "Current plan" or "Included in Lifetime", in the inactive grey.
+  Widget? _statusBadge(PlanType p) {
+    final String label;
+    if (_lifetime) {
+      label = 'Included in Lifetime';
+    } else if (_isCurrent(p)) {
+      label = 'Current plan';
+    } else {
+      return null;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: _C.inactive,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: _inter(
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
+          color: _C.textTertiary,
         ),
       ),
     );
   }
 
-  Widget _radio(bool on) => Container(
+  Widget _planShell({
+    required bool selected,
+    required VoidCallback onTap,
+    required EdgeInsets padding,
+    required Widget child,
+    bool inactive = false,
+  }) {
+    final accent = inactive ? _C.textSecondary : _C.accent;
+    final tappable = _plansSelectable && !_purchasing && !_loadingOffer;
+    return Semantics(
+      selected: selected,
+      button: true,
+      enabled: tappable,
+      child: Material(
+        color: selected && !inactive
+            ? _C.accent.withValues(alpha: 0.08)
+            : Colors.white.withValues(alpha: 0.02),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: selected ? accent : _C.border),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: tappable ? onTap : null,
+          child: Padding(
+            padding: padding,
+            child: inactive ? Opacity(opacity: 0.6, child: child) : child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _radio(bool on, {bool inactive = false}) {
+    final accent = inactive ? _C.textSecondary : _C.accent;
+    return _radioDot(on, accent);
+  }
+
+  Widget _radioDot(bool on, Color accent) => Container(
     width: 18,
     height: 18,
     decoration: BoxDecoration(
       shape: BoxShape.circle,
-      color: on ? _C.accent : Colors.transparent,
-      border: Border.all(color: on ? _C.accent : _C.divider, width: 1.5),
+      color: on ? accent : Colors.transparent,
+      border: Border.all(color: on ? accent : _C.divider, width: 1.5),
     ),
     child: on
         ? Center(
             child: Container(
               width: 9,
               height: 9,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                color: _C.accent,
-              ),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: accent),
               foregroundDecoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(color: _C.radioInset, width: 3),
@@ -675,7 +801,70 @@ class PremiumPaywallView extends StatelessWidget {
     onSelect(p);
   }
 
+  /// The grey, untappable button where a purchase would be.
+  Widget _inactiveCta(String label) => Semantics(
+    button: true,
+    enabled: false,
+    child: Container(
+      width: double.infinity,
+      height: 56,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        color: _C.inactive,
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: _inter(
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+          color: _C.inactiveInk,
+        ),
+      ),
+    ),
+  );
+
+  Widget _manageLink() => Semantics(
+    button: true,
+    child: InkWell(
+      onTap: _purchasing ? null : onManage,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        child: Text(
+          'Manage subscription',
+          style: _inter(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: _C.accent,
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _cta() {
+    final current = this.current;
+    var label = 'Get Premium';
+    if (current != null) {
+      if (current.isLifetime) return _inactiveCta('Included in Lifetime');
+      if (!current.canSwitch) {
+        return _inactiveCta(
+          current.isSameStore ||
+                  current.store == PlanStore.unknown ||
+                  current.store == PlanStore.promotional
+              ? 'Current plan'
+              : current.viaLabel,
+        );
+      }
+      if (!_purchasing && _isCurrent(_plan)) {
+        return _inactiveCta('Current plan');
+      }
+      label = switchPlanLabel(_plan);
+    }
     final enabled = _selected != null && !_purchasing && !_loadingOffer;
     return Opacity(
       opacity: enabled || _purchasing ? 1 : 0.4,
@@ -713,7 +902,7 @@ class PremiumPaywallView extends StatelessWidget {
                       ),
                     )
                   : Text(
-                      'Get Premium',
+                      label,
                       style: _inter(
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
@@ -743,10 +932,12 @@ class PremiumPaywallView extends StatelessWidget {
       alignment: WrapAlignment.center,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        link('Restore purchases', _restore),
-        dot,
-        link('Have a code?', _redeemCode),
-        dot,
+        if (!_subscriber) ...[
+          link('Restore purchases', _restore),
+          dot,
+          link('Have a code?', _redeemCode),
+          dot,
+        ],
         link('Privacy', () => _open(kPrivacyUrl)),
         dot,
         link('Terms', () => _open(kTermsUrl)),

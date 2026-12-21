@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/offline_premium_cache.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
@@ -7,7 +9,13 @@ import 'package:chessever2/services/appsflyer_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:purchases_flutter/purchases_flutter.dart'
-    show CustomerInfo, Package, PackageType, SubscriptionOption, Store;
+    show
+        CustomerInfo,
+        EntitlementInfo,
+        Package,
+        PackageType,
+        Store,
+        SubscriptionOption;
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 final subscriptionProvider =
@@ -26,6 +34,55 @@ final subscriptionProvider =
       });
       return notifier;
     });
+
+/// The store this device buys Premium through (null where it buys nothing).
+/// Overridden in tests.
+final deviceStoreProvider = Provider<PlanStore?>((ref) {
+  if (kIsWeb) return null;
+  return deviceStoreFor(
+    isIOS: Platform.isIOS,
+    isAndroid: Platform.isAndroid,
+    isMacOS: Platform.isMacOS,
+  );
+});
+
+/// The subscriber's plan, or null without Premium. A rewarded-ad grant is not
+/// Premium here, so its reader keeps a buyable paywall.
+final currentPlanProvider = Provider<CurrentPlan?>((ref) {
+  final state = ref.watch(subscriptionProvider);
+  return resolveCurrentPlan(
+    isSubscribed: state.isSubscribed,
+    plan: state.plan,
+    products: state.products,
+    deviceStore: ref.watch(deviceStoreProvider),
+    expiresAt: state.expirationDate,
+    willRenew: state.willRenew,
+  );
+});
+
+/// The Premium product a live entitlement from RevenueCat names.
+SubscribedPlanInfo planFromEntitlement(EntitlementInfo entitlement) =>
+    SubscribedPlanInfo(
+      store: planStoreFromRevenueCat(entitlement.store),
+      productId: entitlement.productIdentifier,
+      productPlanId: entitlement.productPlanIdentifier,
+      nonExpiring: entitlement.expirationDate == null,
+    );
+
+/// The Premium product the `entitlement` function names, or null when it
+/// reports no active Premium.
+SubscribedPlanInfo? planFromBackend(BackendEntitlementSnapshot? backend) {
+  if (backend == null || !backend.isActive) return null;
+  final productId = backend.productId;
+  return SubscribedPlanInfo(
+    store: productId != null && productId.startsWith('rc_promo_')
+        ? PlanStore.promotional
+        : planStoreFromProvider(backend.provider),
+    productId: productId,
+    interval: backend.interval,
+    nonExpiring: backend.expiresAt == null,
+  );
+}
 
 class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   final RevenueCatService _revenueCat;
@@ -53,11 +110,17 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   String? _stateAccount;
   BackendEntitlementSnapshot? _backendSnapshot;
 
+  /// The plan RevenueCat's last CustomerInfo named. It names the store
+  /// precisely (App Store and Mac App Store apart), so it wins over the
+  /// backend's provider.
+  SubscribedPlanInfo? _localPlan;
+
   String? _beginAccountRead() {
     final account = _currentUserId();
     if (account != _stateAccount) {
       _stateAccount = account;
       _backendSnapshot = null;
+      _localPlan = null;
       _offlineGrantUserId = null;
       _remembered = null;
       _pendingRedemption = null;
@@ -210,6 +273,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     if (!_ownsAccount(account)) return;
     _backendSnapshot = backendEntitlement;
     final localSnapshot = _readLocalSnapshot(customerInfo);
+    if (customerInfo != null) _localPlan = localSnapshot.plan;
 
     final merged = _mergeBackendEntitlement(
       isSubscribed: localSnapshot.isSubscribed,
@@ -248,6 +312,9 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       provider: merged.provider,
       inBillingGracePeriod: merged.inBillingGracePeriod,
       billingIssueDetectedAt: merged.billingIssueDetectedAt,
+      plan: merged.isSubscribed
+          ? (localSnapshot.plan ?? planFromBackend(backendEntitlement))
+          : null,
     );
 
     if (merged.isSubscribed) {
@@ -488,6 +555,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       managementUrl: customerInfo.managementURL,
       inBillingGracePeriod: billingIssueDetectedAt != null,
       billingIssueDetectedAt: billingIssueDetectedAt,
+      plan: entitlement == null ? null : planFromEntitlement(entitlement),
     );
   }
 
@@ -518,6 +586,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     final entitlement =
         customerInfo.entitlements.active[RevenueCatService.premiumEntitlement];
     final isSubscribed = backend?.isActive ?? (entitlement != null);
+    _localPlan = entitlement == null ? null : planFromEntitlement(entitlement);
 
     DateTime? expirationDate;
     bool willRenew = true;
@@ -578,6 +647,9 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       billingIssueDetectedAt: isSubscribed
           ? billingIssueDetectedAt
           : state.billingIssueDetectedAt,
+      plan: isSubscribed
+          ? (_localPlan ?? planFromBackend(backend))
+          : (backend != null ? null : state.plan),
     );
 
     // Log subscription status changes for debugging
@@ -660,6 +732,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
             : state.managementUrl,
         inBillingGracePeriod: backendEntitlement.inBillingGracePeriod,
         billingIssueDetectedAt: backendEntitlement.billingIssueDetectedAt,
+        plan: _localPlan ?? planFromBackend(backendEntitlement),
       );
       _rememberPremium();
       if (backendEntitlement.expiresAt != null) {
@@ -878,6 +951,63 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     }
   }
 
+  /// Switches a subscriber's plan to [package] in the store that bills the
+  /// current one ([current] must be [CurrentPlan.canSwitch]). The App Store
+  /// treats the purchase as a change inside the one subscription group;
+  /// Google Play is told which subscription it replaces, so neither starts a
+  /// second subscription.
+  ///
+  /// Not a new subscription: no AppsFlyer purchase event, and the paywall
+  /// closes on the returned result (the entitlement was active before).
+  Future<PurchaseAttemptResult> changePlan(
+    Package package,
+    CurrentPlan current,
+  ) async {
+    final oldProductId = current.productId;
+    if (!current.canSwitch || oldProductId == null) {
+      return PurchaseAttemptResult.error('This plan cannot be changed here.');
+    }
+    final account = _beginAccountRead();
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      final result = await _revenueCat.changeSubscriptionPlan(
+        package,
+        replacingProductId: current.store == PlanStore.playStore
+            ? playSubscriptionId(oldProductId)
+            : null,
+      );
+      if (!_ownsAccount(account)) {
+        return PurchaseAttemptResult.error(
+          'Account changed. Please try again.',
+        );
+      }
+      if (result.success) {
+        AnalyticsService.instance.trackEventDetached(
+          'Subscription Plan Changed',
+          properties: {
+            'from_product_id': oldProductId,
+            'to_product_id': package.storeProduct.identifier,
+            'package_type': package.packageType.toString(),
+          },
+        );
+        state = state.copyWith(isLoading: false);
+        unawaited(syncAndRefresh());
+      } else if (result.wasCancelled) {
+        state = state.copyWith(isLoading: false);
+      } else {
+        state = state.copyWith(
+          isLoading: false,
+          error: result.errorMessage ?? 'Plan change failed',
+        );
+      }
+      return result;
+    } catch (e) {
+      debugPrint('❌ Plan change exception: $e');
+      state = state.copyWith(error: e.toString(), isLoading: false);
+      return PurchaseAttemptResult.error(e.toString());
+    }
+  }
+
   Future<bool> restorePurchases() async {
     final account = _beginAccountRead();
     state = state.copyWith(isLoading: true, error: null);
@@ -936,6 +1066,11 @@ class SubscriptionState {
   /// billing issue. Used purely for display / copy.
   final DateTime? billingIssueDetectedAt;
 
+  /// The active Premium product as the live sources name it (store, product,
+  /// period). Null without Premium, or when Premium stands on the offline
+  /// cache alone. Read it through [currentPlanProvider].
+  final SubscribedPlanInfo? plan;
+
   SubscriptionState({
     this.isSubscribed = false,
     this.isLoading = false,
@@ -949,6 +1084,7 @@ class SubscriptionState {
     this.willRenew = true,
     this.inBillingGracePeriod = false,
     this.billingIssueDetectedAt,
+    this.plan,
   });
 
   SubscriptionState copyWith({
@@ -966,6 +1102,7 @@ class SubscriptionState {
     bool? willRenew,
     bool? inBillingGracePeriod,
     DateTime? billingIssueDetectedAt,
+    SubscribedPlanInfo? plan,
   }) {
     return SubscriptionState(
       isSubscribed: isSubscribed ?? this.isSubscribed,
@@ -988,6 +1125,7 @@ class SubscriptionState {
       billingIssueDetectedAt: replaceEntitlement
           ? billingIssueDetectedAt
           : (billingIssueDetectedAt ?? this.billingIssueDetectedAt),
+      plan: replaceEntitlement ? plan : (plan ?? this.plan),
     );
   }
 }
@@ -1019,6 +1157,7 @@ class _LocalEntitlementSnapshot {
     required this.managementUrl,
     required this.inBillingGracePeriod,
     required this.billingIssueDetectedAt,
+    this.plan,
   });
 
   const _LocalEntitlementSnapshot.empty()
@@ -1028,7 +1167,8 @@ class _LocalEntitlementSnapshot {
       provider = null,
       managementUrl = null,
       inBillingGracePeriod = false,
-      billingIssueDetectedAt = null;
+      billingIssueDetectedAt = null,
+      plan = null;
 
   final bool isSubscribed;
   final DateTime? expirationDate;
@@ -1037,6 +1177,7 @@ class _LocalEntitlementSnapshot {
   final String? managementUrl;
   final bool inBillingGracePeriod;
   final DateTime? billingIssueDetectedAt;
+  final SubscribedPlanInfo? plan;
 }
 
 class _PendingRedemption {

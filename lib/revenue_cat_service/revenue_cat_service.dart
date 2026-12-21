@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:chessever2/revenue_cat_service/billing_account_queue.dart';
 
 import 'package:flutter/foundation.dart';
@@ -516,6 +517,29 @@ class RevenueCatService {
     );
   }
 
+  /// Changes the active subscription to [package]. On Google Play,
+  /// [replacingProductId] names the subscription it replaces (RevenueCat's
+  /// product change; Play applies its default replacement mode), so Play
+  /// never runs two subscriptions side by side. The App Store needs nothing:
+  /// both plans are in one subscription group, where StoreKit treats the
+  /// purchase as an upgrade or downgrade.
+  Future<PurchaseAttemptResult> changeSubscriptionPlan(
+    Package package, {
+    String? replacingProductId,
+  }) {
+    return _runPurchase(
+      label: 'change → ${package.storeProduct.identifier}',
+      run: () => Purchases.purchase(
+        PurchaseParams.package(
+          package,
+          productChangeInfo: replacingProductId == null
+              ? null
+              : StoreProductChangeInfo(replacingProductId),
+        ),
+      ),
+    );
+  }
+
   /// Android-only. Purchase a specific [SubscriptionOption] (a Google Play
   /// subscription offer attached to a base plan) so a percentage-discount
   /// offer can be applied. Use the matching SubscriptionOption id from
@@ -837,6 +861,7 @@ class BackendEntitlementSnapshot {
     this.expiresAt,
     this.willRenew = false,
     this.productId,
+    this.interval,
     this.status,
     this.inBillingGracePeriod = false,
     this.billingIssueDetectedAt,
@@ -847,6 +872,10 @@ class BackendEntitlementSnapshot {
   final DateTime? expiresAt;
   final bool willRenew;
   final String? productId;
+
+  /// Billing interval of the backend's subscription row ('month', 'year'),
+  /// when it records one.
+  final String? interval;
 
   /// Raw lifecycle status from the backend mirror — 'active' / 'trialing' /
   /// 'past_due' / 'canceled' / 'paused'. Kept for callers that want the raw
@@ -885,6 +914,7 @@ class BackendEntitlementSnapshot {
               cancelAt == null &&
               !(json['product_id'] as String? ?? '').startsWith('rc_promo_')),
       productId: json['product_id'] as String?,
+      interval: json['interval'] as String?,
       status: status,
       inBillingGracePeriod: isActive && status == 'past_due',
       billingIssueDetectedAt: switch (json['billing_issue_detected_at']) {
