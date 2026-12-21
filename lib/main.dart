@@ -960,7 +960,22 @@ void _initializePostStartupServices(WidgetRef ref) {
 }
 
 class StartupGate extends ConsumerStatefulWidget {
-  const StartupGate({super.key});
+  const StartupGate({
+    super.key,
+    this.initializeCore = _initializeCoreServices,
+    this.postStartup = _initializePostStartupServices,
+    this.removeSplash = FlutterNativeSplash.remove,
+    this.child = const MyApp(),
+  });
+
+  /// SQLite and Supabase; a failure shows Retry.
+  final Future<void> Function() initializeCore;
+
+  /// Optional services (pushes, purchases, lifecycle). A failure here never
+  /// blocks a ready core.
+  final void Function(WidgetRef) postStartup;
+  final VoidCallback removeSplash;
+  final Widget child;
 
   @override
   ConsumerState<StartupGate> createState() => _StartupGateState();
@@ -1017,6 +1032,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 
   Future<void> _startInitialization({bool resetLocalData = false}) async {
     if (!mounted || _inFlight) return;
+    final services = widget;
     _inFlight = true;
     setState(() {
       _errorMessage = null;
@@ -1032,32 +1048,43 @@ class _StartupGateState extends ConsumerState<StartupGate> {
         if (!mounted) return;
       }
       _e2eStartupLog('StartupGate: initializeCoreServices start');
-      await _initializeCoreServices();
+      await services.initializeCore();
+      // A gate that is gone must not release the splash or start services.
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: initializeCoreServices done');
       _e2eStartupLog('StartupGate: bootstrapE2eSession start');
       await _bootstrapE2eSession(ref);
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: bootstrapE2eSession done');
       if (!_postStartupInitialized) {
-        _e2eStartupLog('StartupGate: initializePostStartupServices start');
-        _initializePostStartupServices(ref);
+        // Marked first: a Retry must never register these services twice.
         _postStartupInitialized = true;
+        _e2eStartupLog('StartupGate: initializePostStartupServices start');
+        try {
+          services.postStartup(ref);
+        } catch (error, st) {
+          // Storage and auth are ready. An optional plugin failing cannot
+          // make them unavailable, and must not show the failure page.
+          debugPrint('[Startup] optional service failed: $error');
+          if (kDebugMode) debugPrintStack(stackTrace: st);
+        }
         _e2eStartupLog('StartupGate: initializePostStartupServices done');
       }
       if (!mounted) return;
-      FlutterNativeSplash.remove();
+      services.removeSplash();
       StartupTrace.mark('core:ready');
       _e2eStartupLog('StartupGate: splash removed, app ready');
       setState(() {
         _ready = true;
       });
     } catch (e, st) {
+      if (!mounted) return;
       _e2eStartupLog('StartupGate: failed with $e');
       debugPrint('❌ Startup failed: $e');
       if (kDebugMode) {
         debugPrintStack(stackTrace: st);
       }
-      FlutterNativeSplash.remove();
-      if (!mounted) return;
+      services.removeSplash();
       setState(() {
         _ready = false;
         // Offer the destructive reset only for a database that answered with
@@ -1074,7 +1101,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   @override
   Widget build(BuildContext context) {
     if (_ready) {
-      return const MyApp();
+      return widget.child;
     }
 
     if (_errorMessage != null) {

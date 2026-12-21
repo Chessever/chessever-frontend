@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever2/main.dart' show StartupGate;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
@@ -10,6 +11,96 @@ import 'package:sqflite/sqflite.dart';
 void main() {
   const db = MethodChannel('com.tekartik.sqflite');
   setUpAll(() => databaseFactory = databaseFactorySqflitePlugin);
+
+  // Ported from PR #465 (c9342c0).
+  group('gate lifetime', () {
+    for (final fails in [false, true]) {
+      testWidgets(
+        'a disposed gate cannot release the splash or start services (fails=$fails)',
+        (tester) async {
+          final pending = Completer<void>();
+          var removed = 0;
+          var started = 0;
+          await tester.pumpWidget(
+            ProviderScope(
+              child: StartupGate(
+                initializeCore: () => pending.future,
+                postStartup: (_) => started++,
+                removeSplash: () => removed++,
+                child: const SizedBox(),
+              ),
+            ),
+          );
+          await tester.pumpWidget(const SizedBox());
+          if (fails) {
+            pending.completeError(StateError('offline'));
+          } else {
+            pending.complete();
+          }
+          await tester.pump();
+          expect(removed, 0);
+          expect(started, 0);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'auth unavailable, then a double-tapped Retry starts services once',
+      (tester) async {
+        var calls = 0;
+        var started = 0;
+        final retry = Completer<void>();
+        const ready = Key('first usable screen');
+        await tester.pumpWidget(
+          ProviderScope(
+            child: StartupGate(
+              initializeCore: () async {
+                if (++calls == 1) {
+                  throw TimeoutException('auth setup unavailable');
+                }
+                await retry.future;
+              },
+              postStartup: (_) => started++,
+              removeSplash: () {},
+              child: const SizedBox(key: ready),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.text('Reset Local Data & Retry'), findsNothing);
+        expect(started, 0);
+        await tester.tap(find.text('Retry'));
+        await tester.tap(find.text('Retry'), warnIfMissed: false);
+        await tester.pump();
+        expect(calls, 2);
+        retry.complete();
+        await tester.pumpAndSettle();
+        expect(find.byKey(ready), findsOneWidget);
+        expect(started, 1);
+      },
+    );
+
+    testWidgets('a failing optional service does not show the failure page', (
+      tester,
+    ) async {
+      const ready = Key('ready');
+      await tester.pumpWidget(
+        ProviderScope(
+          child: StartupGate(
+            initializeCore: () async {},
+            postStartup: (_) => throw StateError('optional plugin unavailable'),
+            removeSplash: () {},
+            child: const SizedBox(key: ready),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(ready), findsOneWidget);
+      expect(find.text('Retry'), findsNothing);
+    });
+  });
 
   testWidgets('Retry is reachable in landscape with large text', (
     tester,
