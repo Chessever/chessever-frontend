@@ -1,6 +1,6 @@
 # Flutter setup for local development and Codex Cloud
 
-Use **Flutter 3.51.0-0.3.pre** from the beta archive with **Dart 3.15.0-118.1.beta** for this checkout. The verifier checks framework revision `45805c891c14ffae3c43197b92a43e589014a460`. A floating `beta` channel can move past the compatible release. Keep this SDK separate from the one used for mobile releases.
+This is an optional setup for local tests and Codex Cloud; the normal setup step is still `flutter pub get`. The recommended SDK is **Flutter 3.51.0-0.3.pre** from the beta archive with **Dart 3.15.0-118.1.beta** (framework revision `45805c891c14ffae3c43197b92a43e589014a460`). The verifier only requires that the selected SDK's `flutter_test` pins the same `test_api` as the lock and that `dart` on `PATH` is that SDK's bundled Dart; a different version prints a notice. A floating `beta` channel can move past the compatible release. Keep this SDK separate from the one used for mobile releases.
 
 ## Quick start
 

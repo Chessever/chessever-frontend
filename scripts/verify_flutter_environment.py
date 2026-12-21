@@ -11,6 +11,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+# Recommended SDK. Only printed as a notice; the hard gates are the
+# flutter_test test_api pin vs the lock and bundled Dart vs PATH Dart.
 FLUTTER = "3.51.0-0.3.pre"
 REVISION = "45805c891c14ffae3c43197b92a43e589014a460"
 DART = "3.15.0-118.1.beta"
@@ -68,23 +70,32 @@ def check_sdk(locked):
         f"flutter_test requires test_api {pin.group(1)}, lock has {locked}",
         flush=True,
     )
+    # Hard gate: the selected SDK's flutter_test pin must match the lock.
     require(
-        info["frameworkVersion"] == FLUTTER
-        and info["frameworkRevision"] == REVISION
-        and info["channel"] == "beta"
-        and pin.group(1) == locked,
-        f"Select Flutter {FLUTTER} beta for this lock.",
+        pin.group(1) == locked,
+        f"This SDK's flutter_test needs test_api {pin.group(1)} but the lock has {locked}. "
+        f"Select an SDK whose flutter_test pins test_api {locked} (recommended: Flutter {FLUTTER} beta).",
     )
+    if info["frameworkVersion"] != FLUTTER or info["frameworkRevision"] != REVISION:
+        print(
+            f"Notice: recommended SDK is Flutter {FLUTTER} beta (revision {REVISION}). "
+            "This SDK is accepted because its test_api pin matches the lock.",
+            flush=True,
+        )
     bundled = (sdk / "bin/cache/dart-sdk/version").read_text(encoding="utf-8").strip()
     active = output("dart", "--version")
+    # Hard gate: the dart on PATH must be the selected SDK's bundled Dart.
     require(
-        bundled == DART and active.startswith(f"Dart SDK version: {DART} "),
-        f"Expected bundled Dart {DART}. Found {bundled} and PATH reports {active}. "
+        active.startswith(f"Dart SDK version: {bundled} "),
+        f"Bundled Dart is {bundled} but PATH reports {active}. "
         "Put the selected Flutter bin first on PATH.",
     )
-    print(f"Bundled Dart and PATH agree on {DART}", flush=True)
+    print(f"Bundled Dart and PATH agree on {bundled}", flush=True)
+    if bundled != DART:
+        print(f"Notice: recommended Dart is {DART}.", flush=True)
     os.environ["FLUTTER_ROOT"] = str(sdk)
-    return sdk / "bin/cache/dart-sdk/bin" / ("dart.exe" if os.name == "nt" else "dart")
+    dart = sdk / "bin/cache/dart-sdk/bin" / ("dart.exe" if os.name == "nt" else "dart")
+    return dart, info["frameworkVersion"], bundled
 
 
 def check_android():
@@ -117,7 +128,7 @@ def main():
     os.chdir(ROOT)
     os.environ.update(FLUTTER_SUPPRESS_ANALYTICS="true", DART_SUPPRESS_ANALYTICS="true")
     locked = check_checkout()
-    dart = check_sdk(locked)
+    dart, flutter_version, dart_version = check_sdk(locked)
     if args.android:
         check_android()
     if args.ios:
@@ -131,7 +142,8 @@ def main():
     subprocess.run(command, check=True)
     config = json.loads(Path(".dart_tool/package_config.json").read_text(encoding="utf-8"))
     require(
-        config["flutterVersion"] == FLUTTER and config["generatorVersion"] == DART,
+        config["flutterVersion"] == flutter_version
+        and config["generatorVersion"] == dart_version,
         "Generated package configuration uses an unexpected SDK.",
     )
     print(f"Verified locked dependencies, including test_api {locked}.", flush=True)

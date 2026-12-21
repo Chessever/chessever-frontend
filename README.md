@@ -6,9 +6,11 @@ This is a Flutter project for the Chessever application.
 
 ### Prerequisites
 
-- For local development and Codex Cloud tests use [the verified Flutter setup](docs/flutter-environment.md).
-  Flutter 3.51.0-0.3.pre includes Dart 3.15.0-118.1.beta and matches the committed lock.
-  The mobile release toolchain is configured separately.
+- Flutter SDK: Make sure you have Flutter installed. You can find installation
+  instructions [here](https://flutter.dev/docs/get-started/install).
+  Optional, for local tests and Codex Cloud: see [the verified Flutter setup](docs/flutter-environment.md)
+  (recommended beta SDK whose `flutter_test` matches the committed lock). The mobile
+  release toolchain is configured separately.
 - An editor like VS Code or Android Studio.
 
 ### Running the Project
@@ -18,11 +20,13 @@ This is a Flutter project for the Chessever application.
    git clone --branch stable https://github.com/Chessever/chessever-frontend
    cd chessever-frontend
    ```
-2. Verify the SDK and install locked dependencies. Add `--test` for local tests.
+2. Get the dependencies:
    ```bash
-   python3 scripts/verify_flutter_environment.py
+   flutter pub get
    ```
-   Local tests need no credentials. The remaining steps apply to running the app.
+   Optional: to verify the SDK against the lock and install exactly the locked
+   dependencies for local tests, run `python3 scripts/verify_flutter_environment.py`
+   (add `--test` to run the local test set). Local tests need no credentials.
 3. Create a local env file. Do not commit it.
    ```bash
    cp .env.example .env
