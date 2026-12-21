@@ -797,13 +797,10 @@ class DeepLinkService {
     if (!_appReadyCompleter.isCompleted) _startupFailed = true;
   }
 
-  @visibleForTesting
-  static Future<void> debugAwaitAppReadyToRoute() => _awaitAppReadyToRoute();
-
   /// Waits for the splash to route. After 30 s a destination goes ahead
   /// anyway (a splash that never reports must not strand it), unless the
   /// splash is showing its error: then it waits for Retry to route.
-  static Future<void> _awaitAppReadyToRoute() async {
+  static Future<void> awaitAppReadyToRoute() async {
     try {
       await _appReadyCompleter.future.timeout(const Duration(seconds: 30));
     } on TimeoutException {
@@ -1125,25 +1122,23 @@ class DeepLinkService {
       if (lichess == null &&
           uri.pathSegments.isNotEmpty &&
           uri.pathSegments[0] == 'broadcast') {
-        if (uri.pathSegments.length >= 3) {
-          broadcastId = uri.pathSegments[2];
-        } else if (uri.pathSegments.length == 2) {
-          broadcastId = uri.pathSegments[1];
+        // A trailing slash adds an empty segment that is no id.
+        final segments = [...uri.pathSegments];
+        if (segments.last.isEmpty) segments.removeLast();
+        if (segments.length >= 3) {
+          broadcastId = segments[2];
+        } else if (segments.length == 2) {
+          broadcastId = segments[1];
         }
-        if (uri.pathSegments.length == 3 ||
-            (uri.pathSegments.length == 4 && uri.pathSegments.last.isEmpty)) {
-          roundId = eventRoundId(uri);
-        }
-        if (uri.pathSegments.length >= 5 && uri.pathSegments[3] == 'round') {
-          final round = uri.pathSegments[4].trim();
+        if (segments.length <= 3) roundId = eventRoundId(uri);
+        if (segments.length >= 5 && segments[3] == 'round') {
+          final round = segments[4].trim();
           if (round.isNotEmpty) roundId = round;
-        } else if (uri.pathSegments.length >= 5 &&
-            uri.pathSegments[3] == 'player') {
-          playerFideId = int.tryParse(uri.pathSegments[4]);
-        } else if (uri.pathSegments.length >= 5 &&
-            uri.pathSegments[3] == 'team') {
+        } else if (segments.length >= 5 && segments[3] == 'player') {
+          playerFideId = int.tryParse(segments[4]);
+        } else if (segments.length >= 5 && segments[3] == 'team') {
           // pathSegments are already percent-decoded by Uri.
-          teamName = uri.pathSegments[4].trim();
+          teamName = segments[4].trim();
           if (teamName.isEmpty) teamName = null;
         }
       }
@@ -1396,7 +1391,7 @@ class DeepLinkService {
     );
     final generation = ++_destinationGeneration;
     unawaited(() async {
-      await _awaitAppReadyToRoute();
+      await awaitAppReadyToRoute();
       if (generation != _destinationGeneration) return;
       final opened = await openOwnWebPage(
         uri,
@@ -1533,7 +1528,7 @@ class DeepLinkService {
     bool superseded() => generation != _destinationGeneration;
 
     try {
-      await _awaitAppReadyToRoute();
+      await awaitAppReadyToRoute();
       if (superseded()) return;
 
       final ready = await _readyToOpen(
@@ -1572,6 +1567,53 @@ class DeepLinkService {
   /// longer published (or cannot be read right now): a push lands on Home
   /// and says so with a way to try again; a link leaves the reader where
   /// they are and says why ([_linkFailed]), Home only on a cold start.
+  /// My Repertoire, for a push that names no single game. Waits for the
+  /// splash and a session like every other destination: the account is only
+  /// known then, and a page pushed over the splash is removed by its route.
+  Future<void> _navigateToRepertoire(
+    GlobalKey<NavigatorState> navigatorKey,
+    WidgetRef ref, {
+    String? positionKey,
+    String? ecoCode,
+  }) async {
+    final generation = ++_destinationGeneration;
+    bool superseded() => generation != _destinationGeneration;
+
+    await awaitAppReadyToRoute();
+    if (superseded()) return;
+    if (!await _readyToOpen(
+          ref,
+          navigatorKey,
+          stage: 'repertoire_requires_auth',
+        ) ||
+        superseded()) {
+      return;
+    }
+
+    final navigator = navigatorKey.currentState;
+    if (navigator == null || !navigator.mounted) return;
+    final account = ref.read(currentUserProvider);
+    if (account == null ||
+        account.isAnonymous ||
+        (ref.read(myRepertoireProvider(account.id)).openings.isEmpty &&
+            ref.read(repertoirePositionsProvider(account.id)).isEmpty)) {
+      _navigateToHome(navigatorKey, reason: 'notification_missing_repertoire');
+      return;
+    }
+    // A cold start may still stand on a page that is not Home; a warm one
+    // keeps the page being read under My Repertoire.
+    if (!hasHomeShellOn(navigator)) _ensureHomeRoot(navigator);
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => _page(
+            MyRepertoireScreen(positionKey: positionKey, ecoCode: ecoCode),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _navigateToCollection(
     String slug,
     GlobalKey<NavigatorState> navigatorKey,
@@ -1585,7 +1627,7 @@ class DeepLinkService {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
 
-    await _awaitAppReadyToRoute();
+    await awaitAppReadyToRoute();
     if (superseded()) return;
     // A collection opens for any session, a guest's too. With none (a
     // cold start signed out, onboarding on screen) it waits for Home
@@ -1707,7 +1749,7 @@ class DeepLinkService {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
 
-    await _awaitAppReadyToRoute();
+    await awaitAppReadyToRoute();
     if (superseded()) return;
     if (!await _readyToOpen(
           ref,
@@ -1767,7 +1809,7 @@ class DeepLinkService {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
 
-    await _awaitAppReadyToRoute();
+    await awaitAppReadyToRoute();
     if (superseded()) return;
     if (!await _readyToOpen(
           ref,
@@ -1827,7 +1869,7 @@ class DeepLinkService {
     bool superseded() => generation != _destinationGeneration;
 
     try {
-      await _awaitAppReadyToRoute();
+      await awaitAppReadyToRoute();
       if (superseded()) return;
 
       final ready = await _readyToOpen(
@@ -1961,7 +2003,7 @@ class DeepLinkService {
       _addBreadcrumb('fetching game', data: {'gameId': gameId});
 
       final authFuture = _waitForAuthenticatedSession(ref);
-      final appReadyFuture = _awaitAppReadyToRoute();
+      final appReadyFuture = awaitAppReadyToRoute();
 
       // Auth is required before we can proceed.
       final isAuthenticated = await authFuture;
@@ -2065,6 +2107,7 @@ class DeepLinkService {
             // Pre-select tour and round so the tournament button in board screen works
             await _preselectTourAndRound(
               ref,
+              superseded: superseded,
               groupBroadcastId: broadcast.id,
               tourId: tour.first.id,
               roundId: round.id,
@@ -2128,6 +2171,7 @@ class DeepLinkService {
               initialFen: initialFen,
               initialMoveIndex: initialMoveIndex,
             ),
+            superseded: superseded,
           );
           if (superseded() || !navigator.mounted) return true;
         }
@@ -2261,6 +2305,7 @@ class DeepLinkService {
           initialFen: initialFen,
           initialMoveIndex: initialMoveIndex,
         ),
+        superseded: stale,
       );
       if (stale() || !context.mounted) return;
     }
@@ -2506,8 +2551,6 @@ class DeepLinkService {
         }
         return;
       case 'repertoire_game_added':
-        final repertoireAccount = ref.read(currentUserProvider);
-        final repertoireContext = navigatorKey.currentContext;
         final repertoirePositionKey = _firstNonEmptyString([
           data['position_key'],
         ]);
@@ -2527,28 +2570,12 @@ class DeepLinkService {
               kRepertoirePushGameFeature,
             ),
           );
-        } else if (repertoireAccount != null &&
-            !repertoireAccount.isAnonymous &&
-            repertoireContext != null &&
-            (ref
-                    .read(myRepertoireProvider(repertoireAccount.id))
-                    .openings
-                    .isNotEmpty ||
-                ref
-                    .read(repertoirePositionsProvider(repertoireAccount.id))
-                    .isNotEmpty)) {
-          _destinationGeneration++;
-          unawaited(
-            MyRepertoireScreen.open(
-              repertoireContext,
-              positionKey: repertoirePositionKey,
-              ecoCode: _firstNonEmptyString([data['eco_code']]),
-            ),
-          );
         } else {
-          _navigateToHome(
+          _navigateToRepertoire(
             navigatorKey,
-            reason: 'notification_missing_repertoire',
+            ref,
+            positionKey: repertoirePositionKey,
+            ecoCode: _firstNonEmptyString([data['eco_code']]),
           );
         }
         return;
@@ -3235,7 +3262,9 @@ class DeepLinkService {
     bool authUnderWay = false,
   }) {
     final inbound = _inbound;
-    if (inbound != null) _pending = inbound;
+    // Its lifetime counts from the hold: the time before it (a splash error
+    // left on screen) is not the reader's sign-in.
+    if (inbound != null) _pending = inbound..at = debugClock();
     final ref = _routerRef;
     final underWay = authUnderWay || (ref != null && _authUnderWay(ref));
     // A sign-in that ends without signing in builds no new Home to route
@@ -3260,7 +3289,10 @@ class DeepLinkService {
     if (pending == null || navigatorKey == null || ref == null) return;
     _pending = null;
     _stopWatchingSignInAttempt();
-    if (DateTime.now().difference(pending.at) > _pendingLifetime) return;
+    if (debugClock().difference(pending.at) > _pendingLifetime) {
+      _addBreadcrumb('held deep link expired');
+      return;
+    }
     _addBreadcrumb('routing held deep link');
     // A deliberate second routing of the same link, never a duplicate
     // delivery: the same-game debounce must not swallow it.
@@ -3305,7 +3337,7 @@ class DeepLinkService {
     final askPastEventAccess = gatePastEvent ?? preserveCurrentRoute;
 
     try {
-      await _awaitAppReadyToRoute();
+      await awaitAppReadyToRoute();
       if (superseded()) return true;
 
       final ready = await _readyToOpen(
@@ -3378,10 +3410,12 @@ class DeepLinkService {
           // Dismissing access handles a valid shortcut without opening it.
           return true;
         }
+        if (superseded()) return true;
       }
 
       await _preselectTourAndRound(
         ref,
+        superseded: superseded,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
@@ -3497,7 +3531,7 @@ class DeepLinkService {
     var landedOnEvent = false;
 
     try {
-      await _awaitAppReadyToRoute();
+      await awaitAppReadyToRoute();
       if (superseded()) return true;
 
       final ready = await _readyToOpen(
@@ -3541,6 +3575,7 @@ class DeepLinkService {
 
       await _preselectTourAndRound(
         ref,
+        superseded: superseded,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
@@ -3634,7 +3669,7 @@ class DeepLinkService {
     var landedOnEvent = false;
 
     try {
-      await _awaitAppReadyToRoute();
+      await awaitAppReadyToRoute();
       if (superseded()) return true;
 
       final ready = await _readyToOpen(
@@ -3681,6 +3716,7 @@ class DeepLinkService {
 
       await _preselectTourAndRound(
         ref,
+        superseded: superseded,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
@@ -3785,7 +3821,7 @@ class DeepLinkService {
     bool superseded() => generation != _destinationGeneration;
 
     try {
-      await _awaitAppReadyToRoute();
+      await awaitAppReadyToRoute();
       if (superseded()) return;
 
       final ready = await _readyToOpen(
@@ -3987,13 +4023,16 @@ class DeepLinkService {
     }
   }
 
+  /// [superseded] is the caller's own check, so a caller already stale when
+  /// it gets here cannot pass for the newer destination.
   Future<void> _preselectTourAndRound(
     WidgetRef ref, {
+    required bool Function() superseded,
     required String groupBroadcastId,
     String? tourId,
     String? roundId,
   }) async {
-    final generation = _destinationGeneration;
+    if (superseded()) return;
     final cleanTourId = _asNonEmptyString(tourId);
     final cleanRoundId = _asNonEmptyString(roundId);
 
@@ -4010,7 +4049,7 @@ class DeepLinkService {
       }
     }
 
-    if (generation != _destinationGeneration) return;
+    if (superseded()) return;
     if (cleanRoundId != null) {
       ref.read(userSelectedRoundProvider.notifier).state = (
         id: cleanRoundId,
@@ -4371,7 +4410,9 @@ class _InboundDestination {
   /// Whether the link was ChessEver's own (a push route, an in-app link):
   /// replayed with the same trust ([DeepLinkService._handleDeepLink]).
   final bool trusted;
-  final DateTime at;
+
+  /// When it arrived, then when it was held ([DeepLinkService._holdInbound]).
+  DateTime at;
 }
 
 class _EventRouteContext {

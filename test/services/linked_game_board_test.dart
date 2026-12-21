@@ -29,9 +29,13 @@ class _StaticGameRepository implements GameRepository {
   _StaticGameRepository(this.pgn);
 
   final String pgn;
+  Completer<void>? hold;
 
   @override
-  Future<String?> getGamePgn(String gameId) async => pgn;
+  Future<String?> getGamePgn(String gameId) async {
+    await hold?.future;
+    return pgn;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -248,6 +252,17 @@ void main() {
             followUp.analysisState.position.fen,
             analysis.mainline.first.fen,
           );
+          // Forward again: a later move than the one on screen.
+          await seekRetainedLinkedGame(container, boardParams);
+          expect(
+            container
+                .read(provider)
+                .requireValue
+                .analysisState
+                .currentMoveIndex,
+            2,
+          );
+          await seekRetainedLinkedGame(container, next);
           // An unrelated position cannot change the reader's active move.
           await seekRetainedLinkedGame(
             container,
@@ -270,4 +285,86 @@ void main() {
       });
     }
   }
+
+  for (final newerTap in [false, true]) {
+    test('a retained board still loading its moves is sought once they land '
+        '(newer tap: $newerTap)', () async {
+      const pgn = '[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0';
+      final repository = _StaticGameRepository(pgn)..hold = Completer<void>();
+      final container = _createContainer(
+        gameRepository: repository,
+        stubEvaluation: true,
+      );
+      addTearDown(container.dispose);
+      container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+      final game = _dummyGame(gameStatus: GameStatus.whiteWins);
+      final outgoing = ChessBoardProviderParams(game: game, index: 0);
+      final provider = chessBoardScreenProviderNew(outgoing);
+      final watch = container.listen(provider, (_, __) {});
+      addTearDown(watch.close);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        container.read(provider).valueOrNull?.analysisState.game,
+        isNull,
+        reason: 'still loading',
+      );
+
+      // Returns at once: the page opens without waiting for the moves.
+      await seekRetainedLinkedGame(
+        container,
+        ChessBoardProviderParams(game: game, index: 0, initialMoveIndex: 2),
+        superseded: () => newerTap,
+      );
+      repository.hold!.complete();
+      await _waitFor(
+        container,
+        outgoing,
+        () => container.read(provider).valueOrNull?.analysisState.game != null,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        container.read(provider).requireValue.analysisState.currentMoveIndex,
+        newerTap ? -1 : 2,
+      );
+    });
+  }
+
+  test('a link leaves an engine line being previewed', () async {
+    const pgn = '[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0';
+    final container = _createContainer(
+      gameRepository: _StaticGameRepository(pgn),
+      stubEvaluation: true,
+    );
+    addTearDown(container.dispose);
+    container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+    final params = ChessBoardProviderParams(
+      game: _dummyGame(pgn: pgn, gameStatus: GameStatus.whiteWins),
+      index: 0,
+      initialMoveIndex: 0,
+    );
+    final provider = chessBoardScreenProviderNew(params);
+    final watch = container.listen(provider, (_, __) {});
+    addTearDown(watch.close);
+    await _waitFor(
+      container,
+      params,
+      () => container.read(provider).valueOrNull?.analysisState.game != null,
+    );
+    final notifier = container.read(provider.notifier);
+    // ignore: invalid_use_of_protected_member
+    notifier.state = AsyncValue.data(
+      container.read(provider).requireValue.copyWith(isPvPreviewActive: true),
+    );
+    await seekRetainedLinkedGame(
+      container,
+      ChessBoardProviderParams(
+        game: params.game,
+        index: 0,
+        initialMoveIndex: 3,
+      ),
+    );
+    final state = container.read(provider).requireValue;
+    expect(state.isPvPreviewActive, isFalse);
+    expect(state.analysisState.currentMoveIndex, 3);
+  });
 }

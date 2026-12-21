@@ -350,13 +350,9 @@ class PgnFileIntakeService {
     if (parsed.isEmpty) return;
 
     if (waitAppReady) {
-      try {
-        await DeepLinkService.awaitAppReady().timeout(
-          const Duration(seconds: 30),
-        );
-      } catch (_) {
-        // Proceed anyway — worst case the push is deferred by the navigator.
-      }
+      // Holds past the splash's error page too: a page pushed over it is
+      // removed by the route Retry installs.
+      await DeepLinkService.awaitAppReadyToRoute();
     }
 
     final navigator = navigatorKey.currentState;

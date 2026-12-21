@@ -10,7 +10,7 @@ void main() {
       DeepLinkService.instance.dispose();
       DeepLinkService.notifyStartupFailed();
       var released = false;
-      DeepLinkService.debugAwaitAppReadyToRoute().then((_) => released = true);
+      DeepLinkService.awaitAppReadyToRoute().then((_) => released = true);
 
       async.elapse(const Duration(minutes: 2));
       expect(released, isFalse);
@@ -26,7 +26,7 @@ void main() {
     fakeAsync((async) {
       DeepLinkService.instance.dispose();
       var released = false;
-      DeepLinkService.debugAwaitAppReadyToRoute().then((_) => released = true);
+      DeepLinkService.awaitAppReadyToRoute().then((_) => released = true);
 
       async.elapse(const Duration(seconds: 29));
       expect(released, isFalse);
@@ -41,7 +41,7 @@ void main() {
       DeepLinkService.notifyAppReady();
       DeepLinkService.notifyStartupFailed();
       var released = false;
-      DeepLinkService.debugAwaitAppReadyToRoute().then((_) => released = true);
+      DeepLinkService.awaitAppReadyToRoute().then((_) => released = true);
       async.flushMicrotasks();
       expect(released, isTrue);
     });
