@@ -38,6 +38,7 @@ class ShorebirdPatchGate extends StatefulWidget {
     this.restart,
     this.preferences,
     this.enabled,
+    this.startAfter,
   });
 
   final Widget child;
@@ -54,6 +55,12 @@ class ShorebirdPatchGate extends StatefulWidget {
   final PatchRestart? restart;
   final Future<SharedPreferences?> Function()? preferences;
   final bool? enabled;
+
+  /// What the first check waits for. The app passes Today's first page (at
+  /// most a few seconds), so the policy read and the Realtime subscription
+  /// stay off the first feed request; Shorebird's own updater is native and
+  /// unaffected. Null starts at once.
+  final Future<void> Function()? startAfter;
 
   /// The last patch number this release ran, to report a newly applied one.
   static const lastPatchKey = 'shorebird_last_patch_v1';
@@ -106,6 +113,13 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   }
 
   Future<void> _start() async {
+    final startAfter = widget.startAfter;
+    if (startAfter != null) {
+      try {
+        await startAfter();
+      } catch (_) {}
+      if (!mounted) return;
+    }
     try {
       _platform =
           widget.platform ??

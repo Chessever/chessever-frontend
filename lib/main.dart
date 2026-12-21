@@ -1463,6 +1463,12 @@ class MyApp extends HookConsumerWidget {
                         // every other patch stays silent.
                         child: ShorebirdPatchGate(
                           navigatorKey: navigatorKey,
+                          // After Today's first page, or 5 s at most.
+                          startAfter: () =>
+                              StartupTrace.reached('today:published').timeout(
+                                const Duration(seconds: 5),
+                                onTimeout: () {},
+                              ),
                           child: RewardedAccessHost(
                             navigatorKey: navigatorKey,
                             upgrade: (context) => showPremiumPaywallSheet(

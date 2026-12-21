@@ -33,4 +33,20 @@ void main() {
       greaterThanOrEqualTo(StartupTrace.marks['a']!),
     );
   });
+
+  test(
+    'reached completes when the phase is marked, or at once after',
+    () async {
+      var done = false;
+      final wait = StartupTrace.reached(
+        'today:published',
+      ).then((_) => done = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(done, isFalse);
+      StartupTrace.mark('today:published');
+      await wait;
+      expect(done, isTrue);
+      await StartupTrace.reached('today:published');
+    },
+  );
 }

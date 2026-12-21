@@ -31,6 +31,8 @@ abstract final class StartupTrace {
 
   static final Stopwatch _clock = Stopwatch();
   static final Map<String, int> _marks = <String, int>{};
+  static final Map<String, Completer<void>> _waiters =
+      <String, Completer<void>>{};
 
   /// Starts the process clock. Call first thing in `main()`; later calls do
   /// nothing.
@@ -44,6 +46,14 @@ abstract final class StartupTrace {
   /// Every phase reached so far, with its time since [start] in ms.
   static Map<String, int> get marks => Map.unmodifiable(_marks);
 
+  /// Completes once [phase] is reached, or at once if it already was. With
+  /// the trace switched off it never completes: always race it against a
+  /// timeout.
+  static Future<void> reached(String phase) {
+    if (_marks.containsKey(phase)) return Future<void>.value();
+    return (_waiters[phase] ??= Completer<void>()).future;
+  }
+
   /// Records [phase] the first time it is reached. Cheap: one map lookup
   /// once a phase is known.
   static void mark(String phase) {
@@ -51,6 +61,7 @@ abstract final class StartupTrace {
     start();
     final ms = _clock.elapsedMilliseconds;
     _marks[phase] = ms;
+    _waiters.remove(phase)?.complete();
     try {
       developer.Timeline.instantSync('startup:$phase');
     } catch (_) {}
@@ -67,6 +78,7 @@ abstract final class StartupTrace {
   @visibleForTesting
   static void debugReset({void Function(String line)? sink}) {
     _marks.clear();
+    _waiters.clear();
     _clock
       ..stop()
       ..reset();
