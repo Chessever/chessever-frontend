@@ -53,6 +53,25 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   String _query = '';
 
   @override
+  void initState() {
+    super.initState();
+    // A link's search text: the search opens on its words, without the
+    // keyboard, as the list loads them.
+    final linked = ref.read(reportsSearchQueryProvider);
+    if (linked.isNotEmpty) {
+      _query = linked;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _search.isSearching) return;
+        _search.open(focus: false);
+        _search.text.value = TextEditingValue(
+          text: linked,
+          selection: TextSelection.collapsed(offset: linked.length),
+        );
+      });
+    }
+  }
+
+  @override
   void dispose() {
     _search.dispose();
     super.dispose();
@@ -118,7 +137,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       // The chips scroll edge to edge and pad themselves.
       tabStripPadding: EdgeInsets.zero,
       tabStripOverride: ReportTypeChips(
-        onLongPress: (context, type) => showReportsShareMenu(context, type),
+        // A chip shares its own type with everything else the list holds.
+        onLongPress: (context, type) => showReportsShareMenu(
+          context,
+          ref.read(reportsQueryProvider).copyWith(types: {?type}),
+        ),
         selected: types,
         onSelected: (next) {
           if (setEquals(next, ref.read(reportsGameTypeProvider))) return;
@@ -259,10 +282,7 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
           key: ValueKey('reports_day_$firstGameId'),
           padding: EdgeInsets.only(bottom: 12.h),
           child: ReportsDateShareHeader(
-            type: switch (ref.read(reportsGameTypeProvider)) {
-              final types when types.length == 1 => types.single,
-              _ => null,
-            },
+            query: ref.read(reportsQueryProvider),
             date: day?.toIso8601String().split('T').first,
             dateLabel: _dateLabel(day),
             isExpanded: !_folds.contains(day),

@@ -123,12 +123,44 @@ void main() {
     });
 
     test('over-long search text and words are cut to the server limits', () {
-      final long = List.filled(20, 'word').join(' ');
+      final long = List.generate(20, (i) => 'word$i').join(' ');
       expect(normalizeReportsSearchText(long).split(' '), hasLength(16));
       final runes = List.filled(250, 'a').join();
       expect(normalizeReportsSearchText(runes).length, 200);
       expect(normalizeReportsSearchText('  Carlsen, Magnus  '), 'Carlsen, Magnus');
       expect(normalizeReportsSearchText('   '), '');
+    });
+
+    test('words are counted as the server counts them: punctuation splits, '
+        'repeats count once', () {
+      // 12 words on whitespace, 18 after the server's fold: the RPC
+      // rejected the whole text with 22023 before.
+      const moves = '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5';
+      final cut = normalizeReportsSearchText(moves);
+      expect(cut, '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.');
+      expect(_serverWords(cut), hasLength(16));
+      expect(_serverWords(moves), hasLength(18));
+      // Repeated words count once, case-insensitively, so this is kept whole.
+      final repeated = List.filled(10, 'Carlsen carlsen').join(' ');
+      expect(normalizeReportsSearchText(repeated), repeated);
+      // Accented letters and combining marks never split a word.
+      expect(_serverWords('Gukesh Dommaraju Ćirić Ńe\u0301'), hasLength(4));
+      // Sixteen distinct words fit; the seventeenth goes.
+      final sixteen = List.generate(16, (i) => 'w$i').join('-');
+      expect(normalizeReportsSearchText(sixteen), sixteen);
+      // Cut before the 17th word; the punctuation left is no word.
+      expect(normalizeReportsSearchText('$sixteen-w16'), '$sixteen-');
+      expect(_serverWords('$sixteen-'), hasLength(16));
+    });
+
+    test('text cut at 200 runes is trimmed again', () {
+      final raw = '${List.filled(199, 'a').join()}  tail';
+      final cut = normalizeReportsSearchText(raw);
+      expect(cut, List.filled(199, 'a').join());
+      expect(cut.endsWith(' '), isFalse);
+      // Runes, not UTF-16 units: an emoji counts once.
+      final emoji = List.filled(250, '\u{1F600}').join();
+      expect(normalizeReportsSearchText(emoji).runes, hasLength(200));
     });
 
     test('copyWith can clear nullable fields explicitly', () {
@@ -261,3 +293,13 @@ void main() {
     });
   });
 }
+
+/// The server's distinct words after its fold (lower case; marks kept inside
+/// a word), as `docs/reports_search_contract.md` describes.
+Set<String> _serverWords(String text) => {
+  for (final match in RegExp(
+    r'[\p{L}\p{N}\p{M}]+',
+    unicode: true,
+  ).allMatches(text))
+    match.group(0)!.toLowerCase(),
+};

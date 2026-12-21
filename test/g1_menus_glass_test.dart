@@ -9,6 +9,7 @@ import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
 import 'package:chessever2/screens/chessboard/widgets/like_tag_chip.dart';
 import 'package:chessever2/screens/chessboard/widgets/like_tag_offer.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_share.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/most_liked_controls.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_mode_provider.dart';
@@ -381,7 +382,8 @@ void main() {
 
   group('the sites on the glass menu', () {
     final sites = <String, void Function(BuildContext)>{
-      'Reports share': (context) => showReportsShareMenu(context, null),
+      'Reports share': (context) =>
+          showReportsShareMenu(context, const ReportsQuery()),
       'Most liked share': (context) => showMostLikedShareMenu(
         context,
         period: MostLikedPeriod.week,

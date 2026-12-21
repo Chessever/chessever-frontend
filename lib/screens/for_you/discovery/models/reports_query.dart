@@ -1,4 +1,6 @@
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_address_codec.dart'
+    as address;
 import 'package:flutter/foundation.dart';
 
 /// Contract limits of `search_report_games` (`docs/reports_search_contract.md`).
@@ -418,17 +420,13 @@ class ReportsQuery {
 
 /// Trim, cap at 200 code points and 16 words, as the server requires.
 /// Normal text is sent exactly as typed; only an over-limit value is cut.
-String normalizeReportsSearchText(String raw) {
-  var text = raw.trim();
-  if (text.isEmpty) return '';
-  final runes = text.runes.toList(growable: false);
-  if (runes.length > kReportsMaxQueryRunes) {
-    text = String.fromCharCodes(runes.take(kReportsMaxQueryRunes));
-  }
-  final words = text.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-  if (words.length <= kReportsMaxQueryWords) return text;
-  return words.take(kReportsMaxQueryWords).join(' ');
-}
+///
+/// Words are counted as the server counts them after its fold: runs of
+/// letters, digits and combining marks, so punctuation splits ("1.e4" is two
+/// words, "caro-kann" two), and a repeated word counts once. Text cut at 200
+/// runes is trimmed again. The rule is the shared codec's
+/// ([address.ReportsQuery]), so the phone, desktop and a link all agree.
+String normalizeReportsSearchText(String raw) => address.ReportsQuery(q: raw).q;
 
 /// `YYYY-MM-DD` in UTC, for `p_date_from` / `p_date_to`.
 String formatReportDay(DateTime day) {

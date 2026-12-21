@@ -17,6 +17,7 @@ import 'package:chessever2/screens/chessboard/video/video_stream.dart';
 import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
 import 'package:chessever2/screens/chessboard/widgets/like_tag_chip.dart';
 import 'package:chessever2/screens/chessboard/widgets/like_tag_offer.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_share.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
@@ -265,7 +266,8 @@ class _Today extends StatelessWidget {
             child: Builder(
               builder: (context) => TextButton(
                 key: _share,
-                onPressed: () => showReportsShareMenu(context, null),
+                onPressed: () =>
+                    showReportsShareMenu(context, const ReportsQuery()),
                 child: const Text('Thursday, 20 November'),
               ),
             ),

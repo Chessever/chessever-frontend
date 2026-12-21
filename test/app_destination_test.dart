@@ -4,6 +4,7 @@ import 'package:chessever2/screens/library/miniatures/miniatures_share.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_mode_provider.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_link.dart';
 import 'package:chessever2/services/app_destination.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,15 +36,24 @@ void main() {
         }
       }
       for (final raw in [
-        '/app/reports/unknown',
         '/app/reports/all/extra',
-        '/app/reports/comeback?date=2026-02-30',
-        '/app/reports/all?date=2026-10-28T12:00:00Z',
-        '/app/reports/all?date=bad',
         '/app/reports/all?view=players',
         '/app/reports/all?date=2026-10-28&date=2026-10-29',
       ]) {
         expect(parseAppDestination(raw), isNull, reason: raw);
+      }
+      // Each key is validated on its own (the shared codec): a bad date is
+      // dropped, an unknown type opens All, and the link still opens Reports.
+      for (final (raw, section) in [
+        ('/app/reports/unknown', 'all'),
+        ('/app/reports/comeback?date=2026-02-30', 'comeback'),
+        ('/app/reports/all?date=2026-10-28T12:00:00Z', 'all'),
+        ('/app/reports/all?date=bad', 'all'),
+      ]) {
+        final target = parseAppDestination(raw);
+        expect(target?.kind, AppDestinationKind.reports, reason: raw);
+        expect(target?.section, section, reason: raw);
+        expect(reportsQueryFromLink(target!.uri).dateFrom, isNull, reason: raw);
       }
       expect(
         () => reportsShareUri(null, date: '2026-02-30'),

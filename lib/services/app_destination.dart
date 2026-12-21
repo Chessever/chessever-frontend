@@ -1,4 +1,4 @@
-import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
+import 'package:chessever2/screens/for_you/discovery/models/reports_link.dart';
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/screens/feed/news/news_links.dart';
 import 'package:dartchess/dartchess.dart';
@@ -370,18 +370,16 @@ AppDestination? _parseAppDestination(String raw) {
         return target(AppDestinationKind.miniatures, section: path[1]);
       }
     case 'reports':
-      if (path.length == 2 &&
-          (path[1] == 'all' ||
-              kRetiredReportGameTypeKeys.contains(path[1]) ||
-              ReportGameType.values.any((type) => type.key == path[1])) &&
-          only({'date'}) &&
-          _validDate(query['date'])) {
-        // A retired type's link still opens Reports, on All.
+      // `/app/reports[/<type|all>]` with any of the shared codec's keys
+      // (docs/reports_search_contract.md, "Links"). Each key is validated on
+      // its own: a bad value is dropped, not the link. The type is read
+      // case-insensitively, and an unknown or retired one (deadlock) opens
+      // All. The section is the single type's key, else `all`.
+      if (path.length <= 2 && only(kReportsLinkKeys)) {
+        final types = reportsQueryFromLink(normalized).types;
         return target(
           AppDestinationKind.reports,
-          section: kRetiredReportGameTypeKeys.contains(path[1])
-              ? 'all'
-              : path[1],
+          section: types.length == 1 ? types.single.key : 'all',
         );
       }
     case 'news':

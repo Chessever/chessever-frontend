@@ -141,7 +141,11 @@ CloudEval _cached(String fen) => CloudEval(
   requestedMultiPv: 1,
 );
 
-Future<ProviderContainer> _pump(WidgetTester tester, _Reports reports) async {
+Future<ProviderContainer> _pump(
+  WidgetTester tester,
+  _Reports reports, {
+  String linkedSearch = '',
+}) async {
   tester.view.physicalSize = const Size(393, 852);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -163,6 +167,8 @@ Future<ProviderContainer> _pump(WidgetTester tester, _Reports reports) async {
       ),
       discoveryRepositoryProvider.overrideWithValue(reports),
       premiumAccessProvider.overrideWithValue(true),
+      if (linkedSearch.isNotEmpty)
+        reportsSearchQueryProvider.overrideWith((ref) => linkedSearch),
     ],
   );
   await tester.pumpWidget(
@@ -259,6 +265,26 @@ void main() {
     expect(_fab.hitTestable(), findsOneWidget);
     expect(_shown(tester), unorderedEquals(['carlsen', 'gukesh', 'firouzja']));
     expect(tester.state<ScrollableState>(_list), same(list));
+    expect(tester.takeException(), isNull);
+    await _teardown(tester, container);
+  });
+
+  testWidgets('a link\'s search text opens the search on its words, without '
+      'the keyboard', (tester) async {
+    final reports = _Reports();
+    final container = await _pump(tester, reports, linkedSearch: 'carlsen');
+    expect(_field, findsOneWidget);
+    final field = tester.widget<TextField>(_field);
+    expect(field.controller!.text, 'carlsen');
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(reports.queries.last.searchText, 'carlsen');
+    expect(_shown(tester), unorderedEquals(['carlsen', 'firouzja']));
+
+    await tester.tap(_close);
+    await _settle(tester);
+    expect(_field, findsNothing);
+    expect(container.read(reportsSearchQueryProvider), '');
+    expect(_shown(tester), unorderedEquals(['carlsen', 'gukesh', 'firouzja']));
     expect(tester.takeException(), isNull);
     await _teardown(tester, container);
   });

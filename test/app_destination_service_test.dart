@@ -220,6 +220,66 @@ void main() {
   );
 
   testWidgets(
+    'a filtered Reports link opens Reports with its search and every filter',
+    (tester) async {
+      final repo = _ReportsRepo();
+      await host(
+        tester,
+        extra: [discoveryRepositoryProvider.overrideWithValue(repo)],
+      );
+      final parent = ProviderScope.containerOf(context, listen: false);
+      ref.read(reportsSearchQueryProvider.notifier).state = 'kept';
+      ref.read(reportsFiltersProvider.notifier).state = const ReportsQuery(
+        feds: {'USA'},
+      );
+      final rootSubscription = parent.listen(reportsGamesProvider, (_, __) {});
+      await tester.pump();
+      expect(
+        await open(
+          'https://chessever.com/app/reports/all?q=carlsen'
+          '&types=brilliant,comeback&player=1503014&presult=win&tc=blitz'
+          '&elo=2600-&basis=max&from=2026-12-01&to=2026-12-20&event=t1,t2',
+        ),
+        isTrue,
+      );
+      final scope = opened.single as ProviderScope;
+      final child = ProviderContainer(
+        parent: parent,
+        overrides: scope.overrides,
+      );
+      final subscription = child.listen(reportsGamesProvider, (_, __) {});
+      await tester.pump(const Duration(milliseconds: 1));
+      final sent = repo.requests.last;
+      expect(sent.searchText, 'carlsen');
+      expect(sent.types, {ReportGameType.brilliant, ReportGameType.comeback});
+      expect(sent.fideId, 1503014);
+      expect(sent.playerResults, {'win'});
+      expect(sent.timeControls, {'blitz'});
+      expect(sent.ratingMin, 2600);
+      expect(sent.effectiveRatingBasis, 'max');
+      expect(sent.tourIds, {'t1', 't2'});
+      // Nothing from the screen behind it leaks in.
+      expect(sent.feds, isEmpty);
+      // A range is a dialog filter, not the shared-day link.
+      expect(child.read(reportsDateProvider), isNull);
+      expect(
+        child.read(reportsFiltersProvider).dateFrom,
+        DateTime.utc(2026, 12, 1),
+      );
+      expect(
+        child.read(reportsFiltersProvider).dateTo,
+        DateTime.utc(2026, 12, 20),
+      );
+      expect(child.read(reportsSearchQueryProvider), 'carlsen');
+      expect(parent.read(reportsSearchQueryProvider), 'kept');
+      subscription.close();
+      child.dispose();
+      rootSubscription.close();
+      await tester.pump(const Duration(milliseconds: 1));
+    },
+  );
+
+  testWidgets(
     'Miniatures links scope the tab and date and feed the paginated query',
     (tester) async {
       final repo = _MiniaturesRepo();

@@ -171,6 +171,12 @@ paused for 300 ms (Enter sends at once). Rules:
 - A 4–10 digit number needs no special case: FIDE ids are searchable words.
 - A client may also offer a player picker. Picking a player sets
   `p_fide_id`, which is a filter, not part of the query.
+- Over the limits (§2.3), cut the text instead of sending it: at 200 runes
+  (then trim again), and before the 17th distinct word. Count words as the
+  fold below does: runs of `[\p{L}\p{N}\p{M}]` (Unicode), lower-cased and
+  deduplicated, so punctuation splits. A pasted move list
+  `1.e4 e5 2.Nf3 … 6.Re1 b5` is 12 words on whitespace but 18 here, and was
+  rejected with `22023`. The shared codec (§11) implements the cut.
 
 **Fold.** Done by `report_search_fold`, on the server only:
 1. Lower-case the text. On prod, `İ` lower-cases to `i`.
@@ -690,3 +696,51 @@ Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
    3. Report types are multi-select.
    4. Filters do not persist; the web URL holds them.
    5. Filtering is free.
+
+---
+
+## 11. Links
+
+A Reports link carries the whole query, so a shared or pasted link opens the
+same list on the phone, desktop and app.chessever.com.
+
+- **Codec.** `lib/screens/for_you/discovery/models/reports_address_codec.dart`
+  is a byte-for-byte copy of desktop's canonical
+  `lib/desktop/reports/reports_query.dart` (`chessever_frontend_desktop`).
+  It is pure Dart with no imports. Change it on desktop first, then copy it
+  here unchanged. The phone maps it to its own `ReportsQuery` in
+  `models/reports_link.dart`; `app_destination.dart` (open) and
+  `reports_share.dart` (share) both go through it.
+- **Path.** `/app/reports[/<type|all>]`. The type is read case-insensitively.
+  An unknown or retired type (`deadlock`) opens All. The codec writes the
+  bare `/app/reports` for the default list, `/app/reports/<type>` for one
+  type, and `/app/reports/all` for anything else.
+- **Keys.** Each key is validated on its own: an invalid value is dropped and
+  the other keys are kept. Defaults are omitted. A key the table does not
+  list makes the phone leave the link to the website, like every catalog
+  route.
+
+| Key | Value | RPC parameter |
+|---|---|---|
+| `q` | search text, cut as in §3.1 | `p_query` |
+| `types` | comma-separated type keys, when more than one is selected | `p_types` |
+| `player` | positive FIDE id | `p_fide_id` |
+| `color` | `white` or `black`; needs `player` | `p_color` |
+| `result` | absolute `white,black,draw` | `p_results` |
+| `presult` | player-relative `win,draw,loss`; needs `player` | `p_player_results` |
+| `tc` | `standard,rapid,blitz`; `classical` reads as `standard`; all three selected is omitted | `p_time_controls` |
+| `eco` | codes, families, ranges or `?`, comma-separated (`B90,B20-B99,?`) | `p_eco` |
+| `elo` | inclusive `lo-hi`, either end open (`2500-`, `-2700`) | `p_rating_min`, `p_rating_max` |
+| `basis` | `max`, only with an `elo` bound (average is the default) | `p_rating_basis` |
+| `date` | one UTC day `YYYY-MM-DD` (the legacy form, still written for one day) | `p_date_from` = `p_date_to` |
+| `from`, `to` | inclusive UTC days, when the range is not one day | `p_date_from`, `p_date_to` |
+| `fed` | comma-separated three-letter federation codes | `p_feds` |
+| `title` | comma-separated titles | `p_titles` |
+| `event` | comma-separated tour ids (an event's categories) | `p_tour_ids` |
+
+- **Old links.** `/app/reports/<type>`, `/app/reports/all` and their
+  `?date=` forms open the same list as before. One difference: a bad date
+  or type no longer sends the link to the website; that key is dropped.
+- **Example.**
+  `https://chessever.com/app/reports/all?q=carlsen&types=brilliant,comeback&tc=blitz&elo=2600-&date=2026-12-20`
+
