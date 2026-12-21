@@ -6,6 +6,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/services/shorebird_patch_policy.dart';
+import 'package:chessever2/widgets/custom_upgrade_alert.dart';
 import 'package:chessever2/widgets/glass_dialog_route.dart';
 import 'package:chessever2/widgets/shorebird_update_dialog.dart';
 import 'package:flutter/foundation.dart';
@@ -80,8 +81,7 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   int _attempt = 0;
   bool _busy = false;
   bool _again = false;
-  Route<dynamic>? _dialogRoute;
-  bool _dialogOpen = false;
+  GlassDialogRoute<void>? _dialogRoute;
 
   bool get _foreground {
     final state = WidgetsBinding.instance.lifecycleState;
@@ -218,7 +218,7 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
   }
 
   void _showRestart(int requiredPatch) {
-    if (_dialogOpen) return;
+    if (_dialogRoute != null) return;
     final navigatorContext = widget.navigatorKey.currentContext;
     if (!_foreground || navigatorContext == null || !navigatorContext.mounted) {
       // A resume evaluates again; a navigator not built yet is a moment away.
@@ -227,30 +227,52 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
       }
       return;
     }
-    _dialogOpen = true;
+    context
+        .findAncestorStateOfType<CustomUpgradeAlertState>()
+        ?.deferForRequiredPatch();
     Sentry.addBreadcrumb(
       Breadcrumb(
         category: 'shorebird',
         message: 'required patch $requiredPatch ready; restart shown',
       ),
     );
+    // Own the route from the push, even before its first build. A deep link
+    // can push a new page without clearing the stack. Keep that destination
+    // and move only our blocking prompt above it after navigation settles.
+    late final GlassDialogRoute<void> route;
+    route = GlassDialogRoute<void>(
+      context: navigatorContext,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        if (ModalRoute.isCurrentOf(dialogContext) == false) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                !_foreground ||
+                _dialogRoute != route ||
+                !route.isActive ||
+                route.isCurrent) {
+              return;
+            }
+            _closeDialog();
+            _showRestart(requiredPatch);
+          });
+        }
+        return ShorebirdUpdateDialog(
+          forced: true,
+          initialStatus: UpdateStatus.restartRequired,
+          onRestart: () => _restart(requiredPatch),
+        );
+      },
+    );
+    _dialogRoute = route;
     unawaited(
-      showGlassDialog<void>(
-        context: navigatorContext,
-        barrierDismissible: false,
-        builder: (dialogContext) {
-          _dialogRoute = ModalRoute.of(dialogContext);
-          return ShorebirdUpdateDialog(
-            forced: true,
-            initialStatus: UpdateStatus.restartRequired,
-            onRestart: () => _restart(requiredPatch),
-          );
-        },
-      ).whenComplete(() {
-        _dialogOpen = false;
+      Navigator.of(
+        navigatorContext,
+        rootNavigator: true,
+      ).push(route).whenComplete(() {
+        if (_dialogRoute != route) return;
         _dialogRoute = null;
-        // Only navigation (a startup reset, a deep link clearing the stack)
-        // or an un-force removes it. Check again rather than drop it.
+        // Stack reset: re-read the policy before showing it again.
         if (mounted) _retry = Timer(const Duration(seconds: 1), _evaluate);
       }),
     );
@@ -258,6 +280,7 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
 
   void _closeDialog() {
     final route = _dialogRoute;
+    _dialogRoute = null;
     if (route == null || !route.isActive) return;
     route.navigator?.removeRoute(route);
   }

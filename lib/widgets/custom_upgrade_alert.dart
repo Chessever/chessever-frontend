@@ -96,6 +96,14 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
 
   /// The store version the open dialog offers; null while none is open.
   String? _dialogOffered;
+  GlassDialogRoute<_UpdateChoice>? _storeRoute;
+
+  /// The required, downloaded patch takes priority even on an unsafe page.
+  /// A null result re-arms this offer without recording a dismissal.
+  void deferForRequiredPatch() {
+    final route = _storeRoute;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
 
   /// A policy change landed mid-check, after that check read the policy.
   bool _policyRecheck = false;
@@ -322,7 +330,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
       try {
         // No fade: the dialog's glass is frosted from its first frame (and
         // iOS's own alert keeps its native blur through the open).
-        choice = await showGlassDialog<_UpdateChoice>(
+        final route = GlassDialogRoute<_UpdateChoice>(
           context: navigatorContext,
           // A mandatory dialog's PopScope also refuses barrier taps, which
           // covers an optional offer that Remote Config locks while open.
@@ -338,7 +346,13 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
             ),
           ),
         );
+        _storeRoute = route;
+        choice = await Navigator.of(
+          navigatorContext,
+          rootNavigator: true,
+        ).push(route);
       } finally {
+        _storeRoute = null;
         _dialogPolicyRead++;
         _dialogOffered = null;
       }
@@ -355,7 +369,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
       // Resumes while a dialog is already open are satisfied by that dialog.
       _entryArmed = removed;
       retry = removed;
-      _manualPending = false;
+      _manualPending = removed && manual;
     } catch (_) {
       // Failure is not an update offer. Retry on the next launch/resume or
       // explicit check, rather than spinning on every navigation/rebuild.
