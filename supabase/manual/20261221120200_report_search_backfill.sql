@@ -52,14 +52,26 @@ do $$
 declare
   v_batch text[];
   v_done integer := 0;
+  v_retries integer := 0;
 begin
   loop
     select array_agg(id order by id) into v_batch
     from (select id from report_search_backfill_ids order by id limit 500) x;
     exit when v_batch is null;
-    perform public.report_search_refresh(v_batch);
-    delete from report_search_backfill_ids where id = any(v_batch);
-    v_done := v_done + pg_catalog.cardinality(v_batch);
+    begin
+      perform public.report_search_refresh(v_batch);
+      delete from report_search_backfill_ids where id = any(v_batch);
+      v_done := v_done + pg_catalog.cardinality(v_batch);
+    exception when lock_not_available then
+      -- An ingest write held one of these games rows for over 2 s. Leave the
+      -- batch queued and come back to it; the trigger keeps any row that
+      -- write touches current in the meantime.
+      v_retries := v_retries + 1;
+      if v_retries > 200 then
+        raise exception 'report_search backfill: too many lock timeouts; run the file again later';
+      end if;
+      perform pg_catalog.pg_sleep(1);
+    end;
     commit;
     if v_done % 10000 < 500 then
       raise notice 'report_search backfill: % ids processed', v_done;
@@ -68,7 +80,11 @@ begin
 end;
 $$;
 
--- Must be zero rows before any client calls search_report_games.
+-- Must be zero rows before any client calls search_report_games. One
+-- snapshot for the whole check, so a report written while it runs is not
+-- reported as drift.
+begin isolation level repeatable read;
 select kind, count(*) from public.report_search_drift(true) group by kind;
+commit;
 select count(*) as report_search_rows from public.report_search;
 analyze public.report_search;

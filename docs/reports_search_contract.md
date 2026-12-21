@@ -1,20 +1,20 @@
 # Reports search contract (Trello #1535)
 
 One server contract for Reports search and filters on the phone, desktop and
-app.chessever.com. The apps call two RPCs on Supabase production
-(`oelbsuggrzyqwzmvidju`) and show what comes back. They never filter the
-result again (one exception: the Missed Chance time-scramble rule, see
-"Client rules that stay").
+app.chessever.com. The three apps call the same two RPCs on Supabase
+production (`oelbsuggrzyqwzmvidju`) and show the rows that come back. They
+do not filter the result again, with one exception: the Missed Chance
+time-scramble rule (§6).
 
 - Migration: `supabase/migrations/20261221120000_report_search.sql` (this repo owns it)
 - Backfill: `supabase/manual/20261221120200_report_search_backfill.sql`
-- Scratch test: `supabase/tests/report_search.sql`
+- Scratch test: `supabase/tests/report_search.sql` (PostgreSQL 15+)
 
-**Status (2026-12-21): designed and rehearsed on prod inside a rolled-back
-transaction. Not applied.** Applying it needs Berkay's go.
+**Status (2026-12-21): designed, reviewed, and rehearsed on prod inside a
+rolled-back transaction. Not applied.** Applying it needs Berkay's go.
 
-Items marked **DEFAULT** are hub defaults pending Berkay's answer. Each one
-is a single switch in the SQL.
+Items marked **DEFAULT** are hub defaults waiting for Berkay's answer. Each
+one is a single switch in the SQL.
 
 ---
 
@@ -30,13 +30,14 @@ and (pgn like '%$24%' or pgn ilike '%chessever_annotation%')
 ```
 
 This is the predicate today's clients use, plus two legacy draw spellings.
-**DEFAULT 1:** `½-½` counts as a draw. 441 reports stored as `½-½` were
-invisible on every platform.
+**DEFAULT 1:** `½-½` counts as a draw. 441 reports stored as `½-½` have
+never appeared on any platform.
 
-`report_search` holds one row per saved report, with nothing missing and
-nothing extra:
-- A trigger keeps it in step with `games` inside the same transaction.
-- `report_search_drift()` proves the result against the ground truth.
+`public.report_search` holds one row per saved report: none missing, none
+extra.
+- Triggers keep it in step with `games`, `tours` and `group_broadcasts`, in
+  the same transaction as each write.
+- `report_search_drift()` proves it against the ground truth.
 
 ---
 
@@ -45,7 +46,7 @@ nothing extra:
 ```
 search_report_games(
   p_query          text        default null,
-  p_types          text[]      default null,
+  p_types          text[]      default null,  -- the 10 report type keys
   p_fide_id        bigint      default null,
   p_color          text        default null,  -- 'white' | 'black'
   p_results        text[]      default null,  -- 'white' | 'black' | 'draw'
@@ -57,61 +58,100 @@ search_report_games(
   p_rating_basis   text        default null,  -- 'average' (default) | 'max'
   p_feds           text[]      default null,
   p_titles         text[]      default null,
+  p_tour_ids       text[]      default null,  -- events (tour ids)
   p_date_from      date        default null,  -- inclusive UTC day
   p_date_to        date        default null,  -- inclusive UTC day
   p_after_time     timestamptz default null,  -- cursor: last row's last_move_time
   p_after_id       text        default null,  -- cursor: last row's id
-  p_limit          integer     default 30     -- clamped to 1..100
+  p_limit          integer     default 30     -- 1..100, else 22023
 ) returns setof games
 
 count_report_games(<the same filters, no cursor or limit>) returns bigint
 ```
 
-**General rules**
-- Both RPCs are `SECURITY INVOKER` and `STABLE`, and can be called by `anon`
-  and `authenticated`.
-- `null`, an empty array, and an array of blanks all mean the filter is off.
+Both functions are `SECURITY INVOKER` and `STABLE`, and `anon` and
+`authenticated` may call them.
+
+**Parameter rules**
+- `null`, an empty array, and an array holding only blanks all mean the
+  filter is off.
 - Active filters combine with **AND**. The values inside one filter combine
   with **OR**.
-- A page returns at most `p_limit` rows.
+- A page holds at most `p_limit` rows. Every row is a report card.
 
-### Calling through PostgREST
+### 2.1 Which path a client uses
+
+**Every Reports list goes through `search_report_games`**: All, a type, a
+day link, and any search or filter. The legacy table read is only the
+fallback for a backend that does not have the RPC.
+
+- The RPC is the only path that shows the 441 `½-½` reports.
+- It also gives every list full pages and the §3 semantics. That includes
+  the 128 undated reports under their day.
+
+**Fallback.** The RPC answers `PGRST202`, or `42883` naming
+`search_report_games`, when it is missing or switched off. Then:
+- Clients go back to today's legacy read, with today's semantics: All, one
+  type, one UTC day.
+- They hide or disable every other control and say "Search isn't available
+  right now".
+- They never fall back to searching only the pages already loaded.
+
+### 2.2 Calling it through PostgREST
 
 ```dart
-client.rpc('search_report_games', params: {...})
+client.rpc('search_report_games', params: {...})   // POST, arrays as JSON
       .select('<the usual games columns>, tours!games_tour_id_fkey(...)');
 ```
 
-- **Send no `order=`.** On a function that returns `games`, PostgREST answers
-  `42703 column games.last_move_time does not exist` (checked against
-  `report_games_by_type` on prod, 2026-12-21).
-- The function already returns rows in contract order, and PostgREST keeps
-  that order. A client that re-sorts a page must use the same order: §4,
-  with ids compared code unit by code unit.
-- Embeds and `select=` work as they do on the `games` table, so
-  `Games.fromJson` reads rows unchanged.
-- `report_game_classification` is a `games` column. Select it whenever story
-  plies are needed.
-- Use POST (`rpc(..., params:)`), so arrays travel as JSON.
+- **Never send `order=`.**
+  - The function already returns rows in contract order (§4), and PostgREST
+    passes that order through unchanged. This was checked with embeds on
+    prod, 2026-12-21.
+  - A PostgREST `order=` would sort ids in the database collation
+    (`en_US.UTF-8`), which is a different order. 2,941 report ids sort
+    differently there, so a cursor taken after that re-sort repeats rows.
+  - Ordering on a column missing from `select=` also fails with `42703`.
+- **Embeds and `select=`** work exactly as on the `games` table, so
+  `Games.fromJson` reads the rows unchanged.
+  `report_game_classification` is a `games` column. Select it whenever you
+  need story plies.
 
-**Errors**
-- `22023` (HTTP 400): a value the contract does not define. Clients should
-  never send one. The messages:
-  - `p_color needs p_fide_id`
-  - `p_player_results needs p_fide_id`
-  - `p_eco value … is not an ECO code, family, range or ?`
-  - `p_eco range … runs backwards`
-  - `p_date_from is after p_date_to`
-  - `p_rating_min is above p_rating_max`
-  - `p_rating_basis is average or max`
-  - `p_query is longer than 200 characters`
-  - `p_query has more than 16 words`
-  - `p_types holds an invalid report type key`
-  - `p_after_time needs p_after_id`
-  - unknown words in `p_results`, `p_player_results` or `p_time_controls`
-- `PGRST202` or `42883`: the RPC is missing or switched off. Treat it as
-  "search unavailable": show the unfiltered list through the legacy table
-  read. Never fall back to searching only the loaded pages.
+### 2.3 Errors
+
+**`22023` (HTTP 400): the request breaks the contract.** Clients never send
+these, and a test pins every case.
+
+| Message | Cause |
+|---|---|
+| `p_color needs p_fide_id` | colour without a player |
+| `p_color must be white or black` | any other colour value |
+| `p_player_results needs p_fide_id` | player result without a player |
+| `p_player_results values are win, draw or loss` | any other value |
+| `p_fide_id must be a positive FIDE id` | a FIDE id ≤ 0 |
+| `p_results values are white, black or draw …` | any other value |
+| `p_time_controls values are standard, rapid, blitz or unknown` | any other value |
+| `p_types holds a key that is not a report type` | anything outside the 10 keys, including the retired `deadlock` |
+| `p_eco value … is not an ECO code, family, range or ?` | a malformed ECO |
+| `p_eco range … runs backwards` | an ECO range whose low end is above its high end |
+| `p_rating_basis is average or max` | any other basis |
+| `p_rating_min is above p_rating_max` | min > max |
+| `p_date_from is after p_date_to` | from > to |
+| `p_query is longer than 200 characters` | query too long |
+| `p_query has more than 16 words` | too many words |
+| `p_after_time needs p_after_id` | a cursor time with no id |
+| `p_limit must be between 1 and 100` | a limit outside 1..100 |
+
+**Other failures**
+
+| Code | Meaning | What the client does |
+|---|---|---|
+| `PGRST202`, or `42883` naming the function | RPC missing or switched off | The fallback in §2.1 |
+| `57014` | Statement timeout: `anon` 3 s, `authenticated` 8 s | Show the list's error state with Retry. Never retry automatically in a loop. |
+
+**Superseded requests.** When typing changes the query, cancel the earlier
+HTTP request, not just its result. The phone does this with
+`retry(requestTimeout:)`; desktop and web need an abort.
 
 ---
 
@@ -119,11 +159,19 @@ client.rpc('search_report_games', params: {...})
 
 ### 3.1 Search, `p_query`
 
-**Fold.** `report_search_fold`, on the server only. Clients send raw text.
-1. Lower-case it.
-2. Decompose with NFD and drop the combining marks U+0300–036F. This removes
-   every Latin diacritic: é è ê ë, ç, ş ș, ğ, ñ, å, ü, and so on.
-3. Spell out the letters NFD does not decompose:
+**What the client sends.** The text as typed, trimmed, once typing has
+paused for 300 ms (Enter sends at once). Rules:
+- Send any query that is not blank.
+- No minimum length, and no client-side rewriting.
+- A 4–10 digit number needs no special case: FIDE ids are searchable words.
+- A client may also offer a player picker. Picking a player sets
+  `p_fide_id`, which is a filter, not part of the query.
+
+**Fold.** Done by `report_search_fold`, on the server only:
+1. Lower-case the text. On prod, `İ` lower-cases to `i`.
+2. Decompose with NFD and drop the combining marks U+0300–036F. This
+   removes every Latin diacritic: é è ê ë ç ş ș ğ ñ å ü ǣ, and so on.
+3. Spell out the letters that do not decompose:
 
    | Letters | Become |
    |---|---|
@@ -138,112 +186,205 @@ client.rpc('search_report_games', params: {...})
    | ħ | h |
    | ŧ | t |
 
-4. `İ` lower-cases to `i̇`, and step 2 turns that into `i`.
-5. Every run of characters that is not a letter or digit, in any script,
-   becomes one space.
+4. Turn every run of characters that is not a letter or digit, in any
+   script, into one space.
 
-Cyrillic, Greek, CJK and other scripts are kept, lower-cased where the script
-has case. This is the Dart rule in
+Other scripts keep their letters, lower-cased where the script has case.
+NFD also drops their combining marks, the same way on both sides: Cyrillic
+й→и, ё→е, Greek tonos. This extends the Dart rule in
 `lib/screens/standings/standings_search_text.dart`.
 
-**German umlauts.** The stored text holds a second form with ä→ae, ö→oe and
-ü→ue. So `muller`, `mueller` and `Müller` all find `Müller`.
+**German umlauts.** They match in both directions, as in standings search:
+- each query word is also folded with ä→ae, ö→oe, ü→ue;
+- the stored text holds both forms.
+
+So `Müller`, `muller` and `mueller` all find both "Müller" and "Mueller".
 
 **Words.** The folded query is split on spaces, and duplicate words are
-dropped. Every word must be a **substring** of the game's searched text
-(AND). Word order does not matter. A word can match any field.
+dropped. Every word must be a **substring** of the game's searched text, in
+either umlaut form. The words combine with AND, word order does not matter,
+and different words may match different fields.
 
-**Searched text.** The folded form of:
-- White's name and Black's name, as stored in `games.players`;
+**Searched text.** The folded form of each of these:
+- both players' names, as stored in `games.players`;
 - `games.name`;
 - the opening: `games.opening_name`, else the PGN `[Opening]` tag;
 - the ECO: `games.eco`, else the PGN `[ECO]` tag;
-- both players' team names;
-- the event names `tours.name` and `group_broadcasts.name`.
+- both players' teams, titles, federations and FIDE ids;
+- the event's names: `tours.name` and `group_broadcasts.name`.
 
-**DEFAULT 2:** players, game name, event, opening and ECO, which is wider
-than tournament search because this is a database. Title, federation, rating
-and FIDE id are filters, not search words.
+This is **DEFAULT 2**, with titles, federations and FIDE ids added for
+parity with tournament search.
 
 **Exact, not fuzzy.** Matching is substring containment after the fold.
-- `carl` and `sen` both find "Carlsen". There is no typo tolerance and no
-  similarity ranking.
-- Every result can be checked exactly against the ground truth.
+`carl` and `sen` both find "Carlsen". There is no typo tolerance and no
+ranking, so every result can be checked exactly.
 
-**What follows from the fold:**
+| Query | Finds |
+|---|---|
+| `magnus carlsen` | "Carlsen, Magnus" |
+| `carlsen caruana` | their game |
+| `carlsen sicilian` | Carlsen's Sicilians |
+| `gm carlsen` | Carlsen's games (titles are words) |
+| `1503014` | Carlsen's games (FIDE ids are words) |
+| `ind` | Indian players, and every name containing "ind" |
+| `caro-kann` | Caro-Kann (the hyphen folds to a space on both sides) |
+| `obrien` | **not** "O'Brien", which is stored as "o brien" |
+| `karlsen` | **not** "Карлсен": there is no transliteration between scripts |
 
-| Query | Finds | Why |
-|---|---|---|
-| `magnus carlsen` | `Carlsen, Magnus` | word order does not matter |
-| `carlsen caruana` | their game | each name is a separate word |
-| `carlsen sicilian` | Carlsen's Sicilians | words can match different fields |
-| `caro-kann` | Caro-Kann | hyphen folds to a space on both sides |
-| `obrien` | not `O'Brien` | stored as "o brien" |
-| `karlsen` | not `Карлсен` | no transliteration between scripts |
+The FIDE-id filter covers a player's other spellings: 250 FIDE ids appear
+under more than one spelling.
 
-The FIDE-id filter covers a player's other spellings (250 FIDE ids appear
-under more than one spelling).
-
-**Blank query.** A query that folds to nothing (blank, punctuation only) is
-no filter. One-letter words are allowed; the client decides any minimum
-length and debounce.
+A query that folds to nothing (blank or punctuation) is no filter.
 
 ### 3.2 Filters
 
-| Param | Matches | Unknown / null data |
-|---|---|---|
-| `p_types` | The game carries one of the tags, **and** its classification still binds: `classification.result = status` and `classification.pgnHash = md5(pgn)`. This is today's `reportClassificationBinds`, stored by the trigger. Unknown keys simply match nothing. **DEFAULT 3:** multi-select. | No classification, or a stale one, matches no type. The game is still listed under All. |
-| `p_fide_id` | Either side's `players[i].fideId`, compared as text (never cast). Covers every spelling of the player. | A side without a FIDE id never matches. |
-| `p_color` | Requires `p_fide_id`. The player is on that side. | — |
-| `p_player_results` | Requires `p_fide_id`. Win, draw or loss for the side the player is on, and that side only when `p_color` is set. | If the same id is on both sides (a data bug), either side can match. |
-| `p_results` | Absolute result: `white` = 1-0, `black` = 0-1, `draw` = any draw spelling. `1-0`, `0-1`, `1/2-1/2` and `½-½` are accepted as aliases. | — |
-| `p_time_controls` | The event's list, `group_broadcasts.time_control` through the tour, which is what `Games.timeControl` and the card's glyph show. `standard`/`classical` → standard, `rapid` → rapid, `blitz`/`bullet` → blitz. | A tour with no group broadcast, or a label outside those words, is `unknown`. It matches only when `unknown` is selected, and never vanishes silently. |
-| `p_eco` | Effective ECO: `games.eco`, else the PGN `[ECO]` tag (what the card shows). Only a valid `A00`–`E99` code counts. Values: code `B90`; family `B9` = B90–B99; `B` = B00–B99; range `B20-B99` (a partial low end pads with 0, a partial high end with 9, so `B2-C` = B20–C99); `?` = no ECO. | No valid ECO matches only `?`. |
-| `p_rating_min`, `p_rating_max` | Inclusive. **average** (default): `effectiveAverageGameRating`, where an unrated side counts as 1800 and the mean is `round(((w+b)::numeric)/2)`, half away from zero, the same as card order. **max**: the higher known rating. | Average: the 1800 fallback applies, so an unrated game is placed, not dropped. Max: a game with no rating fails any bound. Unrated means a rating missing, non-numeric, or ≤ 0, as in `Player.fromJson`. |
-| `p_feds` | Either side's `fed`, upper-cased. | A side without one never matches. |
-| `p_titles` | Either side's `title`, upper-cased (GM, IM, WGM…). | Untitled sides never match. |
-| `p_date_from`, `p_date_to` | Inclusive UTC days on the day the card is listed under: `last_move_time` in UTC, else `game_day`, else `date_start`. The legacy `?date=` link means `from = to = date`. | The 128 reports with no `last_move_time` are found under their `game_day`. Today's filter, on `last_move_time` only, drops them. |
+**`p_types`**
+- Matches a game carrying one of the tags whose classification still binds:
+  `result = status` and `pgnHash = md5(pgn)`. This is today's
+  `reportClassificationBinds`, now stored by the trigger.
+- Only the 10 keys are accepted: `missed_chance`, `brilliant`,
+  `upside_down`, `comeback`, `one_blunder`, `great_escape`, `domination`,
+  `squeeze`, `miniature`, `marathon`.
+- Clients map retired link keys (`deadlock`) to All before calling.
+- **DEFAULT 3:** multi-select.
+- A game with no classification, or a stale one, matches no type. It is
+  still listed under All.
 
-Every app always filters `is_mirror = false` and finished status (§1).
+**`p_fide_id`**
+- Matches either side's `players[i].fideId`, compared as an integer string.
+  A stored `1503014.0` counts as `1503014`.
+- Covers every spelling of that player.
+- A side without a FIDE id never matches.
+
+**`p_color`**
+- Requires `p_fide_id`. The player must be on that side.
+
+**`p_player_results`**
+- Requires `p_fide_id`. Win, draw or loss for the side the player is on, or
+  only the `p_color` side when that is set.
+- If the same id is on both sides (a data bug), either side can match.
+- It is ANDed with `p_results` if both are sent.
+
+**`p_results`**
+- The absolute result: `white` (1-0), `black` (0-1), `draw` (every draw
+  spelling).
+- `1-0`, `0-1`, `1/2-1/2` and `½-½` are accepted as aliases.
+
+**`p_time_controls`**
+- Matches the event's list, `group_broadcasts.time_control` through the
+  tour. That is what `Games.timeControl` and the card's glyph show (see
+  AGENTS.md).
+- Mapping: `standard` and `classical` → standard; `rapid` → rapid; `blitz`
+  and `bullet` → blitz.
+- A tour with no group broadcast, or any other label, is `unknown`. On prod
+  that is 54 reports.
+- **UI rule:** the UI offers three chips. All three selected means "off", so
+  send null, as the Events filter and the URL codec do. `unknown` exists for
+  completeness and is not shown in the UI.
+- An unknown time control matches only `unknown`.
+
+**`p_eco`**
+- The effective ECO is what the card shows: `games.eco`, else the PGN
+  `[ECO]` tag. Only `A00`–`E99` counts.
+- `B90` is a code.
+- `B9` is B90–B99, and `B` is B00–B99.
+- `B20-B99` is a range. A partial low end pads with 0 and a partial high end
+  with 9, so `B2-C` is B20–C99.
+- `?` means no ECO. A game without a valid ECO matches only `?`.
+
+**`p_rating_min`, `p_rating_max`** (both inclusive)
+- **Average** (the default) is `effectiveAverageGameRating`:
+  - an unrated side counts as 1800;
+  - the result is `round(((w+b)::numeric)/2)`, rounding half away from zero;
+  - this is the same value as card order.
+- **Max** is the higher known rating.
+- Unrated means missing, non-numeric or ≤ 0, as `Player.fromJson` reads it.
+- Average: the 1800 fallback places an unrated game in the range rather than
+  dropping it.
+- Max: a game with no rating fails any bound.
+
+**`p_feds`**
+- Matches either side's `fed`, upper-cased.
+- A side without a federation never matches.
+
+**`p_titles`**
+- Matches either side's `title`, upper-cased: GM, IM, WGM and so on.
+- An untitled side never matches.
+
+**`p_tour_ids`**
+- Matches a game in one of these tours.
+- An event's categories are its tours, so a client picks an event by
+  sending all of them.
+
+**`p_date_from`, `p_date_to`** (inclusive UTC days)
+- The day is the one the card is listed under: `last_move_time` in UTC, else
+  `game_day`, else `date_start`. A game with none of the three, or with an
+  infinite time, falls back as far as 1970-01-01 (prod has none).
+- The legacy `?date=` link means `from = to = date`.
+- The 128 reports with no `last_move_time` are found under their
+  `game_day`.
+
+All lists always exclude mirror copies and unfinished games (§1).
+
+**Not offered, and why:**
+- **Live, Finish:** every report is finished.
+- **Online/OTB:** `lichess_id` marks 94.7% of reports as online, OTB Lichess
+  broadcasts included, so nothing reliable backs this filter.
+- **Year:** replaced by dates.
+- **Sort:** there is one order (§4).
+- **Per-day counts:** call `count_report_games` with `from = to = day`.
 
 ---
 
 ## 4. Order, cursor and paging
 
-**Order:** `last_move_time desc nulls last`, then `id` ascending in byte
-order (`collate "C"`, which for these ASCII ids is the same as Dart's
-`String.compareTo`). The order is total, because id is the primary key and
-real ties exist: one timestamp has 150 games.
+**Order**
+- `last_move_time desc nulls last`, then `id` ascending in byte order
+  (`collate "C"`). Every report id is ASCII, so this is Dart's
+  `String.compareTo` order.
+- `infinity` sorts first and `-infinity` after every finite time. Prod has
+  neither.
+- The order is total. Real ties exist: one timestamp has 150 games.
 
-**Cursor:** the last row of the page.
-- Pass `p_after_time = last.last_move_time`, exactly as returned (keep the
-  microseconds; pass the string through), and `p_after_id = last.id`.
-- If the last row has a null `last_move_time`, pass `p_after_time = null` and
-  `p_after_id = last.id`. The next page continues among undated games by id.
-- `p_after_time` without `p_after_id` is an error.
+**Cursor: always the last row of the page, exactly as returned.**
+- `p_after_time` is that row's `last_move_time` JSON string, passed through
+  untouched. Never parse it, and never use `GamesTourModel.lastMoveTime`.
+  - A web `DateTime` keeps only milliseconds. 34,937 reports have
+    sub-millisecond times, and a millisecond cursor skips rows.
+  - `GamesTourModel.lastMoveTime` falls back to `game_day`.
+- `p_after_id` is that row's `id`.
+- If the last row's `last_move_time` is null, send `p_after_time = null`
+  together with `p_after_id`. The walk continues among undated games by id.
 
-**End of the list:** a page with fewer than `p_limit` rows. A page with
-exactly `p_limit` rows at the very end costs one more, empty request.
+**End of the list:** a page with fewer than `p_limit` rows, counted as
+returned, before any client-side skip. A full last page costs one extra,
+empty request.
+
+**What the client may still do**
+- Regroup and re-sort the loaded cards for display. Today that is UTC day,
+  then average rating, then id, as all apps do.
+- Whatever it shows, the cursor comes from the last row **as returned**.
 
 **Guarantees**
-- **Full pages.** Every row returned is a report that matches every filter.
-  There are no client-side drops (§6 has the one exception).
-- **No duplicates and no skips**, across every page of one traversal, for
-  rows whose `last_move_time` and membership do not change during it. The
-  keyset is strict and total.
-- **New reports while paging:**
-  - Rows newer than the first page appear on refresh.
-  - Rows that land behind the cursor appear on refresh. A report written late
-    for an older game (prewarm writes up to 24 h after the last move) belongs
-    here.
-  - Neither kind can cause a skip or a duplicate among the rows already
-    walked.
-- **A row whose `last_move_time` changes mid-walk** (very rare; the writers
-  keep it) can appear twice or not at all in that traversal. Clients keep
-  deduplicating by id, as they do today.
+- **Full pages.** Every row is a report that matches every filter. A row
+  whose game is gone (only while maintenance is off) is read past, so it
+  never ends the list early.
+- **No duplicates and no skips** across one traversal, for rows whose
+  `last_move_time` and membership do not change during it. The keyset is
+  strict and total. A full walk of prod's 81,388 reports, 11,627 pages at
+  limit 7, was checked against a single sort. It covered every tie group
+  and the null segment.
+- **New reports while paging.**
+  - A report newer than the first page, or one that lands behind the cursor
+    (prewarm writes reports up to 24 h after the last move), appears on
+    refresh.
+  - It never causes a skip or a repeat among the rows already walked.
+- **A row whose `last_move_time` changes mid-walk** (very rare) can appear
+  twice or not at all in that traversal. Clients keep deduplicating by id.
 
-**Count:** `count_report_games(...)` takes the same filters. It is a separate
-call; the page call never counts.
+**Count.** `count_report_games(...)` takes the same filters. It is a
+separate call; the page call never counts.
 
 ---
 
@@ -253,10 +394,10 @@ call; the page call never counts.
 -- First page, everything
 search_report_games()
 
--- Next page
+-- Next page (cursor = last row, exactly as returned)
 search_report_games(p_after_time => '2026-12-19T15:50:48.646574+00:00', p_after_id => 'hvrCmh7R')
 
--- "carlsen", blitz, a missed chance or a comeback, October
+-- "carlsen", blitz, Missed Chance or Comeback, October
 search_report_games(p_query => 'carlsen', p_time_controls => '{blitz}',
   p_types => '{missed_chance,comeback}', p_date_from => '2026-10-01', p_date_to => '2026-10-31')
 
@@ -264,10 +405,10 @@ search_report_games(p_query => 'carlsen', p_time_controls => '{blitz}',
 search_report_games(p_fide_id => 1503014, p_color => 'black',
   p_player_results => '{win,draw}', p_eco => '{B2-B9}')
 
--- Games with no ECO, or an English (A10-A39)
+-- No ECO, or an English (A10-A39)
 search_report_games(p_eco => '{?,A1-A3}')
 
--- Both players 2600+ on average, Indian federation, draws
+-- Average rating 2600+, an Indian player, draws
 search_report_games(p_rating_min => 2600, p_feds => '{IND}', p_results => '{draw}')
 
 -- How many reports mention "olympiad"
@@ -276,11 +417,18 @@ count_report_games(p_query => 'olympiad')
 
 ---
 
-## 6. Client rules that stay
+## 6. What the clients change
 
-**`hasSavedGameReport`.** Keep it as an assertion: skip a row that fails it,
-and do not stop paging. On prod it rejects nothing the server predicate
-accepts:
+**Remove these.** The server does them now:
+- the status-set gate (`_kFinalStatuses` / `kReportFinalStatuses`). It would
+  drop every `½-½` row. `GameStatus` already reads `½-½` and `1/2` as draws.
+- `reportClassificationBinds`.
+- the loop that keeps loading pages while a search has no hits, along with
+  its "Looking through older reports" state.
+
+**Keep `hasSavedGameReport` as an assertion.** A row that fails it is
+skipped, and paging goes on. On prod it rejects nothing the server
+predicate accepts:
 - 0 of 81,334 rows lack a `$240`–`$247` NAG;
 - 0 rely only on the legacy marker;
 - 0 hold more than one game.
@@ -288,206 +436,227 @@ accepts:
 The mainline-only and same-move-eval parts are re-measured in the
 verification matrix.
 
-**Missed Chance time scramble (`missedChanceTopicSelection`).**
-- This is Dart that parses PGN clocks through the secondary-period
-  correction. It has no SQL copy.
-- When `missed_chance` is the **only** selected type, clients keep dropping a
-  game whose every miss happened in a mutual time scramble. That list alone
-  can have short pages; the cursor still comes from the last row the server
-  returned.
-- When `missed_chance` is selected together with other types, the rule does
-  not drop a game.
-- Story plies: the first selected type in display order
-  (`kReportGameTypeOrder`) that has evidence.
-- Open question 3 proposes a stored flag.
+**Missed Chance time scramble (`missedChanceTopicSelection`).** This Dart
+code parses PGN clocks through the secondary-period correction and has no
+SQL copy. It applies **per tag**:
+- A game is dropped only when **every** selected type it carries (from the
+  bound tags) is `missed_chance` and the scramble rule excludes it.
+- If the game also carries another selected type, it stays, and its story
+  opens on that type.
+- Only lists that include `missed_chance` can have short pages, and their
+  `count_report_games` can count a few more games than the list shows. The
+  cursor still comes from the last returned row.
+- Open question 3 would remove this rule from the clients.
 
-**Story plies.** Read from `report_game_classification.evidence` as today.
+**Story plies.** Use the first selected type the game carries that survives
+the rule above, in this order:
+
+```
+missed_chance, brilliant, upside_down, comeback, one_blunder,
+great_escape, domination, squeeze, miniature, marathon
+```
+
+Read the ply from `report_game_classification.evidence`, as today.
+
+**Parse `game_day` as a UTC date.** `DateTime.parse('YYYY-MM-DD')` is local
+midnight, so east of UTC an undated card would be listed under the day
+before.
 
 ---
 
 ## 7. The full filter × search matrix
 
-There are 13 dimensions:
-- Q (search)
-- T (types)
-- P (player), with its two sub-dimensions C (colour) and PR (player result),
-  which are only valid with P
-- R (result)
-- TC (time control)
-- E (ECO)
-- RA (rating), with its basis
-- F (federation)
-- TI (title)
-- D (dates)
-- the cursor (pages)
+There are 14 dimensions:
+- Q, search;
+- T, types;
+- P, player, with its sub-dimensions C (colour) and PR (player result),
+  which are valid only with P;
+- R, result;
+- TC, time control;
+- E, ECO;
+- RA, rating, with its basis;
+- F, federation;
+- TI, title;
+- EV, events;
+- D, dates;
+- the cursor, i.e. pages.
 
-Every combination is defined: it is the AND of the rows in §3.2, each value
-set ORed inside. Combinations the contract forbids:
+Every combination is defined: it is the AND of the rows in §3.2, with each
+row's values ORed. Five combinations are forbidden, and each is an explicit
+`22023`, never an empty list:
 - C without P;
 - PR without P;
-- min > max;
-- from > to.
+- rating min above max;
+- date from after to;
+- a cursor time without an id.
 
-Each of these is an explicit `22023`, never an empty result.
+**Verification (Phase 2, read-only on prod).** For each case below, the
+RPC's full concatenated result at `p_limit` 30 and at 7, plus
+`count_report_games`, must equal the ground truth as an ordered id list:
+zero missing, zero extra, zero duplicates.
 
-**Verification.** Each case below is compared with independent ground-truth
-SQL on prod (read-only) in Phase 2. The comparison takes the RPC's full,
-concatenated result at `p_limit` 30 and at 7, plus `count_report_games`, and
-requires identical ordered id lists: zero missing, zero extra, zero
-duplicates.
-
-1. **Singles:** every dimension alone, with each meaningful value:
-   - Q: one word, two words, reversed name order, diacritics, Cyrillic, an
-     event word, an opening word, an ECO, a one-letter word, a no-match word;
-   - T: each of the 10 types and combinations;
-   - P: a FIDE id with variant spellings;
-   - C: white, black;
-   - PR: each subset;
-   - R: each subset, including `½-½` rows;
-   - TC: each list and `unknown`;
-   - E: a code, a family, a letter, a range, `?`, and a range plus `?`;
-   - RA: min, max, both, each basis, and rows with unrated sides;
-   - F, TI: single and multiple values;
-   - D: one day, a range, and a day holding null-`last_move_time` rows.
-2. **Pairs:** every pair of dimensions, without Q and with Q (one common
-   word and one rare word).
-3. **Higher orders:** a seeded sample of triples to sextuples, with and
-   without Q, including:
+1. **Singles.** Each dimension alone, with each meaningful value:
+   - Q:
+     - one word, two words, and reversed name order;
+     - diacritics, both umlaut directions, and Cyrillic;
+     - an event word, an opening, an ECO, a title, and a FIDE id;
+     - a one-letter word and a no-match word.
+   - T: each of the 10 types, and combinations of them.
+   - P: a FIDE id with several spellings.
+   - C: white and black.
+   - PR: each subset.
+   - R: each subset, including the `½-½` rows.
+   - TC: each list, and `unknown`.
+   - E: a code, a family, a letter, a range, `?`, and a range plus `?`.
+   - RA: min, max, and both; each basis; unrated sides.
+   - F, TI, EV: one value and several values.
+   - D: one day, a range, and a day holding undated rows.
+2. **Pairs.** Every pair of dimensions, without Q, with a common word and
+   with a rare word.
+3. **Higher orders.** A seeded sample of three to six dimensions, with and
+   without Q. It always includes:
    - name + type + date;
    - player + colour + result + ECO;
    - rating + federation + title + time control.
 4. **Edge cases:**
    - the 150-game timestamp tie across a page boundary (limit 7);
-   - null-`last_move_time` rows at the end of the list;
+   - the undated rows at the end;
    - `is_mirror` copies, which must never appear;
-   - a stale classification, `pgnHash` ≠ `md5(pgn)` (16.5k rows): in All, in
-     no type;
-   - result ≠ status (55 rows);
-   - "Lastname, Firstname" vs "Firstname Lastname";
-   - Keßler, Hellebø, Bård, Türkiye, İ, ı, ș;
+   - stale classifications, where `pgnHash` ≠ `md5(pgn)` (16.5k rows): in
+     All, in no type;
+   - classification result ≠ status (55 rows);
+   - "Lastname, Firstname" versus "Firstname Lastname";
+   - Keßler, Hellebø, Bård, Türkiye, Müller/Mueller, İ, ı, ș;
    - Cyrillic names.
 
-### Ground truth (independent of `report_search`)
+**Ground truth, independent of `report_search`.**
+- Build the report id set **once** per run, in two parts:
+  - the three indexed statuses, through `games_saved_reports_page_idx`;
+  - the legacy-draw rows (`½-½`, `1/2`), from one sequential read that is
+    saved for the run.
 
-```sql
-with g as (
-  select g.*,
-         case when g.status = '1-0' then 'white' when g.status = '0-1' then 'black' else 'draw' end as res,
-         coalesce((g.last_move_time at time zone 'UTC')::date, g.game_day, g.date_start) as day,
-         t.name as tour_name, gb.name as event_name, gb.time_control as event_tc
-  from public.games g
-  join public.tours t on t.id = g.tour_id
-  left join public.group_broadcasts gb on gb.id = t.group_broadcast_id
-  where g.status in ('1-0','0-1','1/2-1/2','½-½','1/2') and not g.is_mirror
-    and g.pgn like '%[\%eval %'
-    and (g.pgn like '%$24%' or g.pgn ilike '%chessever_annotation%')
-)
-select id from g
-where <each active filter written directly against games / players jsonb / PGN tags>
-order by last_move_time desc nulls last, id collate "C";
-```
-
-The matrix writes each filter from §3.2 by hand against the `games` columns:
-- `players->0/1`;
-- `md5(pgn)` for types;
-- the PGN-tag fallbacks;
-- the event join.
-
-It never reads `report_search`, so a fault in the trigger or the row builder
-shows up as a difference.
+  No index covers the legacy draws, so a single query over all five
+  statuses times out.
+- Each filter in §3.2 is then written by hand against `games`:
+  - `players->0` and `players->1`;
+  - `md5(pgn)` for types;
+  - the PGN tag fallbacks;
+  - the joins to `tours` and `group_broadcasts`.
+- The ground truth never reads `report_search` or the row builder, so a
+  fault in either shows up as a difference.
+- **The fold is checked on its own.** One fixture,
+  `test/fixtures/report_search_fold.json` (input → folded), is run through
+  both `report_search_fold` and the Dart standings fold. Like
+  `repertoire_position_keys_fixture_test`, this catches a fold bug that
+  would otherwise hit both sides of the comparison the same way.
+- The matrix script is committed with Phase 2.
 
 ---
 
 ## 8. Performance (prod rehearsal, 2026-12-21)
 
-**How it was measured**
-- Temporary copy of the table, rolled back; 81,376 rows; ~30 MB heap.
-- Every query below ran twice; warm times are shown.
-- The temp copy read from local buffers, so the real table can only be
-  faster.
-- Planning time is under 1 ms (the old games read plans for 13–25 ms).
+The rehearsal ran on a temporary copy, rolled back afterwards: 81,376 rows,
+about 30 MB of heap. Every query ran twice and the warm time is shown. The
+temp copy read from local buffers, so the real table can only be faster.
+Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
 
 | Case | Page | Count |
 |---|---|---|
-| First page, deep page (cursor) | 1.3 ms | — |
+| First page; a deep page (cursor) | 1.3 ms | — |
 | `carlsen`, `magnus carlsen`, `kessler`, `türkiye`, `sicilian` | 1.5–3 ms | 1–27 ms |
-| No-match word (`zzqqxx`) | 1.0 ms | 0.8 ms |
-| `olympiad` (event word, old games) | 80 ms | 5 ms |
-| One letter `b` / two letters `li` | 1.6 / 3.5 ms | 44 / 57 ms |
-| Three words (`open 2026 kumar`) | 3.2 ms | 2.6 ms |
-| Types, player, colour, player result, results, TC, ECO, rating, federation, title, day | 1.2–6 ms | 1–55 ms |
+| No-match word | 1.0 ms | 0.8 ms |
+| `olympiad` (event word, older games) | 80 ms | 5 ms |
+| One letter `b`; two letters `li` | 1.6 ms; 3.5 ms | 44 ms; 57 ms |
+| Three words | 3.2 ms | 2.6 ms |
+| Each filter alone: type, player, colour, player result, result, time control, ECO, rating, federation, title, day | 1.2–6 ms | 1–55 ms |
 | October range | 18 ms | 7.5 ms |
-| Combos (carlsen + one_blunder + blitz; 2600+ draw B; olympiad IND white; no-match + rapid) | 1–6 ms | 1–35 ms |
+| Combinations | 1–6 ms | 1–35 ms |
 
-Today, a search that matches nothing downloads all ~81k reports in 30-row
-pages. The old table read costs 300–800 ms for a single no-match walk.
+**Before, for comparison:**
+- A search with no match downloads about 81k reports, 30 rows per request.
+- The old table read costs 300–800 ms for one walk that matches nothing.
 
-**Write path**
-- About 0.5 ms per write to a finished game that changes a column the row
-  reads (rehearsed with the real row builder over 2,000 reports).
-- Live moves never fire the trigger.
-- An event rename rewrites that event's report rows: about 2.3k rows for the
-  largest, about 1 s, once.
+**Write path:**
+- A write to a finished game that changes a column the row reads costs
+  about 0.5 ms. Live moves never fire the trigger.
+- An event rename rewrites that event's reports once. The largest event has
+  about 2.3k reports, which takes about 1 s.
 
 ---
 
-## 9. Backwards compatibility
+## 9. Backwards compatibility and operations
 
-- Old app builds keep their direct `games` read, `games_saved_reports_page_idx`,
-  `report_games_by_type` and the classification writer. Nothing they read
-  changes.
-- No column, index, constraint or row of `games`, `tours` or
-  `group_broadcasts` changes. The only additions are the triggers described
-  in the migration header.
-- **Off switch:**
-  - Replace the two RPC bodies with ones that raise `42883`. Clients fall
-    back to the legacy unfiltered read.
-  - `alter table public.games disable trigger report_search_sync_ins, ...`
-    stops maintenance.
-  - Never REVOKE.
+- **Old app builds keep working unchanged.** Their direct `games` read,
+  `games_saved_reports_page_idx`, `report_games_by_type` and the
+  classification writer are all untouched.
+- **No existing column, index, constraint or row changes** in `games`,
+  `tours` or `group_broadcasts`. The only additions are the AFTER triggers
+  described in the migration header, which write only `report_search`.
+- **Concurrency.** Each tour has a transaction advisory lock:
+  - a games write takes it shared;
+  - a rename or regroup of that event takes it exclusively;
+  - rows are computed after the lock is taken.
+
+  So a rename can never leave a stale event name behind. Three races were
+  reproduced in two sessions; each ended with zero drift.
+- **Off switch.**
+  1. Switch the RPCs off first: replace both bodies with ones that raise
+     `42883`. Never REVOKE.
+  2. Then, if needed, stop maintenance:
+
+     ```
+     alter table public.games disable trigger report_search_sync_ins;
+     alter table public.games disable trigger report_search_sync_upd;
+     alter table public.games disable trigger report_search_sync_del;
+     alter table public.tours disable trigger report_search_sync_tour;
+     alter table public.group_broadcasts disable trigger report_search_sync_event;
+     ```
+
+  3. After re-enabling, run the backfill again.
 - **Deploy order:**
   1. The migration.
   2. The backfill.
-  3. `report_search_drift(true)` must return zero rows.
+  3. `report_search_drift(true)` in one REPEATABLE READ transaction must
+     return zero rows.
   4. The clients.
-
-  Clients call the RPC only for a non-default query. Probing for `PGRST202`
-  or `42883` keeps builds working against a backend without it.
+- **Backstop.** Run `report_search_drift(true)` (REPEATABLE READ) on a
+  schedule, and repair what it finds with `report_search_refresh(ids)`.
 
 ---
 
 ## 10. Open questions for Berkay
 
 1. **Triggers on `games`, `tours` and `group_broadcasts`.**
-   - They are what make the search exact and fast (§8).
-   - They write only `report_search`.
-   - Alternative without triggers: partial indexes on `games` alone. The
-     planner misestimates the subset as 1 row, every filtered walk reads
-     about one 8 KB heap page per report, and no-match searches stay at
-     300–800 ms.
+   - They make the search exact and fast (§8), and they write only
+     `report_search`.
+   - Without them, the only option is partial indexes on `games`. The
+     planner then misestimates the subset as 1 row, every filtered walk reads
+     about one 8 KB heap page per report, and a search that matches nothing
+     stays at 300–800 ms.
 2. **Time-control basis.**
-   - The default is the event label, which is what the card shows and what
+   - The default is the event label: what the card shows, and what
      AGENTS.md says filters use.
-   - Desktop asked for the per-game pool (`ratingPoolForGame`). It differs on
-     about 7.2k reports.
-   - That would be a fourth copy of the pool rule, in SQL. Decide before the
-     clients ship, because changing the basis later changes results.
-3. **Missed Chance scramble flag.**
-   - Have the analysis Worker add `missedChanceTopic: {include, ply}` to the
-     stored classification. This is an additive key; version stays 1.
-   - The trigger can then store it, and Missed Chance pages become full too.
-4. **`½-½` reports get no type.** The classification writer accepts only
-   `1-0`, `0-1` and `1/2-1/2`, so these 441 games appear under All only.
+   - Desktop asked for the per-game pool (`ratingPoolForGame`). It differs
+     on about 7.2k reports and would be a fourth copy of that rule, in SQL.
+   - Decide before the clients ship: changing it later changes results.
+3. **Missed Chance scramble flag.** Have the analysis Worker add
+   `missedChanceTopic: {include, ply}` to the stored classification. The key
+   is additive, and the version stays 1. The trigger stores it, so Missed
+   Chance pages become full and the client rule goes away.
+4. **`½-½` reports have no type.** The classification writer accepts only
+   `1-0`, `0-1` and `1/2-1/2`, so these 441 games appear only under All.
    Widening the writer is a separate change.
-5. **Date filter on the listed day.** Dates use `game_day` when
-   `last_move_time` is null. That adds 128 reports to day links that miss
-   them today. Confirm.
-6. **Rating basis.** Average with the 1800 fallback is the default, as card
-   order and desktop ask. Web tournament filters use the higher rating
-   (`p_rating_basis = 'max'`).
-7. **DEFAULTS 1–5** from the hub:
+5. **Date filter on the listed day.** This adds 128 undated reports to day
+   links that miss them today. Confirm.
+6. **Rating basis.**
+   - The default is the average with an 1800 fallback, matching card order
+     and the desktop ask.
+   - The web tournament filters use the higher rating; that is
+     `p_rating_basis = 'max'`.
+7. **The hub's DEFAULTS 1–5:**
    1. `½-½` counts as a draw.
-   2. Search covers players, game name, event and opening/ECO.
+   2. Search covers players, game name, event and opening/ECO. This contract
+      also adds titles, federations and FIDE ids.
    3. Report types are multi-select.
-   4. Filters are not persisted; the web URL holds them.
+   4. Filters do not persist; the web URL holds them.
    5. Filtering is free.

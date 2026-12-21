@@ -194,6 +194,63 @@ begin
   exception when sqlstate '22023' then null; end;
 end $$;
 
+-- Review fixes (2026-12-21).
+insert into public.games (id, tour_id, name, players, status, pgn, last_move_time, game_day, date_start) values
+  ('m1', 't4', 'Mueller, Hans - Schroeder, Ina', pg_temp.p('Mueller, Hans', 'Schroeder, Ina', 2000, 2000, 7000001, 7000002), '1-0', pg_temp.pgn('1-0'), '2026-11-01 00:00:00+00', '2026-11-01', '2026-11-01'),
+  ('inf', 't4', 'Ages - Away', pg_temp.p('Ages', 'Away', 2000, 2000, null, null), '1-0', pg_temp.pgn('1-0'), 'infinity', '2026-11-02', '2026-11-02');
+update public.games set players = jsonb_set(players, '{0,fideId}', '1503014.0'::jsonb) where id = 'a5';
+
+do $$
+declare v text;
+begin
+  -- Umlauts match both ways.
+  assert pg_temp.ids('{"p_query":"Müller"}') = 'a2,m1', 'Müller: ' || pg_temp.ids('{"p_query":"Müller"}');
+  assert pg_temp.ids('{"p_query":"schröder"}') = 'm1';
+  -- Titles, federations and FIDE ids are searchable words.
+  assert pg_temp.ids('{"p_query":"GM Carlsen"}') = 'a1,A4';
+  assert pg_temp.ids('{"p_query":"1503014"}') = 'a1,A4,a5', 'fide id word: ' || pg_temp.ids('{"p_query":"1503014"}');
+  -- A float FIDE id is the integer.
+  assert pg_temp.ids('{"p_fide_id":"1503014"}') = 'a1,A4,a5';
+  -- infinity sorts first and never breaks the trigger or the cursor.
+  v := pg_temp.ids();
+  assert v = 'inf,a1,a2,a3,a6,A4,m1,a5', 'with infinity: ' || v;
+  assert pg_temp.ids('{"p_after_time":"infinity","p_after_id":"inf","p_limit":"2"}') = 'a1,a2';
+  -- Events by tour id.
+  assert pg_temp.ids('{"p_tour_ids":["t3","t4"]}') = 'inf,A4,m1,a5';
+  -- Fold: ǣ is decomposed before æ is spelled out.
+  assert public.report_search_fold('Ǣsir') = 'aesir';
+  -- Limit outside 1..100 and retired types are refused, never clamped.
+  begin perform pg_temp.ids('{"p_limit":"150"}'); assert false, 'limit 150';
+  exception when sqlstate '22023' then null; end;
+  begin perform pg_temp.ids('{"p_types":["deadlock"]}'); assert false, 'deadlock';
+  exception when sqlstate '22023' then null; end;
+end $$;
+
+-- A row whose game is gone (maintenance off) does not end paging early.
+alter table public.games disable trigger report_search_sync_del;
+delete from public.games where id in ('a2', 'a3');
+alter table public.games enable trigger report_search_sync_del;
+do $$
+declare acc text[] := '{}'; t timestamptz; i text; page record; got int;
+begin
+  loop
+    got := 0;
+    for page in select g.id, g.last_move_time from public.search_report_games(p_after_time := t, p_after_id := i, p_limit := 2) g loop
+      acc := acc || page.id; t := page.last_move_time; i := page.id; got := got + 1;
+    end loop;
+    exit when got < 2;
+  end loop;
+  assert array_to_string(acc, ',') = 'inf,a1,a6,A4,m1,a5', 'orphans skipped: ' || array_to_string(acc, ',');
+  assert (select count(*) from public.report_search_drift(false) where kind = 'extra') = 2;
+  perform public.report_search_refresh(array['a2', 'a3']);
+  assert (select count(*) from public.report_search_drift(true)) = 0, 'refresh repairs';
+end $$;
+delete from public.games where id in ('m1', 'inf');
+update public.games set players = jsonb_set(players, '{0,fideId}', '12401137'::jsonb) where id = 'a5';
+insert into public.games (id, tour_id, name, players, status, pgn, last_move_time, game_day, date_start, eco, opening_name, report_game_classification) values
+  ('a2', 't2', 'Keßler, Ulrich - Müller, Hans', pg_temp.p('Keßler, Ulrich', 'Müller, Hans', 2100, null, null, 4600001, 'GER', 'GER', null, 'FM'), '0-1', pg_temp.pgn('0-1'), '2026-12-19 10:00:00+00', '2026-12-19', '2026-12-19', null, null, pg_temp.cls(array['comeback'], '0-1', 'stale pgn')),
+  ('a3', 't2', 'Карлсен, Магнус - İstanbul, Ali', pg_temp.p('Карлсен, Магнус', 'İstanbul, Ali', null, null, null, null, 'RUS', 'TUR', null, null), '½-½', pg_temp.pgn('1/2-1/2', E'\n[ECO "C42"]'), '2026-12-19 10:00:00+00', '2026-12-19', '2026-12-19', null, null, null);
+
 -- The trigger keeps the table exact.
 update public.games set report_game_classification = pg_temp.cls(array['comeback'], '0-1', pgn) where id = 'a2';
 update public.games set pgn = pgn || ' ' where id = 'a1';                 -- a1's classification goes stale
