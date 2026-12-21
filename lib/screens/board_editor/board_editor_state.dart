@@ -5,6 +5,49 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const _startingFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
+/// One of the four castling rights.
+typedef CastlingRight = (Side side, CastlingSide wing);
+
+const List<CastlingRight> _castlingRights = [
+  (Side.white, CastlingSide.king),
+  (Side.white, CastlingSide.queen),
+  (Side.black, CastlingSide.king),
+  (Side.black, CastlingSide.queen),
+];
+
+bool _kingIsHome(Pieces pieces, Side side) =>
+    pieces[side == Side.white ? Square.e1 : Square.e8] ==
+    Piece(color: side, role: Role.king);
+
+bool _rookIsHome(Pieces pieces, CastlingRight right) {
+  final (side, wing) = right;
+  final corner = Square.fromCoords(
+    wing == CastlingSide.king ? File.h : File.a,
+    side == Side.white ? Rank.first : Rank.eighth,
+  );
+  return pieces[corner] == Piece(color: side, role: Role.rook);
+}
+
+/// The king and rook a castling letter means on [pieces]: the back-rank king
+/// and its outermost rook on that wing. Null when either is missing.
+(Square king, Square rook)? _castlingPieces(
+  Pieces pieces,
+  CastlingRight right,
+) {
+  final (side, wing) = right;
+  final rank = side == Side.white ? Rank.first : Rank.eighth;
+  final files = wing == CastlingSide.king ? File.values.reversed : File.values;
+  Square? rook;
+  for (final file in files) {
+    final square = Square.fromCoords(file, rank);
+    final piece = pieces[square];
+    if (piece?.color != side) continue;
+    if (piece!.role == Role.rook) rook ??= square;
+    if (piece.role == Role.king) return rook == null ? null : (square, rook);
+  }
+  return null;
+}
+
 class BoardEditorState {
   const BoardEditorState({
     this.pieces = const {},
@@ -14,6 +57,7 @@ class BoardEditorState {
     this.whiteQueensideCastle = true,
     this.blackKingsideCastle = true,
     this.blackQueensideCastle = true,
+    this.chess960Rights = const {},
     this.epSquare,
     this.halfmoves = 0,
     this.fullmoves = 1,
@@ -30,6 +74,11 @@ class BoardEditorState {
   final bool whiteQueensideCastle;
   final bool blackKingsideCastle;
   final bool blackQueensideCastle;
+
+  /// Rights a loaded position holds with its king or rook off the standard
+  /// squares (Chess960). Only a loaded FEN adds one; it goes when that king or
+  /// rook moves.
+  final Set<CastlingRight> chess960Rights;
   final Square? epSquare;
   final int halfmoves;
   final int fullmoves;
@@ -60,6 +109,19 @@ class BoardEditorState {
     return stockfishEngineFen(fullFen) != null;
   }
 
+  /// Whether [right] can be on at all: king on e1/e8 with its own rook in that
+  /// corner, or a Chess960 right the loaded position came with.
+  bool canCastle(CastlingRight right) =>
+      (_kingIsHome(pieces, right.$1) && _rookIsHome(pieces, right)) ||
+      chess960Rights.contains(right);
+
+  bool hasCastlingRight(CastlingRight right) => switch (right) {
+    (Side.white, CastlingSide.king) => whiteKingsideCastle,
+    (Side.white, CastlingSide.queen) => whiteQueensideCastle,
+    (Side.black, CastlingSide.king) => blackKingsideCastle,
+    (Side.black, CastlingSide.queen) => blackQueensideCastle,
+  };
+
   String get boardFen => writeFen(pieces);
 
   String get fullFen {
@@ -88,6 +150,7 @@ class BoardEditorState {
     bool? whiteQueensideCastle,
     bool? blackKingsideCastle,
     bool? blackQueensideCastle,
+    Set<CastlingRight>? chess960Rights,
     Square? Function()? epSquare,
     int? halfmoves,
     int? fullmoves,
@@ -104,6 +167,7 @@ class BoardEditorState {
       whiteQueensideCastle: whiteQueensideCastle ?? this.whiteQueensideCastle,
       blackKingsideCastle: blackKingsideCastle ?? this.blackKingsideCastle,
       blackQueensideCastle: blackQueensideCastle ?? this.blackQueensideCastle,
+      chess960Rights: chess960Rights ?? this.chess960Rights,
       epSquare: epSquare != null ? epSquare() : this.epSquare,
       halfmoves: halfmoves ?? this.halfmoves,
       fullmoves: fullmoves ?? this.fullmoves,
@@ -246,17 +310,22 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
     state = state.copyWith(sideToMove: side);
   }
 
+  /// Switches rights off, or back on. A right the board does not allow
+  /// ([BoardEditorState.canCastle]) stays off.
   void toggleCastling({
     bool? whiteKingside,
     bool? whiteQueenside,
     bool? blackKingside,
     bool? blackQueenside,
   }) {
+    bool resolve(bool? wanted, CastlingRight right) => wanted == null
+        ? state.hasCastlingRight(right)
+        : wanted && state.canCastle(right);
     state = state.copyWith(
-      whiteKingsideCastle: whiteKingside ?? state.whiteKingsideCastle,
-      whiteQueensideCastle: whiteQueenside ?? state.whiteQueensideCastle,
-      blackKingsideCastle: blackKingside ?? state.blackKingsideCastle,
-      blackQueensideCastle: blackQueenside ?? state.blackQueensideCastle,
+      whiteKingsideCastle: resolve(whiteKingside, _castlingRights[0]),
+      whiteQueensideCastle: resolve(whiteQueenside, _castlingRights[1]),
+      blackKingsideCastle: resolve(blackKingside, _castlingRights[2]),
+      blackQueensideCastle: resolve(blackQueenside, _castlingRights[3]),
     );
   }
 
@@ -273,13 +342,25 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
       pieces[square] = piece;
     }
 
+    // The position's own rights, not the automatic ones: a king that moved and
+    // came back must not regain them.
+    final rights = {
+      for (final right in _castlingRights)
+        if (_hasCastling(setup, right)) right,
+    };
+
     state = state.copyWith(
       pieces: pieces,
       sideToMove: setup.turn,
-      whiteKingsideCastle: _hasCastling(setup, Side.white, kingside: true),
-      whiteQueensideCastle: _hasCastling(setup, Side.white, kingside: false),
-      blackKingsideCastle: _hasCastling(setup, Side.black, kingside: true),
-      blackQueensideCastle: _hasCastling(setup, Side.black, kingside: false),
+      whiteKingsideCastle: rights.contains(_castlingRights[0]),
+      whiteQueensideCastle: rights.contains(_castlingRights[1]),
+      blackKingsideCastle: rights.contains(_castlingRights[2]),
+      blackQueensideCastle: rights.contains(_castlingRights[3]),
+      chess960Rights: {
+        for (final right in rights)
+          if (!_kingIsHome(pieces, right.$1) || !_rookIsHome(pieces, right))
+            right,
+      },
       epSquare: () => setup.epSquare,
       halfmoves: setup.halfmoves,
       fullmoves: setup.fullmoves,
@@ -296,12 +377,41 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
   // 1 turns every edited deep position into an unanswerable "move 1" query.
   // Lichess's editor keeps the move counter through edits for the same
   // reason.
+  //
+  // Castling rights are automatic: an edit that puts a king or corner rook on
+  // its home square, or takes it off, sets the rights resting on that square
+  // to what the board now allows. Every other right stays as it was, so one
+  // switched off by hand or missing from a loaded position stays off.
   BoardEditorState _withBoardMutation({
     required Pieces pieces,
     bool clearDragSquare = false,
   }) {
+    final old = state.pieces;
+    final rights = <CastlingRight>{};
+    final chess960Rights = <CastlingRight>{};
+    for (final right in _castlingRights) {
+      final kingHome = _kingIsHome(pieces, right.$1);
+      final rookHome = _rookIsHome(pieces, right);
+      if (kingHome != _kingIsHome(old, right.$1) ||
+          rookHome != _rookIsHome(old, right)) {
+        if (kingHome && rookHome) rights.add(right);
+        continue;
+      }
+      if (state.chess960Rights.contains(right)) {
+        if (_castlingPieces(pieces, right) != _castlingPieces(old, right)) {
+          continue;
+        }
+        chess960Rights.add(right);
+      }
+      if (state.hasCastlingRight(right)) rights.add(right);
+    }
     return state.copyWith(
       pieces: pieces,
+      whiteKingsideCastle: rights.contains(_castlingRights[0]),
+      whiteQueensideCastle: rights.contains(_castlingRights[1]),
+      blackKingsideCastle: rights.contains(_castlingRights[2]),
+      blackQueensideCastle: rights.contains(_castlingRights[3]),
+      chess960Rights: chess960Rights,
       epSquare: () => null,
       halfmoves: 0,
       selectedDragSquare: clearDragSquare ? () => null : null,
@@ -310,23 +420,21 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
 
   // Castling rights in dartchess point at rook squares, which lets us
   // round-trip Shredder-FEN / X-FEN (e.g. "HAha"). Compare each rook
-  // square to the king's file rather than only checking a1/h1/a8/h8.
-  static bool _hasCastling(Setup setup, Side side, {required bool kingside}) {
-    final castling = setup.castlingRights & SquareSet.backrankOf(side);
-    if (castling.isEmpty) return false;
+  // square to the king's file rather than only checking a1/h1/a8/h8. A right
+  // without its king on the back rank or its rook on the board is unusable
+  // (dartchess and the engine drop it too), so it loads as off.
+  static bool _hasCastling(Setup setup, CastlingRight right) {
+    final (side, wing) = right;
+    final backrank = SquareSet.backrankOf(side);
     final king = setup.board.kingOf(side);
-    if (king == null) {
-      final rank = side == Side.white ? Rank.first : Rank.eighth;
-      final fallback = Square.fromCoords(
-        kingside ? File.h : File.a,
-        rank,
-      );
-      return castling.has(fallback);
-    }
-    for (final sq in castling.squares) {
-      if (kingside ? sq > king : sq < king) return true;
-    }
-    return false;
+    if (king == null || !backrank.has(king)) return false;
+    final rooks =
+        setup.castlingRights &
+        backrank &
+        setup.board.piecesOf(side, Role.rook);
+    return rooks.squares.any(
+      (rook) => wing == CastlingSide.king ? rook > king : rook < king,
+    );
   }
 }
 

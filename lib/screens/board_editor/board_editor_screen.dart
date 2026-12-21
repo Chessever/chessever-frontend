@@ -1210,21 +1210,25 @@ class _CastlingRow extends StatelessWidget {
         _CastlingCheck(
           label: '\u2654 O-O',
           value: editorState.whiteKingsideCastle,
+          enabled: editorState.canCastle((Side.white, CastlingSide.king)),
           onChanged: (v) => onToggleCastling(whiteKingside: v),
         ),
         _CastlingCheck(
           label: '\u2654 O-O-O',
           value: editorState.whiteQueensideCastle,
+          enabled: editorState.canCastle((Side.white, CastlingSide.queen)),
           onChanged: (v) => onToggleCastling(whiteQueenside: v),
         ),
         _CastlingCheck(
           label: '\u265A O-O',
           value: editorState.blackKingsideCastle,
+          enabled: editorState.canCastle((Side.black, CastlingSide.king)),
           onChanged: (v) => onToggleCastling(blackKingside: v),
         ),
         _CastlingCheck(
           label: '\u265A O-O-O',
           value: editorState.blackQueensideCastle,
+          enabled: editorState.canCastle((Side.black, CastlingSide.queen)),
           onChanged: (v) => onToggleCastling(blackQueenside: v),
         ),
       ],
@@ -1235,18 +1239,22 @@ class _CastlingRow extends StatelessWidget {
 class _CastlingCheck extends StatelessWidget {
   final String label;
   final bool value;
+
+  /// False when the king or that rook is not in place: the right can't be on.
+  final bool enabled;
   final void Function(bool) onChanged;
 
   const _CastlingCheck({
     required this.label,
     required this.value,
+    required this.enabled,
     required this.onChanged,
   });
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () => onChanged(!value),
+      onTap: enabled ? () => onChanged(!value) : null,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1255,11 +1263,11 @@ class _CastlingCheck extends StatelessWidget {
             height: 20.sp,
             child: Checkbox(
               value: value,
-              onChanged: (v) => onChanged(v ?? false),
+              onChanged: enabled ? (v) => onChanged(v ?? false) : null,
               activeColor: context.colors.textPrimary,
               checkColor: context.colors.background,
               // An unchecked box must still read as a box (3:1) on paper.
-              side: BorderSide(color: context.textInk(0.5)),
+              side: BorderSide(color: context.textInk(enabled ? 0.5 : 0.2)),
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
               visualDensity: VisualDensity.compact,
             ),
@@ -1268,7 +1276,9 @@ class _CastlingCheck extends StatelessWidget {
           Text(
             label,
             style: AppTypography.textXsMedium.copyWith(
-              color: context.colors.textPrimary.withValues(alpha: 0.85),
+              color: context.colors.textPrimary.withValues(
+                alpha: enabled ? 0.85 : 0.35,
+              ),
             ),
           ),
         ],
