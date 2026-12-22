@@ -443,6 +443,11 @@ class PlayerEventShareImageCard extends StatelessWidget {
                     row: rows[i],
                     index: i,
                     isLast: i == rows.length - 1,
+                    // Every row keeps the change's slot once any row has
+                    // one, so the ratings stay in one column.
+                    hasChangeColumn: rows.any(
+                      (row) => (row.ratingChange ?? 0) != 0,
+                    ),
                   ),
               ],
             ),
@@ -667,16 +672,23 @@ class _ShareGameRow extends StatelessWidget {
     required this.row,
     required this.index,
     required this.isLast,
+    required this.hasChangeColumn,
   });
 
   final PlayerEventShareGameRow row;
   final int index;
   final bool isLast;
+  final bool hasChangeColumn;
 
   @override
   Widget build(BuildContext context) {
     final p = ShareCardPalette.of(context);
     final titleText = (row.title ?? '').trim();
+    final change = row.ratingChange ?? 0;
+    // Under a point keeps its decimal: whole numbers would print "+0".
+    final changeText =
+        '${change > 0 ? '+' : ''}'
+        '${change.toStringAsFixed(change.abs() < 0.95 ? 1 : 0)}';
 
     return Container(
       height: 48,
@@ -731,20 +743,23 @@ class _ShareGameRow extends StatelessWidget {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          if (row.ratingChange != null && row.ratingChange != 0.0) ...[
+          if (hasChangeColumn) ...[
             const SizedBox(width: 5),
             SizedBox(
-              width: 24,
-              child: Text(
-                row.ratingChange! > 0
-                    ? '+${row.ratingChange!.toStringAsFixed(0)}'
-                    : row.ratingChange!.toStringAsFixed(0),
-                style: AppTypography.textXxsBold.copyWith(
-                  color: row.ratingChange! > 0 ? p.win : p.loss,
-                  fontSize: 11,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
+              width: 25,
+              child:
+                  change == 0
+                      ? null
+                      : Text(
+                        changeText,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: AppTypography.textXxsBold.copyWith(
+                          color: change > 0 ? p.win : p.loss,
+                          fontSize: 11,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
             ),
           ],
           const SizedBox(width: 8),
