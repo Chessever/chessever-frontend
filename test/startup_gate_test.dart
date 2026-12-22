@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:chessever2/main.dart' show StartupGate;
+import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -145,6 +147,42 @@ void main() {
       expect(calls, isNot(contains('deleteDatabase')));
     },
   );
+
+  testWidgets('a reset without room for the copy says so and stays offered', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(db, (call) async {
+      calls.add(call.method);
+      if (call.method == 'getDatabasesPath') return '/LOCAL-FIXTURE-ONLY';
+      throw PlatformException(code: 'OPEN_FAILED');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(db, null));
+    await tester.pumpWidget(
+      ProviderScope(
+        child: StartupGate(
+          resetLocalData: () async => throw const DatabaseBackupException(
+            FileSystemException(
+              'Cannot copy file',
+              '/LOCAL-FIXTURE-ONLY',
+              OSError('No space left on device', 28),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Reset Local Data & Retry'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reset local data'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Not enough free space'), findsOneWidget);
+    expect(find.text('Reset Local Data & Retry'), findsOneWidget);
+    expect(calls, isNot(contains('deleteDatabase')));
+  });
 
   testWidgets('a temporary database open failure never deletes the database', (
     tester,

@@ -238,6 +238,21 @@ void main() {
     Directory('$dbPath.reset-1000').deleteSync();
   });
 
+  test('a copy that fails half way leaves nothing behind', () async {
+    // The main file copies; its -wal cannot.
+    final now = DateTime.fromMillisecondsSinceEpoch(1000);
+    Directory('$dbPath.reset-1000-wal').createSync();
+    addTearDown(() => Directory('$dbPath.reset-1000-wal').deleteSync());
+
+    await expectLater(
+      AppDatabase.backupDatabaseFiles(dbPath, reason: 'reset', now: now),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(File('$dbPath.reset-1000').existsSync(), isFalse);
+    expect(File(dbPath).readAsStringSync(), 'existing user data');
+    expect(File('$dbPath-wal').readAsStringSync(), 'unflushed pages');
+  });
+
   test('only the two newest backup sets are kept', () async {
     for (final t in [1000, 2000, 3000]) {
       await AppDatabase.backupDatabaseFiles(

@@ -754,16 +754,22 @@ class AppDatabase {
   /// original so the next open starts empty.
   ///
   /// If any copy fails (no space, file locked by data protection), nothing is
-  /// deleted and the error is rethrown: no reset without a kept copy.
+  /// deleted and [DatabaseBackupException] is thrown: no reset without a kept
+  /// copy.
   /// Returns the backup path of the main file, or null when there was no file.
   Future<String?> backupAndReset({String reason = 'reset'}) async {
     await close();
     final path = await _resolveDatabasePath();
-    final backupPath = await backupDatabaseFiles(
-      path,
-      reason: reason,
-      now: DateTime.now(),
-    );
+    final String? backupPath;
+    try {
+      backupPath = await backupDatabaseFiles(
+        path,
+        reason: reason,
+        now: DateTime.now(),
+      );
+    } on FileSystemException catch (e) {
+      throw DatabaseBackupException(e);
+    }
     await deleteDatabase(path);
     if (kDebugMode) {
       print('🧹 SQLite database reset ($reason), copy kept at $backupPath');
@@ -774,6 +780,8 @@ class AppDatabase {
   /// Copies `path` and its `-wal` / `-journal` files to
   /// `<path>.<reason>-<millis>[suffix]` and prunes older backup sets beyond
   /// [_maxBackups]. Returns the main backup path, or null if `path` is absent.
+  /// A set that cannot be completed is removed again, so a full disk does not
+  /// lose more space with every retry.
   @visibleForTesting
   static Future<String?> backupDatabaseFiles(
     String path, {
@@ -784,9 +792,23 @@ class AppDatabase {
     if (!await main.exists()) return null;
     final stamp = '$reason-${now.millisecondsSinceEpoch}';
     final backupPath = '$path.$stamp';
-    for (final suffix in _companionSuffixes) {
-      final source = File('$path$suffix');
-      if (await source.exists()) await source.copy('$backupPath$suffix');
+    final copies = <File>[];
+    try {
+      for (final suffix in _companionSuffixes) {
+        final source = File('$path$suffix');
+        if (!await source.exists()) continue;
+        copies.add(File('$backupPath$suffix'));
+        await source.copy('$backupPath$suffix');
+      }
+    } catch (_) {
+      for (final copy in copies) {
+        try {
+          await copy.delete();
+        } catch (_) {
+          // Never written, or not a file.
+        }
+      }
+      rethrow;
     }
     await _pruneBackups(path);
     return backupPath;
@@ -823,6 +845,19 @@ class AppDatabase {
       if (kDebugMode) print('⚠️ SQLite backup pruning failed: $e');
     }
   }
+}
+
+/// The copy that must exist before a reset could not be written. Nothing was
+/// deleted.
+class DatabaseBackupException implements Exception {
+  const DatabaseBackupException(this.cause);
+  final FileSystemException cause;
+
+  /// ENOSPC, the same number on Android and iOS.
+  bool get isOutOfSpace => cause.osError?.errorCode == 28;
+
+  @override
+  String toString() => 'DatabaseBackupException($cause)';
 }
 
 /// Cache entry with value and timestamp

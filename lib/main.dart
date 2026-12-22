@@ -961,10 +961,19 @@ void _initializePostStartupServices(WidgetRef ref) {
   }
 }
 
+/// The database is copied aside before it is deleted; if the copy fails,
+/// nothing is deleted and [DatabaseBackupException] says why.
+Future<void> _resetLocalData() async {
+  final key = _buildPersistSessionKey(_getEnv('SUPABASE_URL'));
+  await AppDatabase.instance.backupAndReset();
+  await _clearSupabasePersistedSession(key);
+}
+
 class StartupGate extends ConsumerStatefulWidget {
   const StartupGate({
     super.key,
     this.initializeCore = _initializeCoreServices,
+    this.resetLocalData = _resetLocalData,
     this.postStartup = _initializePostStartupServices,
     this.removeSplash = FlutterNativeSplash.remove,
     this.child = const MyApp(),
@@ -972,6 +981,9 @@ class StartupGate extends ConsumerStatefulWidget {
 
   /// SQLite and Supabase; a failure shows Retry.
   final Future<void> Function() initializeCore;
+
+  /// What the confirmed "Reset local data" does.
+  final Future<void> Function() resetLocalData;
 
   /// Optional services (pushes, purchases, lifecycle). A failure here never
   /// blocks a ready core.
@@ -1042,11 +1054,13 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 
     try {
       if (resetLocalData) {
-        // Confirmed by the user. The database is copied aside before it is
-        // deleted; if the copy fails, nothing is deleted and Retry remains.
-        final key = _buildPersistSessionKey(_getEnv('SUPABASE_URL'));
-        await AppDatabase.instance.backupAndReset();
-        await _clearSupabasePersistedSession(key);
+        // Confirmed by the user.
+        try {
+          await services.resetLocalData();
+        } catch (e) {
+          // Still a storage failure: the page keeps offering the reset.
+          throw _StartupDatabaseFailure(e);
+        }
         if (!mounted) return;
       }
       _e2eStartupLog('StartupGate: initializeCoreServices start');
@@ -1122,6 +1136,14 @@ class _StartupGateState extends ConsumerState<StartupGate> {
 
 String _friendlyStartupError(Object error) {
   if (error is _StartupDatabaseFailure) {
+    final cause = error.cause;
+    if (cause is DatabaseBackupException) {
+      return cause.isOutOfSpace
+          ? 'Not enough free space to keep a copy of your local data. '
+                'Free some space and retry.'
+          : 'ChessEver could not keep a copy of your local data, so nothing '
+                'was deleted. Please retry.';
+    }
     return 'ChessEver could not open local storage. Please retry.';
   }
   if (error is TimeoutException) {
