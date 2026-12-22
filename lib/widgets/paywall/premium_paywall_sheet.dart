@@ -3,7 +3,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'premium_paywall_view.dart';
 export 'premium_paywall_view.dart'
-    show PaywallTrigger, PlanType, switchPlanLabel;
+    show PaywallTrigger, PlanType, switchInStoreHint, switchPlanLabel;
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_ads.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';

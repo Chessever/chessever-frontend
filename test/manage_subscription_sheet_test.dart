@@ -2,6 +2,8 @@
 // does not cancel an App Store or Google Play subscription, so the sheet says
 // so and always leads to the store. An App Store plan changes on Apple's own
 // page, never by a purchase here; Google Play still replaces the old plan.
+import 'dart:async';
+
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
@@ -66,17 +68,20 @@ class _PlayBilling extends OfflineRevenueCat {
 
 void main() {
   late List<String> opened;
+  Completer<void>? launching;
   late _Subscription subscription;
 
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
     opened = [];
+    launching = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/url_launcher'),
           (call) async {
             if (call.method == 'launch') {
               opened.add((call.arguments as Map)['url'] as String);
+              await launching?.future;
             }
             return true;
           },
@@ -119,6 +124,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Two taps while the store page is still opening: both launches end on the
+  /// sheet, which must close once and leave the page under it alone.
+  Future<void> doubleTap(WidgetTester tester, String label) async {
+    launching = Completer<void>();
+    await tester.tap(find.text(label));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.text(label));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(opened, hasLength(2));
+    launching!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(label), findsNothing);
+    expect(find.text('open'), findsOneWidget);
+  }
+
   SubscriptionState lifetime({
     PlanStore store = PlanStore.web,
     String? managementUrl,
@@ -148,13 +168,8 @@ void main() {
         // App Review: no other store's name on an iPhone, and the reverse.
         expect(find.textContaining('Google Play'), findsNothing);
         expect(find.textContaining('App Store'), findsNothing);
-        // A double tap must not also close the page under the sheet.
-        await tester.tap(find.text('Check store subscriptions'));
-        await tester.tap(find.text('Check store subscriptions'));
-        await tester.pumpAndSettle();
+        await doubleTap(tester, 'Check store subscriptions');
         expect(opened.toSet(), {url});
-        expect(find.text('Check store subscriptions'), findsNothing);
-        expect(find.text('open'), findsOneWidget);
       });
     }
 
@@ -189,11 +204,8 @@ void main() {
     ) async {
       await openSheet(tester, state: monthly(PlanStore.appStore));
       expect(find.textContaining('with the Apple Account that pays'), findsOne);
-      await tester.tap(find.text('Switch to annual'));
-      await tester.tap(find.text('Switch to annual'));
-      await tester.pumpAndSettle();
+      await doubleTap(tester, 'Switch to annual');
       expect(opened.toSet(), {_apple});
-      expect(find.text('open'), findsOneWidget);
       expect(find.byType(PremiumPaywallView), findsNothing);
       expect(subscription.changes, isEmpty);
     });
