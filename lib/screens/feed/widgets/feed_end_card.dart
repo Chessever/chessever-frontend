@@ -85,14 +85,16 @@ class FeedEndCard extends StatelessWidget {
                 Expanded(
                   child: _EndButton(
                     label: 'Next game',
-                    fill: colors.textPrimary,
-                    ink: colors.background,
+                    fill: colors.brand,
+                    ink: colors.inkOnAccent,
                     weight: FontWeight.w700,
                     onTap: next,
                     progress: countdown,
-                    progressColor: _countdownFill(
-                      plate: colors.textPrimary,
-                      ink: colors.background,
+                    // Lighter than the plate, so the dark label only gains
+                    // contrast as the countdown crosses it.
+                    progressColor: Color.alphaBlend(
+                      Colors.white.withValues(alpha: 0.45),
+                      colors.brand,
                     ),
                   ),
                 ),
@@ -103,22 +105,6 @@ class FeedEndCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The auto-advance fill: the label's own [ink] laid over the [plate] at the
-/// lowest alpha whose edge reads at 3:1 against the unfilled plate (WCAG
-/// 1.4.11) while the [ink] label crossing it keeps 4.5:1. Resolves to 0.38 on
-/// paper and 0.45 on black, so it tracks the tokens instead of a guess.
-Color _countdownFill({required Color plate, required Color ink}) {
-  Color at(double alpha) =>
-      Color.alphaBlend(ink.withValues(alpha: alpha), plate);
-  for (var step = 20; step <= 80; step++) {
-    final fill = at(step / 100);
-    if (wcagContrast(fill, plate) >= 3.1 && wcagContrast(ink, fill) >= 4.5) {
-      return fill;
-    }
-  }
-  return at(0.4);
 }
 
 /// Flat 44px button. The press is [FeedPressable]'s: it gives a little and
@@ -150,7 +136,7 @@ class _EndButton extends StatelessWidget {
       semanticsLabel: label,
       onTap: onTap,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(22),
         child: SizedBox(
           height: 44,
           child: Stack(

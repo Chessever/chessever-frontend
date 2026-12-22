@@ -645,13 +645,13 @@ class _ReadOriginalButton extends StatelessWidget {
         onTap: onTap,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.textPrimary,
-            borderRadius: BorderRadius.circular(4),
+            color: colors.brand,
+            borderRadius: BorderRadius.circular(999),
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 52),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
               child: Row(
                 children: [
                   if (mark != null) ...[
@@ -666,11 +666,11 @@ class _ReadOriginalButton extends StatelessWidget {
                     child: Text(
                       'Read original article',
                       style: AppTypography.textMdBold.copyWith(
-                        color: colors.textInverse,
+                        color: colors.inkOnAccent,
                       ),
                     ),
                   ),
-                  NewsOutArrow(color: colors.textInverse, size: 14),
+                  NewsOutArrow(color: colors.inkOnAccent, size: 14),
                 ],
               ),
             ),

@@ -683,7 +683,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     _setState(
       const GameReportState(
         status: GameReportStatus.cancelled,
-        message: 'Analysis cancelled. Tap Generate Report to try again.',
+        message: 'Analysis canceled. Tap Generate Report to try again.',
       ),
     );
     // Best-effort teardown after UI state is already non-running. Generation
@@ -1074,7 +1074,7 @@ class GameAnalysisReportController extends ChangeNotifier {
         // would paint one game's verdicts onto another. The client checks this
         // too; this is the backstop.
         _clearInFlight();
-        _fail('The server analysed a different game.');
+        _fail('The server analyzed a different game.');
         return true;
       }
       // Same rule as the local path: real app and store-injected harnesses keep

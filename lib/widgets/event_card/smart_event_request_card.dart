@@ -8,6 +8,8 @@ import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart'
     show GroupEventCardModel;
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_tiers.dart';
+import 'package:chessever2/screens/my_space/models/space_shortcut.dart'
+    show SpaceShortcutKind;
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/widgets/event_card/smart_event_board_window.dart';
 import 'package:chessever2/widgets/event_card/smart_event_card.dart';
@@ -42,6 +44,7 @@ class SmartEventCardFace {
     this.metaText,
     this.deckEvents,
     this.opening,
+    this.openKind = SpaceShortcutKind.smartEvent,
   });
 
   /// The request with its members, when they count.
@@ -52,6 +55,10 @@ class SmartEventCardFace {
   final String? metaText;
   final int? deckEvents;
   final SmartPlateLine? opening;
+
+  /// What the card's Open row names ([SmartEventCard.openKind]): an opening
+  /// nothing else narrows is just that opening.
+  final SpaceShortcutKind openKind;
 }
 
 /// [SmartEventCardFace] for [request], with [members] when they are read.
@@ -70,6 +77,9 @@ SmartEventCardFace smartEventCardFace(
       deckEvents: 1,
       summary: smartEventOpeningCaption(request),
       opening: smartPlateLineFor(request),
+      openKind: request.minElo == 0 && _besidesOpening(request) == null
+          ? SpaceShortcutKind.opening
+          : SpaceShortcutKind.smartEvent,
     );
   }
   final shown = members == null ? request : request.withEvents(members);
@@ -191,6 +201,7 @@ class SmartEventRequestCard extends ConsumerWidget {
       deckEvents: face.deckEvents,
       metaText: face.metaText,
       opening: face.opening,
+      openKind: face.openKind,
       avgElo: face.avg,
       titleSuffix: shown.titleSuffix,
       caption: shown.caption,
@@ -226,14 +237,17 @@ String smartEventOpeningLabel(GameEcoFilter eco) {
   return code == null ? 'ECO' : 'ECO ${code.trim().toUpperCase()}';
 }
 
+/// What narrows [request] besides its opening, in the builder's words.
+String? _besidesOpening(SmartEventRequest request) => smartEventBuilderSummary(
+  request.criteria.toPopupState().copyWith(eco: GameEcoFilter.all),
+);
+
 /// An opening smart event's last line, under the codes it covers: what
 /// narrows it besides the opening, in the builder's words ("Game average
 /// 2500+, classical"), else the opening's moves ("1. e4 c5"), else what it
 /// gathers. Never the codes again: the line above names them.
 String smartEventOpeningCaption(SmartEventRequest request) {
-  final criteria = smartEventBuilderSummary(
-    request.criteria.toPopupState().copyWith(eco: GameEcoFilter.all),
-  );
+  final criteria = _besidesOpening(request);
   if (criteria != null) return criteria;
   final moves = request.openingContext?.movePath ?? const <String>[];
   if (moves.isNotEmpty) return formatOpeningMovePath(moves);

@@ -590,8 +590,8 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
                 child: Container(
                   padding: EdgeInsets.symmetric(vertical: 14.h),
                   decoration: BoxDecoration(
-                    color: kPrimaryColor,
-                    borderRadius: BorderRadius.circular(12.br),
+                    color: context.colors.brand,
+                    borderRadius: BorderRadius.circular(999),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -602,22 +602,22 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
                           width: 18.sp,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: context.colors.textPrimary,
+                            color: context.colors.inkOnAccent,
                           ),
                         ),
                         SizedBox(width: 8.w),
                       ] else ...[
                         Icon(
                           Icons.add_rounded,
-                          color: context.colors.textPrimary,
+                          color: context.colors.inkOnAccent,
                           size: 20.sp,
                         ),
                         SizedBox(width: 8.w),
                       ],
                       Text(
                         selected.isEmpty ? 'Add' : 'Add (${selected.length})',
-                        style: AppTypography.textSmMedium.copyWith(
-                          color: context.colors.textPrimary,
+                        style: AppTypography.textSmBold.copyWith(
+                          color: context.colors.inkOnAccent,
                         ),
                       ),
                     ],

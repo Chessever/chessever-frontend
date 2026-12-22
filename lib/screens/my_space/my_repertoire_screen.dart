@@ -20,6 +20,7 @@ import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dar
 import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
+import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
@@ -958,7 +959,7 @@ class _SavedLine {
 class _Entry {
   _Entry.opening(RepertoireOpening opening)
     : id = opening.id,
-      title = opening.selection.hierarchyLabel,
+      title = openingLabel(opening.selection.hierarchyLabel),
       match = opening.match,
       historyFen = opening.positionFen,
       _line = _SavedLine(
@@ -968,7 +969,7 @@ class _Entry {
 
   _Entry.position(RepertoirePosition position)
     : id = position.id,
-      title = position.title,
+      title = openingLabel(position.title),
       match = position.match,
       historyFen = position.fen,
       _line = _SavedLine(moves: position.moves, fen: position.fen);
@@ -1156,7 +1157,7 @@ class _RepertoireList extends StatelessWidget {
               _savedCard(
                 context: context,
                 id: opening.id,
-                name: opening.selection.hierarchyLabel,
+                name: openingLabel(opening.selection.hierarchyLabel),
                 line: _SavedLine(
                   moves: opening.selection.movePath,
                   code: opening.selection.codeLabel,
@@ -1181,7 +1182,7 @@ class _RepertoireList extends StatelessWidget {
               _savedCard(
                 context: context,
                 id: position.id,
-                name: position.title,
+                name: openingLabel(position.title),
                 line: _SavedLine(moves: position.moves, fen: position.fen),
                 onOpen: () => onOpenPosition(position),
                 onRemove: () => onRemovePosition(position),

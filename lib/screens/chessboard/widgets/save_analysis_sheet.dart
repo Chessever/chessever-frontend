@@ -1,5 +1,6 @@
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/utils/library_utils.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'dart:async';
 
@@ -2663,30 +2664,9 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
             Expanded(
               child: FilledButton(
                 onPressed: canSave ? _handleSave : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: context.colors.textPrimary,
-                  foregroundColor: context.colors.surface,
-                  disabledBackgroundColor: context.colors.textPrimary
-                      .withValues(alpha: 0.08),
-                  disabledForegroundColor: context.textInk(0.5),
-                  minimumSize: const Size(0, 48),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 12.w,
-                    vertical: 12.h,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14.br),
-                  ),
-                  textStyle: AppTypography.textSmBold,
-                ),
+                style: mainButtonStyle(context),
                 child: _isSaving
-                    ? SizedBox.square(
-                        dimension: 20.sp,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: context.colors.textPrimary,
-                        ),
-                      )
+                    ? MainButtonSpinner(size: 20.sp)
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

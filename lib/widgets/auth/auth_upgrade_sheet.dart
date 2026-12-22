@@ -471,9 +471,7 @@ class _PrimaryButton extends HookWidget {
   Widget build(BuildContext context) {
     final isPressed = useState(false);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    // One solid ink plate in both themes: the inverse of the page ink, so the
-    // label clears AA by a wide margin (21:1 dark, ~15:1 paper) with no
-    // gradient and no bloom under it.
+    // The app's main button in both themes, with no bloom under it.
     final colors = context.colors;
 
     return Semantics(
@@ -498,15 +496,15 @@ class _PrimaryButton extends HookWidget {
             constraints: BoxConstraints(minHeight: 52.h),
             padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14.br),
-              color: colors.textPrimary,
+              borderRadius: BorderRadius.circular(999),
+              color: colors.brand,
             ),
             alignment: Alignment.center,
             child: Text(
               label,
               textAlign: TextAlign.center,
-              style: AppTypography.textMdMedium.copyWith(
-                color: colors.textInverse,
+              style: AppTypography.textMdBold.copyWith(
+                color: colors.inkOnAccent,
               ),
             ),
           ),

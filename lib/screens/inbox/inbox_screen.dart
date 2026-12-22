@@ -597,7 +597,7 @@ class InboxMessageContent extends StatelessWidget {
                 icon: SpaceGlyph(
                   SpaceGlyphKind.arrowUpRight,
                   size: 14.sp,
-                  ink: colors.textInverse,
+                  ink: colors.inkOnAccent,
                 ),
                 onPressed: () => onLink(actionUri),
               ),

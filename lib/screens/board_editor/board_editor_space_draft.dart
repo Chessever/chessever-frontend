@@ -94,9 +94,13 @@ SpaceShortcut? boardEditorSpaceDraft(
   final rest = (draft.subtitle ?? '').split(' · ')
     ..removeWhere((part) => part.isEmpty || part == draft.params['eco']);
   return draft.copyWith(
-    title: record.name,
+    title: openingLabel(record.name),
     subtitle: [record.code, ...rest].join(' · '),
-    params: {...draft.params, 'eco': record.code, 'openingName': record.name},
+    params: {
+      ...draft.params,
+      'eco': record.code,
+      'openingName': openingLabel(record.name),
+    },
   );
 }
 

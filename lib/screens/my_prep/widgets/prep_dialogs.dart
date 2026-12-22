@@ -4,6 +4,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 
@@ -245,30 +246,15 @@ class PrepDialogActions extends StatelessWidget {
         SizedBox(width: 12.w),
         Expanded(
           flex: 2,
-          child: ElevatedButton(
+          child: FilledButton(
             onPressed: onConfirm,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: context.colors.textPrimary,
-              foregroundColor: context.colors.textInverse,
-              disabledBackgroundColor: context.colors.textPrimary.withValues(
-                alpha: 0.12,
-              ),
-              disabledForegroundColor: context.textInk(0.4),
-              padding: EdgeInsets.symmetric(vertical: 15.h),
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12.br),
-              ),
+            style: mainButtonStyle(
+              context,
+              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 15.h),
             ),
             child: busy
-                ? SizedBox.square(
-                    dimension: 16.sp,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: context.colors.textInverse,
-                    ),
-                  )
-                : Text(confirmLabel, style: AppTypography.textSmBold),
+                ? MainButtonSpinner(size: 16.sp)
+                : Text(confirmLabel, textAlign: TextAlign.center),
           ),
         ),
       ],

@@ -464,8 +464,8 @@ class FeedBackToGameButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: colors.textPrimary,
-              borderRadius: BorderRadius.circular(4),
+              color: colors.brand,
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Text(
               'Back to game',
@@ -473,7 +473,7 @@ class FeedBackToGameButton extends StatelessWidget {
               style: AppTypography.textSmBold.copyWith(
                 fontSize: 13,
                 height: 1.2,
-                color: colors.background,
+                color: colors.inkOnAccent,
               ),
             ),
           ),

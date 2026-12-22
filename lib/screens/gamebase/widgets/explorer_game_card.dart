@@ -28,6 +28,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/audio_player_service.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/backfilled_federation_flag.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
@@ -484,7 +485,7 @@ class _ExplorerGamesSectionState extends ConsumerState<ExplorerGamesSection> {
       moves: widget.moves,
       filters: widget.filters,
       useFenEndpoint: widget.useFenEndpoint,
-      title: totalCount != null ? '$totalCount games' : 'All games',
+      title: totalCount != null ? countLabel(totalCount, 'game') : 'All games',
     );
   }
 }

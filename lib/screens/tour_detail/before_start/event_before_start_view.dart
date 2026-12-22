@@ -119,7 +119,7 @@ class _EventBeforeStartViewState extends ConsumerState<EventBeforeStartView> {
             children: [
               Text(
                 [
-                  TimeUtils.formatDateRange(
+                  TimeUtils.shortDateRange(
                     startsAt,
                     days.lastOrNull?.date ?? startsAt,
                   ),

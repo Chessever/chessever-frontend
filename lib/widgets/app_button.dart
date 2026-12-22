@@ -2,18 +2,18 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:flutter/material.dart';
 import 'package:motor/motor.dart';
 import 'dart:math' as math;
 
-/// Primary button with Motor-powered spring animations.
-/// Clean, minimal design with satisfying tactile feedback.
+/// The main button (see [mainButtonStyle]) with Motor-powered spring
+/// animations: the same blue pill, for pages built on [TappableScale].
 class AppButton extends StatefulWidget {
   final String text;
   final VoidCallback onPressed;
   final double? height;
   final double? width;
-  final double borderRadius;
   final EdgeInsetsGeometry? padding;
   final Color? backgroundColor;
   final Color? textColor;
@@ -27,7 +27,6 @@ class AppButton extends StatefulWidget {
     required this.onPressed,
     this.height,
     this.width,
-    this.borderRadius = 12,
     this.padding,
     this.backgroundColor,
     this.textColor,
@@ -52,8 +51,6 @@ class AppButton extends StatefulWidget {
       onPressed: onPressed,
       height: height,
       width: width,
-      backgroundColor: kPrimaryColor,
-      textColor: kWhiteColor,
       isLoading: isLoading,
       icon: icon,
     );
@@ -124,12 +121,12 @@ class _AppButtonState extends State<AppButton> {
   @override
   Widget build(BuildContext context) {
     final height = widget.height ?? 52.h;
-    final bgColor = widget.backgroundColor ?? context.colors.textPrimary;
+    final bgColor = widget.backgroundColor ?? context.colors.brand;
     final txtColor =
         widget.textColor ??
         (widget.isOutlined
             ? context.colors.textPrimary
-            : context.colors.textInverse);
+            : context.colors.inkOnAccent);
 
     return GestureDetector(
       onTapDown: widget.isLoading ? null : _onTapDown,
@@ -151,7 +148,7 @@ class _AppButtonState extends State<AppButton> {
               EdgeInsets.symmetric(horizontal: 24.w, vertical: 12),
           decoration: BoxDecoration(
             color: widget.isOutlined ? Colors.transparent : bgColor,
-            borderRadius: BorderRadius.circular(widget.borderRadius.br),
+            borderRadius: BorderRadius.circular(999),
             border: widget.isOutlined
                 ? Border.all(
                     color: context.colors.textPrimary.withValues(alpha: 0.3),

@@ -155,7 +155,7 @@ class CollectionCelebration extends StatelessWidget {
                   ChoicePlate(
                     label: 'Open the collection',
                     glyph: ChoiceGlyph.mount,
-                    tone: ChoicePlateTone.upgrade(light: false),
+                    tone: ChoicePlateTone.upgrade(context.colors),
                     onTap: () => Navigator.of(context).pop(),
                   ),
                 ],

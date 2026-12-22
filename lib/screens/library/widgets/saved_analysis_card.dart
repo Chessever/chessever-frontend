@@ -2,6 +2,7 @@ import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/screens/chessboard/models/like_tag.dart';
 import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -132,7 +133,7 @@ class SavedAnalysisCard extends StatelessWidget {
                 ),
                 SizedBox(width: 4.w),
                 Text(
-                  '${game.mainline.length} moves',
+                  countLabel(game.mainline.length, 'move'),
                   style: AppTypography.textXsRegular.copyWith(
                     color: context.colors.textSecondary, // Zinc 400
                   ),

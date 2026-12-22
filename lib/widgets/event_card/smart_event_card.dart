@@ -94,6 +94,7 @@ class SmartEventCard extends StatelessWidget {
     this.deckEvents,
     this.metaText,
     this.opening,
+    this.openKind = SpaceShortcutKind.smartEvent,
     this.plateContent,
     this.fillPlate = false,
     this.lead,
@@ -123,6 +124,10 @@ class SmartEventCard extends StatelessWidget {
   /// its line reaches.
   final SmartPlateLine? opening;
 
+  /// What the long-press's Open row names: a card that stands for a plain
+  /// opening says "Open opening".
+  final SpaceShortcutKind openKind;
+
   /// Overrides the board artwork while keeping the standard event-card frame.
   final Widget? plateContent;
 
@@ -143,8 +148,8 @@ class SmartEventCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   /// When set (with [onTap]), a long press lifts the card into the shared
-  /// focus menu with "Open smart event" and the My Space row for this smart
-  /// event (see `smartEventSpaceDraft`).
+  /// focus menu with its Open row ([openKind]) and the My Space row for this
+  /// smart event (see `smartEventSpaceDraft`).
   final SpaceShortcut? spaceDraft;
 
   /// Kept for callers that asked for a still card; every card is still now.
@@ -252,7 +257,7 @@ class SmartEventCard extends StatelessWidget {
                 actions: (menuContext) => [
                   LibraryMenuAction(
                     icon: Icons.open_in_new_rounded,
-                    label: spaceOpenLabel(SpaceShortcutKind.smartEvent),
+                    label: spaceOpenLabel(openKind),
                     onSelected: open,
                   ),
                   spaceMenuAction(context: menuContext, ref: ref, draft: draft),

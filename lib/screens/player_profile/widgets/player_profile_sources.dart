@@ -34,6 +34,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show GestureBinding;
@@ -1265,6 +1266,7 @@ class PlayerPrepPoolBody extends ConsumerWidget {
     if (games && provider != null && !access) {
       return Center(
         child: FilledButton(
+          style: mainButtonStyle(context),
           onPressed: () => ensurePrepAccess(context, feature: 'prep_games'),
           child: const Text('Open downloaded games'),
         ),
@@ -1599,7 +1601,7 @@ _PoolDownloadView _poolDownloadView(
         compact: compact,
         leading: CircularProgressIndicator(
           strokeWidth: 2,
-          color: ref.context.colors.textInverse,
+          color: ref.context.colors.inkOnAccent,
         ),
         onPressed: () {
           HapticFeedbackService.buttonPress();

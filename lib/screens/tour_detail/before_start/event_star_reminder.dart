@@ -166,7 +166,6 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final light = context.isLightTheme;
     final id = widget.broadcast.id;
     final stars = ref.watch(favoriteEventsProvider);
     // Not drawn as unstarred while the stars are still being read.
@@ -184,7 +183,7 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
     );
 
     if (star == null) {
-      final ink = light ? colors.surface : colors.inkOnAccent;
+      final ink = colors.inkOnAccent;
       return Semantics(
         button: true,
         label: 'Star and remind me',
@@ -193,8 +192,6 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
         child: AppButton(
           text: 'Star and remind me',
           isLoading: _busy,
-          backgroundColor: light ? colors.accentText : colors.brand,
-          textColor: ink,
           icon: SvgWidget(
             SvgAsset.starIcon,
             height: 20.sp,

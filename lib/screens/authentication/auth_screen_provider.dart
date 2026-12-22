@@ -88,7 +88,7 @@ class AuthScreenNotifier extends StateNotifier<AuthScreenState> {
     final lower = error.toLowerCase();
 
     if (lower.contains('cancelled')) {
-      return 'Sign in was cancelled';
+      return 'Sign in was canceled';
     } else if (lower.contains('play services') ||
         lower.contains('configuration')) {
       return 'Google Sign-In is unavailable on this device. Please check Google Play Services or try again later.';

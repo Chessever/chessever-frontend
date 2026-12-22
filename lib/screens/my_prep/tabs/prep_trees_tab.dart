@@ -276,7 +276,7 @@ String _treeSourceName(PrepAccount account) => account.source.online
     ? account.username
     : account.displayName ?? account.username;
 
-const _sideLabels = ['Both colours', 'As White', 'As Black'];
+const _sideLabels = ['Both colors', 'As White', 'As Black'];
 
 const _clockLabels = ['All clocks', 'Blitz', 'Rapid', 'Classical'];
 
@@ -425,10 +425,10 @@ class _TreeFilterDialogState extends State<_TreeFilterDialog> {
       onReset: () => Navigator.of(context).pop((0, 0)),
       onApply: () => Navigator.of(context).pop((_side, _clock)),
       children: [
-        Text('Player colour', style: AppTypography.textSmMedium),
+        Text('Player color', style: AppTypography.textSmMedium),
         SizedBox(height: 8.h),
         PrepFilterSelect<int>(
-          label: 'Player colour',
+          label: 'Player color',
           value: _side,
           items: [
             for (final (i, label) in sides.indexed)

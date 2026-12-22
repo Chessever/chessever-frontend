@@ -247,7 +247,7 @@ class ServerGameReportClient {
     while (status != 'succeeded') {
       if (isCancelled?.call() ?? false) {
         throw const ServerGameReportException(
-          'Analysis cancelled.',
+          'Analysis canceled.',
           code: 'cancelled',
         );
       }
@@ -259,7 +259,7 @@ class ServerGameReportClient {
       }
       if (DateTime.now().isAfter(deadline)) {
         throw const ServerGameReportException(
-          'The server took too long to analyse this game.',
+          'The server took too long to analyze this game.',
           code: 'timeout',
         );
       }
@@ -487,7 +487,7 @@ GameAnalysisReport gameAnalysisReportFromServerJson(
   final fingerprint = json['fingerprint'] as String?;
   if (fingerprint != expected) {
     throw const ServerGameReportException(
-      'The server analysed a different game.',
+      'The server analyzed a different game.',
       code: 'fingerprint_mismatch',
     );
   }

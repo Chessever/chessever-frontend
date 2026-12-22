@@ -21,6 +21,7 @@ import 'package:chessever2/services/game_tree/game_tree_service.dart';
 import 'package:chessever2/services/game_tree/game_tree_store.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
@@ -156,7 +157,7 @@ class PrepLibraryFolderCard extends ConsumerWidget {
     final databases = profile.accounts.length + 1;
     final subtitle = syncing
         ? 'Downloading games…'
-        : '$databases databases · ${prepGamesLabel(profile.gameCount)}';
+        : '${countLabel(databases, 'database')} · ${prepGamesLabel(profile.gameCount)}';
     return FolderCard(
       folder: prepLibraryFolder(profile),
       isExpanded: true,
@@ -478,7 +479,7 @@ class PrepLibraryFolderScreen extends ConsumerWidget {
                 _NodeHeader(
                   title: profile.name,
                   subtitle:
-                      '$databases databases · ${prepGamesLabel(profile.gameCount)}',
+                      '${countLabel(databases, 'database')} · ${prepGamesLabel(profile.gameCount)}',
                   actions: [
                     CardMoreButton(
                       vertical: true,

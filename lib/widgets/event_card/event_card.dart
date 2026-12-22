@@ -369,9 +369,9 @@ class EventCard extends ConsumerWidget {
 
   String _compactDates(GroupEventCardModel model) {
     if (model.startDate != null || model.endDate != null) {
-      return TimeUtils.formatDateRange(model.startDate, model.endDate);
+      return TimeUtils.shortDateRange(model.startDate, model.endDate);
     }
-    return model.dates;
+    return TimeUtils.shortDates(model.dates);
   }
 
   /// Inline time-control glyph for the [_MetaLine] [Text.rich] — lets the

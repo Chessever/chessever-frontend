@@ -5,6 +5,7 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/screens/library/widgets/archive_game_actions.dart';
 import 'package:chessever2/screens/library/widgets/library_game_card.dart';
 import 'package:chessever2/screens/library/widgets/swipe_action_card.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/widgets/paywall/pgn_copy_access.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
@@ -1290,7 +1291,8 @@ class _PrepGamesTabState extends ConsumerState<PrepGamesTab>
                         padding: EdgeInsets.only(top: 26.h, bottom: 14.h),
                         alignment: Alignment.center,
                         child: Text(
-                          'Loaded all ${list.length} games',
+                          countLabel(list.length, 'game'),
+                          key: const ValueKey('prep_games_end'),
                           style: AppTypography.textXsRegular.copyWith(
                             color: context.textInk(0.45),
                           ),

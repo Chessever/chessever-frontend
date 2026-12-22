@@ -10,6 +10,7 @@ import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart';
 import 'package:chessever2/widgets/game_filter/rating_tier_filter.dart';
 import 'package:chessever2/widgets/game_filter/wheel_range_filter.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 
@@ -449,22 +450,10 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
           Expanded(
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
-              child: ElevatedButton(
+              child: FilledButton(
                 onPressed: _applyFilters,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: kPrimaryColor,
-                  foregroundColor: context.colors.inkOnAccent,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10.br),
-                  ),
-                ),
-                child: Text(
-                  'Apply Filters',
-                  style: AppTypography.textSmBold.copyWith(
-                    color: context.colors.inkOnAccent,
-                  ),
-                ),
+                style: mainButtonStyle(context),
+                child: const Text('Apply Filters'),
               ),
             ),
           ),

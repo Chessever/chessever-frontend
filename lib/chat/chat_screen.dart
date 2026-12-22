@@ -20,6 +20,7 @@ import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/press_spring.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
@@ -1412,6 +1413,7 @@ class _ChatLoginGate extends StatelessWidget {
             border: Border(top: BorderSide(color: colorScheme.outlineVariant)),
           ),
           child: FilledButton.icon(
+            style: mainButtonStyle(context),
             onPressed: onSignIn,
             icon: const Icon(Icons.login_rounded),
             label: const Text('Sign in to chat'),
@@ -2240,14 +2242,11 @@ class _ConversationDrawer extends ConsumerWidget {
                   onPressed: onNew,
                   icon: const Icon(Icons.add_rounded),
                   label: const Text('New chat'),
-                  style: FilledButton.styleFrom(
-                    alignment: Alignment.centerLeft,
+                  style: mainButtonStyle(
+                    context,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
+                      horizontal: 18,
                       vertical: 14,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                 ),

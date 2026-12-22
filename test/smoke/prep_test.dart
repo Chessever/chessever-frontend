@@ -652,7 +652,7 @@ void main() {
             ],
           );
           for (final panel in [
-            'Performance by colour',
+            'Performance by color',
             'Opening repertoire',
             'Time controls',
             'More statistics',

@@ -31,6 +31,7 @@ import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/generic_loading_widget.dart';
 import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/popover_add_fab.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
@@ -1199,22 +1200,15 @@ class _AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return ElevatedButton.icon(
+    return FilledButton.icon(
       key: const ValueKey('prep_add_empty'),
       onPressed: onPressed,
-      style: ElevatedButton.styleFrom(
-        backgroundColor: colors.textPrimary,
-        foregroundColor: colors.textInverse,
+      style: mainButtonStyle(
+        context,
         padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 14.h),
-        minimumSize: const Size(0, 44),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12.br),
-        ),
       ),
       icon: Icon(Icons.add_rounded, size: 18.sp),
-      label: Text(label, style: AppTypography.textSmBold),
+      label: Text(label),
     );
   }
 }

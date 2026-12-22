@@ -8,6 +8,7 @@ import 'package:chessever2/screens/collections/collection_catalog_views.dart';
 import 'package:chessever2/screens/collections/collection_counts_refresher.dart';
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
 import 'package:chessever2/screens/collections/collection_search_filters.dart';
+import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'dart:async';
@@ -2579,7 +2580,7 @@ class _GamesPageState extends ConsumerState<_GamesPage>
         if (index == count) return const EventViewSearchButtonGap();
         if (showOpeningLine && index == 0) {
           return _PlayerLine(
-            name: '${opening.eco} · ${opening.name ?? 'Opening'}',
+            name: '${opening.eco} · ${openingLabel(opening.name ?? 'Opening')}',
             isOpening: true,
             onClear: widget.onClearOpening!,
           );
@@ -2703,7 +2704,7 @@ class _GamesPageState extends ConsumerState<_GamesPage>
         }
         if (showOpeningLine && i == (widget.showSelector ? 1 : 0)) {
           return _PlayerLine(
-            name: '${opening.eco} · ${opening.name ?? 'Opening'}',
+            name: '${opening.eco} · ${openingLabel(opening.name ?? 'Opening')}',
             isOpening: true,
             onClear: widget.onClearOpening!,
           );

@@ -18,7 +18,9 @@ import 'package:chessever2/screens/search/search_page_landing.dart';
 import 'package:chessever2/screens/search/search_page_sections.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/event_card/event_context_menu.dart'
     show eventSpaceDraft;
@@ -1058,7 +1060,9 @@ class _RecentSearchTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      entry.title,
+                      entry.kind == RecentSearchKind.opening
+                          ? openingLabel(entry.title)
+                          : entry.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1069,7 +1073,9 @@ class _RecentSearchTile extends StatelessWidget {
                     ),
                     if (entry.subtitle.isNotEmpty)
                       Text(
-                        entry.subtitle,
+                        entry.kind == RecentSearchKind.tournament
+                            ? TimeUtils.shortDates(entry.subtitle)
+                            : entry.subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

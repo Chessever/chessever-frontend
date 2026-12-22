@@ -533,7 +533,7 @@ class PrepSidePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     String label(PrepSide s) => switch (s) {
-      PrepSide.both => 'Both colours',
+      PrepSide.both => 'Both colors',
       PrepSide.white => 'As White',
       PrepSide.black => 'As Black',
     };

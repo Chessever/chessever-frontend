@@ -3048,7 +3048,7 @@ void main() {
     );
 
     for (final ended in const [
-      ('error', AppAuthState.error('Sign in was cancelled')),
+      ('error', AppAuthState.error('Sign in was canceled')),
       ('unauthenticated', AppAuthState.unauthenticated()),
     ]) {
       testWidgets('(${ended.$1}) lets it go with a quiet word; nothing moves, '

@@ -28,8 +28,10 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
     show watchLiveGamePosition;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/event_card/event_image_provider.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
@@ -958,7 +960,10 @@ class _EventTile extends ConsumerWidget {
     // Norway Chess 2026"), live or not.
     final footer = _isRound
         ? shortcut.str('eventName') ?? shortcut.subtitle
-        : shortcut.str('dates') ?? shortcut.subtitle;
+        : switch (shortcut.str('dates') ?? shortcut.subtitle) {
+            final dates? => TimeUtils.shortDates(dates),
+            null => null,
+          };
     final tcAsset = _timeControlAsset(shortcut.str('timeControl'));
 
     // A two-line title, the status and the foot row fill the plate under
@@ -1172,8 +1177,9 @@ spaceOpeningFace(SpaceShortcut shortcut) {
       : shortcut.str('fen');
   final line = _Line.resolve(fen: storedFen, moves: moves);
 
-  final name =
-      shortcut.str('openingName') ?? shortcut.str('name') ?? shortcut.title;
+  final name = openingLabel(
+    shortcut.str('openingName') ?? shortcut.str('name') ?? shortcut.title,
+  );
   final caption = kind == SpaceShortcutKind.playerOpenings
       ? (shortcut.subtitle ?? line.after ?? '')
       : (line.after ?? shortcut.subtitle ?? '');

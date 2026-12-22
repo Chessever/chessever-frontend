@@ -357,9 +357,7 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
                       disabledForegroundColor: _actionInk(context),
                       padding: EdgeInsets.symmetric(vertical: 12.h),
                       elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.sp),
-                      ),
+                      shape: const StadiumBorder(),
                     ),
                     child: Text(
                       _isReadyToRestart ? _restartLabel : 'Update Now',

@@ -1736,6 +1736,7 @@ class _SavedSmartEvent extends ConsumerWidget {
       deckEvents: face.deckEvents,
       metaText: face.metaText,
       opening: face.opening,
+      openKind: face.openKind,
       avgElo: face.avg,
       titleSuffix: request.titleSuffix,
       caption: request.caption,

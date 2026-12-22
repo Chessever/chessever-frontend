@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:flutter/material.dart';
@@ -105,27 +106,10 @@ class PrepFilterPopup extends StatelessWidget {
                   ),
                   SizedBox(width: 12.w),
                   Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.brand,
-                        foregroundColor: colors.inkOnAccent,
-                        elevation: 0,
-                        minimumSize: const Size(0, 48),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 12,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10.br),
-                        ),
-                      ),
+                    child: FilledButton(
+                      style: mainButtonStyle(context),
                       onPressed: onApply,
-                      child: Text(
-                        'Apply',
-                        style: AppTypography.textSmMedium.copyWith(
-                          color: colors.inkOnAccent,
-                        ),
-                      ),
+                      child: Text('Apply'),
                     ),
                   ),
                 ],

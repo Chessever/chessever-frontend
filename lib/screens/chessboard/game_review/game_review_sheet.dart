@@ -20,9 +20,11 @@ import 'package:chessever2/services/fide_photo_service.dart';
 import 'package:chessever2/services/toby/toby_performance.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -745,6 +747,7 @@ class _ReviewMessage extends StatelessWidget {
             const SizedBox(height: 18),
             FilledButton.icon(
               onPressed: () => onAction!(),
+              style: mainButtonStyle(context),
               icon: const Icon(Icons.refresh_rounded),
               label: Text(actionLabel!),
             ),
@@ -1409,7 +1412,7 @@ class _ClassificationScore extends StatelessWidget {
       button: count > 0,
       enabled: count > 0,
       label:
-          '${white ? 'White' : 'Black'} ${classification.label}: $count moves',
+          '${white ? 'White' : 'Black'} ${classification.label}: ${countLabel(count, 'move')}',
       child: InkWell(
         key: ValueKey(
           'game-review-${classification.name}-${white ? 'white' : 'black'}-score',

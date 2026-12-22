@@ -424,7 +424,7 @@ class _DetailsPage extends StatelessWidget {
               leading: syncing
                   ? CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: colors.textInverse,
+                      color: colors.inkOnAccent,
                     )
                   : Icon(
                       account.hasPendingDownload || account.lastSyncAtMs != null

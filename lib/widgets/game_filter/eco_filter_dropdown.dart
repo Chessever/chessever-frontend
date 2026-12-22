@@ -901,10 +901,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
     final code = suggestion.filter.code!;
     final color = _getCategoryColor(suggestion.filter.categoryLetter);
     final isSelected = widget.value == suggestion.filter;
-    final hierarchyDepth = suggestion.hierarchyLabel.split(' › ').length - 1;
+    final hierarchyParts = suggestion.fullTitle.split(' › ');
+    final hierarchyDepth = hierarchyParts.length - 1;
     final depth = treeDepth ?? hierarchyDepth;
     final visibleDepth = depth > 3 ? 3 : depth;
-    final hierarchyParts = suggestion.hierarchyLabel.split(' › ');
     final displayTitle = hierarchyParts.last;
     final supportingText =
         hierarchyParts.length > 1

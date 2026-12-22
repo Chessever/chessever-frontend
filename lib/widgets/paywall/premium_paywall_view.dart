@@ -162,7 +162,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
     if (current != null) {
       if (current.isLifetime) {
         return 'Lifetime never renews. An earlier monthly or annual '
-            'subscription has to be cancelled where it was bought.';
+            'subscription has to be canceled where it was bought.';
       }
       if (!current.canSwitch) {
         final where = switch (current.store) {

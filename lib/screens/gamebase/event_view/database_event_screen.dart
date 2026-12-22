@@ -221,7 +221,7 @@ class _AboutTab extends StatelessWidget {
     final rows = <(String, String)>[
       ('Format', _formatLabel),
       if (about.startDate != null)
-        ('Dates', TimeUtils.formatDateRange(about.startDate, about.endDate)),
+        ('Dates', TimeUtils.shortDateRange(about.startDate, about.endDate)),
       ('Games', '${about.gameCount}${view.truncated ? '+' : ''}'),
       ('Players', '${about.playerCount}'),
       if (about.teamCount != null) ('Teams', '${about.teamCount}'),

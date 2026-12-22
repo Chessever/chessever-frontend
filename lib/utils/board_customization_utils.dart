@@ -26,7 +26,7 @@ const List<BoardThemeOption> kBoardThemes = [
     name: 'Green Plastic',
     colorScheme: ChessboardColorScheme.greenPlastic,
   ),
-  BoardThemeOption(name: 'Grey', colorScheme: ChessboardColorScheme.grey),
+  BoardThemeOption(name: 'Gray', colorScheme: ChessboardColorScheme.grey),
   BoardThemeOption(name: 'Horsey', colorScheme: ChessboardColorScheme.horsey),
   BoardThemeOption(name: 'Leather', colorScheme: ChessboardColorScheme.leather),
   BoardThemeOption(name: 'Maple', colorScheme: ChessboardColorScheme.maple),

@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
@@ -414,7 +415,7 @@ class _ImportPgnToFolderPageState
                   ),
                   SizedBox(height: 6.h),
                   Text(
-                    '${widget.games.length} games from $sourceLabel',
+                    '${countLabel(widget.games.length, 'game')} from $sourceLabel',
                     style: AppTypography.textSmRegular.copyWith(
                       color: context.colors.textPrimary.withValues(alpha: 0.7),
                     ),
@@ -570,8 +571,8 @@ class _ImportPgnToFolderPageState
                         child: Container(
                           padding: EdgeInsets.symmetric(vertical: 14.h),
                           decoration: BoxDecoration(
-                            color: kPrimaryColor,
-                            borderRadius: BorderRadius.circular(12.br),
+                            color: context.colors.brand,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -582,14 +583,14 @@ class _ImportPgnToFolderPageState
                                   width: 18.sp,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: context.colors.textPrimary,
+                                    color: context.colors.inkOnAccent,
                                   ),
                                 ),
                                 SizedBox(width: 8.w),
                               ] else ...[
                                 Icon(
                                   Icons.library_add_rounded,
-                                  color: context.colors.textPrimary,
+                                  color: context.colors.inkOnAccent,
                                   size: 20.sp,
                                 ),
                                 SizedBox(width: 8.w),
@@ -601,8 +602,8 @@ class _ImportPgnToFolderPageState
                                       : 'Import (${selectedFolders.length})',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: AppTypography.textSmMedium.copyWith(
-                                    color: context.colors.textPrimary,
+                                  style: AppTypography.textSmBold.copyWith(
+                                    color: context.colors.inkOnAccent,
                                   ),
                                 ),
                               ),

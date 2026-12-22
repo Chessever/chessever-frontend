@@ -8,6 +8,7 @@ import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/game_filter/rating_tier_filter.dart';
 import 'package:chessever2/widgets/game_filter/wheel_range_filter.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:flutter/material.dart';
@@ -232,7 +233,7 @@ class _BookGamesFilterDialogState extends State<BookGamesFilterDialog> {
         children: [
           Expanded(
             child: SizedBox(
-              height: 44.h * context.textGrowth,
+              height: 48.h * context.textGrowth,
               child: OutlinedButton(
                 onPressed: _resetFilters,
                 style: OutlinedButton.styleFrom(
@@ -256,23 +257,11 @@ class _BookGamesFilterDialogState extends State<BookGamesFilterDialog> {
           SizedBox(width: 12.w),
           Expanded(
             child: SizedBox(
-              height: 44.h * context.textGrowth,
-              child: ElevatedButton(
+              height: 48.h * context.textGrowth,
+              child: FilledButton(
                 onPressed: _applyFilters,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: context.colors.textPrimary,
-                  foregroundColor: context.colors.textInverse,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8.br),
-                  ),
-                ),
-                child: Text(
-                  'Apply Filters',
-                  style: AppTypography.textSmBold.copyWith(
-                    color: context.colors.textInverse,
-                  ),
-                ),
+                style: mainButtonStyle(context),
+                child: const Text('Apply Filters'),
               ),
             ),
           ),

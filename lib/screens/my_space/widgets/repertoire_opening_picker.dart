@@ -10,10 +10,10 @@ import 'package:chessever2/screens/my_space/widgets/repertoire_opening_tree.dart
 import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
     show DiscoverySectionHeader, DiscoveryType, discoveryType;
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
     show
@@ -753,7 +753,7 @@ class _RepertoireOpeningPickerState
                                     Padding(
                                       padding: EdgeInsets.only(top: 4.h),
                                       child: Text(
-                                        positionLabel.hierarchyLabel,
+                                        positionLabel.fullTitle,
                                         softWrap: true,
                                         style: discoveryType(
                                           context,
@@ -830,7 +830,7 @@ class _RepertoireOpeningPickerState
                                   padding: EdgeInsets.only(bottom: 12.h),
                                   child: OpeningEventCard(
                                     key: ValueKey('result:${result.id}'),
-                                    name: result.hierarchyLabel,
+                                    name: result.fullTitle,
                                     fen: end.fen,
                                     lastMove: end.lastMove,
                                     caption: [
@@ -881,17 +881,9 @@ class _RepertoireOpeningPickerState
                           ? 'repertoire-save-position'
                           : 'repertoire-save-opening',
                     ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: colors.textPrimary,
-                      foregroundColor: colors.textInverse,
-                      disabledBackgroundColor: colors.surface,
-                      disabledForegroundColor: colors.textSecondary,
+                    style: mainButtonStyle(
+                      context,
                       minimumSize: Size.fromHeight(48.h),
-                      elevation: 0,
-                      textStyle: AppTypography.textSmBold,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.br),
-                      ),
                     ),
                     onPressed: savingPosition
                         ? (canSavePosition
@@ -1030,9 +1022,7 @@ class _RepertoireOpeningPickerState
     final id = RepertoireOpening(selection).id;
     final saved = widget.savedIds.contains(id);
     final ticked = saved || _picked.containsKey(id);
-    final parts = suggestion.hierarchyLabel.isEmpty
-        ? [suggestion.fullTitle]
-        : suggestion.hierarchyLabel.split(' › ');
+    final parts = suggestion.fullTitle.split(' › ');
     final title = parts.last;
     // The rest of the name only where the tree does not already say it. A
     // line, and a code inside a family (often named as the family is), is

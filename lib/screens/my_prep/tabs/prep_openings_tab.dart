@@ -108,14 +108,14 @@ class _PrepOpeningsTabState extends State<PrepOpeningsTab> {
           child: Container(
             padding: EdgeInsets.all(16.sp),
             decoration: BoxDecoration(
-              color: colors.textPrimary,
+              color: colors.brand,
               borderRadius: BorderRadius.circular(12.br),
             ),
             child: Row(
               children: [
                 Icon(
                   Icons.account_tree_rounded,
-                  color: colors.textInverse,
+                  color: colors.inkOnAccent,
                   size: 22.sp,
                 ),
                 SizedBox(width: 12.w),
@@ -126,7 +126,7 @@ class _PrepOpeningsTabState extends State<PrepOpeningsTab> {
                       Text(
                         'Open the opening explorer',
                         style: AppTypography.textSmBold.copyWith(
-                          color: colors.textInverse,
+                          color: colors.inkOnAccent,
                         ),
                       ),
                       SizedBox(height: 2.h),
@@ -134,7 +134,7 @@ class _PrepOpeningsTabState extends State<PrepOpeningsTab> {
                         'Step through every line played, with the games '
                         'behind each move.',
                         style: AppTypography.textXsRegular.copyWith(
-                          color: colors.textInverse.withValues(alpha: 0.7),
+                          color: colors.inkOnAccent.withValues(alpha: 0.86),
                         ),
                       ),
                     ],
@@ -142,7 +142,7 @@ class _PrepOpeningsTabState extends State<PrepOpeningsTab> {
                 ),
                 Icon(
                   Icons.arrow_forward_rounded,
-                  color: colors.textInverse,
+                  color: colors.inkOnAccent,
                   size: 18.sp,
                 ),
               ],

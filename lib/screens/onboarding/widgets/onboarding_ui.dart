@@ -47,7 +47,7 @@ class OnboardingScrollBody extends StatelessWidget {
 
 /// The onboarding call-to-action.
 ///
-/// Full-bleed, `textPrimary`-filled, and the only filled button on a step — the
+/// Full-bleed, the app's blue main button, and the only filled one on a step — the
 /// flow deliberately pairs it with a quiet text link rather than an outlined
 /// twin. Press feedback is a small scale plus a medium haptic; passing a null
 /// [onTap] renders the disabled face instead of leaving a live-looking control
@@ -92,10 +92,10 @@ class OnboardingPrimaryButton extends HookWidget {
           ),
           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14.br),
+            borderRadius: BorderRadius.circular(999),
             color: onTap != null
-                ? context.colors.textPrimary
-                : context.colors.textPrimary.withValues(alpha: 0.2),
+                ? context.colors.brand
+                : context.colors.textPrimary.withValues(alpha: 0.10),
           ),
           child: Center(
             child: isLoading
@@ -104,14 +104,14 @@ class OnboardingPrimaryButton extends HookWidget {
                     height: 24.sp,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: context.colors.textInverse,
+                      color: context.colors.inkOnAccent,
                     ),
                   )
                 : Text(
                     label,
-                    style: AppTypography.textMdMedium.copyWith(
+                    style: AppTypography.textMdBold.copyWith(
                       color: onTap != null
-                          ? context.colors.textInverse
+                          ? context.colors.inkOnAccent
                           : context.textInk(0.5),
                     ),
                   ),

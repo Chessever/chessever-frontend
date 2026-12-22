@@ -557,7 +557,7 @@ class _Controls extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: OpeningPositionPreview(
-              title: selected.hierarchyLabel,
+              title: openingLabel(selected.hierarchyLabel),
               moves: selected.movePath,
               size: 66,
             ),

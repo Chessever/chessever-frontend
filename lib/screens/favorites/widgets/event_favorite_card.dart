@@ -10,6 +10,7 @@ import '../../../screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import '../../../repository/supabase/group_broadcast/group_broadcast.dart';
 import '../../../widgets/alert_dialog/alert_modal.dart';
 import '../../../widgets/event_card/event_context_menu.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
@@ -29,7 +30,7 @@ class EventFavoriteCard extends ConsumerWidget {
     final title = eventData['title'] as String? ?? 'Unknown Event';
     final timeControl = eventData['timeControl'] as String? ?? '';
     final maxAvgElo = eventData['maxAvgElo'] as int? ?? 0;
-    final dates = eventData['dates'] as String? ?? '';
+    final dates = TimeUtils.shortDates(eventData['dates'] as String? ?? '');
 
     return Dismissible(
       key: Key(eventData['id']?.toString() ?? title),

@@ -21,6 +21,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
 import 'package:chessever2/services/fide_photo_service.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:motor/motor.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -2226,7 +2227,7 @@ class _ColorStatCardState extends State<_ColorStatCard> {
                       // share one row structure whatever the counts' widths.
                       SizedBox(height: 4.h),
                       Text(
-                        '${widget.games} games',
+                        countLabel(widget.games, 'game'),
                         style: AppTypography.textXsRegular.copyWith(
                           color: context.textInk(0.4),
                         ),
@@ -2302,7 +2303,9 @@ class _RecentFormSectionState extends State<_RecentFormSection> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Recent Form (Last ${widget.form.length} games)',
+          widget.form.length == 1
+              ? 'Recent Form (Last game)'
+              : 'Recent Form (Last ${widget.form.length} games)',
           style: AppTypography.textSmBold.copyWith(
             color: context.colors.textPrimary,
           ),
@@ -3374,7 +3377,10 @@ class _OpeningRowState extends State<_OpeningRow> {
                                       ),
                                       SizedBox(width: 4.w),
                                       Text(
-                                        '${widget.opening.count} games',
+                                        countLabel(
+                                          widget.opening.count,
+                                          'game',
+                                        ),
                                         style: AppTypography.textXsRegular
                                             .copyWith(
                                               color: context.textInk(

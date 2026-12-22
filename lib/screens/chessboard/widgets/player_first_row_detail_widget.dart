@@ -1,3 +1,4 @@
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
@@ -1267,7 +1268,7 @@ void _showEditNameDialog(
                 ),
                 SizedBox(width: 12.w),
                 Expanded(
-                  child: ElevatedButton(
+                  child: FilledButton(
                     onPressed: () {
                       final trimmed = controller.text.trim();
                       if (trimmed.isNotEmpty && trimmed != currentName) {
@@ -1275,20 +1276,8 @@ void _showEditNameDialog(
                       }
                       Navigator.of(dialogContext).pop();
                     },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: dialogContext.colors.textPrimary,
-                      foregroundColor: dialogContext.colors.textInverse,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10.br),
-                      ),
-                    ),
-                    child: Text(
-                      'Save',
-                      style: AppTypography.textSmBold.copyWith(
-                        color: dialogContext.colors.textInverse,
-                      ),
-                    ),
+                    style: mainButtonStyle(dialogContext),
+                    child: const Text('Save'),
                   ),
                 ),
               ],

@@ -347,20 +347,20 @@ class _LearnShowMeButtonState extends ConsumerState<LearnShowMeButton> {
         onTap: _go,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.textPrimary,
-            borderRadius: BorderRadius.circular(4),
+            color: colors.brand,
+            borderRadius: BorderRadius.circular(999),
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 52),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       _busy ? 'Opening…' : 'Show me',
                       style: AppTypography.textMdBold.copyWith(
-                        color: colors.textInverse,
+                        color: colors.inkOnAccent,
                       ),
                     ),
                   ),
@@ -369,11 +369,11 @@ class _LearnShowMeButtonState extends ConsumerState<LearnShowMeButton> {
                       dimension: 14,
                       child: CircularProgressIndicator(
                         strokeWidth: 1.6,
-                        color: colors.textInverse,
+                        color: colors.inkOnAccent,
                       ),
                     )
                   else
-                    NewsOutArrow(color: colors.textInverse, size: 14),
+                    NewsOutArrow(color: colors.inkOnAccent, size: 14),
                 ],
               ),
             ),

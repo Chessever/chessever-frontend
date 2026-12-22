@@ -102,7 +102,7 @@ const List<SpaceEliteOpening> kSpaceRetiredDefaultOpenings = [
   ),
   SpaceEliteOpening(
     eco: 'C65',
-    tileName: 'Berlin Defence',
+    tileName: 'Berlin Defense',
     catalogueName: 'Ruy Lopez, Berlin defence',
     moves: '1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6',
   ),
@@ -114,7 +114,7 @@ const List<SpaceEliteOpening> kSpaceRetiredDefaultOpenings = [
   ),
   SpaceEliteOpening(
     eco: 'C42',
-    tileName: 'Petrov Defence',
+    tileName: 'Petrov Defense',
     catalogueName: "Petrov's defence",
     moves: '1. e4 e5 2. Nf3 Nf6',
   ),

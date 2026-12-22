@@ -4,10 +4,10 @@ export 'providers/premium_games_provider.dart' show PremiumGamesType;
 import 'package:chessever2/screens/premium_games/widgets/premium_games_filter.dart';
 import 'package:chessever2/screens/premium_games/widgets/twic_game_card.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -309,21 +309,11 @@ class _ErrorState extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             SizedBox(height: 24.sp),
-            ElevatedButton.icon(
+            FilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded),
               label: const Text('Retry'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kPrimaryColor,
-                foregroundColor: kBlackColor,
-                padding: EdgeInsets.symmetric(
-                  horizontal: 24.sp,
-                  vertical: 12.sp,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8.br),
-                ),
-              ),
+              style: mainButtonStyle(context),
             ),
           ],
         ),

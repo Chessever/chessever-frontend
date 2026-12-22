@@ -420,8 +420,10 @@ class TournamentSortingService {
           startDate = DateTime(yearInt, startMonth, startDay);
 
           if (endParts.length == 2) {
-            final endDay = int.parse(endParts[0]);
-            final endMonth = _monthToNumber(endParts[1]);
+            // "Dec 10", or "10 Dec" on a row an older build wrote.
+            final dayFirst = int.tryParse(endParts[0]) != null;
+            final endDay = int.parse(endParts[dayFirst ? 0 : 1]);
+            final endMonth = _monthToNumber(endParts[dayFirst ? 1 : 0]);
             endDate = DateTime(yearInt, endMonth, endDay);
           } else if (endParts.length == 1) {
             final endDay = int.parse(endParts[0]);

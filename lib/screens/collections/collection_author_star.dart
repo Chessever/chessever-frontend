@@ -159,7 +159,7 @@ class CollectionAuthorStarButton extends ConsumerWidget {
 }
 
 /// The About page's one action: Subscribe stars the author (and asks about
-/// notifications), Subscribed unstars. Ink-filled until subscribed, then a
+/// notifications), Subscribed unstars. The main button until subscribed, then a
 /// quiet tonal surface carrying the gold star, so the state reads at a
 /// glance without a second button beside it.
 class CollectionAuthorSubscribeButton extends ConsumerStatefulWidget {
@@ -186,7 +186,7 @@ class _CollectionAuthorSubscribeButtonState
     final starred = _starred(ref, author);
     final colors = context.colors;
     final still = MediaQuery.disableAnimationsOf(context);
-    final ink = starred ? colors.textPrimary : colors.textInverse;
+    final ink = starred ? colors.textPrimary : colors.inkOnAccent;
     return Semantics(
       button: true,
       toggled: starred,
@@ -217,8 +217,8 @@ class _CollectionAuthorSubscribeButtonState
             decoration: BoxDecoration(
               color: starred
                   ? colors.textPrimary.withValues(alpha: 0.07)
-                  : colors.textPrimary,
-              borderRadius: BorderRadius.circular(12.br),
+                  : colors.brand,
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -236,7 +236,7 @@ class _CollectionAuthorSubscribeButtonState
                 SizedBox(width: 8.w),
                 Text(
                   starred ? 'Subscribed' : 'Subscribe',
-                  style: AppTypography.textSmMedium.copyWith(color: ink),
+                  style: AppTypography.textSmBold.copyWith(color: ink),
                 ),
               ],
             ),

@@ -10,8 +10,9 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
-String collectionOpeningName(CollectionOpening opening) =>
-    opening.name ?? EcoOpenings.getOpeningName(opening.eco) ?? opening.eco;
+String collectionOpeningName(CollectionOpening opening) => openingLabel(
+  opening.name ?? EcoOpenings.getOpeningName(opening.eco) ?? opening.eco,
+);
 
 /// A real opening position in the event-card frame. No engine work is needed
 /// for this visual index: the board reflects the reader's piece/board theme.

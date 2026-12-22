@@ -2,6 +2,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 
@@ -71,20 +72,14 @@ class FilterPopupFrame extends StatelessWidget {
                   Expanded(
                     child: SizedBox(
                       height: 48.h,
-                      child: ElevatedButton(
+                      child: FilledButton(
                         onPressed: onApply,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kPrimaryColor,
-                          foregroundColor: kBlackColor,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10.br),
-                          ),
-                          padding: EdgeInsets.zero,
+                        style: mainButtonStyle(
+                          context,
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
                         child: Text(
                           'Apply Filters',
-                          style: AppTypography.textSmMedium,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

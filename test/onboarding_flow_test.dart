@@ -319,7 +319,7 @@ void main() {
     expect(find.text('Could not load players.'), findsOneWidget);
     expect(find.text('2 of 3 selected'), findsOneWidget);
     expect(
-      tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNull,
     );
     await tester.tap(find.text('Try again'));
@@ -339,7 +339,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('3 of 3 selected'), findsOneWidget);
     expect(
-      tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNotNull,
     );
     expect(
