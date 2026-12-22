@@ -9,6 +9,7 @@ import 'package:chessever2/repository/engine_settings/models/engine_settings_mod
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
+import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -687,6 +688,13 @@ class BoardEngineSearchProfile {
   bool get isUnlimitedSearch => searchDuration == null;
 }
 
+final engineSettingsClientProvider = Provider<SupabaseClient>(
+  (ref) => Supabase.instance.client,
+);
+final engineSettingsCacheProvider = Provider<AppDatabase>(
+  (ref) => AppDatabase.instance,
+);
+
 /// Provider for managing engine settings with Supabase + SharedPreferences sync
 final engineSettingsProviderNew =
     AsyncNotifierProvider<EngineSettingsNotifierNew, EngineSettings>(
@@ -717,8 +725,9 @@ final boardEngineSettingsProvider = Provider<AsyncValue<EngineSettings>>((ref) {
 
 class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
   static const String _cacheKey = 'cached_engine_settings';
+  final _unsaved = UnsavedColumns();
 
-  SupabaseClient get _supabase => Supabase.instance.client;
+  SupabaseClient get _supabase => ref.read(engineSettingsClientProvider);
 
   @override
   Future<EngineSettings> build() async {
@@ -738,7 +747,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
       }
 
       // Fetch from Supabase (source of truth)
-      final response = await _supabase
+      final row = await _supabase
           .from('user_engine_settings')
           .select()
           .eq('user_id', userId)
@@ -748,7 +757,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
       // was in flight is not overlaid with its older value.
       final cachedSettings = await _getCachedSettingsMap();
 
-      if (response == null) {
+      if (row == null) {
         debugPrint(
           '[EngineSettings] No settings found in Supabase, creating defaults',
         );
@@ -759,7 +768,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         // Save defaults to Supabase (upsert handles race conditions). Surface
         // choices stay device-local and are written only to the local cache.
         try {
-          await _saveToSupabase(settings, userId);
+          await _upsert(userId, _columns(settings));
         } catch (e) {
           // Ignore duplicate errors - another process may have created it
           debugPrint(
@@ -770,6 +779,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         return settings;
       }
 
+      final response = _unsaved.over(userId, row);
       final model = EngineSettingsModel.fromSupabase(response);
       final serverSource = response['engine_source'];
       final serverToby = response['toby_enabled'];
@@ -804,7 +814,10 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
               settings.engineSource != EngineSource.stockfish) ||
           (serverToby == null && !settings.tobyEnabled)) {
         unawaited(
-          _saveToSupabase(settings, userId).catchError((Object e) {
+          _save(userId, settings, const [
+            'engine_source',
+            'toby_enabled',
+          ]).catchError((Object e) {
             debugPrint('[EngineSettings] Toby choices upload failed: $e');
           }),
         );
@@ -863,7 +876,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final currentState = state.valueOrNull ?? const EngineSettings();
     final newSettings = currentState.copyWith(showEngineGauge: value);
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, const ['show_engine_gauge']);
   }
 
   /// Toggle evaluation bar visibility on opened boards.
@@ -916,7 +929,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final currentState = state.valueOrNull ?? const EngineSettings();
     final newSettings = currentState.copyWith(showDepthOverlay: value);
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, const ['show_depth_overlay']);
   }
 
   /// Toggle PV arrows visibility
@@ -924,7 +937,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final currentState = state.valueOrNull ?? const EngineSettings();
     final newSettings = currentState.copyWith(showPvArrows: value);
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, const ['show_pv_arrows']);
   }
 
   /// Toggle engine analysis visibility (PV cards & arrows from computer icon)
@@ -954,20 +967,9 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     }
 
     // Fire-and-forget persistence to avoid blocking UI or navigation
-    unawaited(() async {
-      try {
-        // Reload latest settings to avoid clobbering other fields, then persist
-        final latest = await _loadSettings();
-        final merged = latest.copyWith(showEngineAnalysis: value);
-        state = AsyncValue.data(merged);
-        await _persist(merged);
-      } catch (e, st) {
-        debugPrint(
-          '[EngineSettings] Error persisting engine analysis toggle: $e',
-        );
-        debugPrint('[EngineSettings] Stack: $st');
-      }
-    }());
+    unawaited(
+      _persist(state.valueOrNull ?? optimistic, const ['show_engine_analysis']),
+    );
   }
 
   /// Set search time index
@@ -979,7 +981,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
       '🔧 EngineSettings: Search time changed to ${newSettings.searchTimeLabel()}',
     );
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, const ['search_time_index']);
 
     // Clear depth tracker when settings change to force fresh evaluation
     ref
@@ -1001,7 +1003,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final label = newSettings.principalVariationLabel();
     debugPrint('🔧 EngineSettings: PV setting changed to $label');
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, const ['principal_variation_index']);
 
     // Clear depth tracker when settings change to force fresh evaluation
     ref
@@ -1016,7 +1018,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final newSettings = currentState.copyWith(engineLinesView: view);
     debugPrint('🔧 EngineSettings: Engine lines view changed to ${view.name}');
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, const ['engine_lines_view_index']);
   }
 
   /// Choose which engine fills the board's bar, lines and arrows. Saved on
@@ -1036,7 +1038,11 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     ref
         .read(engineDepthTrackerProvider.notifier)
         .clearAll(reason: 'engine source changed');
-    await _persist(newSettings);
+    await _persist(newSettings, [
+      'engine_source',
+      // Choosing Toby turns it on for the account.
+      if (source == EngineSource.toby) 'toby_enabled',
+    ]);
   }
 
   /// Both is a layout choice, not another value of the synced source enum.
@@ -1047,7 +1053,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     _noteMode(current, next);
     state = AsyncData(next);
     if (!current.tobyEnabled) {
-      await _persist(next);
+      await _persist(next, const ['toby_enabled']);
     } else {
       await _cacheSettings(next);
     }
@@ -1064,7 +1070,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     ref
         .read(engineDepthTrackerProvider.notifier)
         .clearAll(reason: 'toby switched');
-    await _persist(newSettings);
+    await _persist(newSettings, const ['toby_enabled']);
   }
 
   /// Set max arrows on board index
@@ -1075,7 +1081,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     final label = newSettings.maxArrowsLabel();
     debugPrint('🔧 EngineSettings: Max arrows on board changed to $label');
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, const ['max_arrows_on_board']);
   }
 
   /// Refresh settings from Supabase
@@ -1098,7 +1104,9 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
 
   // Private methods
 
-  Future<void> _persist(EngineSettings settings) async {
+  /// Saves the [columns] the reader changed: [settings] as a whole may be
+  /// defaults the app fell back to ([UnsavedColumns]).
+  Future<void> _persist(EngineSettings settings, List<String> columns) async {
     try {
       // Cache locally FIRST so the UI stays responsive even if Supabase fails
       await _cacheSettings(settings);
@@ -1112,43 +1120,55 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
       }
 
       // Save to Supabase in background — don't block UI on network failure
-      unawaited(_saveToSupabase(settings, userId));
+      unawaited(
+        _save(userId, settings, columns).catchError((Object e) {
+          debugPrint('[EngineSettings] ❌ Error saving to Supabase: $e');
+        }),
+      );
     } catch (e, st) {
       debugPrint('[EngineSettings] Error persisting settings: $e');
       debugPrint('[EngineSettings] Stack: $st');
     }
   }
 
-  Future<void> _saveToSupabase(EngineSettings settings, String userId) async {
-    try {
-      // Use upsert with onConflict to handle existing records
-      await _supabase.from('user_engine_settings').upsert(
-        {
-          'user_id': userId,
-          'show_engine_gauge': settings.showEngineGauge,
-          'show_depth_overlay': settings.showDepthOverlay,
-          'show_pv_arrows': settings.showPvArrows,
-          'show_engine_analysis': settings.showEngineAnalysis,
-          'search_time_index': settings.searchTimeIndex,
-          'engine_lines_view_index': settings.engineLinesView.index,
-          'principal_variation_index': settings.syncedPrincipalVariationIndex,
-          'max_arrows_on_board': settings.maxArrowsOnBoard,
-          'engine_source': settings.engineSource.name,
-          'toby_enabled': settings.tobyEnabled,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        onConflict: 'user_id', // Specify conflict column
-      );
-      debugPrint('[EngineSettings] ✅ Saved to Supabase');
-    } catch (e) {
-      debugPrint('[EngineSettings] ❌ Error saving to Supabase: $e');
-      rethrow;
-    }
+  Future<void> _save(
+    String userId,
+    EngineSettings settings,
+    List<String> columns,
+  ) {
+    final all = _columns(settings);
+    return _unsaved.save(
+      userId,
+      {for (final column in columns) column: all[column]},
+      isCurrent: () => _supabase.auth.currentUser?.id == userId,
+      write: (columns) => _upsert(userId, columns),
+    );
   }
+
+  /// The engine's columns of the unified settings table.
+  Map<String, Object?> _columns(EngineSettings settings) => {
+    'show_engine_gauge': settings.showEngineGauge,
+    'show_depth_overlay': settings.showDepthOverlay,
+    'show_pv_arrows': settings.showPvArrows,
+    'show_engine_analysis': settings.showEngineAnalysis,
+    'search_time_index': settings.searchTimeIndex,
+    'engine_lines_view_index': settings.engineLinesView.index,
+    'principal_variation_index': settings.syncedPrincipalVariationIndex,
+    'max_arrows_on_board': settings.maxArrowsOnBoard,
+    'engine_source': settings.engineSource.name,
+    'toby_enabled': settings.tobyEnabled,
+  };
+
+  Future<void> _upsert(String userId, Map<String, Object?> columns) =>
+      _supabase.from('user_engine_settings').upsert({
+        'user_id': userId,
+        ...columns,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'user_id');
 
   Future<void> _cacheSettings(EngineSettings settings) async {
     try {
-      final db = AppDatabase.instance;
+      final db = ref.read(engineSettingsCacheProvider);
       final json = jsonEncode({
         'showEngineGauge': settings.showEngineGauge,
         'independentGaugeControls': settings.independentGaugeControls,
@@ -1180,7 +1200,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
 
   Future<Map<String, dynamic>> _getCachedSettingsMap() async {
     try {
-      final db = AppDatabase.instance;
+      final db = ref.read(engineSettingsCacheProvider);
       final json = await db.getString(_cacheKey);
       if (json == null) return const {};
       return jsonDecode(json) as Map<String, dynamic>;
@@ -1204,7 +1224,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         debugPrint(
           '[EngineSettings] Cache is stale (missing fields), clearing and using defaults',
         );
-        await AppDatabase.instance.remove(_cacheKey);
+        await ref.read(engineSettingsCacheProvider).remove(_cacheKey);
         return const EngineSettings();
       }
 
@@ -1244,7 +1264,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
   /// Clear cache (useful on sign out)
   Future<void> clearCache() async {
     try {
-      final db = AppDatabase.instance;
+      final db = ref.read(engineSettingsCacheProvider);
       await db.remove(_cacheKey);
       debugPrint('[EngineSettings] Cleared cache');
     } catch (e) {

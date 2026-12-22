@@ -6,6 +6,7 @@ import 'package:chessever2/repository/board_settings/models/board_settings_model
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/utils/board_customization_utils.dart';
 import 'package:chessever2/utils/chessground_image_cache.dart';
+import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:chessground/chessground.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -176,7 +177,11 @@ final boardSettingsCacheProvider = Provider<AppDatabase>(
 
 class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
   static const String _cacheKey = 'cached_board_settings';
-  Future<void> _pendingSave = Future<void>.value();
+  final _unsaved = UnsavedColumns();
+
+  /// The account whose row is known to exist. Without it a save first makes
+  /// sure of one with the app's defaults, which the table's do not all match.
+  String? _rowOwner;
 
   SupabaseClient get _supabase => ref.read(boardSettingsClientProvider);
 
@@ -205,20 +210,21 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
 
       // Fetch from Supabase (source of truth)
       // Note: Using user_engine_settings table (unified settings table)
-      final response =
+      final row =
           await _supabase
               .from('user_engine_settings')
               .select()
               .eq('user_id', userId)
               .maybeSingle();
 
-      if (response == null) {
+      if (row == null) {
         debugPrint(
           '[BoardSettings] No settings found in Supabase, creating defaults',
         );
         // Save defaults to Supabase (upsert handles race conditions)
         try {
-          await _saveToSupabase(const BoardSettingsNew(), userId);
+          await _upsert(userId, _columns(const BoardSettingsNew()));
+          _rowOwner = userId;
         } catch (e) {
           // Ignore duplicate errors - another process may have created it
           debugPrint(
@@ -230,6 +236,8 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
         return settings;
       }
 
+      _rowOwner = userId;
+      final response = _unsaved.over(userId, row);
       final model = BoardSettingsModel.fromSupabase(response);
 
       // Migration: If boardThemeIndex is 0 (default) but boardColorIndex is set,
@@ -280,7 +288,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     final newSettings = currentState.copyWith(boardColorIndex: clamped);
     debugPrint('🎨 BoardSettings: Color changed to index=$clamped');
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'board_color_index');
   }
 
   /// Set board color by Color value
@@ -309,7 +317,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     final currentState = state.valueOrNull ?? const BoardSettingsNew();
     final newSettings = currentState.copyWith(showEvaluationBar: value);
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'show_evaluation_bar');
   }
 
   /// Toggle sound
@@ -317,7 +325,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     final currentState = state.valueOrNull ?? const BoardSettingsNew();
     final newSettings = currentState.copyWith(soundEnabled: value);
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'sound_enabled');
   }
 
   /// Toggle chat
@@ -325,7 +333,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     final currentState = state.valueOrNull ?? const BoardSettingsNew();
     final newSettings = currentState.copyWith(chatEnabled: value);
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'chat_enabled');
   }
 
   /// Set board theme by index (chessground themes)
@@ -337,7 +345,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       '🎨 BoardSettings: Board theme changed to index=$clamped (${kBoardThemes[clamped].name})',
     );
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'board_theme_index');
   }
 
   /// Set piece set by index (chessground piece sets)
@@ -353,7 +361,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     );
     await _preloadPieceImages(newSettings, evictPreviousOnSwitch: true);
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'piece_style_index');
   }
 
   /// Set games list view mode index (0=gamesCard, 1=chessBoardGrid, 2=chessBoard)
@@ -365,7 +373,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       '📋 BoardSettings: Games list view mode changed to index=$clamped',
     );
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'games_list_view_mode_index');
   }
 
   /// Set Picture-in-Picture mode (premium-gated by the caller).
@@ -374,7 +382,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     final newSettings = currentState.copyWith(pipModeIndex: mode.index);
     debugPrint('📺 BoardSettings: PiP mode changed to ${mode.label}');
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'pip_mode');
   }
 
   /// Toggle figurine notation (chess piece symbols instead of letters)
@@ -385,7 +393,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       '♔ BoardSettings: Figurine notation ${value ? 'enabled' : 'disabled'}',
     );
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'use_figurine');
   }
 
   /// Toggle board coordinates (A-H, 1-8)
@@ -396,7 +404,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       '🔤 BoardSettings: Coordinates ${value ? 'shown' : 'hidden'}',
     );
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'show_coordinates');
   }
 
   /// Toggle raw PGN mode (hide auto symbols + comments in notation)
@@ -407,7 +415,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       '📜 BoardSettings: Raw PGN mode ${value ? 'enabled' : 'disabled'}',
     );
     state = AsyncValue.data(newSettings);
-    await _persist(newSettings);
+    await _persist(newSettings, 'raw_pgn_mode');
   }
 
   /// Refresh settings from Supabase
@@ -447,7 +455,9 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     }
   }
 
-  Future<void> _persist(BoardSettingsNew settings) async {
+  /// Saves the one setting the reader changed, [column]: [settings] as a
+  /// whole may be defaults the app fell back to ([UnsavedColumns]).
+  Future<void> _persist(BoardSettingsNew settings, String column) async {
     try {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) {
@@ -455,16 +465,27 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
         return;
       }
 
-      // Queue before the first await: rapid ON/OFF changes must reach Supabase
-      // in order. The settings page can wait for the real remote save on exit.
-      final save = _pendingSave.then((_) async {
-        await _cacheSettings(settings, userId);
+      // Queued before the first await: rapid ON/OFF changes must reach
+      // Supabase in order. The settings page waits for the remote save.
+      final save = _unsaved.save(
+        userId,
+        {column: _columns(settings)[column]},
         // A queued write cannot use the next account's auth session.
-        if (_supabase.auth.currentUser?.id != userId) return;
-        await _saveToSupabase(settings, userId);
-      });
-      _pendingSave = save.catchError((Object _) {});
-      await save;
+        isCurrent: () => _supabase.auth.currentUser?.id == userId,
+        write: (columns) async {
+          if (_rowOwner != userId) {
+            await _upsert(
+              userId,
+              _columns(const BoardSettingsNew()),
+              onlyIfMissing: true,
+            );
+          }
+          await _upsert(userId, columns);
+          _rowOwner = userId;
+        },
+      );
+      await Future.wait([_cacheSettings(settings, userId), save]);
+      debugPrint('[BoardSettings] ✅ Saved to Supabase');
     } catch (e, st) {
       debugPrint('[BoardSettings] Error persisting settings: $e');
       debugPrint('[BoardSettings] Stack: $st');
@@ -472,34 +493,34 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     }
   }
 
-  Future<void> _saveToSupabase(BoardSettingsNew settings, String userId) async {
-    try {
-      // Use upsert with onConflict to handle existing records
-      // Note: Using user_engine_settings table (unified settings table)
-      await _supabase.from('user_engine_settings').upsert(
-        {
-          'user_id': userId,
-          'board_color_index': settings.boardColorIndex,
-          'board_theme_index': settings.boardThemeIndex,
-          'show_evaluation_bar': settings.showEvaluationBar,
-          'sound_enabled': settings.soundEnabled,
-          'chat_enabled': settings.chatEnabled,
-          'piece_style_index': settings.pieceStyleIndex,
-          'games_list_view_mode_index': settings.gamesListViewModeIndex,
-          'use_figurine': settings.useFigurine,
-          'show_coordinates': settings.showCoordinates,
-          'raw_pgn_mode': settings.rawPgnMode,
-          'pip_mode': settings.pipModeIndex,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        onConflict: 'user_id', // Specify conflict column
-      );
-      debugPrint('[BoardSettings] ✅ Saved to Supabase');
-    } catch (e) {
-      debugPrint('[BoardSettings] ❌ Error saving to Supabase: $e');
-      rethrow;
-    }
-  }
+  /// The board's columns of the unified settings table.
+  Map<String, Object?> _columns(BoardSettingsNew settings) => {
+    'board_color_index': settings.boardColorIndex,
+    'board_theme_index': settings.boardThemeIndex,
+    'show_evaluation_bar': settings.showEvaluationBar,
+    'sound_enabled': settings.soundEnabled,
+    'chat_enabled': settings.chatEnabled,
+    'piece_style_index': settings.pieceStyleIndex,
+    'games_list_view_mode_index': settings.gamesListViewModeIndex,
+    'use_figurine': settings.useFigurine,
+    'show_coordinates': settings.showCoordinates,
+    'raw_pgn_mode': settings.rawPgnMode,
+    'pip_mode': settings.pipModeIndex,
+  };
+
+  Future<void> _upsert(
+    String userId,
+    Map<String, Object?> columns, {
+    bool onlyIfMissing = false,
+  }) => _supabase.from('user_engine_settings').upsert(
+    {
+      'user_id': userId,
+      ...columns,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    },
+    onConflict: 'user_id',
+    ignoreDuplicates: onlyIfMissing,
+  );
 
   Future<void> _cacheSettings(BoardSettingsNew settings, String userId) async {
     try {

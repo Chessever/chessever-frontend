@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../services/watch_companion_service.dart';
 
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -122,6 +123,16 @@ class NotificationPreferencesNotifier
   SupabaseClient get _supabase =>
       ref.read(notificationPreferencesClientProvider);
   Future<void> _newsWrites = Future.value();
+  final _unsaved = UnsavedColumns();
+
+  /// The account whose row is known to exist. Without it a save first makes
+  /// sure of one with the app's defaults: the table's own differ.
+  String? _rowOwner;
+
+  /// The account whose choices the state shows, read from the server or this
+  /// phone's cache. While it is not the reader, the state is only defaults.
+  String? _knownOwner;
+
   @override
   Future<NotificationPreferences> build() async {
     // Rebuild on account replacement so an older account's in-flight fetch
@@ -146,7 +157,7 @@ class NotificationPreferencesNotifier
     }
 
     try {
-      final response = await _supabase
+      final row = await _supabase
           .from('user_notification_preferences')
           .select(
             'favorite_event_alerts,favorite_player_alerts,favorite_player_news_alerts,heads_up_alerts,'
@@ -159,9 +170,12 @@ class NotificationPreferencesNotifier
           .eq('user_id', userId)
           .maybeSingle();
 
-      if (response == null) {
+      if (row == null) {
+        _knownOwner = userId;
         return NotificationPreferences.defaults;
       }
+      _rowOwner = _knownOwner = userId;
+      final response = _unsaved.over(userId, row);
 
       final prefs = NotificationPreferences(
         favoriteEventAlerts:
@@ -239,7 +253,10 @@ class NotificationPreferencesNotifier
         );
       }
       return prefs.copyWith(favoritePlayerAlerts: false);
-    });
+    }, [
+      'favorite_player_alerts',
+      if (value) ...const ['fp_classical', 'fp_rapid', 'fp_blitz'],
+    ]);
   }
 
   /// Enables starred-event alerts and auto-resets all three sub-filters to
@@ -256,7 +273,10 @@ class NotificationPreferencesNotifier
         );
       }
       return prefs.copyWith(favoriteEventAlerts: false);
-    });
+    }, [
+      'favorite_event_alerts',
+      if (value) ...const ['se_classical', 'se_rapid', 'se_blitz'],
+    ]);
   }
 
   /// One account setting shared by every registered device. Only this column
@@ -270,7 +290,8 @@ class NotificationPreferencesNotifier
       if (_currentUserId() != owner) return;
       await _updatePreferences(
         (prefs) => prefs.copyWith(favoritePlayerNewsAlerts: value),
-        newsOnly: true,
+        const ['favorite_player_news_alerts'],
+        confirmed: true,
       );
     });
     _newsWrites = next;
@@ -278,22 +299,30 @@ class NotificationPreferencesNotifier
   }
 
   Future<void> setHeadsUpAlerts(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(headsUpAlerts: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(headsUpAlerts: value),
+      const ['heads_up_alerts'],
+    );
   }
 
   Future<void> setDailyDigest(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(dailyDigest: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(dailyDigest: value),
+      const ['daily_digest'],
+    );
   }
 
   Future<void> setCallToActionAlerts(bool value) async {
     await _updatePreferences(
       (prefs) => prefs.copyWith(callToActionAlerts: value),
+      const ['call_to_action_alerts'],
     );
   }
 
   Future<void> setBookUpdateAlerts(bool value) async {
     await _updatePreferences(
       (prefs) => prefs.copyWith(bookUpdateAlerts: value),
+      const ['book_update_alerts'],
     );
   }
 
@@ -303,7 +332,8 @@ class NotificationPreferencesNotifier
   Future<void> setRepertoireAlerts(bool value) async {
     await _updatePreferences(
       (prefs) => prefs.copyWith(repertoireAlerts: value),
-      repertoireOnly: true,
+      const ['repertoire_alerts'],
+      confirmed: true,
     );
   }
 
@@ -312,15 +342,24 @@ class NotificationPreferencesNotifier
   // ---------------------------------------------------------------------------
 
   Future<void> setFpClassical(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(fpClassical: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(fpClassical: value),
+      const ['fp_classical'],
+    );
   }
 
   Future<void> setFpRapid(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(fpRapid: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(fpRapid: value),
+      const ['fp_rapid'],
+    );
   }
 
   Future<void> setFpBlitz(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(fpBlitz: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(fpBlitz: value),
+      const ['fp_blitz'],
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -328,15 +367,24 @@ class NotificationPreferencesNotifier
   // ---------------------------------------------------------------------------
 
   Future<void> setSeClassical(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(seClassical: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(seClassical: value),
+      const ['se_classical'],
+    );
   }
 
   Future<void> setSeRapid(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(seRapid: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(seRapid: value),
+      const ['se_rapid'],
+    );
   }
 
   Future<void> setSeBlitz(bool value) async {
-    await _updatePreferences((prefs) => prefs.copyWith(seBlitz: value));
+    await _updatePreferences(
+      (prefs) => prefs.copyWith(seBlitz: value),
+      const ['se_blitz'],
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -348,6 +396,7 @@ class NotificationPreferencesNotifier
     assert(value == 10 || value == 30, 'headsUpLeadMinutes must be 10 or 30');
     await _updatePreferences(
       (prefs) => prefs.copyWith(headsUpLeadMinutes: value),
+      const ['heads_up_lead_minutes'],
     );
   }
 
@@ -372,7 +421,16 @@ class NotificationPreferencesNotifier
         seBlitz: current.seBlitz,
         headsUpLeadMinutes: current.headsUpLeadMinutes,
       ),
-      includeNews: true,
+      const [
+        'favorite_event_alerts',
+        'favorite_player_alerts',
+        'favorite_player_news_alerts',
+        'heads_up_alerts',
+        'daily_digest',
+        'call_to_action_alerts',
+        'book_update_alerts',
+        'repertoire_alerts',
+      ],
     );
   }
 
@@ -380,11 +438,16 @@ class NotificationPreferencesNotifier
   // Internal helpers
   // ---------------------------------------------------------------------------
 
+  /// Shows [update] and saves the [columns] the reader changed, those alone:
+  /// the rest of the state may be defaults, or older than what another device
+  /// (or the repertoire star) wrote ([UnsavedColumns]).
+  ///
+  /// A [confirmed] setting is cached only once the account has it, goes back
+  /// when the save fails, and reports that failure.
   Future<void> _updatePreferences(
-    NotificationPreferences Function(NotificationPreferences) update, {
-    bool newsOnly = false,
-    bool repertoireOnly = false,
-    bool includeNews = false,
+    NotificationPreferences Function(NotificationPreferences) update,
+    List<String> columns, {
+    bool confirmed = false,
   }) async {
     final current = state.valueOrNull ?? NotificationPreferences.defaults;
     final updated = update(current);
@@ -392,58 +455,31 @@ class NotificationPreferencesNotifier
 
     final userId = _currentUserId();
     if (userId == null) return;
-    // Preserve existing game/event offline caching. News is cached only after
-    // a successful account save, so a failed toggle is never shown as synced.
-    if (!newsOnly && !repertoireOnly) {
-      unawaited(_cachePreferences(updated, userId));
-    }
+    // Never a cache made of defaults: the next failed load would take it for
+    // the reader's own choices.
+    final known = _knownOwner == userId;
+    if (known && !confirmed) unawaited(_cachePreferences(updated, userId));
 
+    final all = _columns(updated);
+    final changes = {for (final column in columns) column: all[column]};
     try {
-      await _supabase.from('user_notification_preferences').upsert({
-        'user_id': userId,
-        if (newsOnly)
-          'favorite_player_news_alerts': updated.favoritePlayerNewsAlerts,
-        if (repertoireOnly) 'repertoire_alerts': updated.repertoireAlerts,
-        if (!newsOnly && !repertoireOnly) ...{
-          'favorite_event_alerts': updated.favoriteEventAlerts,
-          'favorite_player_alerts': updated.favoritePlayerAlerts,
-          'heads_up_alerts': updated.headsUpAlerts,
-          'daily_digest': updated.dailyDigest,
-          'call_to_action_alerts': updated.callToActionAlerts,
-          'book_update_alerts': updated.bookUpdateAlerts,
-          // Same guard as News below: an unrelated save must not undo a
-          // repertoire switch another device (or the star) just wrote.
-          if (includeNews ||
-              updated.repertoireAlerts != current.repertoireAlerts)
-            'repertoire_alerts': updated.repertoireAlerts,
-          'fp_classical': updated.fpClassical,
-          'fp_rapid': updated.fpRapid,
-          'fp_blitz': updated.fpBlitz,
-          'se_classical': updated.seClassical,
-          'se_rapid': updated.seRapid,
-          'se_blitz': updated.seBlitz,
-          // Legacy shared filters are retained for older dispatchers/builds.
-          // They cannot represent the split FP/SE model, so keep them as the
-          // most restrictive union to avoid sending a blocked time control.
-          'notify_classical': updated.fpClassical && updated.seClassical,
-          'notify_rapid': updated.fpRapid && updated.seRapid,
-          'notify_blitz': updated.fpBlitz && updated.seBlitz,
-          'heads_up_lead_minutes': updated.headsUpLeadMinutes,
-          // Unrelated saves must not overwrite a newer News choice on another device.
-          if (includeNews ||
-              updated.favoritePlayerNewsAlerts !=
-                  current.favoritePlayerNewsAlerts)
-            'favorite_player_news_alerts': updated.favoritePlayerNewsAlerts,
-        },
-      }, onConflict: 'user_id');
-      if (_currentUserId() == userId) {
+      if (confirmed) {
+        await _write(userId, changes);
+        columns.forEach(_unsaved.forget);
+      } else {
+        await _unsaved.save(
+          userId,
+          {...changes, ..._legacyFilters(updated, columns, userId)},
+          isCurrent: () => _currentUserId() == userId,
+          write: (columns) => _write(userId, columns),
+        );
+      }
+      if (known && _currentUserId() == userId) {
         unawaited(_cachePreferences(state.valueOrNull ?? updated, userId));
       }
-      if (!newsOnly && !repertoireOnly) {
-        WatchCompanionService.instance.scheduleSync();
-      }
+      if (!confirmed) WatchCompanionService.instance.scheduleSync();
     } catch (e, st) {
-      if (newsOnly || repertoireOnly) {
+      if (confirmed) {
         if (_currentUserId() == userId) {
           final latest = state.valueOrNull ?? current;
           state = AsyncData(
@@ -458,6 +494,68 @@ class NotificationPreferencesNotifier
       debugPrint('[NotificationPreferences] Update failed: $e');
       debugPrintStack(stackTrace: st);
     }
+  }
+
+  Future<void> _write(String userId, Map<String, Object?> columns) async {
+    final table = _supabase.from('user_notification_preferences');
+    if (_rowOwner != userId) {
+      const defaults = NotificationPreferences.defaults;
+      await table.upsert(
+        {
+          'user_id': userId,
+          ..._columns(defaults),
+          'notify_classical': defaults.fpClassical && defaults.seClassical,
+          'notify_rapid': defaults.fpRapid && defaults.seRapid,
+          'notify_blitz': defaults.fpBlitz && defaults.seBlitz,
+        },
+        onConflict: 'user_id',
+        ignoreDuplicates: true,
+      );
+      _rowOwner = userId;
+    }
+    await table.upsert({'user_id': userId, ...columns}, onConflict: 'user_id');
+  }
+
+  Map<String, Object?> _columns(NotificationPreferences prefs) => {
+    'favorite_event_alerts': prefs.favoriteEventAlerts,
+    'favorite_player_alerts': prefs.favoritePlayerAlerts,
+    'favorite_player_news_alerts': prefs.favoritePlayerNewsAlerts,
+    'heads_up_alerts': prefs.headsUpAlerts,
+    'daily_digest': prefs.dailyDigest,
+    'call_to_action_alerts': prefs.callToActionAlerts,
+    'book_update_alerts': prefs.bookUpdateAlerts,
+    'repertoire_alerts': prefs.repertoireAlerts,
+    'fp_classical': prefs.fpClassical,
+    'fp_rapid': prefs.fpRapid,
+    'fp_blitz': prefs.fpBlitz,
+    'se_classical': prefs.seClassical,
+    'se_rapid': prefs.seRapid,
+    'se_blitz': prefs.seBlitz,
+    'heads_up_lead_minutes': prefs.headsUpLeadMinutes,
+  };
+
+  /// The legacy shared filters, kept for older dispatchers and builds, of the
+  /// time controls in [columns]. They cannot represent the split FP/SE model,
+  /// so they are the most restrictive union, which never lets a blocked time
+  /// control through. While the other half is only a default, a filter can be
+  /// switched off but not on.
+  Map<String, Object?> _legacyFilters(
+    NotificationPreferences prefs,
+    List<String> columns,
+    String userId,
+  ) {
+    final union = {
+      'classical': prefs.fpClassical && prefs.seClassical,
+      'rapid': prefs.fpRapid && prefs.seRapid,
+      'blitz': prefs.fpBlitz && prefs.seBlitz,
+    };
+    return {
+      for (final MapEntry(key: control, value: on) in union.entries)
+        if ((columns.contains('fp_$control') ||
+                columns.contains('se_$control')) &&
+            (!on || _knownOwner == userId))
+          'notify_$control': on,
+    };
   }
 
   Future<void> _cachePreferences(
@@ -498,6 +596,7 @@ class NotificationPreferencesNotifier
       }
 
       final map = jsonDecode(json) as Map<String, dynamic>;
+      _knownOwner = userId;
       return NotificationPreferences(
         favoriteEventAlerts:
             map['favoriteEventAlerts'] as bool? ??

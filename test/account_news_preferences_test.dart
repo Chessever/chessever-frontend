@@ -17,6 +17,7 @@ void main() {
   late List<Map<String, dynamic>> writes;
   late SupabaseClient client;
   late bool failWrite;
+  late bool failRead;
   Completer<void>? blockedWrite;
   setUp(() {
     accounts = {
@@ -29,6 +30,7 @@ void main() {
     };
     writes = [];
     failWrite = false;
+    failRead = false;
     blockedWrite = null;
     client = SupabaseClient(
       'https://fixture.invalid',
@@ -36,6 +38,9 @@ void main() {
       httpClient: MockClient((request) async {
         expect(request.url.path, '/rest/v1/user_notification_preferences');
         if (request.method == 'GET') {
+          if (failRead) {
+            return http.Response('{"message":"offline"}', 400, request: request);
+          }
           final owner = request.url.queryParameters['user_id']!.substring(3);
           return http.Response(
             jsonEncode(accounts[owner]),
@@ -55,7 +60,13 @@ void main() {
             request: request,
           );
         }
-        accounts[row['user_id']]!.addAll(row);
+        final stored = accounts[row['user_id']]!;
+        final onlyIfMissing =
+            request.headers['Prefer']?.contains('ignore-duplicates') ?? false;
+        if (onlyIfMissing && stored.isNotEmpty) {
+          return http.Response('', 201, request: request);
+        }
+        stored.addAll(row);
         return http.Response('', 201, request: request);
       }),
     );
@@ -242,4 +253,99 @@ void main() {
     expect(accounts['account-a']!['favorite_player_news_alerts'], false);
   });
 
+  group('after the choices failed to load and this phone has no copy', () {
+    late Map<String, dynamic> saved;
+
+    /// The reader's own choices, none of them a default.
+    setUp(() {
+      saved = accounts['account-a'] = {
+        'user_id': 'account-a',
+        'favorite_event_alerts': false,
+        'favorite_player_alerts': false,
+        'favorite_player_news_alerts': false,
+        'heads_up_alerts': true,
+        'daily_digest': true,
+        'call_to_action_alerts': false,
+        'book_update_alerts': false,
+        'repertoire_alerts': false,
+        'fp_classical': false,
+        'fp_rapid': false,
+        'fp_blitz': true,
+        'se_classical': false,
+        'se_rapid': false,
+        'se_blitz': true,
+        'notify_blitz': true,
+        'heads_up_lead_minutes': 10,
+      };
+      failRead = true;
+    });
+
+    Future<Map<String, dynamic>> change(
+      Future<void> Function(NotificationPreferencesNotifier) change,
+    ) async {
+      final before = Map.of(saved);
+      final c = device();
+      addTearDown(c.dispose);
+      await c.read(notificationPreferencesProvider.future);
+      await change(c.read(notificationPreferencesProvider.notifier));
+      return {
+        for (final e in saved.entries)
+          if (e.value != before[e.key]) e.key: e.value,
+      };
+    }
+
+    test('changing one leaves the others', () async {
+      expect(await change((n) => n.setDailyDigest(false)), {
+        'daily_digest': false,
+      });
+    });
+
+    test('News, and Disable all, change only what they name', () async {
+      expect(await change((n) => n.setFavoritePlayerNewsAlerts(true)), {
+        'favorite_player_news_alerts': true,
+      });
+      expect(await change((n) => n.disableAll()), {
+        'favorite_player_news_alerts': false,
+        'heads_up_alerts': false,
+        'daily_digest': false,
+      });
+    });
+
+    test('an unknown half cannot switch a legacy shared filter on', () async {
+      expect(await change((n) => n.setFpClassical(true)), {
+        'fp_classical': true,
+      });
+      expect(await change((n) => n.setSeBlitz(false)), {
+        'se_blitz': false,
+        'notify_blitz': false,
+      });
+    });
+
+    test('an account with no row gets one with the app\'s defaults', () async {
+      saved = accounts['account-a'] = {};
+      await change((n) => n.setDailyDigest(true));
+      expect(saved['daily_digest'], isTrue);
+      expect(saved['heads_up_alerts'], isFalse);
+      expect(saved['heads_up_lead_minutes'], 30);
+    });
+  });
+
+  test('a change that could not be saved goes with the next one', () async {
+    final c = device();
+    addTearDown(c.dispose);
+    await c.read(notificationPreferencesProvider.future);
+    final n = c.read(notificationPreferencesProvider.notifier);
+    failWrite = true;
+    await n.setHeadsUpAlerts(true);
+    failWrite = false;
+    // A reload shows the server's older row; the choice stays on screen.
+    c.invalidate(notificationPreferencesProvider);
+    expect(
+      (await c.read(notificationPreferencesProvider.future)).headsUpAlerts,
+      isTrue,
+    );
+    await n.setDailyDigest(true);
+    expect(accounts['account-a']!['heads_up_alerts'], isTrue);
+    expect(accounts['account-a']!['daily_digest'], isTrue);
+  });
 }

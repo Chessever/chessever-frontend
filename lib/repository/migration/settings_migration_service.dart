@@ -163,9 +163,16 @@ class SettingsMigrationService {
       // Only perform upsert if we have data to migrate (beyond just user_id and updated_at)
       if (migrationData.length > 2) {
         try {
+          // Only for an account with no settings yet. The flag above goes with
+          // the local database, so a phone that lost it runs this again, and
+          // these values are older than whatever the account holds.
           await _supabase
               .from('user_engine_settings')
-              .upsert(migrationData, onConflict: 'user_id');
+              .upsert(
+                migrationData,
+                onConflict: 'user_id',
+                ignoreDuplicates: true,
+              );
           debugPrint(
             '[Migration] ✅ Successfully migrated ${migrationData.length - 2} settings to Supabase',
           );
