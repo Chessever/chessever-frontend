@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
+import 'package:chessever2/widgets/atomic_countdown_text.dart';
+import 'package:chessground/chessground.dart';
 import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -9,6 +12,8 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+import '../integration_test/perf/event_grid.dart';
 
 class _FakeGameStreamRepository extends GameStreamRepository {
   _FakeGameStreamRepository(this.stream);
@@ -672,5 +677,57 @@ void main() {
       expect(repository.tourSubscriptions, 0);
       expect(sub.read()?.fen, afterE4);
     });
+  });
+
+  testWidgets('a live grid card shows board, clocks and evaluation of one move', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final feed = EventReplay();
+    addTearDown(feed.close);
+    await tester.pumpWidget(feed.grid());
+    for (var i = 0; i < 6; i++) {
+      await tester.pump();
+    }
+    final card = find.byKey(const ValueKey('grid_game_grid-0'));
+    Finder inside(Type type) =>
+        find.descendant(of: card, matching: find.byType(type));
+
+    var next = 0;
+    // The last update of each batch; several moves can arrive in one frame.
+    for (final (index, score) in [
+      (0, '-1.0'),
+      (4, '-1.0'), // Only the clocks change.
+      (6, '+0.2'),
+      (20, '-0.8'),
+      (feed.updates.length - 1, '+1.0'),
+    ]) {
+      while (next <= index) {
+        feed.send(next++);
+      }
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      final update = feed.updates[index];
+      final board = tester.widget<StaticChessboard>(inside(StaticChessboard));
+      final bar = inside(EvaluationBarWidgetForGames);
+      expect(board.fen, update.fen);
+      expect(board.lastMove?.uci, update.lastMove);
+      expect(tester.widget<EvaluationBarWidgetForGames>(bar).fen, update.fen);
+      expect(
+        find.descendant(of: bar, matching: find.text(score)),
+        findsOneWidget,
+      );
+      // Black is above the board, White below.
+      expect(
+        tester
+            .widgetList<AtomicCountdownText>(inside(AtomicCountdownText))
+            .map((clock) => clock.clockSeconds),
+        [update.lastClockBlack, update.lastClockWhite],
+      );
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
