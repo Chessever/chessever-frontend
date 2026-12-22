@@ -7,6 +7,7 @@ import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_schedule.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/event_time_control.dart';
@@ -38,6 +39,21 @@ enum StarAlertsHold {
   /// Alerts are on, except for a time control the event is played at. Blitz
   /// is off for every account until the reader turns it on.
   timeControl,
+}
+
+/// The time controls whose alerts the star brings: those of the schedule, or
+/// the event's own where no clock or name says, as the alerts themselves do.
+Set<TimeControlBucket> starAlertKinds(
+  List<EventScheduleLane> lanes,
+  String? eventTimeControl,
+) {
+  final kinds = {
+    for (final lane in lanes)
+      for (final day in lane.days) ?day.kind,
+  };
+  return lanes.isEmpty || kinds.isNotEmpty
+      ? kinds
+      : {?timeControlBucketFor(eventTimeControl)};
 }
 
 @visibleForTesting

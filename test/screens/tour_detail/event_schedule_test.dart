@@ -4,8 +4,10 @@ import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_schedule.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_star_reminder.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/utils/event_time_control.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/world_rapid_blitz_2026.dart';
@@ -176,6 +178,71 @@ void main() {
     }
   });
 
+  test('a classical event with one timed round is not all played that day', () {
+    final lanes = buildEventSchedule(
+      categories: [_category('League')],
+      roundsByTourId: {
+        'League': [
+          _round('League', 'Round 1', DateTime(2027, 1, 2, 10)),
+          for (var n = 2; n <= 9; n++) _round('League', 'Round $n', null),
+        ],
+      },
+    );
+    expect(_read(lanes.single), ['2 classical Round 1']);
+  });
+
+  test('a name with two time controls gives none', () {
+    String? kind(String name) => buildEventSchedule(
+      categories: [_category(name, tc: 'see website')],
+      roundsByTourId: {
+        name: [_round(name, 'Round 1', DateTime(2027, 1, 2, 10))],
+      },
+    ).single.days.single.kind?.name;
+    expect(kind('City Rapid & Blitz'), isNull);
+    expect(kind('City Rapid & Blitz | Rapid'), 'rapid');
+    expect(kind('City Rapid & Blitz | Blitz | Women'), 'blitz');
+    expect(kind('City Rapid & Blitz | Women'), isNull);
+    expect(kind('City Blitz'), 'blitz');
+  });
+
+  test('the star asks for the event\'s own alerts when no group says how it '
+      'is played', () {
+    List<EventScheduleLane> lanes(String tc) => buildEventSchedule(
+      categories: [_category('City Rapid & Blitz', tc: tc)],
+      roundsByTourId: {
+        'City Rapid & Blitz': [
+          _round('City Rapid & Blitz', 'Round 1', DateTime(2027, 1, 2, 10)),
+        ],
+      },
+    );
+    expect(starAlertKinds(lanes('see website'), 'blitz'), {
+      TimeControlBucket.blitz,
+    });
+    expect(starAlertKinds(lanes('see website'), null), isEmpty);
+    expect(starAlertKinds(lanes('15 min + 10 sec / move'), 'blitz'), {
+      TimeControlBucket.rapid,
+    });
+    // The rounds are still loading.
+    expect(starAlertKinds(const [], 'blitz'), isEmpty);
+  });
+
+  test('named stages in a day: two are listed, more read as a range', () {
+    String summary(List<String> names) => buildEventSchedule(
+      categories: [_category('Cup')],
+      roundsByTourId: {
+        'Cup': [
+          for (final (i, name) in names.indexed)
+            _round('Cup', name, DateTime(2027, 1, 2, 10 + i)),
+        ],
+      },
+    ).single.days.single.summary;
+    expect(summary(['Semifinals', 'Finals']), 'Semifinals, finals');
+    expect(
+      summary(['Quarterfinals', 'Semifinals', 'Finals']),
+      'Quarterfinals – finals',
+    );
+  });
+
   test('rounds without a day are left out', () {
     final lanes = buildEventSchedule(
       categories: [_category('League')],
@@ -188,7 +255,7 @@ void main() {
 
   test('a round without a name is left out, and its day with it', () {
     final lanes = buildEventSchedule(
-      categories: [_category('League')],
+      categories: [_category('League', tc: '3 min + 2 sec / move')],
       roundsByTourId: {
         'League': [
           _round('League', ' ', DateTime(2027, 1, 2, 10)),
@@ -245,6 +312,47 @@ void main() {
       )!;
       expect(before.wholeEvent, isFalse);
       expect(before.tourIds, ['Late']);
+    });
+
+    test('a group without a date does not shrink the plan', () {
+      final undated = _category('Finals');
+      final tours = [early, undated, late];
+      final before = resolveEventBeforeStart(_detail(tours, 'Late'), now)!;
+      expect(before.wholeEvent, isTrue);
+      expect(before.tourIds, ['Early', 'Finals', 'Late']);
+      expect(before.startsAt, DateTime(2026, 12, 26, 9));
+      // In play or once another group has started, it changes nothing.
+      expect(
+        resolveEventBeforeStart(
+          _detail(tours, 'Late', live: ['Finals']),
+          now,
+        )!.tourIds,
+        ['Late'],
+      );
+      expect(
+        resolveEventBeforeStart(
+          _detail(tours, 'Late'),
+          DateTime(2026, 12, 27),
+        )!.tourIds,
+        ['Late'],
+      );
+      expect(
+        resolveEventBeforeStart(
+          _detail(tours, 'Early'),
+          DateTime(2026, 12, 27),
+        ),
+        isNull,
+      );
+    });
+
+    test('World Rapid & Blitz covers all eight groups', () {
+      final before = resolveEventBeforeStart(
+        _detail(worldRapidBlitzCategories(), 'blitz-women'),
+        now,
+      )!;
+      expect(before.wholeEvent, isTrue);
+      expect(before.tourIds, hasLength(8));
+      expect(before.startsAt.toUtc(), DateTime.utc(2026, 12, 26, 11, 5));
     });
 
     test('is over for a group in play before its planned start', () {

@@ -1,7 +1,11 @@
-• New page for events that have not started yet: a countdown, the days of play, and a reminder you can turn on.
-• Groups in an event have clearer names, so you can tell them apart.
-• New look for the Premium and sign-up screens.
-• Links open the right place: the round, tab and move they point to.
-• Saved and liked games show the tournament they come from.
-• Settings you change offline are kept, even if you close the app.
-Plus many fixes for a steadier app.
+• Faster start, and your local data is kept safe.
+• New page for events before they start: a countdown, the days of play and a reminder.
+• New look for Premium and sign-up.
+• Reports: search and filter them all.
+• Links open the exact game, round and move.
+• Prep downloads run in the background.
+• Repertoire: add several openings at once.
+• Saved games show their tournament.
+• Clearer groups and knockout stages.
+• Better layouts on tablets and foldables.
+Plus many fixes.

@@ -135,11 +135,7 @@ class _EventBeforeStartViewState extends ConsumerState<EventBeforeStartView> {
                 SizedBox(height: 16.h),
                 EventStarReminder(
                   broadcast: broadcast,
-                  kinds: {
-                    for (final lane in lanes)
-                      for (final day in lane.days)
-                        if (day.kind case final kind?) kind,
-                  },
+                  kinds: starAlertKinds(lanes, broadcast.timeControl),
                 ),
               ],
               EventCountdown(

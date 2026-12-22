@@ -97,13 +97,17 @@ EventBeforeStart? resolveEventBeforeStart(
       .where((model) => model.tour.id == selectedId)
       .firstOrNull;
   if (selected == null || !ahead(selected)) return null;
-  final wholeEvent = categories.every(ahead) && !categories.any(live);
+  // A stage nobody has timed yet (a final) has not started either.
+  final wholeEvent =
+      categories.every((model) => startOf(model) == null || ahead(model)) &&
+      !categories.any(live);
   final shown = wholeEvent ? categories : [selected];
   return EventBeforeStart(
     categories: shown,
     selectedTourId: selectedId,
     startsAt: shown
-        .map((model) => startOf(model)!)
+        .map(startOf)
+        .nonNulls
         .reduce((a, b) => a.isBefore(b) ? a : b),
     wholeEvent: wholeEvent,
   );
