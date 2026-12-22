@@ -717,12 +717,9 @@ class AppDatabase {
     Duration retryDelay = const Duration(milliseconds: 500),
   }) async {
     final path = await _resolveDatabasePath();
-    var isNew = !File(path).existsSync();
+    var isNew = !_holdsData(path);
     try {
-      return await _openOrReset(
-        retryDelay,
-        onReset: () => isNew = true,
-      );
+      return await _openOrReset(retryDelay, onReset: () => isNew = true);
     } on DatabaseException catch (e) {
       if (!isNew || !_cannotCreate(e)) rethrow;
       if (kDebugMode) print('⚠️ No room for a database, using memory: $e');
@@ -738,6 +735,13 @@ class AppDatabase {
       _initCompleter = null;
       return _database = db;
     }
+  }
+
+  /// An empty main file is one SQLite could not write its first page to: no
+  /// database yet, and nothing to keep.
+  static bool _holdsData(String path) {
+    final file = File(path);
+    return file.existsSync() && file.lengthSync() > 0;
   }
 
   Future<Database> _openOrReset(
@@ -767,8 +771,10 @@ class AppDatabase {
 
   /// What SQLite answers when it cannot create a file: the disk is full, or
   /// (the same full disk, met at another step) an I/O error or a file that
-  /// cannot be opened. Read only for a database that does not exist yet.
+  /// cannot be opened, which the plugin may report as `open_failed` with no
+  /// code. Read only for a database that does not exist yet.
   static bool _cannotCreate(DatabaseException error) {
+    if (error.isOpenFailedError()) return true;
     final code = error.getResultCode();
     if (code != null) return const {13, 10, 14}.contains(code & 0xff);
     return error.toString().toLowerCase().contains('database or disk is full');
@@ -793,7 +799,8 @@ class AppDatabase {
         message.contains('sqlite_notadb');
   }
 
-  /// Most backup sets kept next to the database; older ones are pruned.
+  /// Most backup sets kept next to the database; older ones are pruned, never
+  /// the largest: on a phone that keeps failing, the newest may hold nothing.
   static const int _maxBackups = 2;
 
   /// Companion files SQLite may hold unflushed data in.
@@ -814,11 +821,9 @@ class AppDatabase {
     final now = DateTime.now();
     String? backupPath;
     try {
-      try {
-        backupPath = await backupDatabaseFiles(path, reason: reason, now: now);
-      } on FileSystemException catch (e) {
-        if (!DatabaseBackupException(e).isOutOfSpace) rethrow;
-        backupPath = await moveDatabaseFiles(path, reason: reason, now: now);
+      // An empty file is no backup, and must not push a real one out.
+      if (_holdsData(path)) {
+        backupPath = await _keepAside(path, reason: reason, now: now);
       }
     } on FileSystemException catch (e) {
       throw DatabaseBackupException(e);
@@ -829,6 +834,19 @@ class AppDatabase {
       print('🧹 SQLite database reset ($reason), copy kept at $backupPath');
     }
     return backupPath;
+  }
+
+  static Future<String?> _keepAside(
+    String path, {
+    required String reason,
+    required DateTime now,
+  }) async {
+    try {
+      return await backupDatabaseFiles(path, reason: reason, now: now);
+    } on FileSystemException catch (e) {
+      if (!DatabaseBackupException(e).isOutOfSpace) rethrow;
+      return moveDatabaseFiles(path, reason: reason, now: now);
+    }
   }
 
   /// Copies `path` and its `-wal` / `-journal` files to
@@ -917,7 +935,17 @@ class AppDatabase {
       }
       int stampOf(File f) => int.parse(basename(f.path).split('-').last);
       mains.sort((a, b) => stampOf(b).compareTo(stampOf(a)));
+      int sizeOf(File main) => [
+        for (final suffix in _companionSuffixes)
+          if (File('${main.path}$suffix') case final f when f.existsSync())
+            f.lengthSync(),
+      ].fold(0, (a, b) => a + b);
+      File? largest;
+      for (final main in mains) {
+        if (largest == null || sizeOf(main) > sizeOf(largest)) largest = main;
+      }
       for (final old in mains.skip(_maxBackups)) {
+        if (identical(old, largest)) continue;
         for (final suffix in _companionSuffixes) {
           final file = File('${old.path}$suffix');
           if (await file.exists()) await file.delete();

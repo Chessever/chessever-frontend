@@ -263,6 +263,58 @@ void main() {
       expect(File(backup()).readAsStringSync(), 'existing user data');
     });
 
+    test('an open that fails with no code, leaving an empty file, neither '
+        'blocks the app nor costs the backup', () async {
+      // Android: SQLite makes the file, cannot make its journal, and the
+      // plugin says only `open_failed`.
+      answer((call) async {
+        final path = (call.arguments as Map)['path'] as String;
+        if (path == inMemoryDatabasePath) return 1;
+        final file = File(path);
+        if (file.existsSync() && file.lengthSync() > 0) throw corrupt();
+        file.createSync();
+        throw sqliteError('open_failed $path');
+      });
+      Future<void> launch() => withNoRoom(
+        () => AppDatabase.instance.openForStartup(retryDelay: Duration.zero),
+      );
+      await launch();
+      expect(AppDatabase.instance.isTemporary, isTrue);
+      await AppDatabase.instance.close();
+
+      // Killed before the empty file was cleared, then reset by hand, twice.
+      File(dbPath).createSync();
+      await launch();
+      expect(AppDatabase.instance.isTemporary, isTrue);
+      for (var i = 0; i < 2; i++) {
+        await AppDatabase.instance.close();
+        File(dbPath).createSync();
+        await withNoRoom(AppDatabase.instance.backupAndReset);
+      }
+      expect(File(backup()).readAsStringSync(), 'existing user data');
+      expect(dir.listSync().where((f) => f.path.contains('.reset-')), isEmpty);
+    });
+
+    test('newer, smaller backups never push out the largest', () async {
+      for (final (t, data) in [
+        (1000, 'the real data'),
+        (2000, 'x'),
+        (3000, 'y'),
+        (4000, 'z'),
+      ]) {
+        File(dbPath).writeAsStringSync(data);
+        File('$dbPath-wal').writeAsStringSync('');
+        await AppDatabase.backupDatabaseFiles(
+          dbPath,
+          reason: 'reset',
+          now: DateTime.fromMillisecondsSinceEpoch(t),
+        );
+      }
+      expect(File('$dbPath.reset-1000').readAsStringSync(), 'the real data');
+      expect(File('$dbPath.reset-2000').existsSync(), isFalse);
+      expect(File('$dbPath.reset-4000').existsSync(), isTrue);
+    });
+
     test('a database that is there is never swapped for memory', () async {
       answer(
         (_) async =>
@@ -413,8 +465,7 @@ void main() {
 /// A file on a disk with no room for another one: it reads, moves and
 /// deletes as usual, and cannot be copied.
 class _FullDiskFile implements File {
-  _FullDiskFile(String path)
-    : _file = Zone.root.run(() => File(path));
+  _FullDiskFile(String path) : _file = Zone.root.run(() => File(path));
 
   final File _file;
 
@@ -424,6 +475,14 @@ class _FullDiskFile implements File {
   Future<bool> exists() => _file.exists();
   @override
   bool existsSync() => _file.existsSync();
+  @override
+  int lengthSync() => _file.lengthSync();
+  @override
+  void createSync({bool recursive = false, bool exclusive = false}) =>
+      _file.createSync(recursive: recursive, exclusive: exclusive);
+  @override
+  void deleteSync({bool recursive = false}) =>
+      _file.deleteSync(recursive: recursive);
   @override
   Future<File> rename(String newPath) => _file.rename(newPath);
   @override
