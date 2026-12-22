@@ -47,4 +47,5 @@ begin
   if bad is not null then raise exception 'invalid index: %', bad; end if;
 end $$;
 
-vacuum (analyze) public.chess_players;
+-- truncate false: never take the exclusive lock that trimming the file needs.
+vacuum (analyze, truncate false) public.chess_players;
