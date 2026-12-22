@@ -106,7 +106,12 @@ void main() {
     await Supabase.initialize(
       url: 'http://127.0.0.1:54321',
       publishableKey: 'LOCAL-FIXTURE-ANON-KEY',
-      authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+      // No app_links listener: the plugin is absent here, and its late error
+      // would fail whichever test is running.
+      authOptions: const FlutterAuthClientOptions(
+        autoRefreshToken: false,
+        detectSessionInUri: false,
+      ),
       httpClient: MockClient((request) async {
         requests.add('${request.method} ${request.url.pathSegments.last}');
         final starred = request.url.path.endsWith('/user_favorite_events');
