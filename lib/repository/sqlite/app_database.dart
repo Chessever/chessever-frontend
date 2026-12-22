@@ -93,6 +93,9 @@ class AppDatabase {
       print('SQLite database path: $path');
     }
 
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await _throwIfCorrupt(path);
+    }
     return openDatabase(
       path,
       version: 1,
@@ -101,6 +104,32 @@ class AppDatabase {
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
+  }
+
+  /// Android only: throws SQLite's own error when the file is corrupt,
+  /// before a normal open can touch it.
+  ///
+  /// A normal open there never reports corruption. Android's default error
+  /// handler deletes the file and the plugin gets an empty new one, so
+  /// [openForStartup] would have nothing left to copy. The plugin's read-only
+  /// open installs a handler that deletes nothing. Any other failure here
+  /// (older SQLite cannot open every WAL file read-only) says nothing about
+  /// the file, and the normal open goes ahead.
+  Future<void> _throwIfCorrupt(String path) async {
+    Database? probe;
+    try {
+      if (!File(path).existsSync()) return;
+      probe = await openReadOnlyDatabase(path, singleInstance: false);
+      await probe.rawQuery('PRAGMA user_version');
+      await probe.rawQuery('SELECT COUNT(*) FROM sqlite_master');
+    } catch (e) {
+      if (isCorruptionError(e)) rethrow;
+      if (kDebugMode) print('⚠️ SQLite read-only check skipped: $e');
+    } finally {
+      try {
+        await probe?.close();
+      } catch (_) {}
+    }
   }
 
   Future<String> _resolveDatabasePath() async {
@@ -670,7 +699,9 @@ class AppDatabase {
   ///
   /// Those are retried once and then rethrown, so the user sees Retry. Only a
   /// file SQLite itself reports as corrupt is replaced, and only after a copy
-  /// of it is kept by [backupAndReset].
+  /// of it is kept by [backupAndReset]. On Android that report comes from
+  /// [_throwIfCorrupt]. It covers damage visible at open; damage a later query
+  /// runs into is still handled by Android itself, which deletes the file.
   Future<Database> openForStartup({
     Duration retryDelay = const Duration(milliseconds: 500),
   }) async {

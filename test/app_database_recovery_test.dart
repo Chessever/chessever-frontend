@@ -36,7 +36,12 @@ void main() {
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-  void answer(Future<Object?> Function(MethodCall call) open) {
+  /// [open] answers the normal open; [probe] the read-only one Android does
+  /// first (a healthy file unless told otherwise).
+  void answer(
+    Future<Object?> Function(MethodCall call) open, {
+    Future<Object?> Function()? probe,
+  }) {
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call.method);
       switch (call.method) {
@@ -50,6 +55,9 @@ void main() {
           }
           return null;
         case 'openDatabase':
+          if ((call.arguments as Map)['readOnly'] == true) {
+            return probe == null ? 99 : probe();
+          }
           return open(call);
         case 'query':
           // PRAGMA user_version: already at the current schema.
@@ -128,6 +136,78 @@ void main() {
       );
     },
   );
+
+  group('Android, whose normal open deletes a corrupt file by itself', () {
+    /// What SQLiteDatabase.openDatabase does with its default error handler.
+    Future<Object?> androidOpen(MethodCall _) async {
+      for (final s in ['', '-wal']) {
+        final f = File('$dbPath$s');
+        if (f.existsSync()) f.deleteSync();
+      }
+      return 1;
+    }
+
+    List<String> backups() => dir
+        .listSync()
+        .map((f) => f.path.split('/').last)
+        .where((n) => n.startsWith('chessever_app.db.corrupt-'))
+        .toList();
+
+    test('a corrupt file is copied before that open', () async {
+      answer(
+        androidOpen,
+        probe: () async =>
+            throw sqliteError('file is not a database (code 26 SQLITE_NOTADB)'),
+      );
+      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
+      await AppDatabase.instance.close();
+
+      expect(backups(), hasLength(2), reason: 'main file and its -wal');
+      final main = backups().firstWhere((n) => !n.endsWith('-wal'));
+      expect(
+        File('${dir.path}/$main').readAsStringSync(),
+        'existing user data',
+      );
+    });
+
+    test('a corrupt report that does not repeat resets nothing', () async {
+      var probes = 0;
+      answer(
+        (_) async => 1,
+        probe: () async => ++probes == 1
+            ? throw sqliteError('database disk image is malformed (code 11)')
+            : 99,
+      );
+      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
+      await AppDatabase.instance.close();
+      expect(probes, 2);
+      expect(backups(), isEmpty);
+      expect(File(dbPath).readAsStringSync(), 'existing user data');
+    });
+
+    test('any other read-only failure goes on to the normal open', () async {
+      var opens = 0;
+      answer(
+        (_) async => ++opens,
+        probe: () async =>
+            throw sqliteError('unable to open database file (code 14)'),
+      );
+      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
+      await AppDatabase.instance.close();
+      expect(opens, 1);
+      expect(backups(), isEmpty);
+      expect(File(dbPath).readAsStringSync(), 'existing user data');
+    });
+
+    test('a missing file is not probed', () async {
+      File(dbPath).deleteSync();
+      var probes = 0;
+      answer((_) async => 1, probe: () async => ++probes);
+      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
+      await AppDatabase.instance.close();
+      expect(probes, 0);
+    });
+  });
 
   test('a corrupt report that clears on retry deletes nothing', () async {
     var opens = 0;
