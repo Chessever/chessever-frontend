@@ -18,6 +18,7 @@ import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/services/linked_game_board.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
@@ -54,12 +55,25 @@ void main() {
   tearDownAll(GameAnalysisReportStore.debugResetInstance);
 
   Future<(ProviderContainer, _FakeGameStreamRepository, List<GamesTourModel>)>
-  boot(WidgetTester tester) async {
+  boot(
+    WidgetTester tester, {
+    int? linkedMove,
+    Completer<void>? movesHeld,
+  }) async {
     final raws = List<Games>.generate(
       3,
       (i) => _rawGame(id: 'game-$i', tourId: 'tour-1', board: i),
     );
-    final games = raws.map(GamesTourModel.fromGame).toList();
+    final games = [
+      for (final raw in raws)
+        // Without its moves the board reads them (held) itself. Finished: only
+        // such a game is sent back to its start.
+        movesHeld == null
+            ? GamesTourModel.fromGame(raw)
+            : GamesTourModel.fromGame(
+                raw,
+              ).copyWith(pgn: '', gameStatus: GameStatus.whiteWins),
+    ];
     final stream = _FakeGameStreamRepository();
     final container = ProviderContainer(
       overrides: [
@@ -71,7 +85,9 @@ void main() {
           (ref) => _FullCacheGamesLocalStorage(ref, {'tour-1': raws}),
         ),
         gameRepositoryProvider.overrideWithValue(
-          _ImmediateGameRepository({for (final g in raws) g.id: g}),
+          _ImmediateGameRepository({
+            for (final g in raws) g.id: g,
+          }, hold: movesHeld),
         ),
         gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
         gameStreamRepositoryProvider.overrideWithValue(stream),
@@ -100,6 +116,9 @@ void main() {
               return ChessBoardScreenNew(
                 currentIndex: 0,
                 games: games,
+                initialMoveIndexByGameId: linkedMove == null
+                    ? null
+                    : {'game-0': linkedMove},
                 viewSource: ChessboardView.tour,
               );
             },
@@ -199,6 +218,86 @@ void main() {
     },
   );
 
+  testWidgets('a live game opened on a linked move is live again after a swipe '
+      'away and back', (tester) async {
+    final (c, stream, games) = await boot(tester, linkedMove: 0);
+    final params = ChessBoardProviderParams(game: games[0], index: 0);
+    int? shown() => c
+        .read(chessBoardScreenProviderNew(params))
+        .valueOrNull
+        ?.analysisState
+        .currentMoveIndex;
+    expect(shown(), 0, reason: 'the link');
+
+    final pages = find.byKey(boardGamesPageViewTestKey);
+    Future<void> show(int page) async {
+      tester.widget<PageView>(pages).controller!.jumpToPage(page);
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    // The neighbour stays loaded; two boards away this one is disposed.
+    await show(2);
+    expect(c.exists(chessBoardScreenProviderNew(params)), isFalse);
+    await show(0);
+    expect(shown(), 1);
+    await live(tester, stream, '1. e4 e5 2. Nf3', 'g1f3');
+    expect(shown(), 2, reason: 'following');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+    c.dispose();
+  });
+
+  testWidgets('the board a link replaces does not move the game off the linked '
+      'move when its moves land late', (tester) async {
+    final hold = Completer<void>();
+    final (c, _, games) = await boot(tester, movesHeld: hold);
+    final linked = ChessBoardProviderParams(
+      game: games[0],
+      index: 0,
+      initialMoveIndex: 0,
+    );
+    await seekRetainedLinkedGame(c, linked);
+    final navigator = tester.state<NavigatorState>(
+      find.byType(Navigator).first,
+    );
+    unawaited(
+      navigator.pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => ChessBoardScreenNew(
+            currentIndex: 0,
+            games: [games[0]],
+            initialMoveIndexByGameId: const {'game-0': 0},
+            viewSource: ChessboardView.tour,
+          ),
+        ),
+        (_) => false,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(ChessBoardScreenNew), findsNWidgets(2));
+    hold.complete();
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    expect(find.byType(ChessBoardScreenNew), findsOneWidget);
+    expect(
+      c
+          .read(chessBoardScreenProviderNew(linked))
+          .requireValue
+          .analysisState
+          .currentMoveIndex,
+      0,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+    c.dispose();
+  });
+
   testWidgets(
     'a broadcast correction swaps the move instead of resetting the board',
     (tester) async {
@@ -268,15 +367,23 @@ Player _player({required String name, required int fideId}) {
 }
 
 class _ImmediateGameRepository extends GameRepository {
-  _ImmediateGameRepository(this.games);
+  _ImmediateGameRepository(this.games, {this.hold});
+
+  final Completer<void>? hold;
 
   final Map<String, Games> games;
 
   @override
-  Future<Games> getGameWithPGN(String gameId) async => games[gameId]!;
+  Future<Games> getGameWithPGN(String gameId) async {
+    await hold?.future;
+    return games[gameId]!;
+  }
 
   @override
-  Future<String?> getGamePgn(String gameId) async => games[gameId]?.pgn;
+  Future<String?> getGamePgn(String gameId) async {
+    await hold?.future;
+    return games[gameId]?.pgn;
+  }
 }
 
 class _FullCacheGamesLocalStorage extends GamesLocalStorage {

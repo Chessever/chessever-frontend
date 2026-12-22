@@ -4648,8 +4648,11 @@ class ChessBoardScreenNotifierNew
     final needsMainlineExtension =
         game.source == GameSource.boardEditor ||
         game.roundId == 'board_editor' ||
-        initialFen != null ||
-        initialFenCandidates.isNotEmpty;
+        // A live game's mainline is the broadcast's: the reader's own moves
+        // at its end are a variation, however the board was opened. An archive
+        // game without a result also reads as ongoing.
+        (!(needsLiveFlag && game.source == GameSource.supabase) &&
+            (initialFen != null || initialFenCandidates.isNotEmpty));
 
     if (needsLiveFlag) {
       metadata[ChessGame.metadataIsLiveKey] = true;

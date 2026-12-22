@@ -323,6 +323,17 @@ void main() {
       expect(tester.state(_gamesList), same(listState));
     });
 
+    testWidgets('a shared link opens the list on its filter', (tester) async {
+      final harness = await _pumpProfile(
+        tester,
+        _Pages(),
+        linked: (timeControl: null, result: null, color: null, eco: 'B22'),
+      );
+      expect(harness.state.filter.eco, GameEcoFilter.forCode('B22'));
+      expect(harness.state.filter.timeControl, GameTimeControlFilter.all);
+      expect(harness.state.playerResultFilter, PlayerResultFilter.all);
+    });
+
     testWidgets('a filter that matches nothing outside a search says so, '
         'and the next one waits quietly', (tester) async {
       final pages = _Pages();
@@ -548,7 +559,11 @@ _Harness _container(_Pages pages) {
   return _Harness(container);
 }
 
-Future<_Harness> _pumpProfile(WidgetTester tester, _Pages pages) async {
+Future<_Harness> _pumpProfile(
+  WidgetTester tester,
+  _Pages pages, {
+  PlayerGamesLinkFilters? linked,
+}) async {
   tester.view.physicalSize = const Size(393, 852);
   tester.view.devicePixelRatio = 1;
   addTearDown(() {
@@ -586,9 +601,10 @@ Future<_Harness> _pumpProfile(WidgetTester tester, _Pages pages) async {
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
-            return const PlayerProfileScreen(
+            return PlayerProfileScreen(
               playerName: 'Carlsen, Magnus',
               initialTab: PlayerProfileTab.games,
+              initialGamesFilters: linked,
             );
           },
         ),

@@ -8,10 +8,8 @@ import 'package:chessever2/chat/botvinnik_chat_button.dart';
 import 'package:chessever2/chat/chat_api.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart';
-import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/game_display_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -34,6 +32,7 @@ import 'package:chessever2/screens/tour_detail/combined/combined_standings_scree
 import 'package:chessever2/screens/tour_detail/games_tour/views/games_tour_screen.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_page_state.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/utils/share_standings.dart';
@@ -269,6 +268,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
 
   @override
   void didPop() {
+    EventPageState.reclaimed(this);
     clearGamesTourScrollScopeActive(_scrollScopeId);
     _setRouteActive(false);
     super.didPop();
@@ -276,6 +276,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
 
   @override
   void didPopNext() {
+    EventPageState.reclaimed(this);
     markGamesTourScrollScopeActive(_scrollScopeId);
     _setRouteActive(true);
     super.didPopNext();
@@ -387,6 +388,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
   @override
   void initState() {
     super.initState();
+    EventPageState.opened(this);
     WidgetsBinding.instance.addObserver(this);
     final initialMode = ref.read(selectedTourModeProvider);
     _renderedModes = tournamentDetailModesFor(
@@ -403,31 +405,13 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
 
   @override
   void deactivate() {
-    _cleanupProviders();
+    if (EventPageState.ownedBy(this)) resetEventPageState(ref);
     super.deactivate();
-  }
-
-  void _cleanupProviders() {
-    try {
-      ref.invalidate(selectedTourModeProvider);
-      ref.invalidate(gamesTourProvider);
-      ref.invalidate(userSelectedRoundProvider);
-      ref.invalidate(pendingRoundNavigationProvider);
-      ref.invalidate(tourDetailScreenProvider);
-      ref.invalidate(gamesAppBarProvider);
-      ref.invalidate(gamesTourScreenProvider);
-      ref.invalidate(gameDisplayModeProvider);
-      ref.invalidate(playerTourScreenProvider);
-      ref.invalidate(searchQueryProvider);
-      // Scroll provider is scoped per screen; it will dispose with the ProviderScope below.
-    } catch (e) {
-      // Ignore errors during cleanup
-      debugPrint('Error during provider cleanup: $e');
-    }
   }
 
   @override
   void dispose() {
+    EventPageState.closed(this);
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
     clearGamesTourScrollScopeActive(_scrollScopeId);

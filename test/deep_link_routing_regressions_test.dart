@@ -10,7 +10,7 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show SocketException;
+import 'dart:io' show Directory, File, SocketException;
 
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/event_video_provider.dart';
@@ -38,7 +38,11 @@ import 'package:chessever2/screens/feed/news/feed_news.dart';
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/likes_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
+import 'package:chessever2/screens/gamebase/models/models.dart'
+    show GamebaseGame;
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
+import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/library/twic_contents_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
@@ -49,18 +53,24 @@ import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
+import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart'
+    show PlayerResultFilter;
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/services/app_destination_service.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/services/editorial_link_service.dart';
 import 'package:chessever2/services/onesignal_push_payload.dart';
+import 'package:chessever2/services/pgn_file_intake_service.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/utils/own_web_page.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/guest_session_gate_listener.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 import 'package:dio/dio.dart';
@@ -68,6 +78,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 import 'package:url_launcher/url_launcher.dart' show LaunchMode;
@@ -86,6 +97,17 @@ class _SwitchableAuth extends AuthController {
   /// Google or Apple being asked: the controller says loading, as data,
   /// until the answer lands (AuthController.signInWithGoogle).
   void startSignIn() => state = const AsyncData(AppAuthState.loading());
+
+  /// The answer of the sheet's own Google button.
+  final google = Completer<void>();
+
+  @override
+  Future<AppUser> signInWithGoogle({bool allowAnonymousUpgrade = true}) async {
+    startSignIn();
+    await google.future;
+    finishSignIn();
+    return AppUser(id: 'reader', createdAt: DateTime.utc(2026));
+  }
 
   void finishSignIn() {
     _signedIn = true;
@@ -3444,6 +3466,425 @@ void main() {
       ]);
     });
   });
+
+  // ---------------------------------------------------------------------------
+  group('Sign In that comes up while a link is being read keeps the screen', () {
+    /// The guest window ends (GuestSessionGateListener._forceSignUp): sign-in
+    /// alone on screen, the guest's session still alive.
+    Future<void> forceSignUp(WidgetTester tester) =>
+        showAlone(tester, '/auth_screen');
+
+    const book = Collection(
+      id: 'book-1',
+      slug: 'us-chess-championships',
+      kind: CollectionKind.book,
+      title: 'US Chess Championships',
+      access: CollectionAccess.free,
+    );
+
+    final links = <String, bool>{
+      'https://chessever.com/broadcast/tt/gb_mKgqPByN': false,
+      'https://chessever.com/broadcast/tt/gb_mKgqPByN/player/1': false,
+      'https://chessever.com/broadcast/tt/gb_mKgqPByN/team/Norway': false,
+      'https://chessever.com/collections/us-chess-championships': true,
+      'https://chessever.com/collections/gone': true,
+    };
+    for (final MapEntry(key: link, value: isCollection) in links.entries) {
+      testWidgets(link, (tester) async {
+        final groups = _HeldGroups();
+        final collections = _HeldCollection(book);
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            tourRepositoryProvider.overrideWithValue(_Tours(known: false)),
+            groupBroadcastRepositoryProvider.overrideWithValue(groups),
+            roundRepositoryProvider.overrideWithValue(_Rounds()),
+            tourDetailRepoProvider.overrideWithValue(_Selection()),
+            collectionsRepositoryProvider.overrideWithValue(collections),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(link),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        await forceSignUp(tester);
+        (isCollection ? collections.hold : groups.hold).complete();
+        await settle(tester);
+        expect(stack.names, ['/auth_screen']);
+        expect(generated, isEmpty);
+        expect(pages, isEmpty);
+        expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+        // Nothing left for the scorecards' 20 s wait to open later.
+        await tester.pump(const Duration(seconds: 25));
+        expect(stack.names, ['/auth_screen']);
+      });
+    }
+
+    testWidgets('a player link', (tester) async {
+      final players = _HeldPlayers();
+      final ref = await pumpApp(
+        tester,
+        overrides: [chessPlayerRepositoryProvider.overrideWithValue(players)],
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse('https://chessever.com/player/1503014/games'),
+        navigatorKey,
+        ref,
+      );
+      await loadMemorialCatalog(
+        tester,
+        until: () => players.requested.isNotEmpty,
+      );
+      await forceSignUp(tester);
+      players.hold.complete();
+      await settle(tester);
+      expect(stack.names, ['/auth_screen']);
+      expect(pages, isEmpty);
+      expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  testWidgets('a game the network could not read asks for no archive access, '
+      'even with an archive-shaped id', (tester) async {
+    const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    final games = _OfflineGames({id});
+    final archive = _CountingArchive();
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(games),
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+        gamebaseRepositoryProvider.overrideWithValue(archive),
+        premiumAccessProvider.overrideWithValue(true),
+      ],
+    );
+    DeepLinkService.notifyAppReady();
+    void open() => DeepLinkService.instance.handleDeepLink(
+      Uri.parse('https://chessever.com/games/$id'),
+      navigatorKey,
+      ref,
+    );
+    open();
+    await settle(tester);
+    expect(archive.asked, 0);
+    expect(find.text("Couldn't open that link."), findsOneWidget);
+  });
+
+  // ---------------------------------------------------------------------------
+  group('one dropped request does not lose the way to an event', () {
+    for (final link in [
+      'https://chessever.com/events/titled-tuesday',
+      'https://chessever.com/broadcast/tt/R0000001',
+    ]) {
+      testWidgets(link, (tester) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            tourRepositoryProvider.overrideWithValue(_FlakySlugs()),
+            groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+            roundRepositoryProvider.overrideWithValue(_FlakyRounds()),
+            tourDetailRepoProvider.overrideWithValue(_Selection()),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(link),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(launched, isEmpty);
+        expect(generated, ['/tournament_detail_screen']);
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  for (final link in [
+    'com.chessever.app://broadcast/titled-tuesday/mKgqPByN?round=R0000001',
+    'com.chessever.app://broadcast/titled-tuesday/mKgqPByN/?round=R0000001',
+  ]) {
+    testWidgets('$link opens the event on its round', (tester) async {
+      final ref = await pumpApp(
+        tester,
+        overrides: [
+          tourRepositoryProvider.overrideWithValue(_Tours()),
+          groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+          roundRepositoryProvider.overrideWithValue(_Rounds()),
+          tourDetailRepoProvider.overrideWithValue(_Selection()),
+        ],
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse(link),
+        navigatorKey,
+        ref,
+      );
+      await settle(tester);
+      expect(generated, ['/tournament_detail_screen']);
+      expect(container().read(userSelectedRoundProvider)?.id, 'R0000001');
+    });
+  }
+
+  testWidgets('an app-scheme event link with a trailing slash still names its '
+      'event', (tester) async {
+    final groups = _Groups();
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        tourRepositoryProvider.overrideWithValue(_Tours()),
+        groupBroadcastRepositoryProvider.overrideWithValue(groups),
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+        tourDetailRepoProvider.overrideWithValue(_Selection()),
+      ],
+    );
+    DeepLinkService.notifyAppReady();
+    DeepLinkService.instance.handleDeepLink(
+      Uri.parse('com.chessever.app://broadcast/titled-tuesday/mKgqPByN/'),
+      navigatorKey,
+      ref,
+    );
+    await settle(tester);
+    expect(groups.requested, 'gb_mKgqPByN');
+    expect(generated, ['/tournament_detail_screen']);
+  });
+
+  // ---------------------------------------------------------------------------
+  group('a player games link keeps the website filters (#280)', () {
+    test('reads what the website writes and ignores the rest', () {
+      PlayerGamesLinkFilters? read(String query) => playerGamesLinkFilters(
+        Uri.parse('https://chessever.com/player/x/35009192/games?$query'),
+      );
+      expect(read('time=blitz&result=loss&color=black&eco=b22'), (
+        timeControl: GameTimeControlFilter.blitz,
+        result: PlayerResultFilter.loss,
+        color: GameColorFilter.black,
+        eco: 'B22',
+      ));
+      expect(read('color=White')?.color, GameColorFilter.white);
+      expect(read('time=bullet&result=all&color=blue&eco=S99&page=3'), isNull);
+      expect(read(''), isNull);
+    });
+
+    testWidgets('and hands them to the profile', (tester) async {
+      final ref = await pumpApp(
+        tester,
+        overrides: [
+          chessPlayerRepositoryProvider.overrideWithValue(_Players()),
+        ],
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse(
+          'https://chessever.com/player/magnus/1503014/games?result=draw',
+        ),
+        navigatorKey,
+        ref,
+      );
+      await loadMemorialCatalog(tester, until: () => pages.isNotEmpty);
+      final profile = pages.single as PlayerProfileScreen;
+      expect(profile.initialTab, PlayerProfileTab.games);
+      expect(profile.initialGamesFilters?.result, PlayerResultFilter.draw);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  testWidgets('a push tapped while a sheet over Home signs the guest in opens '
+      'once they are in', (tester) async {
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpApp(
+      tester,
+      overrides: [
+        tourRepositoryProvider.overrideWithValue(_Tours()),
+        groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+        tourDetailRepoProvider.overrideWithValue(_Selection()),
+      ],
+    );
+    DeepLinkService.notifyAppReady();
+    unawaited(
+      showAuthUpgradeSheet(
+        context: navigatorKey.currentState!.overlay!.context,
+        completeSignInInSheet: true,
+      ),
+    );
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.tap(find.text('Continue with Google'));
+    await tester.pump(const Duration(milliseconds: 200));
+    DeepLinkService.instance.ingestNotificationData({
+      'type': 'round_started',
+      'round_id': 'R0000001',
+      'tour_id': 'mKgqPByN',
+      'group_broadcast_id': 'gb_mKgqPByN',
+    });
+    await settle(tester);
+    expect(generated, isEmpty);
+    expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+
+    (container().read(authStateProvider.notifier) as _SwitchableAuth).google
+        .complete();
+    await settle(tester);
+    expect(DeepLinkService.instance.hasPendingDestination, isFalse);
+    expect(stack.names, ['/home_screen', '/tournament_detail_screen']);
+  });
+
+  // ---------------------------------------------------------------------------
+  testWidgets('a link to another category of the event already loaded reads '
+      'the choice again', (tester) async {
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        tourRepositoryProvider.overrideWithValue(_Tours()),
+        groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+        tourDetailRepoProvider.overrideWithValue(_Selection()),
+        tourDetailScreenProviderOverride(
+          TourDetailViewModel(
+            aboutTourModel: AboutTourModel.empty(),
+            liveTourIds: const [],
+            tours: const [],
+          ),
+        ),
+        selectedBroadcastModelProvider.overrideWith(
+          (ref) => GroupBroadcast(
+            id: 'gb_mKgqPByN',
+            createdAt: DateTime(2026),
+            name: 'Titled Tuesday',
+            search: const [],
+          ),
+        ),
+      ],
+    );
+    DeepLinkService.notifyAppReady();
+    // The scorecard of a linked game loaded the event on another category.
+    final loaded = container().read(tourDetailScreenProvider.notifier);
+    DeepLinkService.instance.handleDeepLink(
+      Uri.parse('https://chessever.com/broadcast/tt/mKgqPByN'),
+      navigatorKey,
+      ref,
+    );
+    await settle(tester);
+    expect(generated, ['/tournament_detail_screen']);
+    expect(
+      container().read(tourDetailScreenProvider.notifier),
+      isNot(same(loaded)),
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  group('a shared PGN file is a tap like any other', () {
+    late Directory folder;
+    late String path;
+    setUp(() {
+      folder = Directory.systemTemp.createTempSync('pgn_link');
+      path = '${folder.path}/two.pgn';
+      File(path).writeAsStringSync(
+        '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n\n'
+        '[White "C"]\n[Black "D"]\n[Result "0-1"]\n\n1. d4 d5 0-1\n',
+      );
+    });
+    tearDown(() => folder.deleteSync(recursive: true));
+
+    /// The file is read outside the test's clock.
+    Future<void> readFile(WidgetTester tester) async {
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    testWidgets('held while onboarding is up, opened over Home after', (
+      tester,
+    ) async {
+      final ref = await pumpApp(
+        tester,
+        overrides: [premiumAccessProvider.overrideWithValue(true)],
+      );
+      DeepLinkService.notifyAppReady();
+      await showAlone(tester, '/onboarding');
+      DeepLinkService.instance.openSharedPgnFile(path, navigatorKey, ref);
+      await readFile(tester);
+      expect(stack.names, ['/onboarding']);
+      expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+
+      await finishOnboarding(tester);
+      await readFile(tester);
+      expect(DeepLinkService.instance.hasPendingDestination, isFalse);
+      expect(stack.names, ['/home_screen', isNull]);
+    });
+
+    testWidgets('a link the Android plugin reports as shared media is not one',
+        (tester) async {
+      final hold = Completer<void>();
+      final ref = await pumpApp(
+        tester,
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(
+            _Games({'XBnzfSW7'}, hold: {'XBnzfSW7': hold}),
+          ),
+          roundRepositoryProvider.overrideWithValue(_Rounds()),
+        ],
+      );
+      DeepLinkService.notifyAppReady();
+      const link = 'https://chessever.com/games/XBnzfSW7';
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse(link),
+        navigatorKey,
+        ref,
+      );
+      await tester.pump();
+      PgnFileIntakeService.instance.handleSharedMedia(
+        [SharedMediaFile(path: link, type: SharedMediaType.url)],
+        navigatorKey,
+        ref,
+      );
+      hold.complete();
+      await readFile(tester);
+      expect(find.text('board XBnzfSW7'), findsOneWidget);
+    });
+
+    testWidgets('a game link still loading does not replace it', (
+      tester,
+    ) async {
+      final hold = Completer<void>();
+      final ref = await pumpApp(
+        tester,
+        overrides: [
+          premiumAccessProvider.overrideWithValue(true),
+          gameRepositoryProvider.overrideWithValue(
+            _Games({'XBnzfSW7'}, hold: {'XBnzfSW7': hold}),
+          ),
+          roundRepositoryProvider.overrideWithValue(_Rounds()),
+        ],
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse('https://chessever.com/games/XBnzfSW7'),
+        navigatorKey,
+        ref,
+      );
+      await tester.pump();
+      DeepLinkService.instance.openSharedPgnFile(path, navigatorKey, ref);
+      await readFile(tester);
+      final opened = stack.routes.last;
+      expect(stack.names, ['/home_screen', isNull]);
+      hold.complete();
+      await settle(tester);
+      expect(stack.routes.last, same(opened));
+      expect(find.text('board XBnzfSW7'), findsNothing);
+    });
+  });
 }
 
 /// Home as the router sees it: a page that registers its route as the home
@@ -3693,6 +4134,69 @@ class _FlakyTours extends _Tours {
     if (requested != null) return super.getToursByIds(ids);
     requested = [];
     throw const SocketException('Connection reset by peer');
+  }
+}
+
+/// No tour has a round's id, and the first slug read drops.
+class _FlakySlugs extends _Tours {
+  bool _dropped = false;
+
+  @override
+  Future<List<Tour>> getToursBySlugs(List<String> slugs) {
+    if (_dropped) return super.getToursBySlugs(slugs);
+    _dropped = true;
+    throw const SocketException('Connection reset by peer');
+  }
+}
+
+class _HeldGroups extends _Groups {
+  final hold = Completer<void>();
+
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) async {
+    await hold.future;
+    return super.getGroupBroadcastById(id);
+  }
+}
+
+class _HeldPlayers extends _Players {
+  final hold = Completer<void>();
+
+  @override
+  Future<ChessPlayer?> getPlayerByFideId(int fideId) async {
+    requested.add(fideId);
+    await hold.future;
+    return super.getPlayerByFideId(fideId);
+  }
+}
+
+class _HeldCollection extends _OneCollection {
+  _HeldCollection(super.collection);
+
+  final hold = Completer<void>();
+
+  @override
+  Future<Collection> fetchCollection(String slug) async {
+    await hold.future;
+    return super.fetchCollection(slug);
+  }
+}
+
+class _CountingArchive extends GamebaseRepository {
+  _CountingArchive() : super(Dio(), apiKey: 'test');
+
+  int asked = 0;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    asked++;
+    return super.noSuchMethod(invocation);
+  }
+
+  @override
+  Future<GamebaseGame?> getGameById(String id) async {
+    asked++;
+    return null;
   }
 }
 

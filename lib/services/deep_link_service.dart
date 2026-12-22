@@ -72,7 +72,9 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_page_state.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart'
@@ -90,7 +92,9 @@ import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen_provid
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart'
     show PlayerProfileDataSource;
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart'
-    show PlayerProfileScreen, PlayerProfileTab;
+    show PlayerGamesLinkFilters, PlayerProfileScreen, PlayerProfileTab;
+import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart'
+    show PlayerResultFilter;
 import 'package:chessever2/screens/streaks/models/streak_models.dart';
 import 'package:chessever2/screens/streaks/streak_player_screen.dart';
 import 'package:chessever2/screens/streaks/streaks_screen.dart';
@@ -98,6 +102,8 @@ import 'package:chessever2/services/app_destination_service.dart';
 import 'package:chessever2/services/pgn_file_intake_service.dart';
 import 'package:chessever2/widgets/event_card/event_context_menu.dart'
     show kEventTabQueryParam;
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart'
+    show GameColorFilter, GameTimeControlFilter;
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -241,6 +247,32 @@ String collectionPushFailedMessage(String? title) {
 /// Where a player profile link points: the profile identity and the view
 /// named after it, if any.
 typedef PlayerProfileLinkTarget = ({String routeId, PlayerProfileTab? tab});
+
+/// The filters a `/player/.../games` link carries, read as the web does
+/// (src/lib/player-game-filters.ts): `time`, `result`, `color` and an exact
+/// `eco`. Values the web ignores are ignored; its sort and page have no
+/// counterpart here. Null without a filter.
+@visibleForTesting
+PlayerGamesLinkFilters? playerGamesLinkFilters(Uri uri) {
+  final query = uri.queryParameters;
+  T? pick<T extends Enum>(List<T> values, String key) {
+    final value = query[key]?.trim().toLowerCase();
+    return value == 'all'
+        ? null
+        : values.where((v) => v.name == value).firstOrNull;
+  }
+
+  final eco = query['eco']?.trim().toUpperCase();
+  final filters = (
+    timeControl: pick(GameTimeControlFilter.values, 'time'),
+    result: pick(PlayerResultFilter.values, 'result'),
+    color: pick(GameColorFilter.values, 'color'),
+    eco: eco != null && RegExp(r'^[A-E]\d{2}$').hasMatch(eco) ? eco : null,
+  );
+  return filters == (timeControl: null, result: null, color: null, eco: null)
+      ? null
+      : filters;
+}
 
 /// The web's `parsePlayerProfileRoute` identity: a FIDE id (with an old
 /// accidental `-NN` suffix, or `-reused` for a recycled historical id) or a
@@ -1011,14 +1043,7 @@ class DeepLinkService {
         data: {'scheme': uri.scheme, 'path': _maskedValue(uri.path)},
       );
       try {
-        final path = uri.toFilePath();
-        unawaited(
-          PgnFileIntakeService.instance.handlePgnFilePath(
-            path,
-            navigatorKey,
-            waitAppReady: true,
-          ),
-        );
+        unawaited(_openPgnFile(uri.toFilePath(), navigatorKey, ref));
       } catch (e, stackTrace) {
         debugPrint('DeepLinkService: Failed routing file uri: $e');
         _captureDeepLinkException(
@@ -1042,6 +1067,7 @@ class DeepLinkService {
 
       String? roundId;
       PlayerProfileTab? profileTab;
+      final profileFilters = playerGamesLinkFilters(uri);
 
       // chessever.com pages under the claimed prefixes that the app has no
       // screen for (hubs, sign-in, editor, team lists, game search) open on
@@ -1196,7 +1222,9 @@ class DeepLinkService {
       if (broadcastId == null &&
           uri.host == 'broadcast' &&
           uri.pathSegments.isNotEmpty) {
-        final segs = uri.pathSegments;
+        // A trailing slash adds an empty segment that is no id.
+        final segs = [...uri.pathSegments];
+        if (segs.length > 1 && segs.last.isEmpty) segs.removeLast();
         final playerIdx = segs.indexOf('player');
         final teamIdx = segs.indexOf('team');
         if (playerIdx > 0) {
@@ -1212,6 +1240,7 @@ class DeepLinkService {
           }
         } else {
           broadcastId = segs.last;
+          roundId = eventRoundId(uri);
         }
       }
 
@@ -1367,6 +1396,7 @@ class DeepLinkService {
           navigatorKey,
           ref,
           tab: profileTab,
+          gamesFilters: profileFilters,
         );
       } else if (isOwnWebHost(uri)) {
         // A chessever.com page the app has no screen for: open it on the
@@ -1665,8 +1695,17 @@ class DeepLinkService {
       );
     }
 
+    if (superseded()) return;
+    if (!await _stillMayOpen(
+          ref,
+          navigatorKey,
+          stage: 'collection_waits_for_sign_in',
+        ) ||
+        superseded()) {
+      return;
+    }
     final navigator = navigatorKey.currentState;
-    if (navigator == null || superseded()) return;
+    if (navigator == null) return;
     final opened = collection;
     if (opened == null && !fromPush) {
       // A link closes nothing it could not replace: the reader stays on the
@@ -1787,8 +1826,17 @@ class DeepLinkService {
       favorites: favorites ?? const [],
     );
 
+    if (superseded()) return;
+    if (!await _stillMayOpen(
+          ref,
+          navigatorKey,
+          stage: 'smart_event_waits_for_sign_in',
+        ) ||
+        superseded()) {
+      return;
+    }
     final navigator = navigatorKey.currentState;
-    if (navigator == null || superseded()) return;
+    if (navigator == null) return;
     // Over Home, so Back lands on the app rather than leaving it.
     _ensureHomeRoot(navigator);
     if (request == null) return;
@@ -1841,6 +1889,15 @@ class DeepLinkService {
       profiles = null;
     } finally {
       subscription.close();
+    }
+    if (superseded()) return;
+    if (!await _stillMayOpen(
+          ref,
+          navigatorKey,
+          stage: 'prep_profile_waits_for_sign_in',
+        ) ||
+        superseded()) {
+      return;
     }
     final profile = profiles?.where((p) => p.id == profileId).firstOrNull;
     if (profiles != null) {
@@ -1911,6 +1968,14 @@ class DeepLinkService {
       }
 
       if (superseded()) return;
+      if (!await _stillMayOpen(
+            ref,
+            navigatorKey,
+            stage: 'folder_waits_for_sign_in',
+          ) ||
+          superseded()) {
+        return;
+      }
       final navigator = navigatorKey.currentState;
       if (navigator != null) {
         if (targetFolder != null) {
@@ -2038,17 +2103,12 @@ class DeepLinkService {
         if (!ready) return false;
       }
 
-      // Asked again once the splash has routed, and as the board goes up: the
-      // splash may lead to Sign In or onboarding, and the reads take time. A
-      // game never opens over those; the link is held for Home.
-      Future<bool> mayOpen() async {
-        if (!_signInOnScreen && !_authUnderWay(ref)) return true;
-        return _readyToOpen(
-          ref,
-          navigatorKey,
-          stage: 'game_link_waits_for_sign_in',
-        );
-      }
+      // Asked once the splash has routed, and as the board goes up.
+      Future<bool> mayOpen() => _stillMayOpen(
+        ref,
+        navigatorKey,
+        stage: 'game_link_waits_for_sign_in',
+      );
 
       if (preferGamebase) {
         await _openGamebaseGame(
@@ -2083,8 +2143,12 @@ class DeepLinkService {
       } catch (e) {
         // Older gamebase share links (or ones with a stripped `src` param)
         // carry a gamebase uuid that isn't in the app's games table — fall
-        // back to the gamebase API before giving up.
-        if (!_sharedGameUuidPattern.hasMatch(gameId.trim())) rethrow;
+        // back to the gamebase API before giving up. A dropped connection says
+        // nothing about where the game is: no archive paywall for that.
+        if (_isTransientNetworkError(e) ||
+            !_sharedGameUuidPattern.hasMatch(gameId.trim())) {
+          rethrow;
+        }
         await _openGamebaseGame(
           gameId,
           navigatorKey,
@@ -2154,6 +2218,7 @@ class DeepLinkService {
             await _preselectTourAndRound(
               ref,
               superseded: superseded,
+              replacesPages: !preserveCurrentRoute,
               groupBroadcastId: broadcast.id,
               tourId: tour.first.id,
               roundId: round.id,
@@ -3093,6 +3158,15 @@ class DeepLinkService {
       _snackLinkFailed(navigatorKey, message: message);
       return;
     }
+    // Sign In or onboarding came up meanwhile: Home must not take its place.
+    if (_signInOnScreen) {
+      _addBreadcrumb(
+        'link failed during sign-in',
+        data: {'reason': reason, ...?extras},
+      );
+      _snackLinkFailed(navigatorKey, message: message);
+      return;
+    }
     _navigateToHome(
       navigatorKey,
       reason: reason,
@@ -3302,6 +3376,19 @@ class DeepLinkService {
     return false;
   }
 
+  /// [_readyToOpen], asked again as a page goes up: its reads take time, and
+  /// Sign In (a guest whose trial ended, a sign-out) or onboarding may have
+  /// come up meanwhile. Nothing opens over those or in their place; the link
+  /// is held for Home.
+  Future<bool> _stillMayOpen(
+    WidgetRef ref,
+    GlobalKey<NavigatorState> navigatorKey, {
+    required String stage,
+  }) async {
+    if (!_signInOnScreen && !_authUnderWay(ref)) return true;
+    return _readyToOpen(ref, navigatorKey, stage: stage);
+  }
+
   /// Keeps the link or push being routed for Home ([drainPendingDestination]).
   void _holdInbound(
     String stage, {
@@ -3327,6 +3414,42 @@ class DeepLinkService {
         'stage': stage,
         'signedIn': signedIn,
         if (underWay) 'authUnderWay': true,
+      },
+    );
+  }
+
+  /// A PGN file another app shared or opened with ChessEver (Android's share
+  /// intents; iOS delivers a `file:` link instead). A tap like any other: held
+  /// for sign-in, dropped for a newer one.
+  void openSharedPgnFile(
+    String path,
+    GlobalKey<NavigatorState> navigatorKey,
+    WidgetRef ref,
+  ) {
+    _inbound = _InboundDestination.file(path);
+    unawaited(_openPgnFile(path, navigatorKey, ref));
+  }
+
+  Future<void> _openPgnFile(
+    String path,
+    GlobalKey<NavigatorState> navigatorKey,
+    WidgetRef ref,
+  ) async {
+    final generation = ++_destinationGeneration;
+    bool superseded() => generation != _destinationGeneration;
+    await PgnFileIntakeService.instance.handlePgnFilePath(
+      path,
+      navigatorKey,
+      superseded: superseded,
+      mayOpen: () async {
+        await awaitAppReadyToRoute();
+        if (superseded()) return false;
+        return await _readyToOpen(
+              ref,
+              navigatorKey,
+              stage: 'pgn_file_requires_auth',
+            ) &&
+            !superseded();
       },
     );
   }
@@ -3374,7 +3497,10 @@ class DeepLinkService {
     _lastGameTarget = null;
     final link = pending.link;
     final push = pending.push;
-    if (link != null) {
+    final file = pending.file;
+    if (file != null) {
+      openSharedPgnFile(file, navigatorKey, ref);
+    } else if (link != null) {
       // As trusted as it arrived: an outside link's WebView stays limited.
       _handleDeepLink(link, navigatorKey, ref, trusted: pending.trusted);
     } else if (push != null) {
@@ -3480,6 +3606,14 @@ class DeepLinkService {
           .getGroupBroadcastById(routeContext.groupBroadcastId)
           .timeout(_fetchTimeout);
       if (superseded()) return true;
+      if (!await _stillMayOpen(
+        ref,
+        navigatorKey,
+        stage: 'event_link_waits_for_sign_in',
+      )) {
+        return superseded();
+      }
+      if (superseded()) return true;
 
       if (askPastEventAccess) {
         final context = navigatorKey.currentState?.context;
@@ -3496,6 +3630,7 @@ class DeepLinkService {
       await _preselectTourAndRound(
         ref,
         superseded: superseded,
+        replacesPages: !preserveCurrentRoute,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
@@ -3633,6 +3768,7 @@ class DeepLinkService {
       final routeContext = await _resolveEventRouteContext(
         ref,
         groupBroadcastId: groupBroadcastId,
+        idMayBeTour: true,
       );
       if (superseded()) return true;
       if (routeContext == null) {
@@ -3660,10 +3796,19 @@ class DeepLinkService {
           .getGroupBroadcastById(routeContext.groupBroadcastId)
           .timeout(_fetchTimeout);
       if (superseded()) return true;
+      if (!await _stillMayOpen(
+        ref,
+        navigatorKey,
+        stage: 'player_scorecard_waits_for_sign_in',
+      )) {
+        return superseded();
+      }
+      if (superseded()) return true;
 
       await _preselectTourAndRound(
         ref,
         superseded: superseded,
+        replacesPages: !preserveCurrentRoute,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
@@ -3771,6 +3916,7 @@ class DeepLinkService {
       final routeContext = await _resolveEventRouteContext(
         ref,
         groupBroadcastId: groupBroadcastId,
+        idMayBeTour: true,
       );
       if (superseded()) return true;
       if (routeContext == null) {
@@ -3801,10 +3947,19 @@ class DeepLinkService {
           .getGroupBroadcastById(routeContext.groupBroadcastId)
           .timeout(_fetchTimeout);
       if (superseded()) return true;
+      if (!await _stillMayOpen(
+        ref,
+        navigatorKey,
+        stage: 'team_scorecard_waits_for_sign_in',
+      )) {
+        return superseded();
+      }
+      if (superseded()) return true;
 
       await _preselectTourAndRound(
         ref,
         superseded: superseded,
+        replacesPages: !preserveCurrentRoute,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
@@ -3904,6 +4059,7 @@ class DeepLinkService {
     GlobalKey<NavigatorState> navigatorKey,
     WidgetRef ref, {
     PlayerProfileTab? tab,
+    PlayerGamesLinkFilters? gamesFilters,
   }) async {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
@@ -3937,6 +4093,7 @@ class DeepLinkService {
                 memorialSourceIdentity: memorial.sourceIdentity,
                 memorialRouteId: memorial.routeId,
                 initialTab: tab,
+                initialGamesFilters: gamesFilters,
               ),
             ),
           ),
@@ -3959,6 +4116,14 @@ class DeepLinkService {
           .getPlayerByFideId(fideId)
           .timeout(_fetchTimeout);
       if (superseded()) return;
+      if (!await _stillMayOpen(
+            ref,
+            navigatorKey,
+            stage: 'player_profile_waits_for_sign_in',
+          ) ||
+          superseded()) {
+        return;
+      }
       if (player == null || player.name.trim().isEmpty) {
         debugPrint('DeepLinkService: Player $fideId not found');
         _linkFailed(
@@ -3979,6 +4144,7 @@ class DeepLinkService {
               federation: player.country,
               rating: player.rating,
               initialTab: tab,
+              initialGamesFilters: gamesFilters,
             ),
           ),
         ),
@@ -4112,10 +4278,12 @@ class DeepLinkService {
   }
 
   /// [superseded] is the caller's own check, so a caller already stale when
-  /// it gets here cannot pass for the newer destination.
+  /// it gets here cannot pass for the newer destination. [replacesPages]
+  /// when the pages over Home are about to go ([EventPageState]).
   Future<void> _preselectTourAndRound(
     WidgetRef ref, {
     required bool Function() superseded,
+    required bool replacesPages,
     required String groupBroadcastId,
     String? tourId,
     String? roundId,
@@ -4138,6 +4306,17 @@ class DeepLinkService {
     }
 
     if (superseded()) return;
+    final cleared = replacesPages && EventPageState.handOverToLink(ref);
+    // The loaded event keeps its category for as long as the event stays the
+    // same: another one has to be read from the choice just saved.
+    if (!cleared &&
+        cleanTourId != null &&
+        ref.read(selectedBroadcastModelProvider)?.id == groupBroadcastId &&
+        ref.exists(tourDetailScreenProvider) &&
+        ref.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id !=
+            cleanTourId) {
+      ref.invalidate(tourDetailScreenProvider);
+    }
     if (cleanRoundId != null) {
       ref.read(userSelectedRoundProvider.notifier).state = (
         id: cleanRoundId,
@@ -4215,6 +4394,7 @@ class DeepLinkService {
     // lookup for both an explicit `tourId` and the Lichess-style probe above
     // into a single Supabase round-trip.
     final lookupId = resolvedTourId ?? probeId;
+    var tourLookupAnswered = false;
     if (lookupId != null) {
       try {
         Future<List<Tour>> fetchTours() =>
@@ -4223,6 +4403,7 @@ class DeepLinkService {
         final tours = resolvedGroupBroadcastId == null || idMayBeTour
             ? await _retriedOnce(fetchTours)
             : await fetchTours().timeout(_fetchTimeout);
+        tourLookupAnswered = true;
         if (tours.isNotEmpty) {
           resolvedTourId ??= tours.first.id;
           final tourGroupId = _asNonEmptyString(tours.first.groupBroadcastId);
@@ -4256,10 +4437,13 @@ class DeepLinkService {
     // that round instead of failing as an unknown group broadcast.
     if (probeId != null && resolvedTourId == null && resolvedRoundId == null) {
       try {
-        final round = await ref
-            .read(roundRepositoryProvider)
-            .getRoundById(probeId)
-            .timeout(_fetchTimeout);
+        Future<Round> fetchRound() =>
+            ref.read(roundRepositoryProvider).getRoundById(probeId);
+        // Only a round can be left when it is no tour, so it is worth a second
+        // try. With the tour read lost as well, the connection is down.
+        final round = tourLookupAnswered
+            ? await _retriedOnce(fetchRound)
+            : await fetchRound().timeout(_fetchTimeout);
         final tours = await ref
             .read(tourRepositoryProvider)
             .getToursByIds([round.tourId])
@@ -4283,10 +4467,9 @@ class DeepLinkService {
     final slug = _asNonEmptyString(tourSlug);
     if (resolvedGroupBroadcastId == null && slug != null) {
       try {
-        final tours = await ref
-            .read(tourRepositoryProvider)
-            .getToursBySlugs([slug])
-            .timeout(_fetchTimeout);
+        final tours = await _retriedOnce(
+          () => ref.read(tourRepositoryProvider).getToursBySlugs([slug]),
+        );
         final groups = <String, String>{};
         for (final tour in tours) {
           final group = _asNonEmptyString(tour.groupBroadcastId);
@@ -4510,14 +4693,24 @@ class _DeepLinkedChessBoardRouteState
 class _InboundDestination {
   _InboundDestination.link(Uri this.link, {required this.trusted})
     : push = null,
+      file = null,
       at = DateTime.now();
   _InboundDestination.push(Map<String, dynamic> this.push)
     : link = null,
+      file = null,
       trusted = true,
+      at = DateTime.now();
+  _InboundDestination.file(String this.file)
+    : link = null,
+      push = null,
+      trusted = false,
       at = DateTime.now();
 
   final Uri? link;
   final Map<String, dynamic>? push;
+
+  /// The path of a shared PGN.
+  final String? file;
 
   /// Whether the link was ChessEver's own (a push route, an in-app link):
   /// replayed with the same trust ([DeepLinkService._handleDeepLink]).

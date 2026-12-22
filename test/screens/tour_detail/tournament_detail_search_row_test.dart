@@ -175,6 +175,49 @@ const _storageChannels = [
   MethodChannel('plugins.flutter.io/path_provider'),
 ];
 
+/// The event page as named routes over a root page, for tests of what happens
+/// to it when the app navigates.
+Widget eventPageHost({
+  required GlobalKey<NavigatorState> navigatorKey,
+  required void Function(WidgetRef ref) onRef,
+}) => ProviderScope(
+  overrides: [
+    for (final (index, o) in _overrides(TournamentDetailScreenMode.games).indexed)
+      // The tab stays the real provider.
+      if (index != 2) o,
+  ],
+  child: Consumer(
+    builder: (context, ref, _) {
+      onRef(ref);
+      return MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.darkTheme,
+        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+          settings: settings,
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return settings.name == '/tournament_detail_screen'
+                ? const TournamentDetailScreen()
+                : Scaffold(body: Text('${settings.name}'));
+          },
+        ),
+      );
+    },
+  ),
+);
+
+/// Answers the local database's platform calls with a failure at once.
+void mockStorage() {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  for (final channel in _storageChannels) {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => throw PlatformException(code: 'unavailable'),
+    );
+  }
+}
+
 void main() {
   // The tabs open the local database on their way in. Answer its platform
   // calls with a failure at once, so stores fall back to empty inside the

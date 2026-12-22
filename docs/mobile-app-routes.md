@@ -188,8 +188,9 @@ News shares use `https://chessever.com/news/<id>/<slug>` or
 `https://chessever.com/news/partners/<source>/<id>/<slug>`. The same paths work
 with `www.chessever.com` and `com.chessever.app://news/...`. The id and publisher
 resolve the article; an absent or stale slug does not break it. Cold links wait
-for startup/session restoration and open above Home. Warm News links preserve
-the current stack. `/news` and paginated index links open the News catalog.
+for startup/session restoration and open above Home. Warm News links
+close the pages over Home and open Discovery, News and the article, so Back leads
+through them. `/news` and paginated index links open the News catalog.
 
 News, news posts in Feed, article links and incoming shares open the same
 unrestricted reader. On supported mobile platforms, readers without a paid

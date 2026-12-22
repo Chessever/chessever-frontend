@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:chessever2/previews/preview_support.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
+import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -138,6 +139,9 @@ class _AuthUpgradePage extends HookConsumerWidget {
       try {
         await signInMethod();
         if (context.mounted) Navigator.of(context).pop();
+        // No new Home is built after a sign-in in the sheet, so a link or push
+        // tapped while Google or Apple was asking is opened from here.
+        DeepLinkService.instance.drainPendingDestination();
       } catch (error) {
         showAppSnackOn(
           messenger,

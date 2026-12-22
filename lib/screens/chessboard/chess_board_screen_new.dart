@@ -2110,14 +2110,27 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
   /// Creates ChessBoardProviderParams with optional saved analysis data
   ChessBoardProviderParams _createParams(GamesTourModel game, int index) {
+    // Swiping away disposes a board. Back on a live game that already opened
+    // on the linked move, it opens as any live game does: on the latest move,
+    // following.
+    final linkedMoveShown =
+        // An archive game without a result also reads as ongoing.
+        game.source == GameSource.supabase &&
+        game.gameStatus.isOngoing &&
+        widget.onStudyPositionChanged == null &&
+        _syncedLatestPositions.contains(game.gameId);
     return ChessBoardProviderParams(
       game: game,
       index: index,
       savedAnalysisData: _getSavedAnalysisDataForIndex(index),
       startAtLastMove: widget.startAtLastMove,
-      initialFen: widget.initialFenFor(game.gameId),
-      initialFenCandidates: widget.initialFenCandidatesFor(game.gameId),
-      initialMoveIndex: widget.initialMoveIndexByGameId?[game.gameId],
+      initialFen: linkedMoveShown ? null : widget.initialFenFor(game.gameId),
+      initialFenCandidates: linkedMoveShown
+          ? const []
+          : widget.initialFenCandidatesFor(game.gameId),
+      initialMoveIndex: linkedMoveShown
+          ? null
+          : widget.initialMoveIndexByGameId?[game.gameId],
     );
   }
 
@@ -2156,6 +2169,10 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     });
   }
 
+  /// This page is being replaced, or another full page stands over it.
+  bool get _isHandedOver =>
+      _route?.isActive == false || (_isRouteCovered && !_coverIsTransient);
+
   void _ensureLatestMoveSelected({
     required WidgetRef ref,
     required int pageIndex,
@@ -2181,6 +2198,13 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
     final gameId = state.game.gameId;
     if (_syncedLatestPositions.contains(gameId)) {
+      return;
+    }
+    // Another page took over the shared notifier (a link to this very game):
+    // the position is that page's to choose. The notifier picked its own start
+    // when the moves loaded.
+    if (_isHandedOver) {
+      _syncedLatestPositions.add(gameId);
       return;
     }
 
@@ -2243,6 +2267,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
         _syncedLatestPositions.remove(targetGameId);
         return;
       }
+      if (_isHandedOver) return;
       final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
       notifier.goToMove(targetMoveIndex);
     });

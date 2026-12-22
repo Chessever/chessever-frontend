@@ -65,4 +65,36 @@ void main() {
       -1,
     );
   });
+
+  test('a repeated position is the occurrence the counters name', () {
+    final (_, replay) = line([
+      'Nf3', 'Nf6', 'Ng1', 'Ng8', 'Nf3', 'Nf6', 'Ng1', 'Ng8', //
+    ]);
+    int? find(int length) {
+      var board = Chess.initial as Position;
+      for (final move in replay.take(length)) {
+        board = board.play(move);
+      }
+      return initialFenMoveIndexForMainline(
+        startingPosition: Chess.initial,
+        moves: replay,
+        candidates: [board.fen],
+      );
+    }
+
+    expect(find(8), 7);
+    expect(find(4), 3);
+    expect(find(0), -1);
+    // Counters the game never had: the first occurrence, as before.
+    expect(
+      initialFenMoveIndexForMainline(
+        startingPosition: Chess.initial,
+        moves: replay,
+        candidates: [
+          'rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 0 1',
+        ],
+      ),
+      1,
+    );
+  });
 }

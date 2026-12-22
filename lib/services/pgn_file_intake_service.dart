@@ -207,9 +207,7 @@ class PgnFileIntakeService {
     try {
       final initial = await ReceiveSharingIntent.instance.getInitialMedia();
       if (initial.isNotEmpty) {
-        unawaited(
-          _handleSharedMedia(initial, navigatorKey, waitAppReady: true),
-        );
+        handleSharedMedia(initial, navigatorKey, ref);
       }
       ReceiveSharingIntent.instance.reset();
     } catch (e) {
@@ -218,9 +216,7 @@ class PgnFileIntakeService {
 
     // Warm start: file-open arrives while app is running.
     _intentStreamSub = ReceiveSharingIntent.instance.getMediaStream().listen(
-      (files) => unawaited(
-        _handleSharedMedia(files, navigatorKey, waitAppReady: false),
-      ),
+      (files) => handleSharedMedia(files, navigatorKey, ref),
       onError: (Object error) {
         debugPrint('PgnFileIntakeService: media stream error: $error');
       },
@@ -312,34 +308,42 @@ class PgnFileIntakeService {
     }
   }
 
-  Future<void> _handleSharedMedia(
+  @visibleForTesting
+  void handleSharedMedia(
     List<SharedMediaFile> files,
-    GlobalKey<NavigatorState> navigatorKey, {
-    required bool waitAppReady,
-  }) async {
+    GlobalKey<NavigatorState> navigatorKey,
+    WidgetRef ref,
+  ) {
+    // On Android the plugin also reports every link that opens the app, as a
+    // `url`. DeepLinkService already has that tap: only a file is one of ours,
+    // or the link would be dropped for a newer tap that opens nothing.
+    files = [
+      for (final f in files)
+        if (f.type != SharedMediaType.url && File(f.path).existsSync()) f,
+    ];
     if (files.isEmpty) return;
     final pgnFile = files.firstWhere(
       (f) => _looksLikePgn(f),
       orElse: () => files.first,
     );
-    if (pgnFile.path.isEmpty) return;
 
-    await handlePgnFilePath(
+    DeepLinkService.instance.openSharedPgnFile(
       pgnFile.path,
       navigatorKey,
-      waitAppReady: waitAppReady,
+      ref,
     );
   }
 
-  /// Public entry point for iOS file-open URLs delivered via app_links
-  /// (DeepLinkService routes `file://` URIs here) and any other path-only
-  /// caller. Reads the file, parses, then routes single-game PGNs to the
-  /// board and multi-game PGNs to the preview screen — same behavior as
-  /// the share-intent flow.
+  /// Opens a shared or tapped PGN file for [DeepLinkService]. Reads the file,
+  /// parses, then routes single-game PGNs to the board and multi-game PGNs to
+  /// the preview screen. [mayOpen] waits for the splash and says no while the
+  /// reader signs in or onboards (the file is then held for Home);
+  /// [superseded] says a newer tap has gone its own way.
   Future<void> handlePgnFilePath(
     String path,
     GlobalKey<NavigatorState> navigatorKey, {
-    required bool waitAppReady,
+    required Future<bool> Function() mayOpen,
+    required bool Function() superseded,
   }) async {
     if (path.isEmpty) return;
 
@@ -349,15 +353,13 @@ class PgnFileIntakeService {
     final parsed = parsePgnsToChessGames(text);
     if (parsed.isEmpty) return;
 
-    if (waitAppReady) {
-      // Holds past the splash's error page too: a page pushed over it is
-      // removed by the route Retry installs.
-      await DeepLinkService.awaitAppReadyToRoute();
-    }
+    if (!await mayOpen()) return;
 
     final navigator = navigatorKey.currentState;
     if (navigator == null || !navigator.mounted) return;
-    if (!await ensurePgnImportAccess(navigator.context) || !navigator.mounted) {
+    if (!await ensurePgnImportAccess(navigator.context) ||
+        !navigator.mounted ||
+        superseded()) {
       return;
     }
 

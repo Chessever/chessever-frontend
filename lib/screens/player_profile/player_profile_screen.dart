@@ -112,6 +112,14 @@ final selectedPlayerProfileTabProvider =
       (ref) => PlayerProfileTab.about,
     );
 
+/// The games filters a shared profile link carries; null leaves that one off.
+typedef PlayerGamesLinkFilters = ({
+  GameTimeControlFilter? timeControl,
+  PlayerResultFilter? result,
+  GameColorFilter? color,
+  String? eco,
+});
+
 /// Player profile screen showing detailed player information
 /// with three tabs: About, Games, and Events.
 class PlayerProfileScreen extends ConsumerStatefulWidget {
@@ -126,6 +134,7 @@ class PlayerProfileScreen extends ConsumerStatefulWidget {
     this.memorialSourceIdentity,
     this.memorialRouteId,
     this.initialTab,
+    this.initialGamesFilters,
     this.initialGamePool,
     this.onlinePrepProfileId,
     this.openPrepTreeInitially = false,
@@ -145,6 +154,11 @@ class PlayerProfileScreen extends ConsumerStatefulWidget {
   /// mounted profile left in [selectedPlayerProfileTabProvider]. When null the
   /// screen keeps that shared tab, as before.
   final PlayerProfileTab? initialTab;
+
+  /// A shared link's filters for the Games tab, set once on opening behind
+  /// the same Premium check as choosing them by hand. Only read when
+  /// [initialTab] is Games.
+  final PlayerGamesLinkFilters? initialGamesFilters;
 
   /// Explicit shortcuts may carry a pool; normal entries open the database.
   final String? initialGamePool;
@@ -385,6 +399,26 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     _pageController = PageController(
       initialPage: _availableTabs.indexOf(initialTab),
     );
+    final linked = widget.initialGamesFilters;
+    if (linked != null && initialTab == PlayerProfileTab.games) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        // Every filter is named: the list may be shared with another open
+        // profile of this player, and the link's list is exactly its own.
+        unawaited(
+          _openGames(
+            timeControl: linked.timeControl ?? GameTimeControlFilter.all,
+            color: linked.color ?? GameColorFilter.all,
+            eco: linked.eco == null
+                ? GameEcoFilter.all
+                : GameEcoFilter.forCode(linked.eco!),
+            playerResultFilter: linked.result ?? PlayerResultFilter.all,
+            searchQuery: '',
+            fromLink: true,
+          ),
+        );
+      });
+    }
     // The list may already be searched (another route of the same player
     // shares it): on Games the field comes up with those words.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -514,11 +548,12 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     PlayerResultFilter? playerResultFilter,
     String? searchQuery,
     int? gamesTabCueCount,
+    bool fromLink = false,
   }) async {
     final allowed = await requireFullAuthGuard(context);
     if (!allowed) return;
 
-    HapticFeedbackService.buttonPress();
+    if (!fromLink) HapticFeedbackService.buttonPress();
     final playerKey = PlayerProfileKey(
       fideId: widget.fideId,
       playerName: widget.playerName,

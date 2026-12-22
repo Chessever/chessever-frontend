@@ -463,4 +463,78 @@ void main() {
       expect(state.analysisState.currentMoveIndex, 2);
     },
   );
+
+  for (final byFen in [false, true]) {
+    test('a link finds the game\'s own move after the reader promoted a line '
+        '(fen: $byFen)', () async {
+      const pgn = '[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0';
+      // The same game with 2. d4 on top and the moves played as a side line.
+      const edited =
+          '[Result "1-0"]\n\n1. e4 e5 2. d4 (2. Nf3 Nc6 3. Bb5 a6) exd4 3. c3 dxc3 1-0';
+      final container = _createContainer(
+        gameRepository: _StaticGameRepository(edited),
+        stubEvaluation: true,
+      );
+      addTearDown(container.dispose);
+      container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+      final open = ChessBoardProviderParams(
+        game: _dummyGame(pgn: edited, gameStatus: GameStatus.whiteWins),
+        index: 0,
+      );
+      final provider = chessBoardScreenProviderNew(open);
+      final watch = container.listen(provider, (_, __) {});
+      addTearDown(watch.close);
+      await _waitFor(
+        container,
+        open,
+        () => container.read(provider).valueOrNull?.analysisState.game != null,
+      );
+      // 2... Nc6, where the edited line plays 2... exd4.
+      final target = ChessGame.fromPgn('test-game-1', pgn).mainline[3].fen;
+      await seekRetainedLinkedGame(
+        container,
+        ChessBoardProviderParams(
+          game: _dummyGame(pgn: pgn, gameStatus: GameStatus.whiteWins),
+          index: 0,
+          initialMoveIndex: byFen ? null : 3,
+          initialFen: byFen ? target : null,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        container.read(provider).requireValue.analysisState.position.fen,
+        target,
+      );
+    });
+  }
+
+  test('own moves at the end of a live game opened by a position are a side '
+      'line, and the game goes on', () async {
+    const pgn = '[Result "*"]\n\n1. e4 e5 2. Nf3 *';
+    final fen = ChessGame.fromPgn('test-game-1', pgn).mainline.last.fen;
+    final container = _createContainer(
+      gameRepository: _StaticGameRepository(pgn),
+      stubEvaluation: true,
+    );
+    addTearDown(container.dispose);
+    container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+    final params = ChessBoardProviderParams(
+      game: _dummyGame(pgn: pgn),
+      index: 0,
+      initialFen: fen,
+    );
+    final provider = chessBoardScreenProviderNew(params);
+    final watch = container.listen(provider, (_, __) {});
+    addTearDown(watch.close);
+    await _waitFor(
+      container,
+      params,
+      () => container.read(provider).valueOrNull?.analysisState.game != null,
+    );
+    container.read(provider.notifier).onAnalysisMove(Move.parse('d7d6')!);
+    await Future<void>.delayed(Duration.zero);
+    final game = container.read(provider).requireValue.analysisState.game!;
+    expect(game.mainline, hasLength(3));
+    expect(game.mainline.last.variations, hasLength(1));
+  });
 }
