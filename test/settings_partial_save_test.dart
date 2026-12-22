@@ -1,13 +1,16 @@
 // A phone that lost its local data and could not read the account's settings
 // shows defaults. Changing one setting then must not save the others.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/providers/pip_mode_provider.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/migration/settings_migration_service.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -90,7 +93,10 @@ void main() {
   late Map<String, dynamic> row;
   late bool failRead;
   late bool failWrite;
+  late Completer<void>? heldRead;
+  late Map<String, Object?>? rejects;
   late SupabaseClient client;
+  late _MemoryCache cache;
   late ProviderContainer container;
 
   final server = MockClient((request) async {
@@ -100,6 +106,7 @@ void main() {
     http.Response offline() =>
         http.Response('{"message":"offline"}', 400, request: request);
     if (request.method == 'GET') {
+      await heldRead?.future;
       if (failRead) return offline();
       return http.Response(
         jsonEncode([if (row.isNotEmpty) row]),
@@ -109,11 +116,19 @@ void main() {
       );
     }
     if (failWrite) return offline();
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    if (rejects?.entries.any((e) => body[e.key] == e.value) ?? false) {
+      return http.Response(
+        '{"code":"23514","message":"violates check constraint"}',
+        400,
+        request: request,
+      );
+    }
     final onlyIfMissing =
         request.headers['Prefer']?.contains('ignore-duplicates') ?? false;
     if (!onlyIfMissing || row.isEmpty) {
       if (row.isEmpty) row.addAll(_tableDefaults);
-      row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
+      row.addAll(body);
     }
     return http.Response('', 201, request: request);
   });
@@ -150,11 +165,8 @@ void main() {
     await client.auth.recoverSession(session);
   });
 
-  setUp(() {
-    row = _saved();
-    failRead = true;
-    failWrite = false;
-    final cache = _MemoryCache();
+  /// The app started again, with what this phone keeps on disk.
+  void start() {
     container = ProviderContainer(
       overrides: [
         boardSettingsClientProvider.overrideWithValue(client),
@@ -164,7 +176,25 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+  }
+
+  setUp(() {
+    row = _saved();
+    failRead = true;
+    failWrite = false;
+    heldRead = null;
+    rejects = null;
+    cache = _MemoryCache();
+    start();
   });
+
+  /// Another device changed [columns] on the account.
+  void elsewhere(Map<String, Object?> columns, {required Duration ago}) {
+    row.addAll({
+      ...columns,
+      'updated_at': DateTime.now().toUtc().subtract(ago).toIso8601String(),
+    });
+  }
 
   /// What [change] did to the account's row.
   Future<Map<String, dynamic>> changed(Future<void> Function() change) async {
@@ -270,6 +300,264 @@ void main() {
     expect(row['sound_enabled'], isFalse);
     expect(row['show_pv_arrows'], isFalse);
     expect(row['pip_mode'], 1);
+  });
+
+  group('an engine change before the settings load', () {
+    /// This phone's own choices: the account keeps none of them.
+    const own = {
+      'independentGaugeControls': true,
+      'showEngineGaugeOnBoard': false,
+      'showEngineGaugeInGrid': false,
+      'searchTimeIndex': 4,
+      'showBothEngines': true,
+      'showTobyGaugeInBoth': true,
+      'showTobyLines': false,
+      'tobyLineCountOverride': 5,
+      'bothEngineArrows': 'toby',
+      'boardEngineSetupCustomized': true,
+    };
+    final cached = {
+      'showEngineGauge': false,
+      'showDepthOverlay': false,
+      'showPvArrows': false,
+      'showEngineAnalysis': false,
+      'engineLinesView': 0,
+      'engineSource': 'toby',
+      'pinnedDefaultStockfishCount': false,
+      'tobyEnabled': true,
+      'principalVariationIndex': 4,
+      'maxArrowsOnBoard': 0,
+      ...own,
+    };
+
+    final changes =
+        <String, (Future<void> Function(EngineSettingsNotifierNew), Set<String>)>{
+          'engine button': ((n) => n.toggleEngineAnalysis(true), {}),
+          'evaluation bar': ((n) => n.toggleEngineGauge(true), {}),
+          'bar on the board': (
+            (n) => n.toggleEngineGaugeOnBoard(true),
+            {'showEngineGaugeOnBoard'},
+          ),
+          'bar in grids': (
+            (n) => n.toggleEngineGaugeInGrid(true),
+            {'showEngineGaugeInGrid'},
+          ),
+          'Toby bar': (
+            (n) => n.toggleTobyGaugeInBoth(false),
+            {'showTobyGaugeInBoth'},
+          ),
+          'Toby lines': (
+            (n) => n.setTobyLineCount(2),
+            {'showTobyLines', 'tobyLineCountOverride'},
+          ),
+          'arrows of both': (
+            (n) => n.setBothEngineArrows(BothEngineArrows.off),
+            {'bothEngineArrows'},
+          ),
+          'depth': ((n) => n.toggleDepthOverlay(true), {}),
+          'arrows': ((n) => n.togglePvArrows(true), {}),
+          'thinking time': ((n) => n.setSearchTimeIndex(2), {'searchTimeIndex'}),
+          'line count': ((n) => n.setPrincipalVariationIndex(1), {}),
+          'lines view': ((n) => n.setEngineLinesView(EngineLinesView.list), {}),
+          'engine': (
+            (n) => n.setEngineSource(EngineSource.stockfish),
+            {'showBothEngines'},
+          ),
+          'both engines': ((n) => n.selectBothEngines(), {}),
+          'Toby': ((n) => n.setTobyEnabled(false), {}),
+          'arrow count': ((n) => n.setMaxArrowsOnBoard(3), {}),
+        };
+
+    changes.forEach((name, change) {
+      test('($name) keeps this phone\'s other choices', () async {
+        cache.values['cached_engine_settings'] = jsonEncode(cached);
+        row['toby_enabled'] = true;
+        failRead = false;
+        heldRead = Completer();
+        container.listen(engineSettingsProviderNew, (_, _) {});
+        final engine = container.read(engineSettingsProviderNew.notifier);
+        await change.$1(engine);
+        await pumpEventQueue();
+        final shown = container.read(engineSettingsProviderNew).requireValue;
+        heldRead!.complete();
+        await pumpEventQueue();
+        final after = jsonDecode(cache.values['cached_engine_settings']!) as Map;
+        expect(
+          {
+            for (final key in own.keys)
+              if (after[key] != own[key]) key,
+          },
+          change.$2,
+        );
+        final loaded = container.read(engineSettingsProviderNew).requireValue;
+        expect(loaded.showEngineAnalysis, shown.showEngineAnalysis);
+        expect(loaded.searchTimeIndex, shown.searchTimeIndex);
+      });
+    });
+
+    test('two at once both count', () async {
+      cache.values['cached_engine_settings'] = jsonEncode(cached);
+      heldRead = Completer();
+      container.listen(engineSettingsProviderNew, (_, _) {});
+      final engine = container.read(engineSettingsProviderNew.notifier);
+      await Future.wait([
+        engine.setSearchTimeIndex(2),
+        engine.setBothEngineArrows(BothEngineArrows.off),
+      ]);
+      final shown = container.read(engineSettingsProviderNew).requireValue;
+      expect(shown.searchTimeIndex, 2);
+      expect(shown.bothEngineArrows, BothEngineArrows.off);
+      heldRead!.complete();
+    });
+  });
+
+  group('changed offline, then the app was closed', () {
+    BoardSettingsNew board() =>
+        container.read(boardSettingsProviderNew).requireValue;
+
+    /// Sees the account, goes offline, picks theme 7 and arrows, is closed.
+    Future<void> changeAndClose() async {
+      failRead = false;
+      await container.read(boardSettingsProviderNew.future);
+      await container.read(engineSettingsProviderNew.future);
+      failRead = failWrite = true;
+      await container
+          .read(boardSettingsProviderNew.notifier)
+          .setBoardThemeIndex(7);
+      await container
+          .read(engineSettingsProviderNew.notifier)
+          .togglePvArrows(true);
+      await pumpEventQueue();
+      container.dispose();
+      start();
+    }
+
+    Future<void> load() async {
+      await container.read(boardSettingsProviderNew.future);
+      await container.read(engineSettingsProviderNew.future);
+      await pumpEventQueue();
+    }
+
+    test('it is sent by the next load, once', () async {
+      await changeAndClose();
+      failRead = failWrite = false;
+      expect(await changed(load), {
+        'board_theme_index': 7,
+        'show_pv_arrows': true,
+      });
+      expect(board().boardThemeIndex, 7);
+      container.dispose();
+      start();
+      row['board_theme_index'] = 2;
+      expect(await changed(load), isEmpty);
+      expect(board().boardThemeIndex, 2);
+    });
+
+    test('it goes with a later change, and back in the app', () async {
+      await changeAndClose();
+      await load();
+      failRead = failWrite = false;
+      expect(
+        await changed(
+          () => container.read(boardSettingsProviderNew.notifier).toggleChat(
+            true,
+          ),
+        ),
+        {'board_theme_index': 7, 'chat_enabled': true},
+      );
+      expect(
+        await changed(
+          () async => container.read(appResumedSignalProvider.notifier).state++,
+        ),
+        {'show_pv_arrows': true},
+      );
+    });
+
+    test('a later choice on another device wins', () async {
+      await changeAndClose();
+      failRead = failWrite = false;
+      elsewhere({'board_theme_index': 2}, ago: -const Duration(minutes: 1));
+      expect(await changed(load), {'show_pv_arrows': true});
+      expect(board().boardThemeIndex, 2);
+    });
+
+    test('an earlier choice on another device does not', () async {
+      await changeAndClose();
+      failRead = failWrite = false;
+      elsewhere({'board_theme_index': 2}, ago: const Duration(minutes: 1));
+      expect((await changed(load))['board_theme_index'], 7);
+    });
+
+    test('nor does a later change of another setting', () async {
+      await changeAndClose();
+      failRead = failWrite = false;
+      elsewhere({'use_figurine': true}, ago: -const Duration(minutes: 1));
+      expect((await changed(load))['board_theme_index'], 7);
+      expect(row['use_figurine'], isTrue);
+    });
+
+    test('back in the app, a later choice elsewhere is shown', () async {
+      await changeAndClose();
+      container.listen(boardSettingsProviderNew, (_, _) {});
+      await load();
+      expect(board().boardThemeIndex, 7);
+      failRead = failWrite = false;
+      elsewhere({'board_theme_index': 2}, ago: -const Duration(minutes: 1));
+      await changed(
+        () async => container.read(appResumedSignalProvider.notifier).state++,
+      );
+      expect(row['board_theme_index'], 2);
+      expect(board().boardThemeIndex, 2);
+    });
+  });
+
+  test('a value the database refuses does not hold up later changes', () async {
+    failRead = false;
+    await container.read(boardSettingsProviderNew.future);
+    final board = container.read(boardSettingsProviderNew.notifier);
+    rejects = {'pip_mode': 1};
+    await board.setPipMode(PipMode.live);
+    expect(await changed(() => board.toggleSound(true)), {
+      'sound_enabled': true,
+    });
+  });
+
+  test('one account\'s unsent change never reaches another, and waits for its '
+      'owner', () async {
+    final sent = <String, Map<String, Object?>>{};
+    var offline = true;
+    Future<void> save(
+      UnsavedColumns unsaved,
+      String owner,
+      Map<String, Object?> changes,
+    ) => unsaved.save(
+      owner,
+      changes,
+      isCurrent: () => true,
+      read: () async => {},
+      write: (columns) async {
+        if (offline) throw Exception('offline');
+        (sent[owner] ??= {}).addAll(columns);
+      },
+      onReplaced: () {},
+    );
+    final first = UnsavedColumns('board', () => cache);
+    await expectLater(save(first, 'a', {'x': 1}), throwsException);
+    offline = false;
+    expect(await first.over('b', {'x': 0}), {'x': 0});
+    await save(first, 'b', {'y': 2});
+    // Closed, and opened by the other account again.
+    final second = UnsavedColumns('board', () => cache);
+    expect(await second.over('b', {'x': 0}), {'x': 0});
+    await save(second, 'b', const {});
+    expect(sent, {
+      'b': {'y': 2},
+    });
+    expect(await second.over('a', {'x': 0}), {'x': 1});
+    await save(second, 'a', const {});
+    expect(sent['a'], {'x': 1});
+    // Another kind of settings has its own.
+    expect(await UnsavedColumns('engine', () => cache).over('a', {}), isEmpty);
   });
 
   test('a phone too full for a database does not send a signed-in reader '

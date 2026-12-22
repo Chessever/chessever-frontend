@@ -4,12 +4,23 @@ import 'dart:convert';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _MemoryCache implements AppDatabase {
+  final values = <String, String>{};
+  @override
+  Future<String?> getString(String key) async => values[key];
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -73,8 +84,10 @@ void main() {
   });
   tearDown(() async => client.dispose());
   final ownerProvider = StateProvider<String?>((ref) => 'account-a');
-  ProviderContainer device() => ProviderContainer(
+  ProviderContainer device([AppDatabase? cache]) => ProviderContainer(
     overrides: [
+      if (cache != null)
+        notificationPreferencesCacheProvider.overrideWithValue(cache),
       notificationPreferencesClientProvider.overrideWithValue(client),
       currentUserProvider.overrideWith((ref) {
         final id = ref.watch(ownerProvider);
@@ -369,5 +382,69 @@ void main() {
     expect(writes.skip(sent), [
       {'user_id': 'account-a', 'daily_digest': true},
     ]);
+  });
+
+  group('changed offline, then the app was closed', () {
+    final cache = _MemoryCache();
+
+    /// Sees the account, goes offline, asks for 10 minutes, is closed.
+    setUp(() async {
+      cache.values.clear();
+      accounts['account-a']!['heads_up_lead_minutes'] = 30;
+      final c = device(cache);
+      await c.read(notificationPreferencesProvider.future);
+      failRead = failWrite = true;
+      final n = c.read(notificationPreferencesProvider.notifier);
+      await n.setHeadsUpLeadMinutes(10);
+      await n.setDailyDigest(true);
+      c.dispose();
+      failRead = failWrite = false;
+      writes.clear();
+    });
+
+    test('it is sent by the next load, once', () async {
+      for (var run = 0; run < 2; run++) {
+        final c = device(cache);
+        final prefs = await c.read(notificationPreferencesProvider.future);
+        expect(prefs.headsUpLeadMinutes, 10);
+        await pumpEventQueue();
+        c.dispose();
+      }
+      expect(writes, [
+        {
+          'user_id': 'account-a',
+          'heads_up_lead_minutes': 10,
+          'daily_digest': true,
+        },
+      ]);
+    });
+
+    test('another account neither shows nor gets it', () async {
+      final c = device(cache);
+      addTearDown(c.dispose);
+      c.read(ownerProvider.notifier).state = 'account-b';
+      final prefs = await c.read(notificationPreferencesProvider.future);
+      expect(prefs.headsUpLeadMinutes, 30);
+      await pumpEventQueue();
+      expect(writes, isEmpty);
+    });
+
+    test('a later choice on another device wins', () async {
+      accounts['account-a']!.addAll({
+        'heads_up_lead_minutes': 20,
+        'updated_at': DateTime.now()
+            .add(const Duration(minutes: 1))
+            .toUtc()
+            .toIso8601String(),
+      });
+      final c = device(cache);
+      addTearDown(c.dispose);
+      final prefs = await c.read(notificationPreferencesProvider.future);
+      expect(prefs.headsUpLeadMinutes, 20);
+      await pumpEventQueue();
+      expect(writes, [
+        {'user_id': 'account-a', 'daily_digest': true},
+      ]);
+    });
   });
 }
