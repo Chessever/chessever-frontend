@@ -4,10 +4,11 @@
 /// `chessever-frontend`. This file is the canonical Reports address codec
 /// (`/app/reports[/<type|all>]?q=&types=&player=&color=&result=&presult=&tc=`
 /// `&eco=&elo=&basis=&fed=&title=&event=&date=|from=&to=`); the key table is
-/// in `docs/agents/deep-linking.md`. It is pure Dart with no imports so the
-/// phone app can copy it byte for byte; until it does, the phone keeps its
-/// own model (`lib/screens/for_you/discovery/models/reports_query.dart`) with
-/// a different API, and the two must agree on the rules below.
+/// in `docs/agents/deep-linking.md`. It is pure Dart with no imports,
+/// because the phone carries a byte-for-byte copy
+/// (`lib/screens/for_you/discovery/models/reports_address_codec.dart`) and maps
+/// it to its own query model in `reports_link.dart`. Change the desktop file
+/// first, then copy it over the phone's.
 library;
 
 /// The 10 report type keys the server accepts, in story order.

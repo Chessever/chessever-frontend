@@ -16,8 +16,9 @@ unreachable, silently:
   legacy anon key (`401 UNAUTHORIZED_LEGACY_JWT`), so functions called before
   sign-in break for every new user.
 
-This holds for every function in the project, whichever repo owns it; the owner
-pins it in its own `supabase/config.toml`.
+This holds for every function in the project, whichever repo owns it. Not every
+owner pins it in `supabase/config.toml` (`fetch-fide-photo` has no pin), so
+always pass the flag.
 
 ### Deploy
 

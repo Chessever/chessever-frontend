@@ -49,6 +49,10 @@ and codes.
   URLs are built on the server, a session is granted only if
   `collection-purchase` created it, test-mode events are refused, and a double
   payment becomes `duplicate` plus a refund keyed `refund:<payment_intent>`.
+  The browser path still names the retired host: `_shared/cors.ts` allows
+  `app.chessever.com` and other subdomains but not `https://chessever.com`
+  itself, and the `web` return URL in `collection-purchase/handler.ts` is on
+  `app.chessever.com`.
 - Mac App Store (§9): RevenueCat, channel `mac_app_store`, ids `mac_col_*`.
   Off until `mac_app_store` is in both sales lists. Mac credits spend only on
   Mac intents.

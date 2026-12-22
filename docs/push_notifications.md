@@ -25,7 +25,7 @@ Vault secrets (Supabase DB):
 
 1. Create a OneSignal app.
 2. **Android:** configure Firebase (FCM) credentials for the app.
-3. **iOS:** upload APNs `.p8` key (required for Live Activities).
+3. **iOS:** upload APNs `.p8` key.
 4. **Android channels:** create the following channel IDs in OneSignal dashboard:
    - `fav_updates` — favorites: `round_started`, `round_finished`, `game_started`, `game_finished`
    - `heads_up` — heads-up alerts: `round_heads_up`

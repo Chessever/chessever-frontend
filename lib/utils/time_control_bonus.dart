@@ -381,13 +381,16 @@ const int _fitOpeningMoves = 10;
 /// 15+10 rapid playoff inherited "90 minutes for 40 moves, then 30 minutes",
 /// and from move 40 the app showed 30:48 for a player with 0:48.
 ///
-/// Same rule as ingest (chessever-broadcasting
-/// `packages/domain/src/clockRule.ts`) and chessever.com
-/// (`src/broadcast/lib/clock-rule.ts`); keep the three identical. Take each
-/// side's earliest reading in its first ten moves. When every side that has one
-/// is under half the base (or under the bonus when no base is named), the game
-/// is a shorter control. One low side is a late arrival; no reading at all
-/// leaves the period standing.
+/// Four copies of one rule, to keep identical: ingest (chessever-broadcasting
+/// `packages/domain/src/clockRule.ts`), chessever.com
+/// (`src/broadcast/lib/clock-rule.ts`), the phone
+/// (`lib/utils/time_control_bonus.dart`) and desktop Reports
+/// (`lib/desktop/reports/report_time_control_bonus.dart`).
+///
+/// Take each side's earliest reading in its first ten moves. When every side
+/// that has one is under half the base (or under the bonus when no base is
+/// named), the game is a shorter control. One low side is a late arrival; no
+/// reading at all leaves the period standing.
 ///
 /// [plySeconds] is indexed by ply (`0` = White's first move), `null` where a
 /// move has no clock.
