@@ -1,0 +1,24 @@
+-- NOT APPLIED. Needs the owner's yes before it runs on production.
+--
+-- Player search timed out for users while the same words took 10-55 ms for an
+-- admin login. chess_players has row-level security, and under it PostgreSQL
+-- ignores a column's statistics for ILIKE (not a leakproof operator). It then
+-- guesses the matches from the length of the word: about 16k for 4 letters,
+-- 3k for 5. With that many expected, it walks the 1.97M-row rating index
+-- looking for them instead of using the trigram index on name.
+--
+-- In this function that happens to 4-letter words. Run as its
+-- owner, it plans with the real statistics and uses the name index (EXPLAIN on
+-- production, 2026-12-22). Results are the same.
+--
+-- This exposes nothing new: the table's only policy lets everyone read every
+-- row, the function returns five public columns and its search_path is pinned.
+-- A later policy that hides players would not apply here: add it to the body.
+--
+-- Fixes the installed phone builds that call this function. Clients that
+-- filter chess_players directly stay slow for words up to about 5 letters
+-- until they call it too (chessever.com and desktop: _fetchPlayersByName in
+-- supabase_combined_search_provider.dart).
+-- Undo: supabase/rollbacks/20261222171000_player_search_uses_name_index_rollback.sql
+
+alter function public.search_chess_players(text, integer) security definer;
