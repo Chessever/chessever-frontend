@@ -3,6 +3,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/utils/share_player_name.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:flutter/material.dart';
@@ -682,7 +683,7 @@ class _ShareGameRow extends StatelessWidget {
 
     return Container(
       height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         border:
             isLast
@@ -692,7 +693,7 @@ class _ShareGameRow extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: 24,
+            width: 22,
             child: Text(
               row.roundLabel ?? '${index + 1}.',
               maxLines: 1,
@@ -703,7 +704,7 @@ class _ShareGameRow extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           if (row.countryCode.trim().isNotEmpty) ...[
             FederationFlag(
               federation: row.countryCode,
@@ -714,27 +715,13 @@ class _ShareGameRow extends StatelessWidget {
             const SizedBox(width: 9),
           ],
           Expanded(
-            child: RichText(
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              text: TextSpan(
-                children: [
-                  if (titleText.isNotEmpty)
-                    TextSpan(
-                      text: '$titleText ',
-                      style: AppTypography.textSmBold.copyWith(
-                        color: p.gold,
-                        fontSize: 14.5,
-                      ),
-                    ),
-                  TextSpan(
-                    text: row.name,
-                    style: AppTypography.textSmBold.copyWith(
-                      color: p.textHi,
-                      fontSize: 14.5,
-                    ),
-                  ),
-                ],
+            child: SharePlayerName(
+              name: row.name,
+              title: titleText,
+              titleColor: p.gold,
+              style: AppTypography.textSmBold.copyWith(
+                color: p.textHi,
+                fontSize: 14.5,
               ),
             ),
           ),
@@ -750,7 +737,7 @@ class _ShareGameRow extends StatelessWidget {
           if (row.ratingChange != null && row.ratingChange != 0.0) ...[
             const SizedBox(width: 5),
             SizedBox(
-              width: 30,
+              width: 24,
               child: Text(
                 row.ratingChange! > 0
                     ? '+${row.ratingChange!.toStringAsFixed(0)}'
@@ -763,7 +750,7 @@ class _ShareGameRow extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           // Result on a white/black piece-colour circle (mirrors the live
           // scorecard): the circle fill conveys the side the player had, the
           // inverted text the score. The disc that matches the page gets an
