@@ -508,6 +508,11 @@ class DeepLinkService {
   /// Timeout for individual network fetches (game, event).
   static const _fetchTimeout = Duration(seconds: 10);
 
+  /// How long a linked game that is ready to open waits for its event. The
+  /// board is what was tapped; without its event it only lacks the swipe to
+  /// the round's other games and the event button.
+  static const _gameContextWait = Duration(seconds: 10);
+
   /// Where a notification tap is routed once the widget tree that owns a
   /// [WidgetRef] exists. Null until [attachNotificationRouter] runs.
   GlobalKey<NavigatorState>? _routerNavigatorKey;
@@ -2032,6 +2037,18 @@ class DeepLinkService {
         if (!ready) return false;
       }
 
+      // Asked again once the splash has routed, and as the board goes up: the
+      // splash may lead to Sign In or onboarding, and the reads take time. A
+      // game never opens over those; the link is held for Home.
+      Future<bool> mayOpen() async {
+        if (!_signInOnScreen && !_authUnderWay(ref)) return true;
+        return _readyToOpen(
+          ref,
+          navigatorKey,
+          stage: 'game_link_waits_for_sign_in',
+        );
+      }
+
       if (preferGamebase) {
         await _openGamebaseGame(
           gameId,
@@ -2042,6 +2059,7 @@ class DeepLinkService {
           appReadyFuture: appReadyFuture,
           preserveCurrentRoute: preserveCurrentRoute,
           superseded: superseded,
+          mayOpen: mayOpen,
         );
         return true;
       }
@@ -2075,6 +2093,7 @@ class DeepLinkService {
           appReadyFuture: appReadyFuture,
           preserveCurrentRoute: preserveCurrentRoute,
           superseded: superseded,
+          mayOpen: mayOpen,
         );
         return true;
       }
@@ -2101,6 +2120,8 @@ class DeepLinkService {
 
       await appReadyFuture;
       if (superseded()) return true;
+      if (!await mayOpen()) return superseded();
+      if (superseded()) return true;
 
       // A caller's own gate (a repertoire push's paywall), once the app can
       // show it and before anything is selected or pushed. Declined, the
@@ -2113,16 +2134,17 @@ class DeepLinkService {
       }
 
       try {
-        final (:round, :tour, :broadcast) = await contextLookup.catchError((
-          Object e,
-        ) {
-          // It failed along with the splash. The splash has routed since (its
-          // Retry), so ask once more, as fetchGame does above.
-          if (!lookedUpDuringSplash || superseded() || _isGameNotFound(e)) {
-            throw e;
-          }
-          return _lookupGameContext(ref, game.roundId).timeout(_fetchTimeout);
-        });
+        // One wait for both tries: a slow first one leaves the second less.
+        final (:round, :tour, :broadcast) = await contextLookup
+            .catchError((Object e) {
+              // It failed along with the splash. The splash has routed since
+              // (its Retry), so ask once more, as fetchGame does above.
+              if (!lookedUpDuringSplash || superseded() || _isGameNotFound(e)) {
+                throw e;
+              }
+              return _lookupGameContext(ref, game.roundId);
+            })
+            .timeout(_gameContextWait);
         if (superseded()) return true;
 
         if (tour.isNotEmpty) {
@@ -2179,6 +2201,8 @@ class DeepLinkService {
           },
         ),
       );
+      if (superseded()) return true;
+      if (!await mayOpen()) return superseded();
       if (superseded()) return true;
       ref.read(shouldStreamProvider.notifier).state = false;
 
@@ -2272,11 +2296,11 @@ class DeepLinkService {
     int? initialMoveIndex,
     required Future<void> appReadyFuture,
     bool preserveCurrentRoute = false,
-    bool Function()? superseded,
+    required bool Function() superseded,
+    required Future<bool> Function() mayOpen,
   }) async {
-    bool stale() => superseded?.call() ?? false;
     await appReadyFuture;
-    if (stale()) return;
+    if (superseded() || !await mayOpen() || superseded()) return;
     final context = navigatorKey.currentState?.overlay?.context;
     if (context == null || !context.mounted) return;
     if (!await ensurePremiumGameAccess(
@@ -2299,7 +2323,8 @@ class DeepLinkService {
 
     final gameTourModel = mapGamebaseGameToGamesTourModel(gamebaseGame);
 
-    if (!context.mounted || stale()) return;
+    if (superseded() || !await mayOpen()) return;
+    if (!context.mounted || superseded()) return;
 
     ref.read(chessboardViewFromProviderNew.notifier).state =
         ChessboardView.forYou;
@@ -2323,9 +2348,9 @@ class DeepLinkService {
           initialFen: initialFen,
           initialMoveIndex: initialMoveIndex,
         ),
-        superseded: stale,
+        superseded: superseded,
       );
-      if (stale() || !context.mounted) return;
+      if (superseded() || !context.mounted) return;
     }
     final route = MaterialPageRoute<void>(
       builder: (_) => ChessBoardScreenNew(
@@ -3003,7 +3028,11 @@ class DeepLinkService {
         ),
       );
     }
+    // A tap that names nothing is no newer destination: the one held stays.
+    final held = _pending;
+    final keepsHeld = held?.heldGeneration == _destinationGeneration;
     final generation = ++_destinationGeneration;
+    if (keepsHeld) held?.heldGeneration = generation;
     void openWhenReady() {
       if (generation != _destinationGeneration || _signInOnScreen) return;
       final ref = _routerRef;
@@ -3183,7 +3212,7 @@ class DeepLinkService {
   /// unseen or putting sign-in over Home.
   void _resumeAfterAbandonedSignIn({bool afterGrace = false}) {
     if (!afterGrace) _abandonedSignInCheck?.cancel();
-    final pending = _pending;
+    final pending = _takeStillNewest();
     final navigatorKey = _routerNavigatorKey;
     final ref = _routerRef;
     if (pending == null || navigatorKey == null || ref == null) return;
@@ -3239,6 +3268,7 @@ class DeepLinkService {
     required String stage,
     bool? signedIn,
   }) async {
+    final generation = _destinationGeneration;
     var isSignedIn = signedIn;
     if (isSignedIn == null) {
       // A state still loading (a restore, a sign-in just made) is not read
@@ -3254,6 +3284,8 @@ class DeepLinkService {
           resolvedState = null;
         }
       }
+      // A newer tap arrived meanwhile: that one is held or opened, not this.
+      if (generation != _destinationGeneration) return false;
       if (resolvedState?.status == AppAuthStatus.loading) {
         _holdInbound(stage, authUnderWay: true);
         return false;
@@ -3282,7 +3314,11 @@ class DeepLinkService {
     final inbound = _inbound;
     // Its lifetime counts from the hold: the time before it (a splash error
     // left on screen) is not the reader's sign-in.
-    if (inbound != null) _pending = inbound..at = debugClock();
+    if (inbound != null) {
+      _pending = inbound
+        ..at = debugClock()
+        ..heldGeneration = _destinationGeneration;
+    }
     final ref = _routerRef;
     final underWay = authUnderWay || (ref != null && _authUnderWay(ref));
     // A sign-in that ends without signing in builds no new Home to route
@@ -3298,10 +3334,23 @@ class DeepLinkService {
     );
   }
 
+  /// The held link or push, or null once a newer tap has gone its own way:
+  /// opened since, it must not be replaced by the older one, and still on its
+  /// way, it is held in its place if it cannot open.
+  _InboundDestination? _takeStillNewest() {
+    final pending = _pending;
+    if (pending == null || pending.heldGeneration == _destinationGeneration) {
+      return pending;
+    }
+    _pending = null;
+    _addBreadcrumb('held deep link replaced by a newer tap');
+    return null;
+  }
+
   /// Routes the link or push held while the reader signed in or onboarded.
   /// Home calls this once it is up; a no-op when nothing is held.
   void drainPendingDestination() {
-    final pending = _pending;
+    final pending = _takeStillNewest();
     final navigatorKey = _routerNavigatorKey;
     final ref = _routerRef;
     if (pending == null || navigatorKey == null || ref == null) return;
@@ -4085,6 +4134,20 @@ class DeepLinkService {
     }
   }
 
+  /// [fetch], asked once more when the network failed it. For a lookup nothing
+  /// else can stand in for: without it the link leaves the app.
+  Future<T> _retriedOnce<T>(Future<T> Function() fetch) async {
+    try {
+      return await fetch().timeout(_fetchTimeout);
+    } catch (e) {
+      if (!_isTransientNetworkError(e)) rethrow;
+      return fetch().timeout(_fetchTimeout);
+    }
+  }
+
+  /// With [verifyRound] (website links) a round or tour that does not exist,
+  /// or belongs elsewhere, gives null. One the network failed to read is not
+  /// that: an event named beside it opens on the round as the link has it.
   Future<_EventRouteContext?> _resolveEventRouteContext(
     WidgetRef ref, {
     String? groupBroadcastId,
@@ -4100,11 +4163,15 @@ class DeepLinkService {
     // Website links can contain an expired round or name a round from
     // another tour. Don't persist that id and silently show today's round.
     if ((verifyRound || resolvedTourId == null) && resolvedRoundId != null) {
+      final id = resolvedRoundId;
+      final namesEvent =
+          resolvedTourId != null || resolvedGroupBroadcastId != null;
+      Future<Round> fetchRound() =>
+          ref.read(roundRepositoryProvider).getRoundById(id);
       try {
-        final round = await ref
-            .read(roundRepositoryProvider)
-            .getRoundById(resolvedRoundId)
-            .timeout(_fetchTimeout);
+        final round = namesEvent
+            ? await fetchRound().timeout(_fetchTimeout)
+            : await _retriedOnce(fetchRound);
         if (verifyRound &&
             resolvedTourId != null &&
             resolvedTourId != round.tourId) {
@@ -4112,7 +4179,10 @@ class DeepLinkService {
         }
         resolvedTourId = round.tourId;
       } catch (e) {
-        if (verifyRound) return null;
+        if (verifyRound) {
+          if (!namesEvent || !_isTransientNetworkError(e)) return null;
+          verifyRound = false;
+        }
         debugPrint('DeepLinkService: Failed to resolve tour from round: $e');
       }
     }
@@ -4133,10 +4203,9 @@ class DeepLinkService {
     final lookupId = resolvedTourId ?? probeId;
     if (lookupId != null) {
       try {
-        final tours = await ref
-            .read(tourRepositoryProvider)
-            .getToursByIds([lookupId])
-            .timeout(_fetchTimeout);
+        final tours = await _retriedOnce(
+          () => ref.read(tourRepositoryProvider).getToursByIds([lookupId]),
+        );
         if (tours.isNotEmpty) {
           resolvedTourId ??= tours.first.id;
           final tourGroupId = _asNonEmptyString(tours.first.groupBroadcastId);
@@ -4439,6 +4508,9 @@ class _InboundDestination {
 
   /// When it arrived, then when it was held ([DeepLinkService._holdInbound]).
   DateTime at;
+
+  /// The newest tap when it was held. A later one replaces it.
+  int? heldGeneration;
 }
 
 class _EventRouteContext {

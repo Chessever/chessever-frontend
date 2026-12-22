@@ -545,6 +545,102 @@ void main() {
     );
   });
 
+  testWidgets('a linked game waits once for its event, however slow the '
+      'network', (tester) async {
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(_Games({'XBnzfSW7'})),
+        roundRepositoryProvider.overrideWithValue(_DelayedRound()),
+        tourRepositoryProvider.overrideWithValue(_Tours()),
+        groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+        tourDetailRepoProvider.overrideWithValue(_Selection()),
+      ],
+    );
+    DeepLinkService.instance.handleDeepLink(
+      Uri.parse('https://chessever.com/games/XBnzfSW7'),
+      navigatorKey,
+      ref,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    DeepLinkService.notifyAppReady();
+    // The first read gives up here, 9 s on, and a second one starts.
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(find.text('board XBnzfSW7'), findsOneWidget);
+    // Let the second read's own limit pass.
+    await tester.pump(const Duration(seconds: 10));
+  });
+
+  for (final link in [
+    'https://chessever.com/games/XBnzfSW7',
+    'https://chessever.com/games/XBnzfSW7?src=gamebase',
+  ]) {
+    for (final screen in ['/onboarding', '/auth_screen']) {
+      testWidgets('$link never opens over the $screen the splash leads '
+          'to', (tester) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(_Games({'XBnzfSW7'})),
+            roundRepositoryProvider.overrideWithValue(_Rounds()),
+          ],
+        );
+        // A guest's session is there while the splash is still up.
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(link),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        await showAlone(tester, screen);
+        DeepLinkService.notifyAppReady();
+        await settle(tester);
+        expect(stack.names, [screen]);
+        expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+        if (link.contains('gamebase')) return;
+        await finishOnboarding(tester);
+        await settle(tester);
+        expect(find.text('board XBnzfSW7'), findsOneWidget);
+      });
+    }
+  }
+
+  testWidgets('a link that waited for onboarding does not replace a newer '
+      'one', (tester) async {
+    final newer = Completer<void>();
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(
+          _Games({'XBnzfSW7', 'NewGame2'}, hold: {'NewGame2': newer}),
+        ),
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+      ],
+    );
+    void open(String id) => DeepLinkService.instance.handleDeepLink(
+      Uri.parse('https://chessever.com/games/$id'),
+      navigatorKey,
+      ref,
+    );
+    DeepLinkService.notifyAppReady();
+    await showAlone(tester, '/onboarding');
+    open('XBnzfSW7');
+    await settle(tester);
+    expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+
+    // Home is coming up; the newer game is still being read as it does.
+    await finishOnboarding(tester);
+    open('NewGame2');
+    await settle(tester);
+    expect(find.text('board XBnzfSW7'), findsNothing);
+    newer.complete();
+    await settle(tester);
+    expect(find.text('board NewGame2'), findsOneWidget);
+    expect(stack.names, hasLength(2));
+  });
+
   testWidgets('a held link counts its lifetime from the hold, not from the '
       'time spent on the splash error', (tester) async {
     _signedIn = false;
@@ -914,6 +1010,37 @@ void main() {
         await settle(tester);
         expect(container().read(pendingRoundNavigationProvider), 'R0000001');
         expect(generated, ['/tournament_detail_screen']);
+      });
+    }
+
+    // The app opens these; a lookup the network failed is no reason to leave.
+    for (final (address, rounds, tours) in [
+      // The event is named beside the round, which is never read in time.
+      ('/broadcast/tt/mKgqPByN?round=R0000001', _DelayedRound(), _Tours()),
+      ('/broadcast/tt/gb_mKgqPByN?round=R0000001', _DelayedRound(), _Tours()),
+      ('/events/cup/games?tour=mKgqPByN&round=R0000001', _DelayedRound(), _Tours()),
+      // Only the round, or the tour, finds the event: asked once more.
+      ('/events/cup/games?round=R0000001', _FlakyRounds(), _Tours()),
+      ('/events/cup/games?tour=mKgqPByN&round=R0000001', _Rounds(), _FlakyTours()),
+    ]) {
+      testWidgets('$address opens in the app on its round when a lookup fails '
+          '(${rounds.runtimeType}, ${tours.runtimeType})', (tester) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(tours, _Groups(), rounds),
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com$address'),
+          navigatorKey,
+          ref,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 11));
+        await settle(tester);
+        expect(launched, isEmpty);
+        expect(generated, ['/tournament_detail_screen']);
+        expect(container().read(pendingRoundNavigationProvider), 'R0000001');
       });
     }
 
@@ -3496,6 +3623,25 @@ class _OfflineRounds extends _Rounds {
       throw const SocketException('Failed host lookup');
     }
     return super.getRoundById(id);
+  }
+}
+
+/// Fails its first read as a dropped connection does.
+class _FlakyRounds extends _Rounds {
+  @override
+  Future<Round> getRoundById(String id) {
+    if (requested.isNotEmpty) return super.getRoundById(id);
+    requested.add(id);
+    throw const SocketException('Connection reset by peer');
+  }
+}
+
+class _FlakyTours extends _Tours {
+  @override
+  Future<List<Tour>> getToursByIds(List<String> ids) {
+    if (requested != null) return super.getToursByIds(ids);
+    requested = [];
+    throw const SocketException('Connection reset by peer');
   }
 }
 
