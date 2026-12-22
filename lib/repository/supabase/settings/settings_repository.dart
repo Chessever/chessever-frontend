@@ -1,7 +1,8 @@
 import 'dart:async';
+
+import 'package:chessever2/providers/live_refresh.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/repository/supabase/settings/settings.dart';
-import 'package:chessever2/utils/owned_stream.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 // providers.dart
@@ -9,58 +10,41 @@ final settingsRepositoryProvider = AutoDisposeProvider<SettingsRepository>(
   (ref) => SettingsRepository(),
 );
 
+/// The `settings` row, live. One Realtime channel and one read serve every
+/// list of live ids below; it reopens by itself after a failure and is closed
+/// while the app is in the background ([keepLiveStream]).
 final liveSettingsProvider = AutoDisposeStreamProvider<Settings?>(
-  (ref) => ownedStream(
+  (ref) => keepLiveStream(
     ref,
-    ref.read(settingsRepositoryProvider).subscribeToSettings(),
+    ref.read(settingsRepositoryProvider).subscribeToSettings,
   ),
 );
 
-class SettingsRepository extends BaseRepository {
-  Future<Settings?> getSettings() => handleApiCall(() async {
-    final response = await supabase.from('settings').select().maybeSingle();
-    return response != null ? Settings.fromJson(response) : null;
-  });
+/// One id list of [liveSettingsProvider]'s row. The server rewrites the row
+/// every few seconds during live rounds, often with the same ids in another
+/// order; only a real change is passed on.
+Stream<List<String>> watchLiveSettingIds(
+  Ref ref,
+  List<String> Function(Settings settings) pick,
+) {
+  final controller = StreamController<List<String>>();
+  ref.listen<AsyncValue<Settings?>>(liveSettingsProvider, (_, next) {
+    if (next.hasValue) {
+      final settings = next.value;
+      controller.add(settings == null ? const <String>[] : pick(settings));
+    } else if (next.hasError) {
+      controller.addError(next.error!, next.stackTrace);
+    }
+  }, fireImmediately: true);
+  ref.onDispose(() => unawaited(controller.close()));
+  return controller.stream.distinct(_sameStringSet);
+}
 
+class SettingsRepository extends BaseRepository {
   Stream<Settings?> subscribeToSettings() => supabase
       .from('settings')
       .stream(primaryKey: ['id'])
       .map((data) => data.isEmpty ? null : Settings.fromJson(data.first));
-
-  Stream<List<String>> subscribeToLiveRoundIds() => supabase
-      .from('settings')
-      .stream(primaryKey: ['id'])
-      .map(
-        (data) =>
-            data.isEmpty
-                ? <String>[]
-                : List<String>.from(data.first['live_round_ids'] ?? []),
-      )
-      .distinct(_sameStringSet);
-
-  Stream<List<String>> subscribeToLiveTourIds() => supabase
-      .from('settings')
-      .stream(primaryKey: ['id'])
-      .map(
-        (data) =>
-            data.isEmpty
-                ? <String>[]
-                : List<String>.from(data.first['live_tour_ids'] ?? []),
-      )
-      .distinct(_sameStringSet);
-
-  Stream<List<String>> subscribeToLiveGroupBroadcastIds() => supabase
-      .from('settings')
-      .stream(primaryKey: ['id'])
-      .map(
-        (data) =>
-            data.isEmpty
-                ? <String>[]
-                : List<String>.from(
-                  data.first['live_group_broadcast_ids'] ?? [],
-                ),
-      )
-      .distinct(_sameStringSet);
 }
 
 bool _sameStringSet(List<String> a, List<String> b) {

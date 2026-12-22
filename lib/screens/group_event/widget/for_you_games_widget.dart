@@ -41,6 +41,7 @@ import 'package:flutter/material.dart';
 // ignore: unnecessary_import
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:skeletonizer/skeletonizer.dart' show Bone;
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 
@@ -169,7 +170,17 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   /// pushed on top (its `isCurrent` flipping) would rebuild all of Today on
   /// the tap frame. The probe rebuilds alone and hands back the same list.
   void _attachRoute(ModalRoute<dynamic>? route) {
-    if (_routeSubscribed || !mounted) return;
+    if (!mounted) return;
+    if (_routeSubscribed) {
+      // A popup over Today closed. If the app was away meanwhile, the resume
+      // found this route covered and left Today marked as hidden.
+      if (route != null && route == _pageRoute && route.isCurrent) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _publishSurfaceVisibility(),
+        );
+      }
+      return;
+    }
     // Subscribe to the enclosing PAGE route only. pageRouteObserver ignores
     // transient popups (the share/copy-pgn menu, dialogs, sheets) so they no
     // longer blank this tab; only a real page push (tournament/board) does.
@@ -349,6 +360,8 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     if (!widget.scrollController.hasClients) return;
     final position = widget.scrollController.position;
     if (!position.hasContentDimensions) return;
+    ref.read(forYouEventsProvider.notifier).readerAway =
+        position.pixels > kForYouAwayOffset;
     _loadMoreNear(position);
   }
 
@@ -579,11 +592,15 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   /// from the page's gutter, then the Favorites and Countrymen tiles inside
   /// it. The list itself has no side padding so the row can run under the
   /// screen's edges; every other item sits in [_inGutter].
-  Widget _todayTop(double gutter) => Column(
+  ///
+  /// [showsSavedAt]: over a list, when it is an old one from this device
+  /// ([ForYouState.savedAt]), a line says when it is from.
+  Widget _todayTop(double gutter, {bool showsSavedAt = false}) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       TodayStoryRow(gutter: gutter),
       _inGutter(gutter, const PremiumCollectionCards()),
+      if (showsSavedAt) _inGutter(gutter, const _SavedListLine()),
     ],
   );
 
@@ -677,7 +694,7 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
         itemBuilder: (context, index) {
           // The story row and the collection tiles at the top
           if (index == 0) {
-            return _todayTop(horizontalPadding);
+            return _todayTop(horizontalPadding, showsSavedAt: true);
           }
 
           // Loading indicator at bottom
@@ -767,7 +784,7 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
         itemBuilder: (context, index) {
           // The story row and the collection tiles at the top
           if (index == 0) {
-            return _todayTop(horizontalPadding);
+            return _todayTop(horizontalPadding, showsSavedAt: true);
           }
 
           // Loading indicator at bottom
@@ -847,6 +864,36 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
           ),
         ),
       ],
+    );
+  }
+}
+
+/// "Last updated 14:32" over a list the server has not confirmed yet; nothing
+/// over a current one.
+class _SavedListLine extends ConsumerWidget {
+  const _SavedListLine();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final savedAt = ref
+        .watch(forYouEventsProvider.select((state) => state.savedAt))
+        ?.toLocal();
+    if (savedAt == null) return const SizedBox.shrink();
+    final clock = DateFormat(
+      MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a',
+    ).format(savedAt);
+    final day = DateUtils.isSameDay(savedAt, DateTime.now())
+        ? ''
+        : '${DateFormat.MMMd().format(savedAt)}, ';
+    return Padding(
+      padding: EdgeInsets.only(bottom: 12.sp),
+      child: Text(
+        'Last updated $day$clock',
+        style: TextStyle(
+          color: context.colors.textPrimaryMuted,
+          fontSize: 12.sp,
+        ),
+      ),
     );
   }
 }

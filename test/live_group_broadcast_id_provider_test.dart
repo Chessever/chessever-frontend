@@ -13,23 +13,15 @@ import 'package:chessever2/repository/supabase/settings/settings_repository.dart
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class _SilentSettingsRepository implements SettingsRepository {
   @override
-  Future<Settings?> getSettings() async => null;
-
-  @override
   Stream<Settings?> subscribeToSettings() => const Stream<Settings?>.empty();
-
-  @override
-  Stream<List<String>> subscribeToLiveGroupBroadcastIds() =>
-      const Stream<List<String>>.empty();
-
-  @override
-  Stream<List<String>> subscribeToLiveRoundIds() =>
-      const Stream<List<String>>.empty();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -40,14 +32,26 @@ class _StreamingSettingsRepository implements SettingsRepository {
       StreamController<Settings?>.broadcast();
 
   Settings? currentSettings;
-  Completer<Settings?>? pendingGetSettings;
+  int opened = 0;
 
+  /// A Supabase table stream: the row as it is, then every change.
   @override
-  Future<Settings?> getSettings() async =>
-      pendingGetSettings?.future ?? currentSettings;
-
-  @override
-  Stream<Settings?> subscribeToSettings() => _controller.stream;
+  Stream<Settings?> subscribeToSettings() {
+    opened++;
+    late final StreamController<Settings?> stream;
+    StreamSubscription<Settings?>? changes;
+    stream = StreamController<Settings?>(
+      onListen: () {
+        if (currentSettings != null) stream.add(currentSettings);
+        changes = _controller.stream.listen(
+          stream.add,
+          onError: stream.addError,
+        );
+      },
+      onCancel: () => changes?.cancel(),
+    );
+    return stream.stream;
+  }
 
   void add(Settings? settings) {
     currentSettings = settings;
@@ -59,6 +63,28 @@ class _StreamingSettingsRepository implements SettingsRepository {
   }
 
   Future<void> dispose() => _controller.close();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// Answers with [row], or fails and closes while there is none.
+class _FailingSettingsRepository implements SettingsRepository {
+  Settings? row;
+  int opened = 0;
+  StreamController<Settings?>? _stream;
+
+  void breakStream() => _stream!
+    ..addError(TimeoutException('statement timeout'))
+    ..close();
+
+  @override
+  Stream<Settings?> subscribeToSettings() {
+    opened++;
+    _stream = StreamController<Settings?>();
+    row == null ? breakStream() : _stream!.add(row);
+    return _stream!.stream;
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -396,52 +422,6 @@ void main() {
       expect(gameRepository.strictLiveResolveCallCount, 1);
     });
 
-    test(
-      'unchanged realtime replay does not cancel a forced resume refresh',
-      () async {
-        final settings = _settings(liveRoundIds: const ['round-1']);
-        final settingsRepository =
-            _StreamingSettingsRepository()..currentSettings = settings;
-        final gameRepository = _FakeGameRepository(
-          strictLiveIds: const ['event-1'],
-        );
-        final container = ProviderContainer(
-          overrides: [
-            settingsRepositoryProvider.overrideWithValue(settingsRepository),
-            gameRepositoryProvider.overrideWithValue(gameRepository),
-          ],
-        );
-        final subscription = container.listen<AsyncValue<List<String>>>(
-          liveGroupBroadcastIdsProvider,
-          (_, __) {},
-          fireImmediately: true,
-        );
-        addTearDown(subscription.close);
-        addTearDown(container.dispose);
-        addTearDown(settingsRepository.dispose);
-
-        await _pumpUntil(
-          () => gameRepository.strictLiveResolveCallCount == 1,
-          reason: () => 'startup strict-live resolution did not complete',
-        );
-
-        final delayedSnapshot = Completer<Settings?>();
-        settingsRepository.pendingGetSettings = delayedSnapshot;
-        container.read(appResumedSignalProvider.notifier).state += 1;
-        await Future<void>.delayed(Duration.zero);
-
-        settingsRepository.add(settings);
-        await Future<void>.delayed(Duration.zero);
-        expect(gameRepository.strictLiveResolveCallCount, 1);
-
-        delayedSnapshot.complete(settings);
-        await _pumpUntil(
-          () => gameRepository.strictLiveResolveCallCount == 2,
-          reason: () => 'unchanged realtime replay canceled the resume refresh',
-        );
-      },
-    );
-
     test('transient heartbeat failure preserves the last live ids', () async {
       final settings = _settings(liveRoundIds: const ['round-1']);
       final settingsRepository =
@@ -474,28 +454,68 @@ void main() {
       );
 
       gameRepository.strictLiveError = NetworkException('Request timeout');
-      container.read(appResumedSignalProvider.notifier).state += 1;
+      // Away and back: one stream reopened, one call.
+      container.read(appInForegroundProvider.notifier).state = false;
+      await Future<void>.delayed(Duration.zero);
+      container.read(appInForegroundProvider.notifier).state = true;
       await _pumpUntil(() => gameRepository.strictLiveResolveCallCount == 2);
+      expect(settingsRepository.opened, 2);
 
       expect(container.read(liveGroupBroadcastIdsProvider).valueOrNull, [
         'event-1',
       ]);
     });
+  });
 
-    test('classifies Supabase realtime subscribe errors as recoverable', () {
-      expect(
-        isRecoverableRealtimeSettingsStreamError(
-          Exception(
-            'RealtimeSubscribeException(status: '
-            'RealtimeSubscribeStatus.channelError, details: null)',
-          ),
-        ),
-        isTrue,
+  test('the live settings reopen after a failed read, closed in the '
+      'background, and one stream serves every list', () {
+    fakeAsync((async) {
+      final settingsRepository = _FailingSettingsRepository()
+        ..row = _settings(liveRoundIds: const ['round-5']);
+      final games = _FakeGameRepository(strictLiveIds: const ['event-1']);
+      final container = ProviderContainer(
+        overrides: [
+          settingsRepositoryProvider.overrideWithValue(settingsRepository),
+          gameRepositoryProvider.overrideWithValue(games),
+        ],
       );
-      expect(
-        isRecoverableRealtimeSettingsStreamError(Exception('PostgREST failed')),
-        isFalse,
-      );
+      container
+        ..listen(liveRoundsIdProvider, (_, _) {})
+        ..listen(liveTourIdProvider, (_, _) {})
+        ..listen(liveGroupBroadcastIdsProvider, (_, _) {});
+      List<String>? rounds() =>
+          container.read(liveRoundsIdProvider).valueOrNull;
+      async.elapse(const Duration(seconds: 1));
+      expect(rounds(), ['round-5']);
+      expect(settingsRepository.opened, 1);
+
+      // A reconnect whose read fails closes the stream, as Supabase does.
+      settingsRepository
+        ..row = null
+        ..breakStream();
+      async.elapse(const Duration(minutes: 1));
+      expect(rounds(), ['round-5']);
+      expect(settingsRepository.opened, inInclusiveRange(3, 6));
+      settingsRepository.row = _settings(liveRoundIds: const ['round-6']);
+      // The fifth wait is a minute, give or take a quarter.
+      async.elapse(const Duration(minutes: 2));
+      expect(rounds(), ['round-6']);
+
+      final foreground = container.read(appInForegroundProvider.notifier);
+      foreground.state = false;
+      final opened = settingsRepository.opened;
+      final calls = games.strictLiveResolveCallCount;
+      async.elapse(const Duration(hours: 1));
+      expect(settingsRepository.opened, opened);
+      expect(games.strictLiveResolveCallCount, calls);
+      foreground.state = true;
+      async.elapse(const Duration(seconds: 5));
+      expect(settingsRepository.opened, opened + 1);
+      expect(games.strictLiveResolveCallCount, calls + 1);
+
+      container.dispose();
+      async.flushMicrotasks();
+      expect(async.pendingTimers, isEmpty);
     });
   });
 

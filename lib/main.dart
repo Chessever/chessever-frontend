@@ -842,9 +842,11 @@ void _initializePostStartupServices(WidgetRef ref) {
   unawaited(_migrateToSqliteStorage());
 
   // Add lifecycle observer
+  final appInForeground = ref.read(appInForegroundProvider.notifier);
   WidgetsBinding.instance.addObserver(
     LifecycleEventHandler(
       onAppExit: () async {
+        appInForeground.state = false;
         Telemetry.backgrounded();
         StockfishSingleton().markAppBackgrounded();
         // Fully dispose the engine on background to free native resources.
@@ -923,6 +925,7 @@ void _initializePostStartupServices(WidgetRef ref) {
           key: 'root_app_resumed_signal',
           delay: kForegroundHeavyRefreshDelay,
           task: () {
+            appInForeground.state = true;
             ref.read(appResumedSignalProvider.notifier).state++;
           },
         );
