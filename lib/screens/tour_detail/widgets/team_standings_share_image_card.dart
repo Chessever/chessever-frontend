@@ -3,6 +3,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/utils/share_player_name.dart';
 import 'package:chessever2/widgets/team_crest_avatar.dart';
 import 'package:flutter/material.dart';
 
@@ -331,10 +332,9 @@ class _TeamStandingRow extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  team.teamName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                SharePlayerName(
+                  name: team.teamName,
+                  shorten: false,
                   style: AppTypography.textSmBold.copyWith(
                     color: p.textHi,
                     fontSize: 14.5,

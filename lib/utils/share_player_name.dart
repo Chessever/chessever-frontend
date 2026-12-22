@@ -40,12 +40,16 @@ class SharePlayerName extends StatelessWidget {
     required this.style,
     this.title,
     this.titleColor,
+    this.shorten = true,
   });
 
   final String name;
   final String? title;
   final Color? titleColor;
   final TextStyle style;
+
+  /// False for a team's name: it may be set smaller, never abbreviated.
+  final bool shorten;
 
   /// The smallest a name is set, as a share of [style]'s size.
   static const _floor = 0.88;
@@ -79,7 +83,7 @@ class SharePlayerName extends StatelessWidget {
   }
 
   TextSpan _fit(double maxWidth) {
-    final forms = shareNameForms(name);
+    final forms = shorten ? shareNameForms(name) : [name.trim()];
     final canAbbreviate = forms.length > 1;
     for (var i = 0; i < forms.length; i++) {
       final floor = i == 0 && canAbbreviate ? _fullNameFloor : _floor;

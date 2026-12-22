@@ -3,6 +3,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/utils/share_player_name.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:flutter/material.dart';
 
@@ -334,27 +335,13 @@ class _StandingRow extends StatelessWidget {
             const SizedBox(width: 10),
           ],
           Expanded(
-            child: RichText(
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              text: TextSpan(
-                children: [
-                  if (titleText.isNotEmpty)
-                    TextSpan(
-                      text: '$titleText ',
-                      style: AppTypography.textSmBold.copyWith(
-                        color: p.gold,
-                        fontSize: 14.5,
-                      ),
-                    ),
-                  TextSpan(
-                    text: player.name,
-                    style: AppTypography.textSmBold.copyWith(
-                      color: p.textHi,
-                      fontSize: 14.5,
-                    ),
-                  ),
-                ],
+            child: SharePlayerName(
+              name: player.name,
+              title: titleText,
+              titleColor: p.gold,
+              style: AppTypography.textSmBold.copyWith(
+                color: p.textHi,
+                fontSize: 14.5,
               ),
             ),
           ),
