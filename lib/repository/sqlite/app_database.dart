@@ -23,6 +23,12 @@ class AppDatabase {
 
   Database? _database;
   Completer<Database>? _initCompleter;
+
+  /// True while this session runs on a database held in memory, because the
+  /// phone has no room to create one ([openForStartup]). Nothing written to
+  /// it outlives the app.
+  bool get isTemporary => _temporary;
+  bool _temporary = false;
   // 4s tripped on slow-storage Androids during cold start (CHESSEVER-166);
   // give the first open more headroom and retry once before failing.
   static const Duration _initTimeout = Duration(seconds: 8);
@@ -691,6 +697,7 @@ class AppDatabase {
       await db.close();
       _database = null;
       _initCompleter = null;
+      _temporary = false;
     }
   }
 
@@ -702,8 +709,40 @@ class AppDatabase {
   /// of it is kept by [backupAndReset]. On Android that report comes from
   /// [_throwIfCorrupt]. It covers damage visible at open; damage a later query
   /// runs into is still handled by Android itself, which deletes the file.
+  ///
+  /// With no database on the phone and no way to create one (a full phone),
+  /// the session runs on one in memory ([isTemporary]), so the app still
+  /// opens. That never stands in for a database that is there.
   Future<Database> openForStartup({
     Duration retryDelay = const Duration(milliseconds: 500),
+  }) async {
+    final path = await _resolveDatabasePath();
+    var isNew = !File(path).existsSync();
+    try {
+      return await _openOrReset(
+        retryDelay,
+        onReset: () => isNew = true,
+      );
+    } on DatabaseException catch (e) {
+      if (!isNew || !_cannotCreate(e)) rethrow;
+      if (kDebugMode) print('⚠️ No room for a database, using memory: $e');
+      // The start of the file this very call failed to create, if any.
+      await deleteDatabase(path);
+      final db = await openDatabase(
+        inMemoryDatabasePath,
+        version: 1,
+        singleInstance: false,
+        onCreate: _onCreate,
+      );
+      _temporary = true;
+      _initCompleter = null;
+      return _database = db;
+    }
+  }
+
+  Future<Database> _openOrReset(
+    Duration retryDelay, {
+    required VoidCallback onReset,
   }) async {
     try {
       return await database;
@@ -720,9 +759,19 @@ class AppDatabase {
         if (second is TimeoutException || !isCorruptionError(second)) rethrow;
         if (kDebugMode) print('⚠️ SQLite file is corrupt: $second');
         await backupAndReset(reason: 'corrupt');
+        onReset();
         return database;
       }
     }
+  }
+
+  /// What SQLite answers when it cannot create a file: the disk is full, or
+  /// (the same full disk, met at another step) an I/O error or a file that
+  /// cannot be opened. Read only for a database that does not exist yet.
+  static bool _cannotCreate(DatabaseException error) {
+    final code = error.getResultCode();
+    if (code != null) return const {13, 10, 14}.contains(code & 0xff);
+    return error.toString().toLowerCase().contains('database or disk is full');
   }
 
   /// True only when SQLite reports the file itself as damaged
@@ -753,23 +802,28 @@ class AppDatabase {
   /// Copies the database file and its companions aside, then deletes the
   /// original so the next open starts empty.
   ///
-  /// If any copy fails (no space, file locked by data protection), nothing is
-  /// deleted and [DatabaseBackupException] is thrown: no reset without a kept
-  /// copy.
+  /// Without room for a second copy the files themselves are moved aside: a
+  /// rename needs no space, and the old data is kept all the same.
+  ///
+  /// If neither works (file locked by data protection), nothing is deleted
+  /// and [DatabaseBackupException] is thrown: no reset without a kept copy.
   /// Returns the backup path of the main file, or null when there was no file.
   Future<String?> backupAndReset({String reason = 'reset'}) async {
     await close();
     final path = await _resolveDatabasePath();
-    final String? backupPath;
+    final now = DateTime.now();
+    String? backupPath;
     try {
-      backupPath = await backupDatabaseFiles(
-        path,
-        reason: reason,
-        now: DateTime.now(),
-      );
+      try {
+        backupPath = await backupDatabaseFiles(path, reason: reason, now: now);
+      } on FileSystemException catch (e) {
+        if (!DatabaseBackupException(e).isOutOfSpace) rethrow;
+        backupPath = await moveDatabaseFiles(path, reason: reason, now: now);
+      }
     } on FileSystemException catch (e) {
       throw DatabaseBackupException(e);
     }
+    // After a move this only clears what is left (SQLite's `-shm` index).
     await deleteDatabase(path);
     if (kDebugMode) {
       print('🧹 SQLite database reset ($reason), copy kept at $backupPath');
@@ -807,6 +861,35 @@ class AppDatabase {
         } catch (_) {
           // Never written, or not a file.
         }
+      }
+      rethrow;
+    }
+    await _pruneBackups(path);
+    return backupPath;
+  }
+
+  /// Moves `path` and its companions to the names [backupDatabaseFiles] would
+  /// copy them to. The main file goes last, so an app killed in between finds
+  /// it still there; a move that fails is undone.
+  @visibleForTesting
+  static Future<String?> moveDatabaseFiles(
+    String path, {
+    required String reason,
+    required DateTime now,
+  }) async {
+    if (!await File(path).exists()) return null;
+    final backupPath = '$path.$reason-${now.millisecondsSinceEpoch}';
+    final moved = <String>[];
+    try {
+      for (final suffix in _companionSuffixes.reversed) {
+        final source = File('$path$suffix');
+        if (!await source.exists()) continue;
+        await source.rename('$backupPath$suffix');
+        moved.add(suffix);
+      }
+    } catch (_) {
+      for (final suffix in moved) {
+        await File('$backupPath$suffix').rename('$path$suffix');
       }
       rethrow;
     }

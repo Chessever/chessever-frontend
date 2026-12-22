@@ -5,6 +5,7 @@ import 'package:chessever2/chat/chat_screen.dart';
 import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/feed/feed_screen.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
@@ -47,6 +48,12 @@ import 'package:chessever2/services/deep_link_service.dart';
 import 'widget/bottom_nav_bar.dart';
 import 'widget/home_nav_dock.dart';
 import 'widget/tablet_nav_rail.dart';
+
+/// Shown when the phone had no room for local storage and this session
+/// keeps its data in memory ([AppDatabase.isTemporary]).
+const kNoRoomForLocalDataMessage =
+    "ChessEver couldn't save to this phone, which may be full. Free some space "
+    'and reopen the app, or changes made here may not be kept.';
 
 /// A launch opens on For You › Today. The For You page memory must not carry
 /// a stored My Space or Discovery into a cold start, so Home drops it before
@@ -147,6 +154,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             BottomNavBarItem.forYou;
       }
       _trackSection(ref.read(selectedBottomNavBarItemProvider), 'launch');
+      if (mounted && AppDatabase.instance.isTemporary) {
+        showAppSnack(context, kNoRoomForLocalDataMessage);
+      }
       // Safety net: fire system ATT dialog without explainer sheet for users
       // already past onboarding. Onboarding triggers it with the sheet.
       if (mounted) {

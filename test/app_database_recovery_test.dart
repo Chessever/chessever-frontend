@@ -209,6 +209,88 @@ void main() {
     });
   });
 
+  group('a full phone', () {
+    /// No room for another copy: the first copied file ends on ENOSPC.
+    Future<T> withNoRoom<T>(Future<T> Function() body) =>
+        IOOverrides.runZoned(body, createFile: _FullDiskFile.new);
+
+    PlatformException corrupt() =>
+        sqliteError('file is not a database (code 26)');
+
+    String backup() => dir
+        .listSync()
+        .map((f) => f.path)
+        .singleWhere((p) => RegExp(r'\.db\.corrupt-\d+$').hasMatch(p));
+
+    test('a corrupt file is moved aside and the app opens', () async {
+      var opens = 0;
+      answer((_) async => ++opens <= 2 ? throw corrupt() : 1);
+      await withNoRoom(
+        () => AppDatabase.instance.openForStartup(retryDelay: Duration.zero),
+      );
+      expect(AppDatabase.instance.isTemporary, isFalse);
+      await AppDatabase.instance.close();
+
+      expect(File(dbPath).existsSync(), isFalse);
+      final kept = backup();
+      expect(File(kept).readAsStringSync(), 'existing user data');
+      expect(File('$kept-wal').readAsStringSync(), 'unflushed pages');
+    });
+
+    test('with no room for a new database either, the session runs in '
+        'memory and the old data stays', () async {
+      final paths = <String>[];
+      answer((call) async {
+        final path = (call.arguments as Map)['path'] as String;
+        paths.add(path);
+        if (path == inMemoryDatabasePath) return 1;
+        if (File(path).existsSync()) throw corrupt();
+        throw sqliteError('database or disk is full (code 13 SQLITE_FULL)');
+      });
+      await withNoRoom(
+        () => AppDatabase.instance.openForStartup(retryDelay: Duration.zero),
+      );
+      expect(paths.last, inMemoryDatabasePath);
+      expect(AppDatabase.instance.isTemporary, isTrue);
+      await AppDatabase.instance.close();
+      expect(AppDatabase.instance.isTemporary, isFalse);
+      expect(File(backup()).readAsStringSync(), 'existing user data');
+
+      // The next launch, still full: no database, still no way to make one.
+      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
+      expect(AppDatabase.instance.isTemporary, isTrue);
+      await AppDatabase.instance.close();
+      expect(File(backup()).readAsStringSync(), 'existing user data');
+    });
+
+    test('a database that is there is never swapped for memory', () async {
+      answer(
+        (_) async =>
+            throw sqliteError('database or disk is full (code 13 SQLITE_FULL)'),
+      );
+      await expectLater(
+        AppDatabase.instance.openForStartup(retryDelay: Duration.zero),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(AppDatabase.instance.isTemporary, isFalse);
+      expect(calls, isNot(contains('deleteDatabase')));
+      expect(File(dbPath).readAsStringSync(), 'existing user data');
+    });
+
+    test('a move that fails half way is undone', () async {
+      final now = DateTime.fromMillisecondsSinceEpoch(1000);
+      // The -wal moves; the main file cannot.
+      Directory('$dbPath.reset-1000').createSync();
+      addTearDown(() => Directory('$dbPath.reset-1000').deleteSync());
+      await expectLater(
+        AppDatabase.moveDatabaseFiles(dbPath, reason: 'reset', now: now),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(File(dbPath).readAsStringSync(), 'existing user data');
+      expect(File('$dbPath-wal').readAsStringSync(), 'unflushed pages');
+    });
+  });
+
   test('a corrupt report that clears on retry deletes nothing', () async {
     var opens = 0;
     answer((call) async {
@@ -326,4 +408,33 @@ void main() {
       },
     );
   });
+}
+
+/// A file on a disk with no room for another one: it reads, moves and
+/// deletes as usual, and cannot be copied.
+class _FullDiskFile implements File {
+  _FullDiskFile(String path)
+    : _file = Zone.root.run(() => File(path));
+
+  final File _file;
+
+  @override
+  String get path => _file.path;
+  @override
+  Future<bool> exists() => _file.exists();
+  @override
+  bool existsSync() => _file.existsSync();
+  @override
+  Future<File> rename(String newPath) => _file.rename(newPath);
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      _file.delete(recursive: recursive);
+  @override
+  Future<File> copy(String newPath) async => throw FileSystemException(
+    'Cannot copy file',
+    path,
+    const OSError('No space left on device', 28),
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
