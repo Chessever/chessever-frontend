@@ -15,8 +15,9 @@ final groupBroadcastLocalStorage =
 
 enum _LocalGroupBroadcastStorage { upcoming, current, past }
 
-/// Upcoming is read soonest-first and capped: the far end of the schedule is
-/// what a cap should drop, and the cache stays a bounded blob.
+/// Upcoming is read soonest-first after any admin pins and capped: the far end
+/// of the schedule is what a cap should drop, and the cache stays a bounded
+/// blob.
 const int kUpcomingEventsFetchLimit = 300;
 
 class GroupBroadcastLocalStorage {

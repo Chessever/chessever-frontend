@@ -88,9 +88,10 @@ List<GroupBroadcast> dropStartedUpcomingBroadcasts(
   ];
 }
 
-/// Upcoming order: events the user starred first, then everything by start
-/// date, soonest first. Undated events sink to the end of their group; ties
-/// break on Elo (strongest first) then title so a refresh never reshuffles.
+/// Upcoming order: events the user starred first, then admin pins (newest pin
+/// first, as on Current), then everything by start date, soonest first.
+/// Undated events sink to the end of their group; ties break on Elo
+/// (strongest first) then title so a refresh never reshuffles.
 List<GroupEventCardModel> sortUpcomingEvents(
   Iterable<GroupEventCardModel> events, {
   Set<String> starredIds = const <String>{},
@@ -118,7 +119,7 @@ List<GroupEventCardModel> sortUpcomingEvents(
   }
   starred.sort(bySoonestStart);
   rest.sort(bySoonestStart);
-  return [...starred, ...rest];
+  return prioritizePinnedTours([...starred, ...rest], starredIds);
 }
 
 final groupEventScreenProvider = AutoDisposeStateNotifierProvider<
@@ -415,7 +416,7 @@ class _GroupEventScreenController
   }
 
   /// The list order for this controller's category: Past by date, Upcoming
-  /// soonest first with starred events on top, Current by Elo with favourites
+  /// soonest first with starred events and pins on top, Current by Elo with favourites
   /// and hearts on top, and its live events above all while the home bar's
   /// Live first is on.
   List<GroupEventCardModel> _sortForCategory(

@@ -128,7 +128,12 @@ GroupBroadcast _broadcast(
   );
 }
 
-GroupEventCardModel _card(String id, {DateTime? start, int elo = 0}) {
+GroupEventCardModel _card(
+  String id, {
+  DateTime? start,
+  int elo = 0,
+  DateTime? pinnedAt,
+}) {
   return GroupEventCardModel(
     id: id,
     title: 'Event $id',
@@ -139,6 +144,7 @@ GroupEventCardModel _card(String id, {DateTime? start, int elo = 0}) {
     timeControl: 'Standard',
     endDate: null,
     startDate: start,
+    pinnedAt: pinnedAt,
   );
 }
 
@@ -232,6 +238,33 @@ void main() {
         'starred-late',
         'a',
         'b',
+      ]);
+    });
+
+    test('puts admin pins after starred events, newest pin first', () {
+      final sorted = sortUpcomingEvents(
+        [
+          _card('soon', start: DateTime.utc(2026, 9, 25)),
+          _card(
+            'old-pin',
+            start: DateTime.utc(2026, 10, 1),
+            pinnedAt: DateTime.utc(2026, 9, 1),
+          ),
+          _card(
+            'new-pin',
+            start: DateTime.utc(2026, 12, 26),
+            pinnedAt: DateTime.utc(2026, 9, 2),
+          ),
+          _card('starred', start: DateTime.utc(2026, 11, 1)),
+        ],
+        starredIds: {'starred'},
+      );
+
+      expect(sorted.map((e) => e.id), [
+        'starred',
+        'new-pin',
+        'old-pin',
+        'soon',
       ]);
     });
 
