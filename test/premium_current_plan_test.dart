@@ -137,6 +137,7 @@ void main() {
         'provider': 'stripe',
         'interval': 'year',
         'product_id': 'prod_web_tier1',
+        'cancel_at': renews.toUtc().toIso8601String(),
         'expires_at': renews.toUtc().toIso8601String(),
       });
       final plan = resolveCurrentPlan(
@@ -145,7 +146,6 @@ void main() {
         products: [monthly, annual],
         deviceStore: PlanStore.appStore,
         expiresAt: backend.expiresAt,
-        willRenew: false,
       )!;
       expect(plan.store, PlanStore.web);
       expect(plan.period, PlanPeriod.annual);
@@ -363,6 +363,118 @@ void main() {
       )!;
       expect(plan.store, PlanStore.appStore);
       expect(plan.interval, isNull);
+    });
+
+    group('two plans, each with its own dates', () {
+      final now = DateTime.now();
+      DateTime inDays(int days) => now.add(Duration(days: days)).toUtc();
+
+      /// A gift year as the `entitlement` function reports it.
+      BackendEntitlementSnapshot gift(DateTime ends) =>
+          BackendEntitlementSnapshot.fromJson({
+            'is_premium': true,
+            'provider': 'stripe',
+            'status': 'active',
+            'interval': 'year',
+            'product_id': null,
+            'cancel_at': null,
+            'expires_at': ends.toIso8601String(),
+          });
+
+      Future<ProviderContainer> read({
+        EntitlementInfo? local,
+        required BackendEntitlementSnapshot backend,
+      }) async {
+        final container = launch(
+          customerInfo: local == null ? null : customerInfoWith(local),
+          backend: backend,
+        );
+        container.read(subscriptionProvider);
+        await pumpEventQueue();
+        return container;
+      }
+
+      test('a store plan keeps its renewal date under a longer gift', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'rc_chessever_monthly',
+            expiresAt: inDays(20).toIso8601String(),
+          ),
+          backend: gift(inDays(385)),
+        );
+        final plan = container.read(currentPlanProvider)!;
+        expect(plan.store, PlanStore.appStore);
+        expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(20))}');
+        // Access still lasts as long as the gift.
+        expect(
+          container.read(subscriptionProvider).expirationDate,
+          inDays(385),
+        );
+      });
+
+      test('a web plan takes neither the date nor the interval of a '
+          'gift', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'prod_web_tier1',
+            store: Store.stripe,
+            expiresAt: inDays(9).toIso8601String(),
+          ),
+          backend: gift(inDays(374)),
+        );
+        final plan = container.read(currentPlanProvider)!;
+        expect(plan.store, PlanStore.web);
+        expect(plan.periodLabel, isNull);
+        expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(9))}');
+      });
+
+      test('the backend\'s lifecycle wins for the same product', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'rc_chessever_monthly',
+            expiresAt: inDays(1).toIso8601String(),
+          ),
+          backend: BackendEntitlementSnapshot.fromJson({
+            'is_premium': true,
+            'provider': 'apple',
+            'product_id': 'rc_chessever_monthly',
+            'cancel_at': inDays(-1).toIso8601String(),
+            'expires_at': inDays(31).toIso8601String(),
+          }),
+        );
+        expect(
+          container.read(currentPlanProvider)!.renewalLine,
+          'Ends ${formatPlanDate(inDays(31))}',
+        );
+      });
+
+      test('a grant gives way to the web plan the reader pays for', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'rc_promo_premium_yearly',
+            store: Store.promotional,
+            expiresAt: inDays(300).toIso8601String(),
+          ),
+          backend: BackendEntitlementSnapshot.fromJson({
+            'is_premium': true,
+            'provider': 'stripe',
+            'interval': 'month',
+            'product_id': 'prod_web_tier1',
+            'expires_at': inDays(12).toIso8601String(),
+          }),
+        );
+        final plan = container.read(currentPlanProvider)!;
+        expect(plan.store, PlanStore.web);
+        expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(12))}');
+      });
+
+      test('a gift ends, it does not renew, online or remembered', () async {
+        final container = await read(backend: gift(inDays(100)));
+        final plan = container.read(currentPlanProvider)!;
+        expect(plan.isComplimentary, isTrue);
+        expect(plan.renewalLine, 'Ends ${formatPlanDate(inDays(100))}');
+        expect(container.read(subscriptionProvider).willRenew, isFalse);
+      });
     });
 
     test('a lapsed subscription clears the plan', () async {

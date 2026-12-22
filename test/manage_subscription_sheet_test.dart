@@ -188,6 +188,83 @@ void main() {
     });
   });
 
+  group('Premium nothing bills', () {
+    final ends = DateTime(2027, 1, 12, 12);
+
+    for (final (name, productId) in [
+      ('a gift year', null),
+      ('a grant', 'rc_promo_premium_yearly'),
+    ]) {
+      testWidgets('$name is not a store subscription and does not renew', (
+        tester,
+      ) async {
+        await openSheet(
+          tester,
+          state: SubscriptionState(
+            isSubscribed: true,
+            provider: productId == null ? 'stripe' : 'revenuecat',
+            expirationDate: ends,
+            willRenew: false,
+            plan: planFromBackend(
+              BackendEntitlementSnapshot.fromJson({
+                'is_premium': true,
+                'provider': productId == null ? 'stripe' : 'revenuecat',
+                'interval': 'year',
+                'product_id': productId,
+                'expires_at': ends.toUtc().toIso8601String(),
+              }),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text('Premium · Annual · Gift · Ends Jan 12, 2027'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('It is not billed'), findsOneWidget);
+        for (final wrong in ['Renews', 'App Store', 'billed on the web']) {
+          expect(find.textContaining(wrong), findsNothing);
+        }
+        // An older subscription may still bill: the way there stays.
+        await tester.tap(find.text('Check store subscriptions'));
+        await tester.pumpAndSettle();
+        expect(opened, [_apple]);
+      });
+    }
+
+    testWidgets('Premium from the offline copy names no store', (tester) async {
+      await openSheet(
+        tester,
+        state: SubscriptionState(isSubscribed: true, expirationDate: ends),
+      );
+      expect(find.textContaining('where you bought it'), findsOneWidget);
+      expect(find.textContaining("You're subscribed via"), findsNothing);
+    });
+
+    testWidgets('a store plan under a gift shows its own renewal date', (
+      tester,
+    ) async {
+      await openSheet(
+        tester,
+        state: SubscriptionState(
+          isSubscribed: true,
+          expirationDate: DateTime(2028, 1, 12, 12),
+          willRenew: false,
+          plan: SubscribedPlanInfo(
+            store: PlanStore.appStore,
+            productId: 'rc_chessever_monthly',
+            expiresAt: ends,
+            willRenew: true,
+          ),
+        ),
+      );
+      expect(
+        find.text('Premium · Monthly · Renews Jan 12, 2027'),
+        findsOneWidget,
+      );
+    });
+  });
+
   group('switching a recurring plan', () {
     SubscriptionState monthly(PlanStore store) => SubscriptionState(
       isSubscribed: true,

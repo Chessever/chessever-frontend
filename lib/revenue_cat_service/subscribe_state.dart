@@ -67,6 +67,9 @@ SubscribedPlanInfo planFromEntitlement(EntitlementInfo entitlement) =>
       productId: entitlement.productIdentifier,
       productPlanId: entitlement.productPlanIdentifier,
       nonExpiring: entitlement.expirationDate == null,
+      expiresAt: DateTime.tryParse(entitlement.expirationDate ?? ''),
+      willRenew:
+          entitlement.willRenew && entitlement.store != Store.promotional,
     );
 
 /// The Premium product the `entitlement` function names, or null when it
@@ -75,37 +78,55 @@ SubscribedPlanInfo? planFromBackend(BackendEntitlementSnapshot? backend) {
   if (backend == null || !backend.isActive) return null;
   final productId = backend.productId;
   return SubscribedPlanInfo(
-    store: productId != null && productId.startsWith('rc_promo_')
+    store: backend.isComplimentary
         ? PlanStore.promotional
         : planStoreFromProvider(backend.provider),
     productId: productId,
     interval: backend.interval,
     nonExpiring: backend.expiresAt == null,
+    expiresAt: backend.expiresAt,
+    willRenew: backend.willRenew,
   );
 }
 
-/// RevenueCat's plan, else the backend's. RevenueCat carries web (Stripe)
-/// subscriptions too, but only as a `prod_...` id that says nothing about the
-/// period, so a web plan takes the backend's billing interval.
+/// The plan to show when both sources name one. RevenueCat's, which names the
+/// store precisely, with its own dates: the backend may be reporting another
+/// plan, such as a gift year that outlasts a store subscription.
+///
+/// When both name the same product the backend's lifecycle is the fresher one,
+/// and it knows the billing interval of a web (Stripe) plan, which RevenueCat
+/// carries only as a `prod_...` id. A grant gives way to a plan the reader
+/// bought, so they are always led to what they pay for.
 SubscribedPlanInfo? mergePlanSources(
   SubscribedPlanInfo? local,
   BackendEntitlementSnapshot? backend,
 ) {
   final remote = planFromBackend(backend);
-  if (local == null) return remote;
-  if (remote?.interval == null ||
-      local.store != PlanStore.web ||
-      remote!.store != PlanStore.web) {
-    return local;
+  if (local == null || remote == null) return local ?? remote;
+  if (_sameProduct(local.productId, remote.productId)) {
+    return SubscribedPlanInfo(
+      store: local.store,
+      productId: local.productId,
+      productPlanId: local.productPlanId,
+      interval: local.store == PlanStore.web ? remote.interval : null,
+      nonExpiring: local.nonExpiring,
+      expiresAt: remote.expiresAt,
+      willRenew: remote.willRenew,
+    );
   }
-  return SubscribedPlanInfo(
-    store: local.store,
-    productId: local.productId,
-    productPlanId: local.productPlanId,
-    interval: remote.interval,
-    nonExpiring: local.nonExpiring,
-  );
+  final remoteWasBought =
+      remote.store != PlanStore.promotional &&
+      remote.store != PlanStore.unknown;
+  return local.store == PlanStore.promotional &&
+          !local.nonExpiring &&
+          remoteWasBought
+      ? remote
+      : local;
 }
+
+/// Google Play may name the subscription alone or `subscription:base-plan`.
+bool _sameProduct(String? a, String? b) =>
+    a != null && b != null && playSubscriptionId(a) == playSubscriptionId(b);
 
 class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   final RevenueCatService _revenueCat;

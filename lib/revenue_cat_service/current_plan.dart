@@ -10,7 +10,8 @@ enum PlanStore {
   /// Stripe, bought on chessever.com or the desktop app.
   web,
 
-  /// Granted, not bought in a store: a RevenueCat promotional grant.
+  /// Given, not bought by the reader: a gift year claimed on chessever.com or
+  /// a RevenueCat promotional grant. Nothing bills it and it never renews.
   promotional,
 
   /// Premium is confirmed but the source does not say where it is billed
@@ -31,6 +32,8 @@ class SubscribedPlanInfo {
     this.productPlanId,
     this.interval,
     this.nonExpiring = false,
+    this.expiresAt,
+    this.willRenew,
   });
 
   final PlanStore store;
@@ -47,6 +50,11 @@ class SubscribedPlanInfo {
   /// The entitlement has no expiry: a lifetime purchase or grant.
   final bool nonExpiring;
 
+  /// When this product's own period ends, and whether it renews then. Access
+  /// can last longer: a gift year on top of a store subscription.
+  final DateTime? expiresAt;
+  final bool? willRenew;
+
   @override
   bool operator ==(Object other) =>
       other is SubscribedPlanInfo &&
@@ -54,11 +62,20 @@ class SubscribedPlanInfo {
       other.productId == productId &&
       other.productPlanId == productPlanId &&
       other.interval == interval &&
-      other.nonExpiring == nonExpiring;
+      other.nonExpiring == nonExpiring &&
+      other.expiresAt == expiresAt &&
+      other.willRenew == willRenew;
 
   @override
-  int get hashCode =>
-      Object.hash(store, productId, productPlanId, interval, nonExpiring);
+  int get hashCode => Object.hash(
+    store,
+    productId,
+    productPlanId,
+    interval,
+    nonExpiring,
+    expiresAt,
+    willRenew,
+  );
 }
 
 /// [PlanStore] for a RevenueCat entitlement's store.
@@ -98,7 +115,7 @@ String planStoreLabel(PlanStore store) => switch (store) {
   PlanStore.macAppStore => 'Mac App Store',
   PlanStore.playStore => 'Google Play',
   PlanStore.web => 'web',
-  PlanStore.promotional => 'a ChessEver grant',
+  PlanStore.promotional => 'a gift',
   PlanStore.unknown => 'another store',
 };
 
@@ -123,6 +140,9 @@ class CurrentPlan {
   final bool willRenew;
 
   bool get isLifetime => period == PlanPeriod.lifetime;
+
+  /// Given to the reader: no store bills it, so there is nothing to manage.
+  bool get isComplimentary => store == PlanStore.promotional;
 
   /// Billed by the store this device buys through. On Apple devices that does
   /// not prove the device's Apple Account is the one billed, nor that this
@@ -185,7 +205,8 @@ class CurrentPlan {
 /// rewarded-ad grant is not Premium here: it lives on its own provider).
 ///
 /// [products] are the offering's packages, used to read the period of a
-/// store product id; [deviceStore] is where this device buys.
+/// store product id; [deviceStore] is where this device buys. [expiresAt] and
+/// [willRenew] are the access as a whole, for a [plan] that names no dates.
 CurrentPlan? resolveCurrentPlan({
   required bool isSubscribed,
   required SubscribedPlanInfo? plan,
@@ -209,8 +230,8 @@ CurrentPlan? resolveCurrentPlan({
     period: _periodOf(plan, products),
     deviceStore: deviceStore,
     productId: plan.productId,
-    expiresAt: expiresAt,
-    willRenew: willRenew,
+    expiresAt: plan.willRenew == null ? expiresAt : plan.expiresAt,
+    willRenew: plan.willRenew ?? willRenew,
   );
 }
 

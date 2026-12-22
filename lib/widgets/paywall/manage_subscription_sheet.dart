@@ -27,6 +27,8 @@ import 'package:chessever2/utils/own_web_page.dart';
 ///   - **App Store / Google Play** (`revenuecat` / `apple` / `google`): the
 ///     store owns the subscription. We show the exact store cancel steps and
 ///     deep-link into the device's subscription settings.
+///   - **A gift or a grant**, and **Lifetime**: nothing bills it. We say so,
+///     and that an older subscription still has to be cancelled.
 ///
 /// This replaces the old behaviour of reusing the post-purchase celebration
 /// overlay for management, which auto-dismissed and dumped Stripe users into
@@ -154,8 +156,8 @@ class _ManageSubscriptionSheet extends ConsumerWidget {
             SizedBox(height: 8.h),
             _StatusLine(state: state, plan: plan),
             SizedBox(height: 20.h),
-            if (plan?.isLifetime ?? false)
-              _LifetimeBody(plan: plan!)
+            if (plan != null && (plan.isLifetime || plan.isComplimentary))
+              _UnbilledBody(plan: plan)
             else if (isStripe)
               const _StripeBody()
             else
@@ -221,19 +223,19 @@ class _StatusLine extends StatelessWidget {
         ),
       );
     }
-    final renew = state.willRenew;
-    final expiry = state.expirationDate;
+    final plan = this.plan;
     final period = plan?.periodLabel;
-    final head = period == null ? 'Premium' : 'Premium · $period';
-    final String text;
-    if (plan?.isLifetime ?? false) {
-      text = head;
-    } else {
-      final tail = expiry != null
-          ? ' · ${renew ? 'Renews' : 'Ends'} ${_formatDate(expiry)}'
-          : '';
-      text = '${renew ? head : '$head · cancels at term end'}$tail';
-    }
+    final text = [
+      'Premium',
+      ?period,
+      if (plan != null && !plan.isLifetime) ...[
+        if (plan.isComplimentary)
+          'Gift'
+        else if (!plan.willRenew)
+          'cancels at term end',
+        ?plan.renewalLine,
+      ],
+    ].join(' · ');
     return Row(
       children: [
         Icon(
@@ -305,6 +307,7 @@ class _StoreBody extends ConsumerWidget {
     };
     final isIOS = store == PlanStore.appStore;
     final otherStore = plan != null && !plan!.isSameStore;
+    final storeKnown = plan != null && plan!.store != PlanStore.unknown;
     final steps = isIOS
         ? 'To cancel, open the Settings app → tap your name at the top → '
               'Subscriptions → ChessEver → Cancel Subscription. Or tap below to '
@@ -317,7 +320,10 @@ class _StoreBody extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          otherStore
+          !storeKnown
+              ? 'Premium is active on this account. Manage it where you '
+                    'bought it.'
+              : otherStore
               ? "You're subscribed via ${isIOS ? 'App Store' : 'Google Play'}. "
                     'Manage it there.'
               : 'Your subscription is managed by ${isIOS ? 'the App Store' : 'Google Play'}.',
@@ -366,11 +372,11 @@ class _StoreBody extends ConsumerWidget {
   }
 }
 
-/// Lifetime itself never renews, but buying it does not cancel an App Store or
-/// Google Play subscription, and the app cannot tell whether one still bills:
-/// say so, and always lead to the store's subscriptions.
-class _LifetimeBody extends ConsumerWidget {
-  const _LifetimeBody({required this.plan});
+/// Lifetime, a gift or a grant: it never bills, but it does not cancel an App
+/// Store or Google Play subscription either, and the app cannot tell whether
+/// one still bills: say so, and always lead to the store's subscriptions.
+class _UnbilledBody extends ConsumerWidget {
+  const _UnbilledBody({required this.plan});
 
   final CurrentPlan plan;
 
@@ -380,7 +386,10 @@ class _LifetimeBody extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Your Lifetime plan includes every Premium plan and never renews.',
+          plan.isLifetime
+              ? 'Your Lifetime plan includes every Premium plan and never '
+                    'renews.'
+              : 'Your Premium was a gift. It is not billed and does not renew.',
           style: AppTypography.textSmMedium.copyWith(
             color: context.colors.textPrimary,
           ),
@@ -487,23 +496,4 @@ class _PrimaryAction extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatDate(DateTime date) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final m = months[(date.month - 1).clamp(0, 11)];
-  return '$m ${date.day}, ${date.year}';
 }

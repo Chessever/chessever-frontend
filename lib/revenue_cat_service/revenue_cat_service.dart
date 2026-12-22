@@ -871,6 +871,23 @@ class BackendEntitlementSnapshot {
   final bool willRenew;
   final String? productId;
 
+  /// Premium that was given, not bought by the reader: a RevenueCat grant, or
+  /// a gift year (`gift_claim` records it as a `stripe` row with an end and no
+  /// product, which every plan sold on the web has).
+  bool get isComplimentary => _isComplimentary(
+    provider: provider,
+    productId: productId,
+    expiresAt: expiresAt,
+  );
+
+  static bool _isComplimentary({
+    required String? provider,
+    required String? productId,
+    required DateTime? expiresAt,
+  }) => productId == null
+      ? provider == 'stripe' && expiresAt != null
+      : productId.startsWith('rc_promo_');
+
   /// Billing interval of the backend's subscription row ('month', 'year'),
   /// when it records one.
   final String? interval;
@@ -901,17 +918,23 @@ class BackendEntitlementSnapshot {
       String s => DateTime.tryParse(s),
       _ => null,
     };
+    final provider = json['provider'] as String?;
+    final productId = json['product_id'] as String?;
     return BackendEntitlementSnapshot(
       isActive: isActive,
-      provider: json['provider'] as String?,
+      provider: provider,
       expiresAt: expiresAt,
       willRenew:
           (json['will_renew'] as bool?) ??
           (isActive &&
               expiresAt != null &&
               cancelAt == null &&
-              !(json['product_id'] as String? ?? '').startsWith('rc_promo_')),
-      productId: json['product_id'] as String?,
+              !_isComplimentary(
+                provider: provider,
+                productId: productId,
+                expiresAt: expiresAt,
+              )),
+      productId: productId,
       interval: json['interval'] as String?,
       status: status,
       inBillingGracePeriod: isActive && status == 'past_due',
