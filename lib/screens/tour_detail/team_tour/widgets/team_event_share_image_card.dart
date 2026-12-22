@@ -1,11 +1,14 @@
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/team_standing_model.dart';
+import 'package:chessever2/screens/feed/widgets/feed_format.dart'
+    show feedSurname;
 import 'package:chessever2/screens/standings/team_standings_builder.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
 import 'package:chessever2/utils/share_event_title.dart';
+import 'package:chessever2/utils/share_player_name.dart';
 import 'package:chessever2/widgets/team_country_code.dart';
 import 'package:chessever2/widgets/team_crest_avatar.dart';
 import 'package:country_flags/country_flags.dart'
@@ -65,24 +68,10 @@ class TeamEventShareImageCard extends StatelessWidget {
 
   /// Compact share label: optional title + surname-first name, e.g. "GM Carlsen".
   static String playerShareLabel(PlayerStandingModel player) {
-    final name = _presentName(player.name);
+    final name = feedSurname(player.name);
     final title = player.title?.trim();
     if (title != null && title.isNotEmpty) return '$title $name';
     return name;
-  }
-
-  /// "Carlsen, Magnus" → "Carlsen"; "Magnus Carlsen" → "Carlsen" when multi-word.
-  /// Keeps full single-token names as-is. Prefer last-name weight for density.
-  static String _presentName(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return trimmed;
-    if (trimmed.contains(',')) {
-      return trimmed.split(',').first.trim();
-    }
-    final parts = trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
-    final list = parts.toList();
-    if (list.length >= 2) return list.last;
-    return trimmed;
   }
 
   /// A raised tile: tone alone in dark, plus an edge on paper.
@@ -233,30 +222,15 @@ class TeamEventShareImageCard extends StatelessWidget {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  if (player.title != null &&
-                                      player.title!.trim().isNotEmpty)
-                                    TextSpan(
-                                      text: '${player.title!.trim()} ',
-                                      style: AppTypography.textXsMedium
-                                          .copyWith(
-                                            color: p.gold,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                  TextSpan(
-                                    text: _presentName(player.name),
-                                    style: AppTypography.textXsMedium.copyWith(
-                                      color: p.textHi,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ],
+                            child: SharePlayerName(
+                              name: feedSurname(player.name),
+                              title: player.title,
+                              titleColor: p.gold,
+                              shorten: false,
+                              style: AppTypography.textXsMedium.copyWith(
+                                color: p.textHi,
+                                fontWeight: FontWeight.w600,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           if (player.score > 0) ...[
