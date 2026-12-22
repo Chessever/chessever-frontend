@@ -10,9 +10,8 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 
-from merge_test_results import KNOWN, git, read_known
+from read_test_report import read_errors, read_run
 from run_tests import ROOT, run, test_files
-from test_report import read_errors, read_run
 
 CORE = ROOT / "test/ci/core_tests.txt"
 # Files picked by nearness, on top of the core set and the changed tests. Files
@@ -42,6 +41,10 @@ def import_graph(root=ROOT):
         for name in ASSET.findall(text):
             users[os.path.normpath(name)].add(file)
     return users
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
 def changed_files(ref):
@@ -123,17 +126,16 @@ def main():
     failed, ran, count, _, problems = read_run(folder)
     if not problems and (missing := set(files) - ran):
         problems.append(f"ran no test from {', '.join(sorted(missing))}")
-    new = sorted(failed.keys() - read_known(KNOWN.read_text()).keys())
     errors = read_errors(folder / "alone.json") if failed else {}
-    for name in new:
+    for name in sorted(failed):
         print(f"\nFAILED {name}\n{errors.get(name, failed[name])[:2500]}")
     if problems and ran:
         print(log.read_text(errors="replace")[-3000:])
     if problems:
         print("\n".join(f"FAILED: the run {p}" for p in problems))
-    print(f"\n{f'FAILED: {len(new)} of' if new else 'FAILED:' if problems else 'PASSED:'} "
+    print(f"\n{f'FAILED: {len(failed)} of' if failed else 'FAILED:' if problems else 'PASSED:'} "
           f"{count} tests in {len(files)} files, {seconds} s. Full output: {log}")
-    return 1 if new or problems else 0
+    return 1 if failed or problems else 0
 
 
 if __name__ == "__main__":

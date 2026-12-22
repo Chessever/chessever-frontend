@@ -28,9 +28,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'support/contrast_audit.dart';
+import '../support/contrast_audit.dart';
 
-import 'support/board_feature_teaching_store.dart';
+import '../support/board_feature_teaching_store.dart';
 
 /// The live board screen in light mode, audited as the user sees it: every
 /// text run and icon glyph against the surface it is painted on, then the

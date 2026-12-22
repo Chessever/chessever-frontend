@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
-import 'fixtures/duo_window_matrix.dart';
+import '../fixtures/screen_sizes.dart';
 
 Package _package(PackageType type, double price, String label) => Package(
   type.name,

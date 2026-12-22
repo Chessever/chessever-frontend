@@ -23,7 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'fixtures/duo_window_matrix.dart';
+import '../fixtures/screen_sizes.dart';
 
 class _Board extends BoardSettingsNotifierNew {
   @override
@@ -89,9 +89,9 @@ class _AutoPin extends AutoPinPreferencesNotifier {
 }
 
 class _Botvinnik extends BotvinnikEnabledNotifier {
-  _Botvinnik({this.initial = true});
+  _Botvinnik();
 
-  final bool initial;
+  final bool initial = true;
   final calls = <bool>[];
 
   @override

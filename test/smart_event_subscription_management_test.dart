@@ -8,10 +8,6 @@ import 'helpers/saved_smart_event_fakes.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(installSavedEventFixtureCache);
-  
-  
-  
-  
 
   test(
     'subscription criteria describes pace/opening without inventing a rapid restriction',

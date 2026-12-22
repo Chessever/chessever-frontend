@@ -47,8 +47,8 @@ class MergeTest(unittest.TestCase):
             (folder / f"{name}.json").write_text(report(mine, **options) if text is None else text)
             (folder / f"{name}.exit").write_text(code)
 
-    def merge(self, known=()):
-        return results.merge(self.reports, 2, self.files, dict.fromkeys(known, "fail"))
+    def merge(self):
+        return results.merge(self.reports, 2, self.files)
 
     def test_every_file_is_in_exactly_one_shard(self):
         split = [f for shard in range(3) for f in results.shard_files(self.files, shard, 3)]
@@ -57,7 +57,7 @@ class MergeTest(unittest.TestCase):
     def test_all_green(self):
         self.shard(0)
         self.shard(1)
-        self.assertEqual(self.merge(), ([], {}, [], [], 4, 0))
+        self.assertEqual(self.merge(), ([], {}, 4, 0, 0))
 
     def test_new_failure_is_named(self):
         self.shard(0, fail=["test/a_test.dart"])
@@ -82,13 +82,6 @@ class MergeTest(unittest.TestCase):
         self.shard(1)
         (self.reports / "shard-0/compile_error.txt").write_text("lib/a.dart:1:1: Error: no")
         self.assertIn("Shard 0 does not compile: lib/a.dart", self.merge()[0][0])
-
-    def test_known_failure_is_not_new(self):
-        self.shard(0, fail=["test/a_test.dart"])
-        self.shard(1)
-        problems, new, seen, passed = self.merge(["test/a_test.dart :: works", "test/b_test.dart :: works"])[:4]
-        self.assertEqual((problems, new), ([], {}))
-        self.assertEqual((seen, passed), (["test/a_test.dart :: works"], ["test/b_test.dart :: works"]))
 
     def test_shard_without_report(self):
         self.shard(0)
@@ -144,21 +137,9 @@ class MergeTest(unittest.TestCase):
         self.shard(1)
         self.assertIn("exit code 137", self.merge()[0][0])
 
-    def test_flaky_failure_may_pass_or_fail(self):
-        self.shard(0, fail=["test/a_test.dart"])
-        self.shard(1)
-        known = results.read_known("# why\n\nflaky test/a_test.dart :: works\nflaky test/b_test.dart :: works\n")
-        self.assertEqual(results.merge(self.reports, 2, self.files, known)[:4],
-                         ([], {}, ["test/a_test.dart :: works"], []))
-
-    def test_branch_cannot_excuse_its_own_failure(self):
-        known, added = results.split_added({"a :: x": "fail", "b :: y": "fail"}, {"a :: x": "fail", "c :: z": "fail"})
-        self.assertEqual((known, added), ({"a :: x": "fail"}, ["b :: y"]))
-
-    def test_unreadable_known_line(self):
-        for line in ("skip test/a_test.dart :: works", "fail test/a_test.dart"):
-            with self.assertRaises(ValueError):
-                results.read_known(line)
+    def test_over_budget(self):
+        self.assertEqual(results.over_budget([], 1), [])
+        self.assertIn("seconds of running tests", results.over_budget([], results.MAX_SECONDS + 1)[0])
 
 
 if __name__ == "__main__":

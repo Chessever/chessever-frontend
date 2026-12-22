@@ -23,7 +23,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'inbox_fakes.dart';
+import '../inbox_fakes.dart';
 
 class _Subscription extends StateNotifier<SubscriptionState>
     implements SubscriptionNotifier {
@@ -191,16 +191,4 @@ void main() {
     // timed-out tries in a test.
     await tester.pump(const Duration(seconds: 20));
   });
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
 }

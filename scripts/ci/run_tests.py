@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from test_report import read_report
+from read_test_report import read_report
 
 ROOT = Path(__file__).resolve().parents[2]
 # One compile for all files, then a separate engine per file, so nothing leaks
@@ -38,7 +38,7 @@ def shard_files(files, shard, shards, root=ROOT):
     return sorted(loads[shard][2])
 
 
-def run(files, out, *options, mode=FAST, **kwargs):
+def run(files, out, *options, **kwargs):
     """Run the files together, then every file that failed again on its own."""
     out.mkdir(parents=True, exist_ok=True)
     # Flutter goes on after a compile error, with whatever build is there. So
@@ -63,7 +63,7 @@ def run(files, out, *options, mode=FAST, **kwargs):
             return set()
         return {failure.split(" :: ")[0] for failure in read_report(report)[0]}
 
-    if failed := flutter_test("report", files, mode):
+    if failed := flutter_test("report", files, FAST):
         print(f"Running {len(failed)} failed files again, each on its own.", flush=True)
         flutter_test("alone", sorted(failed), [])
 
@@ -74,7 +74,7 @@ def main():
     if not files:
         sys.exit(f"Shard {shard} of {shards} has no test files.")
     print(f"Shard {shard}: {len(files)} test files", flush=True)
-    run(files, out, "--no-pub", "--reporter=github", mode=FAST)
+    run(files, out, "--no-pub", "--reporter=github")
 
 
 if __name__ == "__main__":

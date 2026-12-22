@@ -43,7 +43,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:sqflite/sqflite.dart';
 
-import 'fixtures/duo_window_matrix.dart';
+import '../fixtures/screen_sizes.dart';
 
 class _Repository extends PrepRepository {
   _Repository()

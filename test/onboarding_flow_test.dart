@@ -22,7 +22,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'fixtures/duo_window_matrix.dart';
+import 'fixtures/screen_sizes.dart';
 
 class _Country extends StateNotifier<AsyncValue<Country>>
     implements SelectedCountryNotifier {

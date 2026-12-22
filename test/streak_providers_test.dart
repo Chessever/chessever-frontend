@@ -46,7 +46,7 @@ class _FakeWall extends StreakWallNotifier {
 }
 
 class _FakeRepository extends StreakRepository {
-  _FakeRepository({this.wall = const [], this.player});
+  _FakeRepository({this.wall = const []});
 
   List<StreakRow> wall;
   PlayerStreaks? player;

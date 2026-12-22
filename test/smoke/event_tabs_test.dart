@@ -36,8 +36,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'fixtures/duo_window_matrix.dart';
-import 'helpers/saved_smart_event_fakes.dart';
+import '../fixtures/screen_sizes.dart';
+import '../helpers/saved_smart_event_fakes.dart';
 
 const _scales = [1.0];
 

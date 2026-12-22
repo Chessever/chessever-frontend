@@ -19,19 +19,26 @@ import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
+import 'package:chessever2/screens/collections/open_collection_game.dart';
 import 'package:chessever2/screens/for_you/discovery/likes_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
+import 'package:chessever2/screens/library/widgets/saved_game_actions.dart';
+import 'package:chessever2/screens/my_likes/my_likes_hub_screen.dart';
+import 'package:chessever2/screens/my_likes/my_likes_screen.dart';
 import 'package:chessever2/screens/my_likes/provider/my_likes_provider.dart';
+import 'package:chessever2/screens/my_likes/widgets/my_likes_game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:dio/dio.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart'
     show BoardViewToggleButton;
@@ -40,6 +47,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 const _out = String.fromEnvironment('PARITY_PREVIEW_DIR');
 const _platformFonts = String.fromEnvironment('PARITY_PLATFORM_FONTS_DIR');
@@ -204,7 +213,6 @@ class _Collections extends CollectionsRepository {
   _Collections({
     required this.paid,
     this.freeCollection = false,
-    this.denyMetadata = false,
   }) : super(
          GamebaseRepository(
            Dio(),
@@ -214,7 +222,7 @@ class _Collections extends CollectionsRepository {
        );
   final bool paid;
   final bool freeCollection;
-  final bool denyMetadata;
+  final bool denyMetadata = false;
   int contentReads = 0;
   Collection get detail => Collection(
     id: 'fixture-collection',
@@ -425,8 +433,6 @@ Future<void> _close(WidgetTester tester, ProviderContainer container) async {
   container.dispose();
 }
 
-
-
 Future<Uint8List> _capture(WidgetTester tester, String name) async {
   final render = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const ValueKey('capture')),
@@ -445,6 +451,312 @@ Future<Uint8List> _capture(WidgetTester tester, String name) async {
   return bytes!;
 }
 
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.llfbandit.app_links/events'),
+          (_) async => null,
+        );
+    await Supabase.initialize(
+      url: 'https://fixture.invalid',
+      publishableKey: 'fixture-publishable-key',
+    );
+    // Load bundled app fonts for both names already used by its renderers.
+    for (final family in ['InterDisplay', 'Inter']) {
+      final font = FontLoader(family);
+      for (final weight in ['Regular', 'Medium', 'Bold']) {
+        font.addFont(rootBundle.load('assets/fonts/Inter-$weight.otf'));
+      }
+      await font.load();
+    }
+    if (_platformFonts.isNotEmpty) {
+      // Real SDK Roboto replaces Flutter test's Ahem fallback for RichText
+      // fields without a named app font. This is Android-style fixture proof.
+      for (final family in ['Roboto', 'Ahem']) {
+        final loader = FontLoader(family);
+        for (final weight in ['Regular', 'Medium', 'Bold']) {
+          loader.addFont(
+            File(
+              '$_platformFonts/Roboto-$weight.ttf',
+            ).readAsBytes().then(ByteData.sublistView),
+          );
+        }
+        await loader.load();
+      }
+    }
+    final icons = FontLoader('MaterialIcons')
+      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+    await icons.load();
+  });
+  tearDown(() {
+    TestWidgetsFlutterBinding.instance.platformDispatcher.clearAllTestValues();
+  });
 
+  // Primary requested visuals plus the existing My Likes hub and Likes Players.
 
+  testWidgets(
+    'restricted My Likes and historical Likes use existing upgrade sheet',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      var container = await _pump(tester, const MyLikesHubScreen(), false);
+      final list = tester.widget<DiscoveryGameList>(
+        find.byType(DiscoveryGameList).first,
+      );
+      list.onOpen!(list.games, 0);
+      await _settle(tester);
+      expect(find.text('Sign in to get Premium'), findsOneWidget);
+      await _capture(tester, 'my-likes-restricted-tap-gate');
+      Navigator.of(tester.element(find.text('Sign in to get Premium'))).pop();
+      await _settle(tester);
+      await _close(tester, container);
+      container = await _pump(tester, const LikesScreen(), false);
+      await _selectWeek(tester);
+      await _settle(tester);
+      final historical = tester.widget<DiscoveryGameList>(
+        find.byType(DiscoveryGameList).first,
+      );
+      historical.onOpen!(historical.games, 0);
+      await _settle(tester);
+      expect(find.text('Sign in to get Premium'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Sign in to get Premium'))).pop();
+      await _settle(tester);
+      await _close(tester, container);
+    },
+  );
 
+  testWidgets('strict shared game guard permits Premium', (tester) async {
+    addTearDown(tester.view.reset);
+    final c = await _pump(tester, const MyLikesScreen(), true);
+    expect(
+      await ensurePremiumGameAccess(
+        tester.element(find.byType(MyLikesScreen)),
+        featureId: 'my_likes_history',
+        returnTo: 'my_likes',
+      ),
+      isTrue,
+    );
+    await _close(tester, c);
+  });
+
+  testWidgets('My Likes hands the board every listed like once access is '
+      'granted', (tester) async {
+    addTearDown(tester.view.reset);
+    final observer = _NavigationProbe();
+    // Access was just unlocked, and the view still carries the locks it was
+    // derived with: nothing in it counts as openable yet.
+    final c = await _pump(
+      tester,
+      const MyLikesScreen(),
+      true,
+      observer: observer,
+      likesLocked: true,
+    );
+    expect(c.read(myLikesViewProvider).requireValue.openableAnalyses, isEmpty);
+    final initial = observer.lastPage;
+    tester.widget<MyLikesGameCard>(find.byType(MyLikesGameCard).at(1)).onOpen();
+    await tester.idle();
+    expect(observer.lastPage, isNot(same(initial)));
+    final route = observer.lastPage as MaterialPageRoute<dynamic>;
+    // Inspect only the real navigation payload: do not start native engines.
+    final dynamic board = route.builder(
+      tester.element(find.byType(MyLikesScreen)),
+    );
+    // Both likes in page order, opened on the tapped one: not the tapped game
+    // alone, which is what the stale openable list used to leave.
+    expect((board.games as List).map((dynamic g) => g.likeId), [
+      'fixture-game-1',
+      'fixture-game-2',
+    ]);
+    expect(board.currentIndex, 1);
+    await _close(tester, c);
+  });
+
+  testWidgets(
+    'Collection restricted tap asks upgrade without requesting full PGN',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      final repo = _Collections(paid: false);
+      final c = await _pump(
+        tester,
+        CollectionScreen(collection: repo.detail),
+        false,
+        repo: repo,
+      );
+      final list = tester.widget<DiscoveryGameList>(
+        find.byType(DiscoveryGameList).first,
+      );
+      list.onOpen!(list.games, 0);
+      await _settle(tester);
+      expect(find.text('Sign in to get Premium'), findsOneWidget);
+      expect(repo.contentReads, 0);
+      await _capture(tester, 'collection-restricted-tap-gate');
+      Navigator.of(tester.element(find.text('Sign in to get Premium'))).pop();
+      await _settle(tester);
+      await _close(tester, c);
+    },
+  );
+
+  for (final paid in [false, true]) {
+    testWidgets('allowed Collection tap routes authorized content paid=$paid', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      final repo = _Collections(paid: paid, freeCollection: !paid);
+      final observer = _NavigationProbe();
+      final c = await _pump(
+        tester,
+        CollectionScreen(collection: repo.detail),
+        paid,
+        repo: repo,
+        observer: observer,
+        // The unpaid variant has rewarded access to these archived games.
+        premium: !paid ? true : null,
+      );
+      final initial = observer.lastPage;
+      final list = tester.widget<DiscoveryGameList>(
+        find.byType(DiscoveryGameList).first,
+      );
+      list.onOpen!(list.games, 0);
+      await tester.idle();
+      expect(observer.lastPage, isNot(same(initial)));
+      final route = observer.lastPage as MaterialPageRoute<void>;
+      final board =
+          route.builder(tester.element(find.byType(CollectionScreen)))
+              as ChessBoardScreenNew;
+      expect(board.games.map((g) => g.gameId), [
+        'fixture-game-1',
+        'fixture-game-2',
+      ]);
+      expect(board.games.every((g) => g.pgn != null), isTrue);
+      expect(board.allowGameExport, isFalse);
+      expect(repo.contentReads, 1);
+      await _close(tester, c);
+    });
+  }
+
+  testWidgets('historical Likes Share is gated before PGN resolution', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    final c = await _pump(tester, const LikesScreen(), false);
+    await _selectWeek(tester);
+    await _settle(tester);
+    expect(c.read(mostLikedPeriodProvider), MostLikedPeriod.week);
+    final list = tester.widget<DiscoveryGameList>(
+      find.byType(DiscoveryGameList).first,
+    );
+    final actions = list.menuActionsFor!(
+      tester.element(find.byType(LikesScreen)),
+      0,
+    );
+    expect(actions.map((a) => a.label), containsAll(['Open game', 'Share']));
+    actions.singleWhere((a) => a.label == 'Share').onSelected();
+    await _settle(tester);
+    expect(find.text('Sign in to get Premium'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Sign in to get Premium'))).pop();
+    await _settle(tester);
+    await _close(tester, c);
+  });
+
+  testWidgets(
+    'My Likes menus match and deny copy/edit/move without protected actions',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      final c = await _pump(tester, const MyLikesScreen(), false);
+      final context = tester.element(find.byType(MyLikesScreen));
+      var gates = 0;
+      final actions = savedGameMenuActions(
+        context: context,
+        analysis: _saved.first,
+        onOpen: () {},
+        beforeContentAction: () async {
+          gates++;
+          return false;
+        },
+        showSpaceAction: false,
+        showShareAction: false,
+      );
+      expect(
+        actions.map((a) => a.label),
+        containsAll([
+          'Open game',
+          'Edit & annotate',
+          'Copy PGN',
+          'Copy FEN',
+          'Move to database',
+        ]),
+      );
+      for (final a in actions.where((a) => a.label != 'Open game')) {
+        await a.onSelected();
+      }
+      expect(gates, 4);
+      await _close(tester, c);
+    },
+  );
+
+  test(
+    'metadata mapper drops full PGN from both card and game; no invented identity/position',
+    () {
+      final preview = CollectionGame.fromPreviewCard(
+        fixtureCard(1, pgn: _pgn),
+      )!;
+      expect(preview.game.pgn, isNull);
+      expect(preview.card.pgn, isNull);
+      expect(preview.game.fen, _fen);
+      expect(preview.game.whitePlayer.name, 'Durarbayli, Vasif');
+      expect(preview.game.blackPlayer.rating, 2652);
+      final absent = CollectionGame.fromPreviewCard(
+        const CollectionGameCard(
+          id: 'missing-fields',
+          white: CollectionPlayerSide(name: 'White', key: 'name:white'),
+          black: CollectionPlayerSide(name: 'Black', key: 'name:black'),
+        ),
+      )!.game;
+      expect(absent.fen, isNull);
+      expect(absent.whitePlayer.fideId, isNull);
+      expect(absent.whitePlayer.title, isEmpty);
+    },
+  );
+
+  test('declined Collection guard never fetches protected PGN', () async {
+    final repo = _Collections(paid: false);
+    final result = await resolvePlayableCollectionGames(
+      repository: repo,
+      slug: repo.detail.slug,
+      visibleIds: ['fixture-game-1'],
+      requestAccess: (_) async => false,
+      stillCurrent: () => true,
+    );
+    expect(result, isNull);
+    expect(repo.contentReads, 0);
+  });
+  test(
+    'stale Premium is still rejected by server and account changes discard response',
+    () async {
+      final repo = _Collections(paid: false);
+      await expectLater(
+        resolvePlayableCollectionGames(
+          repository: repo,
+          slug: repo.detail.slug,
+          visibleIds: ['fixture-game-1'],
+          requestAccess: (_) async => true,
+          stillCurrent: () => true,
+        ),
+        throwsA(isA<CollectionsRequestException>()),
+      );
+      final changed = _Collections(paid: true);
+      final result = await resolvePlayableCollectionGames(
+        repository: changed,
+        slug: changed.detail.slug,
+        visibleIds: ['fixture-game-1'],
+        requestAccess: (_) async => true,
+        stillCurrent: () => false,
+      );
+      expect(result, isNull);
+      expect(changed.contentReads, 0);
+    },
+  );
+}

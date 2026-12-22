@@ -1,5 +1,6 @@
 """Read what `flutter test --file-reporter=json:` wrote."""
 import json
+import re
 
 
 def relative(path):
@@ -54,6 +55,12 @@ def read_report(path):
         failures[name] = "never finished"
         ran.add(file)
     return failures, ran, count, skipped, finished
+
+
+def running_seconds(path):
+    """How long the tests ran: the report's clock at its last event."""
+    times = re.findall(r'"time":(\d+)', path.read_text(errors="replace")) if path.is_file() else []
+    return int(times[-1]) / 1000 if times else 0
 
 
 def read_run(folder):
