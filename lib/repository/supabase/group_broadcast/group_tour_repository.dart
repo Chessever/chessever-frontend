@@ -316,8 +316,8 @@ class GroupBroadcastRepository extends BaseRepository {
 
   // group_broadcast_repository.dart
   Future<List<GroupBroadcast>> getPastGroupBroadcasts({
-    int? limit, // NEW
-    int? offset, // NEW
+    int? limit,
+    int? offset,
     String orderBy = 'date_end',
     bool ascending = false,
   }) async {

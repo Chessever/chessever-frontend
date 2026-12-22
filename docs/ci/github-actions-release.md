@@ -292,9 +292,10 @@ Send that exact build to review instead:
 
 - Release notes live in `scripts/ci/mobile_release_notes.txt` and the matching
   Play JSON file. Update them when preparing the next store submission.
-- Both jobs require the protected `release` environment. Inspect the exact
-  `stable` commit before approving deployment. GitHub deployment approval only
-  allows building and submitting; it does not authorize public store release.
+- Both jobs use the protected `release` environment and start as soon as the
+  run is dispatched, so inspect the exact `stable` commit before dispatching.
+  Dispatching allows building and submitting; it does not authorize public
+  store release.
 - `codemagic-cli-tools` is a pinned open-source signing/upload utility running
   on GitHub's runners. Using it does not start a Codemagic build or use its
   hosted service.
@@ -366,9 +367,9 @@ into the desktop repository) does the posting:
 - **Release workflows** (Mobile release; Desktop release, Mac App Store review
   and macOS Flutter master on desktop) have a `Telegram updates` job with no
   `needs` and no environment. It posts one message when the run starts, edits
-  it as each job is queued, waits for approval, runs (with the current step),
-  succeeds or fails (with the failed step), then sends one reply with the
-  result. Edits don't notify phones; the reply does.
+  it as each job is queued, runs (with the current step), succeeds or fails
+  (with the failed step), then sends one reply with the result. Edits don't
+  notify phones; the reply does.
 - **Watch companion check** runs on pushes, so it posts only when it fails.
 
 That job is the only one that writes to the chat, so parallel jobs never
@@ -397,9 +398,9 @@ too. The setup splits values by what a leak would cost.
 2. **`release` environment secrets** (per repository) hold everything that
    signs or publishes: keystore, store API keys, distribution certificates, R2
    credentials. A job gets them only if it runs on the release branch
-   (`stable` here, `main` on desktop) and a reviewer approves the run.
-   The setup script also switches off admin bypass, so none of the six admins
-   per repository can skip the approval.
+   (`stable` here, `main` on desktop). The environment has no required
+   reviewer, so a dispatched run starts at once: dispatching it is the
+   approval.
 
 The workflows add:
 
@@ -567,13 +568,16 @@ Run on a Mac (the script uses `plutil` to check the plist).
    is safe to run again. Before writing anything it stops if an organization
    secret or variable of the same name already exists with another scope,
    because setting it would replace that value for everything that uses it.
+
+   The reviewer and the admin-bypass block were removed on 2026-10-23; running
+   the script again with `--apply` puts both back.
 4. If the script ends with "GitHub kept admin bypass on", untick **Allow
    administrators to bypass configured protection rules** under Settings ->
    Environments -> `release` in the repositories it names.
 5. Recommended: protect `stable` in the phone repo (desktop `main` already
    is). The environment checks only the branch name, so anyone who can push
-   to `stable` can change a workflow there, and the approval dialog does not
-   show that change. Until then, check the run's commit before approving.
+   to `stable` can change a workflow there. Check the commit before
+   dispatching.
 6. Optional: Organization -> Settings -> Actions -> General -> enable
    **Require actions to be pinned to a full-length commit SHA**. These
    workflows already comply; confirm Copilot code review and Dependabot still
@@ -610,9 +614,6 @@ Run on a Mac (the script uses `plutil` to check the plist).
    Store Connect reject a build number they have already seen, and R2 refuses
    to overwrite an archive with different bytes, so bump `pubspec.yaml` as
    usual and do not release the same version from Codemagic too.
-
-Expect approval prompts: each run waits on the `release` environment until a
-reviewer clicks **Review deployments**.
 
 ## Device checks after the first build
 

@@ -418,7 +418,6 @@ Future<void> runChessEver(AppFlavor flavor) async {
             // Sample rate for errors (1.0 = 100% of errors sent)
             options.sampleRate = 1.0;
 
-            // ========== BUG FIXES ==========
             // Disable LoadContextsIntegration to avoid "type 'int' is not a subtype of type 'double?'"
             // error on Android when native layer returns int instead of double for device properties
             for (final integration in List.of(options.integrations)) {

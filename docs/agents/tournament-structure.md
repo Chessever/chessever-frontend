@@ -1,7 +1,10 @@
 # Knockouts, round order, match play, Combined, consultation pairs
 
-Most rules here exist in two to four repos (phone, desktop/app.chessever.com,
-chessever.com, notifications). Change one, change all, each with its tests.
+Most rules here exist in two to four places: the phone, desktop and
+chessever.com (one codebase, `chessever_frontend_desktop`),
+`chessever_web_frontend` (`src/broadcast/...`, still used by embeds, server
+data and pages not yet migrated) and notifications. Change one, change all,
+each with its tests.
 
 ## Games tab round order
 
@@ -115,7 +118,7 @@ pairs) and `results` (`roundId`, `fideIds`, `scores`, `gameCount`,
 
 Combined shows every category of an event in one Games list. Copies: here
 (`lib/screens/tour_detail/combined/combined_round_sections.dart`), desktop
-(`lib/desktop/combined/combined_round_sections.dart`), chessever.com
+(`lib/desktop/combined/combined_round_sections.dart`), `chessever_web_frontend`
 (`src/broadcast/lib/combined-event.ts`).
 
 - Combined never invents a round order. Each category uses its platform's

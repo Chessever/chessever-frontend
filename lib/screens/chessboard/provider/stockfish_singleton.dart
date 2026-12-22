@@ -302,10 +302,7 @@ class StockfishSingleton {
     bool isCurrentPosition =
         false, // Priority flag for user's currently viewed position
     bool allowCache = true,
-    // Default stays false. Only Game Review-style workflows opt in. Passing
-    // true from board analysis re-enables native Stockfish in debug and hangs
-    // hot restart again.
-    // See [kEnableStockfishInDebug] doc for the full policy.
+    // Only Game Review-style flows pass true; see [kEnableStockfishInDebug].
     bool allowInDebug = false,
     String? ownerId, // Owner ID for per-provider job isolation
   }) async {
@@ -335,8 +332,8 @@ class StockfishSingleton {
       );
     }
 
-    // Intentional hot-restart protection. An empty/cancelled result in debug is
-    // expected for board analysis — see kEnableStockfishInDebug.
+    // An empty result in debug is expected for board analysis; see
+    // [kEnableStockfishInDebug].
     if (kDebugMode && !kEnableStockfishInDebug && !allowInDebug) {
       return EnhancedCloudEval(
         fen: fen,
@@ -636,10 +633,7 @@ class StockfishSingleton {
   /// before the user first enables analysis. Call this on screen load.
   /// Safe to call multiple times — no-ops if already initializing or ready.
   Future<void> warmUp({bool allowInDebug = false}) async {
-    // Same policy as evaluatePosition —
-    // never warm the real engine in debug unless a workflow explicitly opts in
-    // (Game Review). Default false keeps hot restart working. See
-    // [kEnableStockfishInDebug].
+    // Same policy as evaluatePosition; see [kEnableStockfishInDebug].
     if (kDebugMode && !kEnableStockfishInDebug && !allowInDebug) return;
     if (!_appIsForeground) return;
     if (_engine != null && _engine!.state.value == StockfishState.ready) return;
@@ -1279,10 +1273,7 @@ class StockfishSingleton {
       });
 
       try {
-        // PERFORMANCE FIX: Removed 'ucinewgame' - it clears hash before EVERY position
-        // This was causing depth 0 bugs and killing performance
-        // The working commit (a85edea1a0ded3f1772efb3baf1756c793c054b0) didn't use ucinewgame
-        // Stockfish is smart enough to handle position changes without clearing hash
+        // No `ucinewgame` between positions: it clears the hash.
 
         // Initialize stall detection baseline BEFORE sending go command.
         // Without this, if the engine produces zero output (common on Android

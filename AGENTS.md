@@ -1,6 +1,6 @@
 # Chessever Frontend
 
-Flutter phone app (plus tablet and watch companion), its Supabase edge functions and migrations. Sibling repos sit next to this checkout, and cross-repo contracts live in `../_hubs/chessever/contracts/`.
+Flutter phone app (plus tablet and watch companion), its Supabase edge functions and migrations. Sibling repos sit next to this checkout, and cross-repo contracts live in `../_hubs/chessever/contracts/`. chessever.com's front end is `chessever_frontend_desktop`; `chessever_web_frontend` serves its APIs, embeds and pages not yet migrated.
 
 ## Verifying
 
@@ -9,7 +9,7 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 
 ## Production only
 
-- The test app and its `chessevertest` flavor, `lib/main_test.dart` and test Supabase were retired in October 2026, so every backend action hits production (`oelbsuggrzyqwzmvidju`); run only what the task asks and ask when a target or destructive step is unclear.
+- The test app and its `chessevertest` flavor, `lib/main_test.dart` and test Supabase were retired in October 2026 (leftover files remain; do not use them), so every backend action hits production (`oelbsuggrzyqwzmvidju`); run only what the task asks and ask when a target or destructive step is unclear.
 - Deploy edge functions with `supabase functions deploy <slug> --project-ref oelbsuggrzyqwzmvidju --no-verify-jwt` and read `docs/agents/edge-functions.md` first, because the MCP tool, dashboard and Management API default to `verify_jwt = true`, which silently breaks them.
 - Rehearse SQL on production inside `begin; ... rollback;` first, because small scratch tables hide bad plans.
 - `scripts/billing/` creates real store and Stripe products; run `--apply` only with the owner.
@@ -19,7 +19,7 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 
 - This repo is public and the app binary is readable: never commit or compile in a credential, private key or local environment file (dart-defines included); keys with write, send or admin rights live only server-side.
 - `stable` is the only working branch, and "main" in the owner's words means `stable`; the git `main` branch is abandoned (its build number is below the stores') and `dev` is only GitHub's stale default PR base.
-- Commit finished work directly on `stable` (no branches, PRs or worktrees unless asked; a PR targets `stable` explicitly), and push only when asked to push, merge or ship.
+- Finished work lands on `stable`, with no PR unless asked (a PR targets `stable` explicitly). In a T3 worktree, commit there and push with `git push origin HEAD:stable`. Push only when the owner or the brief asks to push, merge or ship.
 - Every commit that changes shipped code bumps `version:` in `pubspec.yaml` by one patch and one build (`40.8.5+4191` to `40.8.6+4192`) in the same commit, with the version at the end of the subject, e.g. `fix(share): ... (40.8.6).`; docs, tests, CI and tooling commits are exempt.
 - `chessever_frontend_desktop` follows the same rule, so logic shared by both repos bumps both.
 - Stage explicit paths only (including just the version line of `pubspec.yaml`), because other automation may dirty the tree mid-session.
@@ -27,6 +27,7 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 ## Releases
 
 - Read `docs/ci/github-actions-release.md` before changing or triggering a release; store builds and Shorebird patches run only from its workflows.
+- Dispatching a release, patch, promote or store-products workflow starts it at once with store credentials (there is no approval step), so dispatch one only when the owner asked for it.
 - Never pass `--allow-native-diffs`: a change to `android/`, `ios/`, `watchos/`, native plugins or dart-defines ships as a store release.
 
 ## Code hazards

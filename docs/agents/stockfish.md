@@ -16,7 +16,7 @@ The phone runs lichess.org's `multistockfish` Stockfish 19, which calls `std::ex
 - `StockfishNet` passes the net path only after checking the file; a new engine version needs a new net file and new pinned constants (`stockfish_net_test.dart`, `stockfish_version_test.dart`).
 - One engine per flavor may be live: a new one starts only after the old one's `dispose()` completes, and is ready only after the `readyok` following the net load.
 - An engine change is native, so it ships as a store release, not a Shorebird patch.
-- Desktop and watch use pub.dev `stockfish` 1.8.1. Older builds pinned the `devberkay/Stockfish` fork by commit, so never force-push its `sf19` branch.
+- This package and its guards are phone-only: desktop runs its own bundled Stockfish 19 binary, the browser a Stockfish 19 Wasm worker, and the watch no engine. Phone builds 39.13.1 to 40.3.1 pinned the `devberkay/Stockfish` fork by commit, so never force-push its `sf19` branch.
 
 ## Engine output
 
@@ -31,4 +31,4 @@ Fast stepping through moves must not queue searches for positions already left: 
 
 ## Card evals: the PGN first, the engine last
 
-A card's eval reads, in order, the PGN `[%eval]` written by the analysis Worker (`chessever_cloudflare/apps/analysis`), the local cache, Gamebase, then local Stockfish. Keep the engine as the last resort; to cut engine work, extend the Worker's coverage. Desktop and app.chessever.com follow the same order.
+A card's eval reads, in order, the PGN `[%eval]` written by the analysis Worker (`chessever_cloudflare/apps/analysis`), the local cache, Gamebase, then local Stockfish. Keep the engine as the last resort; to cut engine work, extend the Worker's coverage. Desktop and chessever.com follow the same order.

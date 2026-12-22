@@ -26,10 +26,6 @@ import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
-// DISABLED: Local move impact calculation - we get move impact from Supabase edge function
-// This prevents phone from heating up by avoiding local Stockfish calculations for move impact
-// import 'package:chessever2/screens/chessboard/analysis/move_impact_analyzer.dart';
-// import 'package:chessever2/screens/chessboard/analysis/simple_move_impact.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever2/screens/chessboard/classification_fx/classification_fx.dart';
 import 'package:chessever2/screens/chessboard/classification_fx/move_class.dart';
@@ -98,8 +94,6 @@ import 'package:chessever2/screens/chessboard/board_page_route.dart';
 import 'package:chessever2/providers/event_video_provider.dart';
 import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
 import 'package:chessever2/screens/chessboard/widgets/rest_aware_opacity.dart';
-// DISABLED: Move annotation overlay (requires move impact analysis)
-// import 'package:chessever2/screens/chessboard/widgets/move_annotation_overlay.dart';
 import 'package:chessever2/screens/chessboard/widgets/share_game_screen.dart';
 import 'package:chessever2/screens/chessboard/widgets/switch_views_tutorial_overlay.dart'
     show TutorialStepIndicator;
@@ -449,46 +443,6 @@ class BouncySpringCurve extends Curve {
     return 1 - envelope * oscillation;
   }
 }
-
-// DISABLED: Local move impact calculation - we get move impact from Supabase edge function
-// This prevents phone from heating up by avoiding local Stockfish calculations for move impact
-// /// Cached move impact results keyed by game id/signature to avoid recomputation
-// class CachedMoveImpact {
-//   final String signature;
-//   final Map<int, MoveImpactAnalysis> impacts;
-//
-//   const CachedMoveImpact({required this.signature, required this.impacts});
-// }
-//
-// class MoveImpactCacheNotifier
-//     extends StateNotifier<Map<String, CachedMoveImpact>> {
-//   MoveImpactCacheNotifier() : super(<String, CachedMoveImpact>{});
-//   static const int _maxEntries = 12;
-//
-//   CachedMoveImpact? lookup(String gameId) => state[gameId];
-//
-//   void store(String gameId, CachedMoveImpact cached) {
-//     final next = Map<String, CachedMoveImpact>.from(state);
-//     next.remove(gameId);
-//     next[gameId] = cached;
-//     while (next.length > _maxEntries) {
-//       next.remove(next.keys.first);
-//     }
-//     state = next;
-//   }
-//
-//   void invalidate(String gameId) {
-//     if (!state.containsKey(gameId)) return;
-//     final copy = {...state};
-//     copy.remove(gameId);
-//     state = copy;
-//   }
-// }
-//
-// final moveImpactCacheProvider = StateNotifierProvider<
-//   MoveImpactCacheNotifier,
-//   Map<String, CachedMoveImpact>
-// >((ref) => MoveImpactCacheNotifier());
 
 // LichessMoveAnnotationTypeX (symbol, iconAssetPath, color) lives in
 // widgets/notation_move_chip.dart and is exported from this library.
@@ -1066,194 +1020,6 @@ LichessMoveAnnotationsParams _lichessAnnotationsParamsFor(ChessGame game) {
   );
 }
 
-// DISABLED: Local move impact calculation - we get move impact from Supabase edge function
-// This prevents phone from heating up by avoiding local Stockfish calculations for move impact
-// /// LAZY move impact provider - calculates impact for a SINGLE move only when needed
-// /// This is the NEW approach that doesn't block the eval bar
-// /// Returns the impact analysis for a specific move index in a game
-// class LazyMoveImpactParams {
-//   final ChessBoardProviderParams boardParams;
-//   final int moveIndex; // Which move to calculate impact for
-//
-//   const LazyMoveImpactParams({
-//     required this.boardParams,
-//     required this.moveIndex,
-//   });
-//
-//   @override
-//   bool operator ==(Object other) =>
-//       identical(this, other) ||
-//       other is LazyMoveImpactParams &&
-//           boardParams == other.boardParams &&
-//           moveIndex == other.moveIndex;
-//
-//   @override
-//   int get hashCode => boardParams.hashCode ^ moveIndex.hashCode;
-// }
-
-// DISABLED: Local move impact calculation - we get move impact from Supabase edge function
-// This prevents phone from heating up by avoiding local Stockfish calculations for move impact
-// final lazyMoveImpactProvider = FutureProvider.family
-//     .autoDispose<MoveImpactAnalysis?, LazyMoveImpactParams>((
-//       ref,
-//       params,
-//     ) async {
-//       // Get the board state to access position FENs
-//       final boardStateAsync = ref.watch(
-//         chessBoardScreenProviderNew(params.boardParams),
-//       );
-//       final boardState = boardStateAsync.valueOrNull;
-//       if (boardState == null) {
-//         return null;
-//       }
-//
-//       final allMoves = boardState.allMoves;
-//       final moveSans = boardState.moveSans;
-//       final startingPosition = boardState.startingPosition;
-//
-//       if (allMoves.isEmpty ||
-//           moveSans.isEmpty ||
-//           params.moveIndex >= moveSans.length) {
-//         return null;
-//       }
-//
-//       // Generate position FENs for this specific move only
-//       final fensParams = PositionFensParams(
-//         allMoves: allMoves,
-//         startingPosition: startingPosition,
-//         gameId: params.boardParams.game.gameId,
-//       );
-//       final positionFens = ref.watch(positionFensProvider(fensParams));
-//
-//       if (params.moveIndex >= positionFens.length - 1) {
-//         return null; // Invalid move index
-//       }
-//
-//       // Create single move params
-//       final singleParams = SingleMoveImpactParams(
-//         fenBefore: positionFens[params.moveIndex],
-//         fenAfter: positionFens[params.moveIndex + 1],
-//         moveSan: moveSans[params.moveIndex],
-//         moveIndex: params.moveIndex,
-//         gameId: params.boardParams.game.gameId,
-//       );
-//
-//       // Use the new lazy provider that doesn't block eval bar
-//       return ref.watch(singleMoveImpactProvider(singleParams).future);
-//     });
-//
-// /// DEPRECATED: Provider that calculates move impacts - BULK ANALYSIS
-// /// This approach blocks the eval bar and should not be used
-// /// Use lazyMoveImpactProvider instead for individual moves
-// final gameMovesImpactProvider = FutureProvider.family.autoDispose<
-//   Map<int, MoveImpactAnalysis>?,
-//   ChessBoardProviderParams
-// >((ref, params) async {
-//   debugPrint(
-//     '🎨 gameMovesImpactProvider: START for game ${params.game.gameId}',
-//   );
-//
-//   final link = ref.keepAlive();
-//   Timer? cleanupTimer;
-//
-//   ref.onCancel(() {
-//     cleanupTimer = Timer(const Duration(seconds: 45), () {
-//       debugPrint(
-//         '🎨 gameMovesImpactProvider: releasing keepAlive for ${params.game.gameId}',
-//       );
-//       link.close();
-//     });
-//   });
-//
-//   ref.onResume(() {
-//     cleanupTimer?.cancel();
-//     cleanupTimer = null;
-//   });
-//
-//   ref.onDispose(() {
-//     cleanupTimer?.cancel();
-//   });
-//
-//   // Use .select() to watch ONLY the moves data, not the entire state
-//   final allMoves = ref.watch(
-//     chessBoardScreenProviderNew(
-//       params,
-//     ).select((state) => state.valueOrNull?.allMoves),
-//   );
-//   final moveSans = ref.watch(
-//     chessBoardScreenProviderNew(
-//       params,
-//     ).select((state) => state.valueOrNull?.moveSans),
-//   );
-//   final startingPosition = ref.watch(
-//     chessBoardScreenProviderNew(
-//       params,
-//     ).select((state) => state.valueOrNull?.startingPosition),
-//   );
-//
-//   if (allMoves == null || allMoves.isEmpty || moveSans == null) {
-//     debugPrint('🎨 gameMovesImpactProvider: NULL - no moves yet');
-//     return null;
-//   }
-//
-//   debugPrint(
-//     '🎨 gameMovesImpactProvider: Got ${allMoves.length} moves, ${moveSans.length} SANs',
-//   );
-//
-//   final cacheSignature = '${moveSans.length}:${moveSans.join('|')}';
-//   final cachedImpact = ref.read(moveImpactCacheProvider)[params.game.gameId];
-//   if (cachedImpact != null && cachedImpact.signature == cacheSignature) {
-//     debugPrint(
-//       '🎨 gameMovesImpactProvider: Using cached impacts for ${params.game.gameId}',
-//     );
-//     return cachedImpact.impacts;
-//   }
-//
-//   // Generate position FENs (starting position + after each move)
-//   final fensParams = PositionFensParams(
-//     allMoves: allMoves,
-//     startingPosition: startingPosition,
-//     gameId: params.game.gameId,
-//   );
-//   final positionFens = ref.watch(positionFensProvider(fensParams));
-//   debugPrint(
-//     '🎨 gameMovesImpactProvider: Generated ${positionFens.length} position FENs',
-//   );
-//
-//   // Determine which moves are white's
-//   final isWhiteMoves = List.generate(
-//     allMoves.length,
-//     (i) => i % 2 == 0, // Even indices = white's moves
-//   );
-//
-//   // Use COMPREHENSIVE impact provider that analyzes alternatives
-//   final simpleParams = SimpleMoveImpactParams(
-//     positionFens: positionFens,
-//     isWhiteMoves: isWhiteMoves,
-//     moveSans: moveSans,
-//     gameId: params.game.gameId,
-//   );
-//
-//   debugPrint('🎨 gameMovesImpactProvider: Calling simpleMoveImpactProvider...');
-//   final impacts = await ref.watch(
-//     simpleMoveImpactProvider(simpleParams).future,
-//   );
-//   debugPrint(
-//     '🎨 gameMovesImpactProvider: COMPLETE - got ${impacts.length} impacts',
-//   );
-//
-//   ref
-//       .read(moveImpactCacheProvider.notifier)
-//       .store(
-//         params.game.gameId,
-//         CachedMoveImpact(
-//           signature: cacheSignature,
-//           impacts: Map.unmodifiable(impacts),
-//         ),
-//       );
-//   return impacts;
-// });
-
 // Helper function to get move highlight color
 Color getLastMoveHighlightColor(ChessBoardStateNew state) {
   return kLastMoveHighlightColor;
@@ -1734,7 +1500,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   /// resize apart from inset-only metric churn.
   Size? _lastMetricsSize;
   FlutterView? _metricsView;
-  // REMOVED: bool analysisMode - was causing useless full rebuilds
   int? _lastViewedIndex;
 
   /// The route this board answers a result-less pop for (the iOS edge swipe,
@@ -1781,8 +1546,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   bool _walkthroughCheckPending = true;
   bool _pinchTutorialCheckPending = false;
   bool _showTutorialOverlay = false;
-  // REMOVED (Trello nl3WwXwQ): PiP/Live Activity teaching dialog discontinued.
-  // bool _liveWidgetsIntroShown = false;
   late AnimationController _swipeController;
   late Animation<double> _swipeFadeAnimation;
   late Animation<double> _swipeScaleAnimation;
@@ -1992,55 +1755,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
       _swipeController.forward();
     }
   }
-
-  // REMOVED (Trello nl3WwXwQ): PiP/Live Activity teaching dialog discontinued.
-  // /// One-time intro for the live-game widgets (PiP + Live Activity). Shown only
-  // /// after all three board walkthroughs are done/opted-out, so the dialog never
-  // /// stacks on top of a teaching overlay.
-  // Future<void> _maybeShowLiveWidgetsIntro(BuildContext context) async {
-  //   if (!mounted ||
-  //       _liveWidgetsIntroShown ||
-  //       _showTutorialOverlay ||
-  //       _showLikeTutorial ||
-  //       !_canShowTeachingsForCurrentGame()) {
-  //     return;
-  //   }
-  //
-  //   final prefs = ref.read(sharedPreferencesRepository);
-  //   if (await prefs.getBool(kLiveWidgetsIntroSeenKey) ?? false) return;
-  //
-  //   final swipeSeen =
-  //       (await prefs.getBool(_kWalkthroughDontShowKey) ?? false) ||
-  //       (await prefs.getInt(_kWalkthroughShownDateKey)) != null;
-  //   final switchSeen =
-  //       (await prefs.getBool(kSwitchViewsWalkthroughDontShowKey) ?? false) ||
-  //       (await prefs.getInt(kSwitchViewsWalkthroughShownDateKey)) != null;
-  //   final likeSeen =
-  //       (await prefs.getBool(kLikeWalkthroughDontShowKey) ?? false) ||
-  //       (await prefs.getInt(kLikeWalkthroughShownDateKey)) != null;
-  //   if (!(swipeSeen && switchSeen && likeSeen)) return;
-  //
-  //   if (!mounted ||
-  //       _liveWidgetsIntroShown ||
-  //       _showTutorialOverlay ||
-  //       _showLikeTutorial ||
-  //       !_canShowTeachingsForCurrentGame()) {
-  //     return;
-  //   }
-  //
-  //   _liveWidgetsIntroShown = true;
-  //   await prefs.setBool(kLiveWidgetsIntroSeenKey, true);
-  //   if (!mounted || !context.mounted) return;
-  //   await showLiveWidgetsIntroDialog(
-  //     context,
-  //     onOpenSettings: () {
-  //       if (!context.mounted) return;
-  //       Navigator.of(context).push(
-  //         SettingsPage.route(initiallyExpanded: SettingsSection.notification),
-  //       );
-  //     },
-  //   );
-  // }
 
   bool _learnDemoStarted = false;
 
@@ -3519,9 +3233,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
 
     _pageSettleTimer?.cancel();
     final settleGeneration = ++_pageSettleGeneration;
-    // PERF: Increased from 220ms to 350ms to reduce jank during rapid swiping
-    // This gives more time for the user to settle on a page before triggering
-    // expensive evaluation and parsing operations
+    // Wait for the swipe to settle before parsing and evaluating.
     _pageSettleTimer = Timer(const Duration(milliseconds: 350), () {
       if (!mounted || _isRouteCovered || _isLifecycleBackgrounded) return;
       if (_pageSettleGeneration != settleGeneration) return;
@@ -4099,9 +3811,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     final visibleEnd = (_currentPageIndex + 1).clamp(0, liveGames.length - 1);
     final visibleUpdates = <int, GamesTourModel>{};
 
-    // PERFORMANCE FIX: Use select() to only watch the 'game' property, not the entire state.
-    // This prevents rebuilds from evaluation updates, PV changes, depth progress, etc.
-    // Each PageView item will watch its own full provider state via Consumer.
+    // Watch only `game`, so eval and PV updates do not rebuild the whole PageView.
     for (int i = visibleStart; i <= visibleEnd; i++) {
       final game = liveGames[i];
       final params = _createParams(game, i);
@@ -4204,10 +3914,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                     if (!_didShowWalkthrough && !_checkingWalkthrough) {
                       WidgetsBinding.instance.addPostFrameCallback((_) async {
                         await _checkAndShowWalkthrough(context);
-                        // REMOVED (Trello nl3WwXwQ): PiP/Live Activity teaching dialog discontinued.
-                        // if (mounted && context.mounted) {
-                        //   await _maybeShowLiveWidgetsIntro(context);
-                        // }
                       });
                     }
                     return Builder(
@@ -4216,7 +3922,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                           key: e2eKey(E2eIds.chessBoardRoot),
                           backgroundColor: innerContext.colors.background,
                           resizeToAvoidBottomInset: false,
-                          // REMOVED: RawGestureDetector was blocking PageView swipes
                           body: Stack(
                             // Coordinate space the game-switcher panel is positioned
                             // in; app-bar chips measure their anchor against it.
@@ -4250,9 +3955,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                                       final game = syncedGames[index];
                                       final params = _createParams(game, index);
 
-                                      // PERFORMANCE FIX: Wrap each page in Consumer to isolate rebuilds.
-                                      // This way, evaluation/PV updates only rebuild the affected page,
-                                      // not the entire PageView and all siblings.
+                                      // One Consumer per page, so eval updates rebuild only that page.
                                       return Consumer(
                                         builder: (context, ref, _) {
                                           try {
@@ -4272,9 +3975,6 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
                                                   pageIndex: index,
                                                   state: chessBoardState,
                                                 );
-                                                // PERFORMANCE FIX: Removed useless setState for analysisMode.
-                                                // The variable was tracked but never used for rendering,
-                                                // causing full parent rebuilds on every analysis mode change.
                                                 return _GamePage(
                                                   game: chessBoardState.game,
                                                   state: chessBoardState,
@@ -9534,27 +9234,6 @@ class _AnalysisGameBody extends ConsumerWidget {
   }
 }
 
-// DISABLED: Analysis navigation arrows widget completely hidden
-// class _AnalysisControlsRow extends ConsumerWidget {
-//   final int index;
-//   final GamesTourModel game;
-//
-//   const _AnalysisControlsRow({required this.index, required this.game});
-//
-//   @override
-//   Widget build(BuildContext context, WidgetRef ref) {
-//     final params = ChessBoardProviderParams(game: game, index: index);
-//     final state = ref.watch(chessBoardScreenProviderNew(params)).valueOrNull;
-//     final notifier = ref.read(chessBoardScreenProviderNew(params).notifier);
-//
-//     // Use variants when available; default to first PV if none explicitly selected
-//     // final hasVariant = state?.principalVariations.isNotEmpty ?? false;
-//
-//     // Respect PV count from settings in UI
-//     // ... (omitted)
-//   }
-// }
-
 class _PlayerWidget extends StatelessWidget {
   final GamesTourModel game;
   final List<GamesTourModel> scoreCardGamesContext;
@@ -9976,17 +9655,6 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
     if (_touches.isEmpty) _pinchStartWidth = null;
   }
 
-  // DISABLED: Only used for move annotation overlay
-  // String? _getLastMoveSquare() {
-  //   // Analysis mode is always active, always use analysis state
-  //   final lastMove = state.analysisState.lastMove;
-  //   if (lastMove == null) return null;
-  //   if (lastMove is NormalMove) {
-  //     return lastMove.to.name;
-  //   }
-  //   return null;
-  // }
-
   @override
   Widget build(BuildContext context) {
     final sharedBoardWidth = _BoardZoomScope.of(context);
@@ -10042,30 +9710,6 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
               minBoardWidth,
               maxBoardWidth,
             );
-
-        // Analysis mode is always active, always use analysis state
-        // DISABLED: currentIndex only used for move impact analysis
-        // final currentIndex = state.analysisState.currentMoveIndex;
-
-        // DISABLED: Move impact analysis causes Lichess 429 rate limits
-        // TODO: Re-enable when we have better rate limiting or use only Stockfish
-        // // LAZY IMPACT: Only calculate impact for the CURRENT move, not all moves
-        // // This prevents blocking the eval bar by not flooding Stockfish queue
-        // MoveImpactAnalysis? currentMoveImpact;
-        // if (index == currentPageIndex &&
-        //     state.allMoves.isNotEmpty &&
-        //     currentIndex >= 0) {
-        //   final boardParams = ChessBoardProviderParams(
-        //     game: game,
-        //     index: index,
-        //   );
-        //   final lazyParams = LazyMoveImpactParams(
-        //     boardParams: boardParams,
-        //     moveIndex: currentIndex,
-        //   );
-        //   final impactAsync = ref.watch(lazyMoveImpactProvider(lazyParams));
-        //   currentMoveImpact = impactAsync.whenOrNull(data: (data) => data);
-        // }
 
         return Listener(
           onPointerDown: (event) {
@@ -10148,17 +9792,6 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
                   index: widget.index,
                   game: widget.state.game,
                 ),
-                // DISABLED: Move annotation overlay (requires move impact analysis)
-                // // Add move annotation overlay - only show if impact is not normal and not exploring a variant
-                // if (currentMoveImpact != null &&
-                //     currentMoveImpact.impact != MoveImpactType.normal &&
-                //     state.selectedVariantIndex == null)
-                //   BoardMoveAnnotation(
-                //     moveImpact: currentMoveImpact,
-                //     boardSize: boardSize,
-                //     isFlipped: state.isBoardFlipped,
-                //     lastMoveSquare: _getLastMoveSquare(),
-                //   ),
               ],
             ),
             rightGauge: widget.showRightTobyGauge
@@ -10177,8 +9810,6 @@ class _BoardWithSidebarState extends ConsumerState<_BoardWithSidebar> {
     );
   }
 }
-
-// REMOVED: _ChessBoardNew widget - analysis mode is always active, only _AnalysisBoard is used
 
 class _AnalysisBoard extends ConsumerStatefulWidget {
   final double size;

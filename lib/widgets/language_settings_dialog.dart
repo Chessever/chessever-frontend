@@ -44,7 +44,7 @@ class LanguageSettingsDialog extends ConsumerWidget {
                 Navigator.of(context).pop();
               },
               child: Container(
-                height: 36.h, // Fixed height of 36px as requested
+                height: 36.h,
                 padding: EdgeInsets.all(
                   8.sp,
                 ), // Updated to have 8px padding on all sides

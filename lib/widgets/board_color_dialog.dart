@@ -36,7 +36,6 @@ class BoardColorDialog extends ConsumerWidget {
 
     return Container(
       key: e2eKey(E2eIds.boardColorDialogRoot),
-      // height: 259, // Fixed height of 259px as requested
       decoration: BoxDecoration(
         color: context.colors.popup,
 
@@ -149,7 +148,6 @@ class BoardColorDialog extends ConsumerWidget {
     required Color color,
     required bool isSelected,
   }) {
-    // Specific green color for the check mark as requested
     const Color checkMarkColor = Color(0xFF247435);
 
     return GestureDetector(
