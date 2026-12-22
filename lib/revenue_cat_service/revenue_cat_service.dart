@@ -282,10 +282,16 @@ class RevenueCatService {
   }
 
   /// Check if user has active premium subscription
-  Future<bool> isSubscribed() async {
+  Future<bool> isSubscribed() async => await checkSubscribed() ?? false;
+
+  /// [isSubscribed], or null when nobody could say: neither the store nor the
+  /// `entitlement` function answered. That is not a "no".
+  Future<bool?> checkSubscribed() async {
+    var storeAnswered = false;
     if (_sdkReady) {
       try {
         final customerInfo = await getCustomerInfo();
+        storeAnswered = customerInfo != null;
         // Check for our specific entitlement
         final hasEntitlement =
             customerInfo?.entitlements.active.containsKey(premiumEntitlement) ??
@@ -297,7 +303,7 @@ class RevenueCatService {
     }
 
     final backendEntitlement = await getBackendEntitlement();
-    return backendEntitlement?.isActive ?? false;
+    return backendEntitlement?.isActive ?? (storeAnswered ? false : null);
   }
 
   /// Get current customer info

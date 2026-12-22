@@ -240,6 +240,28 @@ void main() {
     }
   });
 
+  test('no answer at all is not a "no"', () async {
+    BackendEntitlementSnapshot? answer;
+    final app = launch(
+      cache: MemoryPremiumCache({}),
+      backend: () async => answer,
+    );
+    app.container.read(subscriptionProvider);
+    await pumpEventQueue();
+    expect(app.container.read(subscriptionProvider).isSubscribed, isFalse);
+    expect(app.container.read(subscriptionProvider).unverified, isTrue);
+
+    answer = const BackendEntitlementSnapshot(isActive: false);
+    await app.container.read(subscriptionProvider.notifier).syncAndRefresh();
+    expect(app.container.read(subscriptionProvider).unverified, isFalse);
+
+    // Signed out there is no account to check.
+    final guest = launch(cache: MemoryPremiumCache({}), userId: null);
+    guest.container.read(subscriptionProvider);
+    await pumpEventQueue();
+    expect(guest.container.read(subscriptionProvider).unverified, isFalse);
+  });
+
   test('a reachable entitlement that says no ends it and forgets it', () async {
     final cache = MemoryPremiumCache({'reader': paid});
     final app = launch(

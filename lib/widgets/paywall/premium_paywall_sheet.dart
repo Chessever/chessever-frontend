@@ -38,6 +38,11 @@ import 'package:chessever2/utils/own_web_page.dart';
 /// locked filter, step to the earlier day).
 typedef PremiumResume = FutureOr<void> Function();
 
+/// Shown instead of a paywall when nobody could say whether the reader already
+/// has Premium ([SubscriptionState.unverified]).
+const kPremiumUnverifiedMessage =
+    "Couldn't check your Premium. Check your connection and try again.";
+
 /// Longest identifier the upgrade hand-off forwards to analytics.
 const int _kPaywallIdMaxLength = 64;
 final RegExp _paywallFeatureIdPattern = RegExp(r'^[a-z][a-z0-9_]*$');
@@ -122,12 +127,17 @@ Future<bool> showPremiumPaywallSheet({
       : null;
   if (rewardedContainer?.read(rewardedAdsAvailableProvider) ?? false) {
     final container = rewardedContainer!;
-    if (container.read(subscriptionProvider).isLoading) {
+    final subscription = container.read(subscriptionProvider);
+    if (subscription.isLoading || subscription.unverified) {
       await container.read(subscriptionProvider.notifier).refresh();
       if (!context.mounted) return false;
     }
     if (container.read(premiumAccessProvider)) {
       return resumePremiumAction(context, onEntitled: onEntitled);
+    }
+    if (container.read(subscriptionProvider).unverified) {
+      showAppSnack(context, kPremiumUnverifiedMessage);
+      return false;
     }
     Telemetry.log(TelemetryEvents.paywallViewed, {
       'paywall_kind': 'rewarded_choice',
@@ -192,13 +202,21 @@ Future<bool> showPremiumPaywallSheet({
   // The app's own verdict counts too: a subscriber whose live checks fail
   // (offline, an outage) keeps the Premium the last confirmation granted,
   // and must never meet a paywall that sells the plan they are on.
+  final verdict = hasStoreEntitlement
+      ? true
+      : await revenueCat.checkSubscribed();
   final hasActiveSubscription =
-      hasStoreEntitlement ||
-      await revenueCat.isSubscribed() ||
-      (context.mounted && subscribedInApp(context));
+      verdict == true || (context.mounted && subscribedInApp(context));
   if (!context.mounted) return hasActiveSubscription;
   if (hasActiveSubscription) {
     return resumePremiumAction(context, onEntitled: onEntitled);
+  }
+
+  // Every check failed and this phone remembers no Premium (a reinstall): the
+  // reader may well be a subscriber, so they are not sold the plan again.
+  if (verdict == null && customerInfo == null) {
+    showAppSnack(context, kPremiumUnverifiedMessage);
+    return false;
   }
 
   // AppsFlyer funnel: paywall view counts as checkout intent.

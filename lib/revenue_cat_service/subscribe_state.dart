@@ -350,6 +350,8 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       replaceEntitlement: true,
       isSubscribed: merged.isSubscribed,
       isLoading: false,
+      unverified:
+          account != null && customerInfo == null && backendEntitlement == null,
       expirationDate: merged.expirationDate,
       managementUrl: localSnapshot.managementUrl,
       willRenew: merged.willRenew,
@@ -670,6 +672,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
             (state.provider == 'stripe' || keepsOfflineGrant));
     state = state.copyWith(
       replaceEntitlement: backend != null || isSubscribed,
+      unverified: false,
       isSubscribed: nextIsSubscribed,
       expirationDate: isSubscribed ? expirationDate : state.expirationDate,
       managementUrl: customerInfo.managementURL?.isNotEmpty == true
@@ -767,6 +770,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       _offlineGrantUserId = null;
       state = state.copyWith(
         replaceEntitlement: true,
+        unverified: false,
         isSubscribed: true,
         expirationDate: backendEntitlement.expiresAt,
         willRenew: backendEntitlement.willRenew,
@@ -789,6 +793,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       _offlineGrantUserId = null;
       state = state.copyWith(
         replaceEntitlement: true,
+        unverified: false,
         isSubscribed: false,
         willRenew: false,
         provider: backendEntitlement.provider,
@@ -1074,6 +1079,12 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
 class SubscriptionState {
   final bool isSubscribed;
   final bool isLoading;
+
+  /// Nobody could say whether this account has Premium: the last check got no
+  /// answer from the store or the `entitlement` function, and this phone
+  /// remembers none (a reinstall). [isSubscribed] is false, but it is not a
+  /// "no", and a plan must not be sold on it.
+  final bool unverified;
   final List<Package> products;
 
   /// True while an offerings fetch is in flight. Distinct from [isLoading],
@@ -1115,6 +1126,7 @@ class SubscriptionState {
   SubscriptionState({
     this.isSubscribed = false,
     this.isLoading = false,
+    this.unverified = false,
     this.products = const [],
     this.isLoadingProducts = false,
     this.productsError,
@@ -1132,6 +1144,7 @@ class SubscriptionState {
     bool replaceEntitlement = false,
     bool? isSubscribed,
     bool? isLoading,
+    bool? unverified,
     List<Package>? products,
     bool? isLoadingProducts,
     String? productsError,
@@ -1148,6 +1161,7 @@ class SubscriptionState {
     return SubscriptionState(
       isSubscribed: isSubscribed ?? this.isSubscribed,
       isLoading: isLoading ?? this.isLoading,
+      unverified: unverified ?? this.unverified,
       products: products ?? this.products,
       isLoadingProducts: isLoadingProducts ?? this.isLoadingProducts,
       productsError: clearProductsError

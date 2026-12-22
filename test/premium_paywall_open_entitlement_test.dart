@@ -5,7 +5,11 @@
 import 'dart:convert';
 
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +18,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'support/offline_premium_fakes.dart';
 
 const _reader = 'paywall-reader';
 
@@ -54,6 +60,7 @@ void main() {
   /// Every request to the `entitlement` edge function.
   final entitlementCalls = <Uri>[];
   var backendPremium = false;
+  var backendDown = false;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -63,6 +70,9 @@ void main() {
       httpClient: MockClient((request) async {
         if (request.url.path.endsWith('/functions/v1/entitlement')) {
           entitlementCalls.add(request.url);
+          if (backendDown) {
+            return http.Response('{}', 500, request: request);
+          }
           return http.Response(
             jsonEncode({'is_premium': backendPremium, 'status': 'active'}),
             200,
@@ -100,12 +110,19 @@ void main() {
   });
 
   /// Answers the store's channel with [active]; returns the store calls.
-  List<String> store(WidgetTester tester, {required bool active}) {
+  List<String> store(
+    WidgetTester tester, {
+    required bool active,
+    bool down = false,
+  }) {
     final calls = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('purchases_flutter'),
       (call) async {
         calls.add(call.method);
+        if (down && call.method == 'getCustomerInfo') {
+          throw PlatformException(code: '10', message: 'offline');
+        }
         return switch (call.method) {
           'getAppUserID' => _reader,
           'getCustomerInfo' => _customerInfo(active: active),
@@ -122,16 +139,26 @@ void main() {
     return calls;
   }
 
-  Future<bool> open(WidgetTester tester) async {
+  Future<bool> open(
+    WidgetTester tester, {
+    List<Override> overrides = const [],
+  }) async {
     late BuildContext host;
     await tester.pumpWidget(
       ProviderScope(
+        overrides: overrides,
         child: MaterialApp(
-          home: Builder(
-            builder: (context) {
-              host = context;
-              return const SizedBox();
-            },
+          builder: (context, child) {
+            ResponsiveHelper.init(context);
+            return child!;
+          },
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                host = context;
+                return const SizedBox();
+              },
+            ),
           ),
         ),
       ),
@@ -164,5 +191,36 @@ void main() {
     expect(entitlementCalls, hasLength(1));
     // The sync read, then isSubscribed's own store read, then the backend.
     expect(calls.where((c) => c == 'getCustomerInfo'), hasLength(2));
+  });
+
+  group('when neither the store nor the backend answers', () {
+    // A reinstall offline, or an outage: a subscriber looks like a free
+    // reader, and must not be sold the plan they are on.
+    for (final ads in [false, true]) {
+      testWidgets('no paywall opens (rewarded ads: $ads)', (tester) async {
+        backendDown = true;
+        addTearDown(() => backendDown = false);
+        store(tester, active: false, down: true);
+        expect(
+          await open(
+            tester,
+            overrides: [
+              rewardedAdsAvailableProvider.overrideWithValue(ads),
+              subscriptionProvider.overrideWith(
+                (ref) => SubscriptionNotifier(
+                  revenueCat: OfflineRevenueCat(() async => null),
+                  offlineCache: MemoryPremiumCache({}),
+                  currentUserId: () => _reader,
+                ),
+              ),
+            ],
+          ),
+          isFalse,
+        );
+        await tester.pump();
+        expect(find.text(kPremiumUnverifiedMessage), findsOneWidget);
+        expect(find.byType(PremiumPaywallView), findsNothing);
+      });
+    }
   });
 }
