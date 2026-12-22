@@ -316,14 +316,16 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
   }
 
   /// A draft's changes to one per-game list, that still change it. An older
-  /// build kept the whole list under [legacyKey]: a game missing there may
-  /// have been attached since, so it is never read as removed.
+  /// build kept the whole list under [legacyKey], edited or not, so only a
+  /// game the collection has nothing for counts as one the author added: a
+  /// missing or different one may have been changed by someone else since.
   Map<String, String?> _draftChanges(
     Map<String, dynamic> draft,
     String key,
     String legacyKey,
     LibraryGameEdits list,
   ) {
+    final isLegacy = draft[key] == null;
     final raw = draft[key] ?? draft[legacyKey];
     final current = list.current;
     return {
@@ -331,7 +333,8 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
         for (final MapEntry(key: game, :value) in raw.entries)
           if (game is String &&
               (value is String || value == null) &&
-              current[game] != value)
+              current[game] != value &&
+              !(isLegacy && current.containsKey(game)))
             game: value as String?,
     };
   }
@@ -482,12 +485,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
     return LibraryBookMetadata(
       title: _text(_Field.title).trim(),
       gameVideos: _videos.changes,
-      // The server removes a video's language along with it.
-      gameVideoLanguages: {
-        for (final MapEntry(:key, :value) in _videoLanguages.changes.entries)
-          if (!_videos.changes.containsKey(key) || _videos.changes[key] != null)
-            key: value,
-      },
+      gameVideoLanguages: _languageChanges,
       subtitle: _text(_Field.subtitle).trim(),
       author: _text(_Field.author).trim(),
       about: _text(_Field.about).trim(),
@@ -535,6 +533,21 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
           ? LibraryAuthorCredit.self
           : null,
     );
+  }
+
+  /// A language goes with its video: the server removes both together, so none
+  /// is sent for a game with no video. An address that follows a removal the
+  /// server may already have made takes the language shown along.
+  Map<String, String?> get _languageChanges {
+    final videos = _videos.current;
+    final languages = _videoLanguages.current;
+    return {
+      for (final game in _videos.changes.keys)
+        if (videos.containsKey(game) && _videos.isUncertain(game))
+          game: ?languages[game],
+      for (final MapEntry(key: game, :value) in _videoLanguages.changes.entries)
+        if (videos.containsKey(game)) game: value,
+    };
   }
 
   bool _validateForReview = false;
@@ -1797,6 +1810,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
                               folderId: widget.folder.id,
                               value: _videos.current,
                               languages: _videoLanguages.current,
+                              loaded: _videoLanguages,
                               onLanguageChanged: (game, language) {
                                 setState(() {
                                   _videoLanguages.set(game, language);
@@ -1804,7 +1818,8 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
                                 });
                                 _scheduleStash();
                               },
-                              enabled: !_busy,
+                              // A cover or photo save ends by reloading the form.
+                              enabled: !_anyBusy,
                               onChanged: (game, url) {
                                 setState(() {
                                   _videos.set(game, url);

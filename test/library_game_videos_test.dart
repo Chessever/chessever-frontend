@@ -1,10 +1,13 @@
 // A collection save names only the videos its author changed. The server keeps
 // a game that is left out and removes one sent as null.
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:chessever2/repository/library/library_book_publication.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
+import 'package:chessever2/screens/library/cover_cropper.dart';
 import 'package:chessever2/screens/library/library_book_screen.dart';
 import 'package:chessever2/screens/library/library_game_videos.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -17,6 +20,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _a = 'https://youtu.be/aaaaaaaaaaa';
 const _b = 'https://youtu.be/bbbbbbbbbbb';
 const _new = 'https://youtu.be/ccccccccccc';
+final _onePixelPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+);
 const _draftKey = 'library_book.draft.folder';
 
 class _Games implements LibraryRepository {
@@ -37,6 +43,20 @@ class _Publisher implements LibraryBookPublisher {
   Map<String, String> languages = {'a': 'en', 'b': 'tr'};
   final bodies = <Map<String, dynamic>>[];
   bool fail = false;
+
+  /// The save is taken, and its answer never arrives.
+  bool loseAnswer = false;
+
+  /// Holds a cover upload open.
+  Future<void>? coverWaitsOn;
+  @override
+  Future<LibraryBookPublication> uploadCover(
+    LibraryFolder folder,
+    Uint8List image,
+  ) async {
+    await coverWaitsOn;
+    return _publication;
+  }
 
   LibraryBookPublication get _publication => LibraryBookPublication(
     status: 'draft',
@@ -74,9 +94,10 @@ class _Publisher implements LibraryBookPublisher {
       for (final MapEntry(key: game, :value)
           in ((body[key] as Map?) ?? const {}).entries) {
         value == null ? stored.remove(game) : stored['$game'] = '$value';
+        if (key == 'gameVideos' && value == null) languages.remove(game);
       }
     }
-    languages.removeWhere((game, _) => !videos.containsKey(game));
+    if (loseAnswer) throw const LibraryBookPublicationException('Offline.');
     return _publication;
   }
 
@@ -101,6 +122,9 @@ void main() {
           libraryBookPublisherProvider.overrideWithValue(publisher),
           libraryRepositoryProvider.overrideWithValue(_Games()),
           libraryAuthorProfilePhotoProvider.overrideWithValue(null),
+          collectionCoverPickerProvider.overrideWithValue(
+            (_) async => _onePixelPng,
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.darkTheme,
@@ -226,6 +250,72 @@ void main() {
     expect((await save(tester))['gameVideos'], {'c': null});
   });
 
+  testWidgets('a removed video takes its language from the form too', (
+    tester,
+  ) async {
+    await open(tester);
+    await showGames(tester);
+    await setVideo(tester, 'Game A', '');
+    await save(tester);
+    await tap(tester, find.textContaining('Game A'));
+    expect(find.text('en'), findsNothing);
+  });
+
+  testWidgets('a new address after a removal of unknown outcome brings the '
+      'language shown', (tester) async {
+    await open(tester);
+    await showGames(tester);
+    await setVideo(tester, 'Game A', '');
+    publisher.loseAnswer = true;
+    await save(tester);
+    expect(publisher.languages, {'b': 'tr'});
+    publisher.loseAnswer = false;
+    await setVideo(tester, 'Game A', _new);
+    expect((await save(tester))['gameVideoLanguages'], {'a': 'en'});
+    expect(publisher.languages, {'a': 'en', 'b': 'tr'});
+  });
+
+  testWidgets('a language without a video is not sent', (tester) async {
+    await open(tester);
+    await showGames(tester);
+    await tap(tester, find.textContaining('Game C'));
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Spoken language (optional)'),
+      'de',
+    );
+    await tester.pumpAndSettle();
+    expect((await save(tester)).containsKey('gameVideoLanguages'), isFalse);
+  });
+
+  testWidgets('videos cannot be edited while a cover is saved', (tester) async {
+    await open(tester);
+    await showGames(tester);
+    final cover = Completer<void>();
+    publisher.coverWaitsOn = cover.future;
+    bool editable() => tester
+        .widget<LibraryGameVideos>(find.byType(LibraryGameVideos))
+        .enabled;
+    expect(editable(), isTrue);
+    final button = find.byWidgetPredicate(
+      (w) =>
+          w is Text &&
+          const [
+            'Saving cover…',
+            'Replace photo',
+            'Choose from gallery',
+          ].contains(w.data),
+    );
+    await tester.ensureVisible(button.first);
+    await tester.pumpAndSettle();
+    await tester.tap(button.first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(editable(), isFalse);
+    cover.complete();
+    await tester.pumpAndSettle();
+    expect(editable(), isTrue);
+  });
+
   group('a draft from the last visit', () {
     Future<Map<String, dynamic>> resume(
       WidgetTester tester,
@@ -246,15 +336,16 @@ void main() {
       expect(body['gameVideos'], {'a': null});
     });
 
-    testWidgets('of an older build never removes a video attached since', (
+    testWidgets('of an older build adds, and undoes nothing done since', (
       tester,
     ) async {
       final body = await resume(tester, {
-        'gameVideos': {'a': _a},
+        // 'a' was replaced and 'b' attached after this list was kept.
+        'gameVideos': {'a': 'https://youtu.be/ddddddddddd', 'c': _new},
         'gameVideoLanguages': {'a': 'en'},
       });
       expect(body['title'], 'Draft title');
-      expect(body.containsKey('gameVideos'), isFalse);
+      expect(body['gameVideos'], {'c': _new});
       expect(body.containsKey('gameVideoLanguages'), isFalse);
     });
   });

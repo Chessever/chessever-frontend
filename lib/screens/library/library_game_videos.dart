@@ -38,6 +38,9 @@ class LibraryGameEdits {
   }
 
   void sending() => _uncertain.addAll(_changes.keys);
+
+  /// Whether the server may hold something else for [game] than was loaded.
+  bool isUncertain(String game) => _uncertain.contains(game);
 }
 
 /// Edits publication metadata only; a private source game is never rewritten.
@@ -48,12 +51,17 @@ class LibraryGameVideos extends ConsumerStatefulWidget {
     required this.value,
     required this.onChanged,
     this.languages = const {},
+    this.loaded,
     required this.onLanguageChanged,
     this.enabled = true,
   });
   final String folderId;
   final Map<String, String> value;
   final Map<String, String> languages;
+
+  /// Which load of the collection [languages] is from. A new one refreshes the
+  /// language fields: removing a video took its language along.
+  final Object? loaded;
 
   /// One game's new language or address; empty when it was cleared.
   final void Function(String game, String language) onLanguageChanged;
@@ -129,7 +137,11 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
                             child: Column(
                               children: [
                                 TextFormField(
-                                  key: ValueKey('language-${game.id}'),
+                                  key: ValueKey((
+                                    'language',
+                                    game.id,
+                                    widget.loaded,
+                                  )),
                                   initialValue: widget.languages[game.id] ?? '',
                                   enabled: widget.enabled,
                                   decoration: const InputDecoration(
