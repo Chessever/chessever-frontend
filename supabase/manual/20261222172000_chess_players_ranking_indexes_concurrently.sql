@@ -10,7 +10,7 @@
 --    reading the table, but only for pages VACUUM has marked all-visible (15%
 --    of them on 2026-12-22). An import clears the marks on every page it
 --    touches, and December's (about 42k rows updated) was too small to start
---    autovacuum, so run `vacuum (analyze) public.chess_players;` after each.
+--    autovacuum, so 20261222174000_chess_players_vacuum_job.sql schedules one.
 -- 2. and 3. A country's rapid and blitz rankings, which walked the world list
 --    until it had found enough players from that country.
 --

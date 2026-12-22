@@ -55,6 +55,7 @@ Times are estimates.
 | 6 | `\i supabase/manual/20261222170000_streaks_reconcile_rehearsal.sql` (rolls back) | 3-6 s | under 15 s, a result with a `slot`, counts not all zero | 15 s or more, any error or a skipped run | `rollback;` if an error left the transaction open |
 | 7 | Streaks, with wrapper M (`20261222170000`, `streaks_reconcile_rotation`) | under 1 s | query S after the Worker's next run | two runs in a row without a `slot` | wrapper U |
 | 8 | `\i supabase/manual/20261222173000_chess_players_drop_duplicate_country_indexes.sql` | seconds each | both twins valid; `explain` of a country list uses an index | the file's own check refuses | the two `create index concurrently` lines in the file |
+| 9 | Repeated vacuum, with wrapper M (`20261222174000`, `chess_players_vacuum_job`), only if step 5 took under 60 s | under 1 s | query J, then the proof run below | step 5 took 60 s or more: leave it out and report | wrapper U |
 
 Steps 2-5 share `supabase/manual/20261222172000_chess_players_ranking_indexes_concurrently.sql`.
 Do not `\i` it: paste its two `set` lines, then one statement per step.
@@ -102,6 +103,28 @@ select last_finished_at, last_status, last_summary->'reconcile' as reconcile,
        last_summary->'mirror'->>'complete' as mirrored, last_summary->'issues' as issues
 from public.player_streak_maintenance;
 ```
+
+```sql
+-- J: the job as stored. Expect one active row at `25 5 2,5,12,19,26 * *`.
+select jobname, schedule, command, username, active from cron.job where jobname like 'vacuum-chess-players%';
+```
+
+Proof for step 9: scheduled jobs have a 120 s limit that a psql session does not,
+so let the scheduler run the same command once. Use the next :25 or :55 that is
+at least two minutes away, in UTC, and remove the job in the same sitting. If it
+is left behind it runs once a year.
+
+```sql
+-- P: replace 25 6 23 12 with that minute, hour, day and month.
+select cron.schedule('vacuum-chess-players-proof', '25 6 23 12 *', $$vacuum (analyze, truncate false) public.chess_players$$);
+-- After it: expect `succeeded`, well under 60 s.
+select d.status, d.return_message, d.end_time - d.start_time as took
+from cron.job_run_details d join cron.job j using (jobid) where j.jobname = 'vacuum-chess-players-proof';
+select cron.unschedule('vacuum-chess-players-proof');
+```
+
+The job's first own run is on 26 December at 05:25Z. Read its status the same
+way that day, and again on 2 and 5 January.
 
 Before step 7 S says `partial` with `reconcile_failed`. After it, expect a
 `slot`, `true` and no `reconcile_failed`. A `skipped` result proves nothing: wait
