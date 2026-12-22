@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# One compile for all files, then a separate engine per file, so nothing leaks
+# from one file to the next. Without it every file compiles the whole app.
+FAST = ["--experimental-faster-testing"]
 
 
 def test_files(root=ROOT):

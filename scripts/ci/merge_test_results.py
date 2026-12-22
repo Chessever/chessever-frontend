@@ -72,6 +72,25 @@ def read_report(path):
     return failures, ran, count, skipped, finished
 
 
+def read_errors(path):
+    """Return {"<file> :: <test name>": the error text}."""
+    suites, tests, errors = {}, {}, {}
+    for line in path.read_text(errors="replace").split("\n"):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        kind = event.get("type") if isinstance(event, dict) else None
+        if kind == "suite":
+            suites[event["suite"]["id"]] = relative(event["suite"]["path"])
+        elif kind == "testStart":
+            tests[event["test"]["id"]] = f"{suites[event['test']['suiteID']]} :: {one_line(event['test']['name'])}"
+        elif kind == "error":
+            name = tests[event["testID"]]
+            errors[name] = errors.get(name, "") + f"{event['error']}\n{event['stackTrace']}\n"
+    return errors
+
+
 def read_known(text):
     """Return {"<file> :: <test name>": "fail" or "flaky"}."""
     known = {}
