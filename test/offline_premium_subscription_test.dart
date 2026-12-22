@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/offline_premium_cache.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:purchases_flutter/purchases_flutter.dart' show CustomerInfo;
@@ -238,6 +241,58 @@ void main() {
       await pumpEventQueue();
       expect(app.container.read(premiumAccessProvider), isFalse, reason: label);
     }
+  });
+
+  test('offline, a gift is still a gift and a store plan keeps its '
+      'store', () async {
+    final ends = now.add(const Duration(days: 90)).toUtc();
+    for (final (json, store) in [
+      ({'provider': 'stripe', 'interval': 'year'}, PlanStore.promotional),
+      ({'provider': 'google', 'product_id': 'premium'}, PlanStore.playStore),
+    ]) {
+      final cache = MemoryPremiumCache({});
+      final online = launch(
+        cache: cache,
+        backend: () async => BackendEntitlementSnapshot.fromJson({
+          'is_premium': true,
+          'expires_at': ends.toIso8601String(),
+          ...json,
+        }),
+      );
+      online.container.read(subscriptionProvider);
+      await pumpEventQueue();
+
+      // Through storage, as the next launch reads it.
+      final offline = launch(
+        cache: MemoryPremiumCache({
+          'reader': OfflinePremiumSnapshot.fromJson(
+            jsonDecode(jsonEncode(cache.snapshots['reader']!.toJson())),
+          )!,
+        }),
+      );
+      offline.container.read(subscriptionProvider);
+      await pumpEventQueue();
+      final plan = offline.container.read(currentPlanProvider)!;
+      expect(plan.store, store);
+      expect(plan.willRenew, store != PlanStore.promotional);
+      expect(plan.expiresAt, ends);
+      expect(plan.canSwitch, isFalse, reason: 'no product to switch from');
+    }
+  });
+
+  test('a store that hangs does not cost the backend\'s answer', () {
+    fakeAsync((async) {
+      final app = launch(
+        cache: MemoryPremiumCache({}),
+        backend: () async => const BackendEntitlementSnapshot(isActive: false),
+      );
+      app.revenueCat.customerInfoWaitsOn = Completer<void>().future;
+      app.container.read(subscriptionProvider);
+      async.elapse(const Duration(seconds: 13));
+      final state = app.container.read(subscriptionProvider);
+      expect(state.isLoading, isFalse);
+      expect(state.unverified, isFalse);
+    });
   });
 
   test('no answer at all is not a "no"', () async {

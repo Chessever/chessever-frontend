@@ -468,6 +468,40 @@ void main() {
         expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(12))}');
       });
 
+      test('a cancelled store plan says the gift after it goes on', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'rc_chessever_monthly',
+            expiresAt: inDays(20).toIso8601String(),
+            willRenew: false,
+          ),
+          backend: gift(inDays(385)),
+        );
+        expect(
+          container.read(currentPlanProvider)!.renewalLine,
+          'Ends ${formatPlanDate(inDays(20))}, Premium continues until '
+          '${formatPlanDate(inDays(385))}',
+        );
+      });
+
+      test('a web Lifetime outranks a dated plan', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'rc_chessever_monthly',
+            expiresAt: inDays(20).toIso8601String(),
+          ),
+          backend: BackendEntitlementSnapshot.fromJson({
+            'is_premium': true,
+            'provider': 'stripe',
+            'interval': 'lifetime',
+            'product_id': 'prod_lifetime',
+          }),
+        );
+        final plan = container.read(currentPlanProvider)!;
+        expect(plan.isLifetime, isTrue);
+        expect(plan.canSwitch, isFalse);
+      });
+
       test('a gift ends, it does not renew, online or remembered', () async {
         final container = await read(backend: gift(inDays(100)));
         final plan = container.read(currentPlanProvider)!;

@@ -40,6 +40,9 @@ class OfflineRevenueCat implements RevenueCatService {
   void Function(CustomerInfo)? customerInfoListener;
   CustomerInfo? customerInfo;
 
+  /// While set, the store's answer waits on it, as a hung SDK call would.
+  Future<void>? customerInfoWaitsOn;
+
   @override
   bool get isSdkReady => false;
 
@@ -48,7 +51,10 @@ class OfflineRevenueCat implements RevenueCatService {
       customerInfoListener = listener;
 
   @override
-  Future<CustomerInfo?> getCustomerInfo() async => customerInfo;
+  Future<CustomerInfo?> getCustomerInfo() async {
+    await customerInfoWaitsOn;
+    return customerInfo;
+  }
 
   @override
   Future<CustomerInfo?> syncPurchases() async => null;

@@ -114,6 +114,8 @@ SubscribedPlanInfo? mergePlanSources(
       willRenew: remote.willRenew,
     );
   }
+  // Lifetime outranks a dated plan, whichever source knows of it.
+  if (remote.nonExpiring || remote.interval == 'lifetime') return remote;
   final remoteWasBought =
       remote.store != PlanStore.promotional &&
       remote.store != PlanStore.unknown;
@@ -278,6 +280,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       provider: snapshot.provider,
       willRenew: snapshot.willRenew,
       managementUrl: managementUrl,
+      plan: state.plan ?? snapshot.plan,
     );
   }
 
@@ -291,6 +294,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       expiresAt: state.expirationDate,
       provider: state.provider,
       willRenew: state.willRenew,
+      plan: state.plan,
     );
     _remembered = (userId: userId, snapshot: snapshot);
     unawaited(_offlineCache.write(userId, snapshot));
@@ -497,6 +501,13 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     }
   }
 
+  /// Each source on its own clock: one that hangs must not cost the answer
+  /// the other already gave.
+  static Future<T?> _bounded<T>(Future<T?> check) => check
+      // A future that can only be non-null refuses a null timeout.
+      .then<T?>((answer) => answer)
+      .timeout(const Duration(seconds: 12), onTimeout: () => null);
+
   Future<void> _initialize({bool force = false}) async {
     final account = _beginAccountRead();
     state = state.copyWith(isLoading: true);
@@ -509,21 +520,13 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
 
       // Bounded: a hung call here must never strand `isLoading`. Both
       // futures already swallow their own errors and return null, so the
-      // outer timeout is a last-resort backstop, not the primary guard.
-      final results =
-          await Future.wait([
-            _revenueCat.getCustomerInfo(),
-            _revenueCat.getBackendEntitlement(),
-          ]).timeout(
-            const Duration(seconds: 12),
-            onTimeout: () => <Object?>[null, null],
-          );
+      // timeout is a last-resort backstop, not the primary guard.
+      final (customerInfo, backend) = await (
+        _bounded(_revenueCat.getCustomerInfo()),
+        _bounded(_revenueCat.getBackendEntitlement()),
+      ).wait;
       if (!mounted) return;
-      await _applyVerdict(
-        results[0] as CustomerInfo?,
-        results[1] as BackendEntitlementSnapshot?,
-        account,
-      );
+      await _applyVerdict(customerInfo, backend, account);
     } catch (e) {
       debugPrint('❌ Subscription initialization error: $e');
       state = state.copyWith(error: e.toString(), isLoading: false);
@@ -543,21 +546,13 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
 
       // Bounded: a hung call here must never strand `isLoading`. Both
       // futures already swallow their own errors and return null, so the
-      // outer timeout is a last-resort backstop, not the primary guard.
-      final results =
-          await Future.wait([
-            _revenueCat.getCustomerInfo(),
-            _revenueCat.getBackendEntitlement(),
-          ]).timeout(
-            const Duration(seconds: 12),
-            onTimeout: () => <Object?>[null, null],
-          );
+      // timeout is a last-resort backstop, not the primary guard.
+      final (customerInfo, backend) = await (
+        _bounded(_revenueCat.getCustomerInfo()),
+        _bounded(_revenueCat.getBackendEntitlement()),
+      ).wait;
       if (!mounted) return;
-      await _applyVerdict(
-        results[0] as CustomerInfo?,
-        results[1] as BackendEntitlementSnapshot?,
-        account,
-      );
+      await _applyVerdict(customerInfo, backend, account);
     } catch (e) {
       debugPrint('❌ Subscription refresh error: $e');
       state = state.copyWith(error: e.toString(), isLoading: false);
@@ -610,15 +605,11 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   Future<void> syncAndRefresh() async {
     final account = _beginAccountRead();
     try {
-      final results = await Future.wait<Object?>([
-        _revenueCat.syncPurchases(),
-        _revenueCat.getBackendEntitlement(),
-      ]).timeout(const Duration(seconds: 12), onTimeout: () => [null, null]);
-      await _applyVerdict(
-        results[0] as CustomerInfo?,
-        results[1] as BackendEntitlementSnapshot?,
-        account,
-      );
+      final (customerInfo, backend) = await (
+        _bounded(_revenueCat.syncPurchases()),
+        _bounded(_revenueCat.getBackendEntitlement()),
+      ).wait;
+      await _applyVerdict(customerInfo, backend, account);
     } catch (e) {
       debugPrint('❌ Subscription sync error: $e');
     }

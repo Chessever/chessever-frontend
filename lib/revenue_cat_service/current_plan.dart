@@ -128,10 +128,15 @@ class CurrentPlan {
     this.productId,
     this.expiresAt,
     this.willRenew = true,
+    this.accessUntil,
   });
 
   final PlanStore store;
   final PlanPeriod period;
+
+  /// When Premium itself ends, which can be later than this plan: a gift year
+  /// starts when the store plan before it ends.
+  final DateTime? accessUntil;
 
   /// The store this device buys through (null: none).
   final PlanStore? deviceStore;
@@ -188,7 +193,12 @@ class CurrentPlan {
     if (isLifetime) return null;
     final at = expiresAt;
     if (at == null) return null;
-    return '${willRenew ? 'Renews' : 'Ends'} ${formatPlanDate(at)}';
+    if (willRenew) return 'Renews ${formatPlanDate(at)}';
+    final until = accessUntil;
+    final continues =
+        until != null && until.difference(at) > const Duration(days: 1);
+    return 'Ends ${formatPlanDate(at)}'
+        '${continues ? ', Premium continues until ${formatPlanDate(until)}' : ''}';
   }
 
   /// "Annual", "Monthly", "3-month", "Lifetime", or null when unknown.
@@ -232,6 +242,7 @@ CurrentPlan? resolveCurrentPlan({
     productId: plan.productId,
     expiresAt: plan.willRenew == null ? expiresAt : plan.expiresAt,
     willRenew: plan.willRenew ?? willRenew,
+    accessUntil: expiresAt,
   );
 }
 
