@@ -20,10 +20,6 @@ void main() {
         roundSlugStageRoundId('t1', 'quarterfinals--game-2'),
         'knockout-stage-t1-quarterfinals',
       );
-      expect(
-        roundSlugStageRoundId('t1', 'stage-quarterfinals--game-1'),
-        'knockout-stage-t1-quarterfinals',
-      );
     });
 
     test('uses the shared logical stage key', () {

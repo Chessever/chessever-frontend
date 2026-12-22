@@ -25,6 +25,7 @@ class _Auth extends AuthController {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'photo observer updates without changing existing account identity equality',
     () async {

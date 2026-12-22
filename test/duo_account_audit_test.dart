@@ -710,6 +710,4 @@ void main() {
       }
     }
   });
-
-  group('WindowMetricsDismissal', () {});
 }

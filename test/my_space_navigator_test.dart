@@ -39,6 +39,7 @@ SpaceShortcut _s(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // A free reader's past-event gate raises the real Premium prompt, which
   // asks Supabase who is signed in (nobody: the sign-in step).
   setUpAll(() async {

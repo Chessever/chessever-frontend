@@ -5,6 +5,7 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   // The Games-tab menu reads the event's pin store, which opens the local
   // database. Answer its platform calls with a failure at once, so the stores
   // fall back to empty inside the test clock instead of waiting on a plugin

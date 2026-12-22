@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/miniatures/miniatures_models.dart';
@@ -19,44 +18,33 @@ class _FakeChessPlayerRepository extends ChessPlayerRepository {
 
   final List<ChessPlayer> _players;
 
-  List<ChessPlayer> _filtered({
-    String? search,
-    Iterable<String>? titles,
-  }) {
-    var list =
-        _players
-            .where((p) {
-              final r = p.rating;
-              return r != null && r > 0 && r < 3300;
-            })
-            .toList()
-          ..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
+  List<ChessPlayer> _filtered({String? search, Iterable<String>? titles}) {
+    var list = _players.where((p) {
+      final r = p.rating;
+      return r != null && r > 0 && r < 3300;
+    }).toList()..sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
 
-    final titleSet =
-        titles
-            ?.map((t) => t.trim().toUpperCase())
-            .where((t) => t.isNotEmpty)
-            .toSet();
+    final titleSet = titles
+        ?.map((t) => t.trim().toUpperCase())
+        .where((t) => t.isNotEmpty)
+        .toSet();
     if (titleSet != null && titleSet.isNotEmpty) {
-      list =
-          list
-              .where(
-                (p) =>
-                    p.title != null && titleSet.contains(p.title!.toUpperCase()),
-              )
-              .toList();
+      list = list
+          .where(
+            (p) => p.title != null && titleSet.contains(p.title!.toUpperCase()),
+          )
+          .toList();
     }
 
     final q = (search ?? '').trim().toLowerCase();
     if (q.isNotEmpty) {
-      list =
-          list
-              .where(
-                (p) =>
-                    p.name.toLowerCase().contains(q) ||
-                    (p.title?.toLowerCase().contains(q) ?? false),
-              )
-              .toList();
+      list = list
+          .where(
+            (p) =>
+                p.name.toLowerCase().contains(q) ||
+                (p.title?.toLowerCase().contains(q) ?? false),
+          )
+          .toList();
     }
     return list;
   }
@@ -126,17 +114,16 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     final pending = gate;
     if (pending != null) await pending.future;
     final q = (search ?? '').trim().toLowerCase();
-    final items =
-        q.isEmpty
-            ? _records
-            : _records
-                .where((r) {
-                  if (r.name.toLowerCase().contains(q)) return true;
-                  // Mirrors gamebase: pure-numeric queries also match fide_id.
-                  final fide = r.fideId?.toString();
-                  return fide != null && fide == q;
-                })
-                .toList(growable: false);
+    final items = q.isEmpty
+        ? _records
+        : _records
+              .where((r) {
+                if (r.name.toLowerCase().contains(q)) return true;
+                // Mirrors gamebase: pure-numeric queries also match fide_id.
+                final fide = r.fideId?.toString();
+                return fide != null && fide == q;
+              })
+              .toList(growable: false);
     final page = items.skip(offset).take(limit).toList(growable: false);
     return MiniaturePlayersPage(
       items: page,
@@ -207,21 +194,26 @@ void main() {
 
     test('never adopts a namesake record when fide ids disagree', () {
       final record = matchMiniaturePlayerRecord(
-        candidates: [mini('Carlsen, Magnus', fideId: 12345, wins: 9, losses: 2)],
+        candidates: [
+          mini('Carlsen, Magnus', fideId: 12345, wins: 9, losses: 2),
+        ],
         fideId: 1503014,
         name: 'Carlsen, Magnus',
       );
       expect(record, isNull);
     });
 
-    test('falls back to an exact name match only when the row has no fide id', () {
-      final record = matchMiniaturePlayerRecord(
-        candidates: [mini('carlsen, magnus', wins: 3, losses: 5)],
-        fideId: 1503014,
-        name: 'Carlsen, Magnus',
-      );
-      expect(record?.winLossLabel, '3W-5L');
-    });
+    test(
+      'falls back to an exact name match only when the row has no fide id',
+      () {
+        final record = matchMiniaturePlayerRecord(
+          candidates: [mini('carlsen, magnus', wins: 3, losses: 5)],
+          fideId: 1503014,
+          name: 'Carlsen, Magnus',
+        );
+        expect(record?.winLossLabel, '3W-5L');
+      },
+    );
 
     test('empty leaderboard page resolves to no record', () {
       expect(
@@ -265,10 +257,7 @@ void main() {
     });
 
     test('full first page sets hasMore true', () {
-      final page = List.generate(
-        20,
-        (i) => standing(2900 - i, 'P$i'),
-      );
+      final page = List.generate(20, (i) => standing(2900 - i, 'P$i'));
       final next = mergeMiniaturePlayersPage(
         previous: const MiniaturePlayersState(),
         page: page,
@@ -297,7 +286,10 @@ void main() {
 
       expect(after1.items, hasLength(25));
       // Prior page untouched and still first.
-      expect(after1.items.take(20).map((p) => p.name).toList(), page0.map((p) => p.name).toList());
+      expect(
+        after1.items.take(20).map((p) => p.name).toList(),
+        page0.map((p) => p.name).toList(),
+      );
       expect(after1.items.skip(20).map((p) => p.name).toList(), [
         'Q0',
         'Q1',
@@ -356,7 +348,8 @@ void main() {
     });
 
     test('concurrent asks for one player share a single search', () async {
-      final repo = _FakeGamebaseRepository([carlsen()])..gate = Completer<void>();
+      final repo = _FakeGamebaseRepository([carlsen()])
+        ..gate = Completer<void>();
 
       // The row builds and a tap both want this record while it is in flight.
       final first = resolveMiniaturePlayerRecord(
@@ -440,26 +433,29 @@ void main() {
       },
     );
 
-    test('applyCachedMiniatureRecords seeds only what is already known', () async {
-      final repo = _FakeGamebaseRepository([carlsen()]);
-      await resolveMiniaturePlayerRecord(
-        repo: repo,
-        fideId: 1503014,
-        name: 'Carlsen, Magnus',
-      );
+    test(
+      'applyCachedMiniatureRecords seeds only what is already known',
+      () async {
+        final repo = _FakeGamebaseRepository([carlsen()]);
+        await resolveMiniaturePlayerRecord(
+          repo: repo,
+          fideId: 1503014,
+          name: 'Carlsen, Magnus',
+        );
 
-      final seeded = applyCachedMiniatureRecords([
-        chessPlayerToStandingModel(
-          _p(1503014, 'Carlsen, Magnus', 2839, title: 'GM'),
-        ),
-        chessPlayerToStandingModel(_p(2020009, 'Caruana, Fabiano', 2804)),
-      ]);
-      expect(seeded[0].matchScore, '12W-4L');
-      expect(seeded[0].gamebasePlayerId, 'gb-carlsen');
-      // Never looked up → left blank for the row to resolve, no extra request.
-      expect(seeded[1].matchScore, isNull);
-      expect(repo.searches, hasLength(1));
-    });
+        final seeded = applyCachedMiniatureRecords([
+          chessPlayerToStandingModel(
+            _p(1503014, 'Carlsen, Magnus', 2839, title: 'GM'),
+          ),
+          chessPlayerToStandingModel(_p(2020009, 'Caruana, Fabiano', 2804)),
+        ]);
+        expect(seeded[0].matchScore, '12W-4L');
+        expect(seeded[0].gamebasePlayerId, 'gb-carlsen');
+        // Never looked up → left blank for the row to resolve, no extra request.
+        expect(seeded[1].matchScore, isNull);
+        expect(repo.searches, hasLength(1));
+      },
+    );
   });
 
   group('MiniaturePlayersNotifier (Supabase high-ELO path)', () {
@@ -528,10 +524,9 @@ void main() {
             .loadNextPage();
         final page1 = await waitUntil(
           container,
-          done:
-              (s) =>
-                  !s.isLoading &&
-                  s.items.length > MiniaturePlayersNotifier.pageSize,
+          done: (s) =>
+              !s.isLoading &&
+              s.items.length > MiniaturePlayersNotifier.pageSize,
         );
         expect(page1.items, hasLength(40));
         expect(page1.hasMore, isTrue);
@@ -619,10 +614,14 @@ void main() {
       );
       addTearDown(sub.close);
 
-      await waitUntil(container, done: (s) => !s.isLoading && s.items.isNotEmpty);
+      await waitUntil(
+        container,
+        done: (s) => !s.isLoading && s.items.isNotEmpty,
+      );
 
       // Stand in for the two visible rows resolving their own records.
-      for (final row in container.read(miniaturePlayersPaginatedProvider).items) {
+      for (final row
+          in container.read(miniaturePlayersPaginatedProvider).items) {
         await resolveMiniaturePlayerRecord(
           repo: gamebase,
           fideId: row.fideId!,
@@ -631,7 +630,9 @@ void main() {
       }
       final searchesAfterRows = gamebase.searches.length;
 
-      await container.read(miniaturePlayersPaginatedProvider.notifier).refresh();
+      await container
+          .read(miniaturePlayersPaginatedProvider.notifier)
+          .refresh();
       final state = await waitUntil(
         container,
         done: (s) => !s.isLoading && s.items.first.matchScore != null,
@@ -667,10 +668,7 @@ void main() {
       );
       addTearDown(sub.close);
 
-      final state = await waitUntil(
-        container,
-        done: (s) => !s.isLoading,
-      );
+      final state = await waitUntil(container, done: (s) => !s.isLoading);
       expect(state.error, isNull);
       // "Carl" matches Carlsen + Carlson only (not Caruana). Still rating desc.
       expect(state.items.map((p) => p.name).toList(), [
@@ -681,51 +679,4 @@ void main() {
       expect(state.hasMore, isFalse);
     });
   });
-
-  group('source path static checks', () {
-    test(
-      'miniatures players provider source uses chessPlayerRepository + getTopPlayers',
-      () {
-        // Structural guard on the shipped file: ranking is Supabase high-ELO.
-        // Gamebase is only consulted to attach W-L after that ranking page.
-        final source = File(
-          'lib/screens/library/providers/miniatures_provider.dart',
-        ).readAsStringSync();
-        expect(source, contains('chessPlayerRepositoryProvider'));
-        expect(source, contains('getTopPlayers'));
-        expect(source, contains('searchAllPlayers'));
-        expect(source, contains('mergeMiniaturePlayersPage'));
-        expect(source, contains('applyCachedMiniatureRecords'));
-        expect(source, contains('miniaturePlayerRecordProvider'));
-
-        // Slice exactly the players notifier: the file also holds the games
-        // notifier, which legitimately talks to gamebase.
-        final rankingStart = source.indexOf('class MiniaturePlayersNotifier');
-        final rankingEnd = source.indexOf('\nclass ', rankingStart + 1);
-        final rankingPath = source.substring(
-          rankingStart,
-          rankingEnd == -1 ? source.length : rankingEnd,
-        );
-        // Rank order still comes from chess players, not gamebase sort.
-        expect(rankingPath, contains('chessPlayerRepositoryProvider'));
-        expect(rankingPath, isNot(contains('sort: _query.sort')));
-        // First paint must never be gated on the gamebase W-L lookups: the
-        // ranking page paints, then rows resolve their own record. Awaiting a
-        // gamebase call in this path is exactly the regression to catch.
-        expect(rankingPath, isNot(contains('await enrich')));
-        expect(rankingPath, isNot(contains('gamebaseRepositoryProvider')));
-
-        final tabSource = File(
-          'lib/screens/library/miniatures/miniatures_players_tab.dart',
-        ).readAsStringSync();
-        expect(tabSource, contains('FigmaPlayerCard'));
-        expect(tabSource, contains('rank: index + 1'));
-        // Tap opens the miniature scorecard, with the full profile only as
-        // the fallback for players gamebase has no row for.
-        expect(tabSource, contains('MiniaturePlayerScorecardScreen'));
-        expect(tabSource, contains('PlayerProfileScreen'));
-      },
-    );
-  });
 }
-

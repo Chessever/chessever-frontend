@@ -266,6 +266,7 @@ class _Fetcher {
 // ------------------------------------------------------------------ tests
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('newsSlug matches the web (news.ts)', () {
     // Expected values were produced by the web's own newsSlug in Node.
     const cases = {

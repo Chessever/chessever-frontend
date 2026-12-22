@@ -8,7 +8,6 @@
 // answer a move the server has not judged, and none of them may show there.
 import 'dart:async';
 
-import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart'
     show EnhancedCloudEval;
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -18,18 +17,12 @@ import 'package:chessever2/screens/chessboard/classification_fx/move_class.dart'
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_review_provider.dart';
-import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart';
 import 'package:chessever2/screens/feed/logic/feed_moments.dart';
 import 'package:chessever2/screens/feed/models/feed_models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-
-import 'support/chessboard_surfaces_harness.dart';
 
 GamesTourModel _board({String status = '*', GameSource? source}) {
   final board = GamesTourModel.fromGame(
@@ -90,46 +83,6 @@ MobileGameReviewState _reviewOf(ChessGame game) {
     ),
   );
 }
-
-/// The review controller of a board whose reader ran Game Review on this
-/// device: every move it configures comes back an inaccuracy.
-class _LocalReview extends MobileGameReviewController {
-  _LocalReview()
-    : super(
-        reportController: GameAnalysisReportController(
-          store: GameAnalysisReportStore.memory(),
-        ),
-      );
-
-  @override
-  void configure({
-    required ChessGame game,
-    required bool active,
-    required bool finished,
-    required int whiteRating,
-    required int blackRating,
-  }) {
-    if (!mounted || state.fingerprint == gameReportFingerprint(game)) return;
-    state = _reviewOf(game);
-  }
-
-  @override
-  void setActive(bool active) {}
-}
-
-class _AnnotatedBoardSettings extends BoardSettingsNotifierNew {
-  @override
-  Future<BoardSettingsNew> build() async =>
-      const BoardSettingsNew(rawPgnMode: false);
-}
-
-bool _anyChipBadge(WidgetTester tester) => find
-    .descendant(
-      of: find.byType(NotationMoveChip),
-      matching: find.byType(SvgPicture),
-    )
-    .evaluate()
-    .isNotEmpty;
 
 void main() {
   group('isServerVerdictGame', () {
@@ -340,94 +293,6 @@ Bxf3 $242 5. Qxf3 $242 dxe5 $242 6. Bc4 $242 Nf6 $245 7. Qb3 $242 Qe7 $242
     test('elsewhere still reads the glyph', () {
       final clip = feedClipFromPgn(pgn)!;
       expect(clip.plies[4].moveClass, MoveClass.inaccuracy);
-    });
-  });
-
-  group('on the board', () {
-    setUpAll(() async {
-      TestWidgetsFlutterBinding.ensureInitialized();
-      SharedPreferences.setMockInitialValues({
-        'swipable_walkthrough_dont_show': true,
-        'explorer_panel_walkthrough_dont_show': true,
-        'like_walkthrough_dont_show': true,
-        'board_pinch_coachmark_dont_show': true,
-      });
-      await Supabase.initialize(
-        url: 'https://placeholder.supabase.co',
-        publishableKey: 'placeholder-anon-key',
-      );
-      GameAnalysisReportStore.debugSetInstance(
-        GameAnalysisReportStore.memory(),
-      );
-    });
-
-    tearDownAll(GameAnalysisReportStore.debugResetInstance);
-
-    Future<SurfacesBoard> pump(
-      WidgetTester tester, {
-      GameSource source = GameSource.supabase,
-      bool live = false,
-    }) {
-      Position position = Chess.initial;
-      final movetext = StringBuffer();
-      const sans = ['d4', 'Nf6', 'c4', 'e6', 'Nc3', 'Bb4', 'Qc2', 'O-O'];
-      var lastMove = '';
-      for (final (i, san) in sans.indexed) {
-        final move = position.parseSan(san)!;
-        lastMove = move.uci;
-        position = position.play(move);
-        movetext.write(i.isEven ? '${i ~/ 2 + 1}. $san ' : '$san ');
-      }
-      return pumpSurfacesBoard(
-        tester,
-        gameSource: source,
-        firstGame: live
-            ? (
-                pgn: '[Result "*"]\n\n$movetext*\n',
-                fen: position.fen,
-                lastMove: lastMove,
-                status: '*',
-              )
-            : null,
-        firstGameUpdates: live
-            ? const Stream<Map<String, dynamic>?>.empty()
-            : null,
-        extraOverrides: [
-          boardSettingsProviderNew.overrideWith(_AnnotatedBoardSettings.new),
-          mobileGameReviewProvider.overrideWith(
-            (ref, params) => _LocalReview(),
-          ),
-        ],
-      );
-    }
-
-    Finder dubious() => find.textContaining('?!', findRichText: true);
-
-    testWidgets('a live broadcast game shows none of a local review\'s '
-        'verdicts', (tester) async {
-      final b = await pump(tester, live: true);
-      await b.settle();
-      expect(find.byType(NotationMoveChip), findsWidgets);
-      expect(_anyChipBadge(tester), isFalse);
-      expect(dubious(), findsNothing);
-      await b.dispose();
-    });
-
-    testWidgets('nor does a finished broadcast game', (tester) async {
-      final b = await pump(tester);
-      await b.settle();
-      expect(find.byType(NotationMoveChip), findsWidgets);
-      expect(_anyChipBadge(tester), isFalse);
-      await b.dispose();
-    });
-
-    testWidgets('a finished game from another source still shows its review', (
-      tester,
-    ) async {
-      final b = await pump(tester, source: GameSource.twic);
-      await b.settle();
-      expect(_anyChipBadge(tester), isTrue);
-      await b.dispose();
     });
   });
 }

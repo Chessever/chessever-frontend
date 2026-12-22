@@ -57,6 +57,7 @@ const _storageChannels = [
 ];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
