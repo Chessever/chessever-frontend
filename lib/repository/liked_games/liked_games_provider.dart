@@ -4,6 +4,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
@@ -577,6 +578,22 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
 
     final chessGame = ChessGame.fromPgn(game.gameId, pgn);
     final meta = Map<String, dynamic>.from(chessGame.metadata);
+
+    // Lichess's PGN names a broadcast game "Round 4: Flores, Diego - Oro,
+    // Faustino" when the organizer's file has no Event. Store the tournament
+    // (BroadcastName) instead, as Supabase does for every save: desktop,
+    // chessever.com and older builds print `Event` as it is, and My Likes
+    // searches the event by it. Read against the PGN's own White/Black,
+    // before they are replaced with the card's names below.
+    final pgnEvent = meta['Event']?.toString();
+    if (looksLikeRoundPairingEvent(
+      pgnEvent,
+      whiteName: meta['White']?.toString(),
+      blackName: meta['Black']?.toString(),
+    )) {
+      final tournament = eventTitleFromPgnHeaders(meta);
+      if (tournament != null) meta['Event'] = tournament;
+    }
 
     meta['White'] = game.whitePlayer.name;
     meta['Black'] = game.blackPlayer.name;

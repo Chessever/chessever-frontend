@@ -154,6 +154,10 @@ later moves and the result once `games.status` has one.
   saves leave `source_game_id` empty (`local_`, `imported_`, `desktop-` ids
   never link). Max 100 rows per call (more runs out of CPU).
   Draws appear as `1/2-1/2` and `½-½`.
+- The trigger `usa_set_filter_columns` stores the tournament as `md.Event` when
+  Event is a pairing label ("Round 4: A - B") and the headers name one, so
+  `finish_live_saved_game` normalizes its input before hashing. The label rule
+  has copies here (`library_game_event.dart`), in desktop and in the Gamebase.
 
 ## Gift subscriptions (chessever.com/gift)
 

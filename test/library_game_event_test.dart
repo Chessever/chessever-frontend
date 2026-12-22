@@ -241,4 +241,123 @@ void main() {
       expect(eventTitleFromPgnHeaders(const {'Event': '?'}), isNull);
     });
   });
+
+  // Trello #1540: the shared rule (desktop, Supabase `usa_event_pairing_rule`).
+  group('contract fixtures: a pairing label is keyed on the players', () {
+    const positives = <(String, String, String)>[
+      (
+        'Round 4: Flores, Diego - Oro, Faustino',
+        'Flores, Diego',
+        'Oro, Faustino',
+      ),
+      (
+        'Round 9: Oro, Faustino - Cumpe, Lucas',
+        'Oro, Faustino',
+        'Cumpe, Lucas',
+      ),
+      (
+        'Round 9: Karthikeyan, Murali - Nogerbek, Kazybek',
+        'Karthikeyan, Murali',
+        'Nogerbek, Kazybek',
+      ),
+      (
+        'Round 11: Niemann, Hans Moke - Rodshtein, Maxim',
+        'Niemann, Hans Moke',
+        'Rodshtein, Maxim',
+      ),
+      (
+        'Semifinals | Game 1: Ding, Yixin - Shuvalova, Polina',
+        'Ding, Yixin',
+        'Shuvalova, Polina',
+      ),
+      ('Ronda 5: Pérez, Juan - García, Luis', 'Pérez, Juan', 'García, Luis'),
+      (
+        'Runde 6: Müller, Hans - Schmidt, Karl',
+        'Müller, Hans',
+        'Schmidt, Karl',
+      ),
+      ('Тур 2: Иванов, Иван - Петров, Петр', 'Иванов, Иван', 'Петров, Петр'),
+      (
+        'Finals: Carlsen, Magnus - Nakamura, Hikaru',
+        'Carlsen, Magnus',
+        'Nakamura, Hikaru',
+      ),
+      (
+        'Tiebreak 2 | Armageddon: Sarana, Alexey - So, Wesley',
+        'Sarana, Alexey',
+        'So, Wesley',
+      ),
+      (
+        'Round 3.Tiebreaks: Nakamura, Hikaru - Carlsen, Magnus',
+        'Nakamura, Hikaru',
+        'Carlsen, Magnus',
+      ),
+      (
+        'Fedorchuk - Firouzja: Fedorchuk, Sergey A. - Firouzja, Alireza',
+        'Fedorchuk, Sergey A.',
+        'Firouzja, Alireza',
+      ),
+    ];
+    const negatives = <(String, String, String)>[
+      ('WCh 2021', 'Carlsen, Magnus', 'Nepomniachtchi, Ian'),
+      (
+        'FIDE World Chess Championship Match',
+        'Carlsen, Magnus',
+        'Nepomniachtchi, Ian',
+      ),
+      ('Division Honor', 'Martin, Ana', 'Lopez, Luis'),
+      (
+        'Speed Chess Championship: Final',
+        'Carlsen, Magnus',
+        'Nakamura, Hikaru',
+      ),
+    ];
+
+    for (final (event, white, black) in positives) {
+      test('pairing: $event', () {
+        expect(
+          looksLikeRoundPairingEvent(event, whiteName: white, blackName: black),
+          isTrue,
+        );
+        expect(
+          eventTitleFromPgnHeaders({
+            'Event': event,
+            'White': white,
+            'Black': black,
+            'BroadcastName': 'Jerusalem Masters 2026 | Round Robin',
+          }),
+          'Jerusalem Masters 2026 | Round Robin',
+        );
+      });
+    }
+    for (final (event, white, black) in negatives) {
+      test('tournament: $event', () {
+        expect(
+          looksLikeRoundPairingEvent(event, whiteName: white, blackName: black),
+          isFalse,
+        );
+        expect(
+          eventTitleFromPgnHeaders({
+            'Event': event,
+            'White': white,
+            'Black': black,
+            'BroadcastName': 'Something Else',
+          }),
+          event,
+        );
+      });
+    }
+
+    test('ChessEver tour name stands in when BroadcastName is missing', () {
+      expect(
+        eventTitleFromPgnHeaders(const {
+          'Event': 'Round 3: Piorun, Kacper - Sydykov, Bayastan',
+          'White': 'Piorun, Kacper',
+          'Black': 'Sydykov, Bayastan',
+          'ChessEverTourName': 'Sparkassen Chess Trophy 2026 | Open A',
+        }),
+        'Sparkassen Chess Trophy 2026 | Open A',
+      );
+    });
+  });
 }

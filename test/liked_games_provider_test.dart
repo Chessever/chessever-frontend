@@ -289,6 +289,50 @@ void main() {
     );
   });
 
+  // Trello #1540: Lichess writes the pairing as Event when the organizer's file
+  // has none. The PGN's own names match the label; the card's do not.
+  for (final (title, event, headers, stored) in const [
+    (
+      'the tournament for a pairing label',
+      'Tiebreaks: Oro, Faustino - Flores, Diego',
+      '[BroadcastName "Masters 2026 | Open"]',
+      'Masters 2026 | Open',
+    ),
+    (
+      'the label when no header names the tournament',
+      'Round 4: Oro, Faustino - Flores, Diego',
+      '',
+      'Round 4: Oro, Faustino - Flores, Diego',
+    ),
+    (
+      'a real event name as it is',
+      'Speed Chess Championship: Final',
+      '[BroadcastName "Something Else"]',
+      'Speed Chess Championship: Final',
+    ),
+  ]) {
+    test('a like stores $title', () async {
+      final repository = _FakeLibraryRepository()..allowCreate.complete();
+      final container = _container(repository);
+      addTearDown(container.dispose);
+      await container.read(likedGamesProvider.future);
+
+      await container
+          .read(likedGamesProvider.notifier)
+          .toggle(
+            _game().copyWith(
+              pgn:
+                  '[Event "$event"]\n[White "Oro, Faustino"]\n'
+                  '[Black "Flores, Diego"]\n[Result "*"]\n$headers\n\n'
+                  '1. e4 e5 *\n',
+            ),
+          );
+
+      final saved = container.read(likedGamesProvider).requireValue.single;
+      expect(saved.chessGame.metadata['Event'], stored);
+    });
+  }
+
   test('a confirmed new like resets the reminder cadence', () async {
     final repository = _FakeLibraryRepository();
     final promptTracker = LikeLearningPromptTracker(_MemoryLikePromptStore());

@@ -114,8 +114,13 @@ String? gamebaseRowEventTitle(Map<String, dynamic> row) {
 }
 
 /// The tournament named by a PGN's own headers: `Event` unless it is only a
-/// round/pairing label, then Lichess's `BroadcastName`, then the parent slug of
-/// the broadcast `Site` URL. Null when none of them names one.
+/// round/pairing label, then Lichess's `BroadcastName`, then ChessEver's own
+/// tour and event names, then the parent slug of the broadcast `Site` URL.
+/// Null when none of them names one.
+///
+/// Supabase stores saved games under the same rule
+/// (`usa_normalize_saved_event`, migration 20261222150000), minus the `Site`
+/// slug.
 String? eventTitleFromPgnHeaders(Map<String, Object?> headers) {
   String? read(String key) {
     final raw = headers[key];
@@ -124,7 +129,12 @@ String? eventTitleFromPgnHeaders(Map<String, Object?> headers) {
 
   final whiteName = read('White');
   final blackName = read('Black');
-  for (final key in const ['Event', 'BroadcastName']) {
+  for (final key in const [
+    'Event',
+    'BroadcastName',
+    'ChessEverTourName',
+    'ChessEverGroupBroadcastName',
+  ]) {
     final value = read(key);
     if (_namesTournament(value, whiteName: whiteName, blackName: blackName)) {
       return value;
@@ -207,6 +217,7 @@ bool looksLikeRoundPairingEvent(
 }) {
   final text = value?.trim() ?? '';
   if (text.isEmpty) return false;
+  if (_isPlayerPairingSuffix(text, whiteName, blackName)) return true;
   if (_numberedRoundPrefix.hasMatch(text) ||
       _numberedGamePrefix.hasMatch(text)) {
     return true;
@@ -329,6 +340,21 @@ String? eventNameFromLibrarySite(String? site) {
   final eventSlug = segments[broadcastIndex + 1].trim();
   if (eventSlug.isEmpty) return null;
   return humanizeLibrarySlug(eventSlug.replaceAll('--', '-'));
+}
+
+/// The text after the last ": " is exactly "{White} - {Black}", the game's own
+/// header names, trimmed: Lichess's label for a game whose organizer file has
+/// no Event. Keyed on the names, so it holds whatever the round is called
+/// ("Ronda 4", "Тур 2", "Tiebreak 2 | Armageddon", "Fedorchuk - Firouzja"),
+/// and never fires on a real name with a colon. Supabase applies the same
+/// test (`usa_event_pairing_rule`).
+bool _isPlayerPairingSuffix(String text, String? whiteName, String? blackName) {
+  final white = whiteName?.trim() ?? '';
+  final black = blackName?.trim() ?? '';
+  if (white.isEmpty || black.isEmpty) return false;
+  final separator = text.lastIndexOf(': ');
+  if (separator < 0) return false;
+  return text.substring(separator + 2).trim() == '$white - $black';
 }
 
 bool _hasVersusSeparator(String value) {
