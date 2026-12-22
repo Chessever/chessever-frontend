@@ -41,6 +41,7 @@ EntitlementInfo entitlement({
   String? expiresAt,
   String? basePlan,
   bool willRenew = true,
+  String? billingIssueAt,
 }) {
   final now = DateTime.now().toUtc().toIso8601String();
   return EntitlementInfo(
@@ -54,6 +55,7 @@ EntitlementInfo entitlement({
     store: store,
     expirationDate: expiresAt,
     productPlanIdentifier: basePlan,
+    billingIssueDetectedAt: billingIssueAt,
   );
 }
 
@@ -503,6 +505,25 @@ void main() {
         final plan = container.read(currentPlanProvider)!;
         expect(plan.store, PlanStore.web);
         expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(30))}');
+      });
+
+      test('a store plan whose payment failed is not cancelled', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'rc_chessever_monthly',
+            expiresAt: inDays(5).toIso8601String(),
+            willRenew: false,
+            billingIssueAt: inDays(-1).toIso8601String(),
+          ),
+          backend: BackendEntitlementSnapshot.fromJson({
+            'is_premium': true,
+            'provider': 'stripe',
+            'interval': 'month',
+            'product_id': 'prod_web_tier1',
+            'expires_at': inDays(30).toIso8601String(),
+          }),
+        );
+        expect(container.read(currentPlanProvider)!.store, PlanStore.appStore);
       });
 
       test('a web Lifetime outranks a dated plan', () async {

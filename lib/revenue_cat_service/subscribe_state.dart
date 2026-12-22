@@ -68,8 +68,13 @@ SubscribedPlanInfo planFromEntitlement(EntitlementInfo entitlement) =>
       productPlanId: entitlement.productPlanIdentifier,
       nonExpiring: entitlement.expirationDate == null,
       expiresAt: DateTime.tryParse(entitlement.expirationDate ?? ''),
+      // RevenueCat also reports a failed payment as "will not renew". The
+      // store is still trying the card: that plan is not cancelled.
       willRenew:
-          entitlement.willRenew && entitlement.store != Store.promotional,
+          entitlement.store != Store.promotional &&
+          (entitlement.willRenew ||
+              (entitlement.billingIssueDetectedAt != null &&
+                  entitlement.unsubscribeDetectedAt == null)),
     );
 
 /// The Premium product the `entitlement` function names, or null when it
