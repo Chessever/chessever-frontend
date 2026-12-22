@@ -169,6 +169,19 @@ void main() {
       );
     });
 
+    test('event images and missing path components are never events', () {
+      for (final link in [
+        'https://chessever.com/events/titled_tuesday.png',
+        'https://chessever.com/events/cover.webp?tour=T0000001',
+        'https://chessever.com/events//games',
+        'https://chessever.com/event/cup//games',
+        'com.chessever.app://events//games',
+        'com.chessever.app://events/cup//',
+      ]) {
+        expect(_read(link), isNull, reason: link);
+      }
+    });
+
     test('pages the app has no screen for, and bad slugs, are null', () {
       for (final link in [
         'https://chessever.com/events/chesscom',

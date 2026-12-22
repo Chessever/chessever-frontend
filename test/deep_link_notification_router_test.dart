@@ -523,6 +523,8 @@ void main() {
   testWidgets('a tap that lands before the router is attached is not lost', (
     tester,
   ) async {
+    // Create the splash gate inside this widget test’s fake clock.
+    DeepLinkService.instance.dispose();
     final ref = await pumpHost(tester);
     pushedRoutes.clear();
 
@@ -536,10 +538,12 @@ void main() {
       reason: 'nothing should navigate before the router is attached',
     );
 
-    // The tree comes up and claims the tap.
+    // The tree can claim the tap before the splash navigation completes.
     DeepLinkService.instance.attachNotificationRouter(navigatorKey, ref);
     await tester.pump();
-
+    expect(pushedRoutes, isEmpty);
+    DeepLinkService.notifyAppReady();
+    await tester.pump();
     expect(pushedRoutes, contains('/home_screen'));
   });
 
@@ -551,6 +555,7 @@ void main() {
     pushedRoutes.clear();
 
     // Warm start: the app is already up when the tap arrives.
+    DeepLinkService.notifyAppReady();
     DeepLinkService.instance.ingestNotificationData(noHintsPayload);
     await tester.pump();
 
@@ -558,6 +563,8 @@ void main() {
   });
 
   testWidgets('only the most recent buffered tap is routed', (tester) async {
+    // Create the splash gate inside this widget test’s fake clock.
+    DeepLinkService.instance.dispose();
     final ref = await pumpHost(tester);
     pushedRoutes.clear();
 
@@ -567,6 +574,7 @@ void main() {
     await tester.pump();
 
     DeepLinkService.instance.attachNotificationRouter(navigatorKey, ref);
+    DeepLinkService.notifyAppReady();
     await tester.pump();
 
     // Three buffered taps must not become three competing navigations — the

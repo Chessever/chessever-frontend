@@ -1,6 +1,9 @@
 import 'package:chessever2/screens/for_you/discovery/models/reports_link.dart';
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/screens/feed/news/news_links.dart';
+import 'package:chessever2/services/event_page_link.dart' show eventRoundId;
+import 'package:chessever2/services/game_link_position.dart'
+    show gameLinkMoveIndex;
 import 'package:dartchess/dartchess.dart';
 
 /// The explicit notification route catalog. Unknown leaves are rejected rather
@@ -136,9 +139,20 @@ AppDestination? _publicHubDestination(Uri uri) {
     RegExp(r'/$'),
     '',
   );
+  if ((path == '/events' || path == '/event') &&
+      uri.queryParametersAll.length == 1) {
+    final period =
+        uri.queryParametersAll['status'] ?? uri.queryParametersAll['tab'];
+    if (period != null &&
+        period.length == 1 &&
+        const {'current', 'past', 'upcoming'}.contains(period.single)) {
+      return parseAppDestination('/app/events/${period.single}');
+    }
+  }
   final route = switch (path) {
     '/discovery' => '/app/home/discovery',
     '/analysis' => '/app/board',
+    '/databases/twic' => '/app/library/database',
     '/feed' ||
     '/events' ||
     '/news' ||
@@ -520,7 +534,8 @@ AppDestination? _parseAppDestination(String raw) {
       }
     case 'games':
       if (path.length == 2 &&
-          only({'fen', 'src'}) &&
+          only({'fen', 'src', 'ply'}) &&
+          (query['ply'] == null || gameLinkMoveIndex(query['ply']) != null) &&
           (query['src'] == null || query['src'] == 'gamebase') &&
           (query['fen'] == null || _routeLine(query['fen'], null) != null)) {
         return target(AppDestinationKind.legacy, legacy: true);
@@ -537,7 +552,9 @@ AppDestination? _parseAppDestination(String raw) {
       }
     case 'broadcast':
       if ((path.length == 2 || path.length == 3) &&
-          only({'tab'}) &&
+          only({'tab', 'round'}) &&
+          (query['round'] == null ||
+              (path.length == 3 && eventRoundId(parsed) != null)) &&
           (query['tab'] == null ||
               const {
                 'about',

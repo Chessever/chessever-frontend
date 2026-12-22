@@ -10,6 +10,20 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final query in [
+    'ply=3&src=gamebase',
+    'fen=${Chess.initial.fen.replaceAll(' ', '_')}',
+  ]) {
+    test('app game position passes through the catalog ($query)', () {
+      final uri = Uri.parse('/app/games/fixture?$query');
+      final destination = parseAppDestination(uri.toString());
+      expect(destination?.kind, AppDestinationKind.legacy);
+      final delivered = Uri.parse(destination!.legacyLink!);
+      expect(delivered.path, '/games/fixture');
+      expect(delivered.queryParameters, uri.queryParameters);
+    });
+  }
+
   test(
     'every Reports type and calendar day round trips through supported links',
     () {
@@ -365,6 +379,11 @@ void main() {
     '/app/openings/B900',
     '/app/games/game?src=unknown',
     '/app/games/game?fen=broken',
+    '/app/games/game?ply=-1',
+    '/app/games/game?ply=100001',
+    '/app/games/game?ply=1&ply=2',
+    '/app/games/game?fen=broken&ply=2',
+    '/app/broadcast/cup/tour?round=bad%2Fid',
     '/app/broadcast/event?tab=missing',
     '/app/broadcast/slug/event/player/0',
     '/app/broadcast/slug/event/player/1503014?tab=about',
@@ -394,6 +413,21 @@ void main() {
       expect(linkedAppDestination('https://chessever.com:bad/feed'), isNull);
     },
   );
+
+  test('website periods are exact, including in push and Inbox URLs', () {
+    for (final period in ['past', 'current', 'upcoming']) {
+      for (final key in ['tab', 'status']) {
+        expect(linkedAppDestination('/events?$key=$period')?.section, period);
+      }
+    }
+    for (final invalid in [
+      'status=unknown',
+      'status=past&status=current',
+      'tab=upcoming&page=2',
+    ]) {
+      expect(linkedAppDestination('/events?$invalid'), isNull);
+    }
+  });
 
   test('routes exact inbox identity separately from the inbox hub', () {
     expect(parseAppDestination('/app/inbox')!.id, isNull);

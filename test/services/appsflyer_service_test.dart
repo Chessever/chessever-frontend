@@ -1,7 +1,62 @@
+import 'dart:async';
+
 import 'package:chessever2/services/appsflyer_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('AppsFlyer install conversion links', () {
+    const link = 'https://chessever.com/events/cup/games?tour=TOUR&round=ROUND';
+
+    test('cached or unmarked install data cannot replay a previous tap', () {
+      for (final flag in [false, 'false', null]) {
+        handleAppsFlyerInstallConversion(
+          {
+            'status': 'success',
+            'payload': {'is_first_launch': ?flag, 'link': link},
+          },
+          cacheAttribution: (_) async => fail('unexpected attribution write'),
+          openLink: (_) => fail('unexpected navigation'),
+        );
+      }
+    });
+
+    test('a slow attribution write cannot overwrite a newer tap', () async {
+      for (final flag in [true, 'true']) {
+        final payload = {'is_first_launch': flag, 'link': link};
+        final cache = Completer<void>();
+        final opened = <String>[];
+        final cached = <Map>[];
+        handleAppsFlyerInstallConversion(
+          flag == true ? {'payload': payload} : payload,
+          cacheAttribution: (data) {
+            cached.add(data);
+            return cache.future;
+          },
+          openLink: opened.add,
+        );
+        expect(cached, [payload]);
+        expect(opened, [link]);
+        opened.add('/app/feed');
+        cache.complete();
+        await cache.future;
+        expect(opened, [link, '/app/feed']);
+      }
+    });
+
+    test('a missing or malformed link still allows attribution', () {
+      for (final bad in [null, '', '   ', 42]) {
+        final payload = {'is_first_launch': true, 'link': ?bad};
+        final cached = <Map>[];
+        handleAppsFlyerInstallConversion(
+          payload,
+          cacheAttribution: (data) async => cached.add(data),
+          openLink: (_) => fail('unexpected navigation'),
+        );
+        expect(cached, [payload]);
+      }
+    });
+  });
+
   group('AppsFlyer attribution helpers', () {
     test(
       'a website handoff retains its first qualifying time without changing the actual install time',

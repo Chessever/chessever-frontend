@@ -617,6 +617,41 @@ void main() {
   });
 
   group('links', () {
+    test('editorial tournament links retain the section, tour and round', () {
+      for (final path in [
+        'events/cup/games?tour=T0000001&round=R0000001&tab=standings',
+        'event/cup~T0000001/results',
+      ]) {
+        final target = Uri.parse('https://chessever.com/$path');
+        for (final link in [
+          '/$path',
+          'https://chessever.com/$path',
+          'https://www.chessever.com/$path',
+          'com.chessever.app://$path',
+        ]) {
+          expect(publicContentRoute(Uri.parse(link)), target, reason: link);
+          expect(newsInAppRoute(resolveNewsHref(link)!), target, reason: link);
+        }
+      }
+    });
+
+    test('unsupported tournament pages stay in the browser', () {
+      for (final link in [
+        '/events/chesscom/editions',
+        '/event/calendar~fixture/about',
+        '/events/cup/unknown',
+        '/events/cup/games/extra',
+        '/events/a%2Fb/games',
+        '/events/%FF/games',
+        'https://example.com/events/cup/games',
+        'https://chessever.com:444/events/cup',
+        'http://chessever.com/events/cup',
+        'com.chessever.app://events/calendar~fixture/games',
+      ]) {
+        expect(newsInAppRoute(Uri.parse(link)), isNull, reason: link);
+      }
+    });
+
     test('relative and absolute chessever links route in the app', () {
       Uri? route(String href) => newsInAppRoute(resolveNewsHref(href)!);
       expect(

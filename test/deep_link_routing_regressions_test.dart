@@ -36,11 +36,15 @@ import 'package:chessever2/screens/feed/news/feed_news.dart';
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/likes_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
+import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/screens/library/twic_contents_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_space/my_repertoire_screen.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
@@ -56,6 +60,7 @@ import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.da
 import 'package:chessever2/utils/own_web_page.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/guest_session_gate_listener.dart';
+import 'package:chessever2/widgets/paywall/past_event_access.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -414,6 +419,126 @@ void main() {
   });
 
   // ---------------------------------------------------------------------------
+  group('a repertoire push that names no game', () {
+    const push = {'type': 'repertoire_game_added', 'eco_code': 'B90'};
+    final overrides = [
+      repertoirePositionsProvider.overrideWith(_OnePosition.new),
+    ];
+
+    testWidgets('waits for the splash and the session, then opens', (
+      tester,
+    ) async {
+      _signedIn = false;
+      await pumpApp(tester, overrides: overrides);
+      DeepLinkService.instance.ingestNotificationData(push);
+      await settle(tester);
+      expect(pages, isEmpty, reason: 'the splash is still up');
+      expect(generated, isEmpty);
+
+      // The session is restored, then the splash routes.
+      _signedIn = true;
+      container()
+        ..invalidate(authStateProvider)
+        ..invalidate(currentUserProvider);
+      await settle(tester);
+      expect(pages, isEmpty);
+      DeepLinkService.notifyAppReady();
+      await settle(tester);
+      expect((pages.single as MyRepertoireScreen).ecoCode, 'B90');
+      expect(stack.names, ['/home_screen', isNull]);
+    });
+
+    testWidgets('is held through sign-in', (tester) async {
+      _signedIn = false;
+      await pumpApp(tester, overrides: overrides);
+      await showAlone(tester, '/auth_screen');
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.ingestNotificationData(push);
+      await settle(tester);
+      expect(pages, isEmpty);
+      expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+
+      _signedIn = true;
+      container()
+        ..invalidate(authStateProvider)
+        ..invalidate(currentUserProvider);
+      await settle(tester);
+      await finishOnboarding(tester);
+      await settle(tester);
+      expect(pages.single, isA<MyRepertoireScreen>());
+    });
+  });
+
+  for (final watchTap in [false, true]) {
+    testWidgets('a game opened offline waits for the splash Retry, then opens '
+        '(watch or push: $watchTap)', (tester) async {
+      final games = _OfflineGames({'XBnzfSW7'});
+      final ref = await pumpApp(
+        tester,
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(games),
+          roundRepositoryProvider.overrideWithValue(_Rounds()),
+        ],
+      );
+      DeepLinkService.notifyStartupFailed();
+      if (watchTap) {
+        DeepLinkService.instance.ingestNotificationData({
+          'type': 'game_started',
+          'game_id': 'XBnzfSW7',
+        });
+      } else {
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com/games/XBnzfSW7'),
+          navigatorKey,
+          ref,
+        );
+      }
+      await settle(tester);
+      await tester.pump(const Duration(seconds: 40));
+      expect(games.byId, isNotEmpty);
+      expect(find.text('board XBnzfSW7'), findsNothing);
+      expect(generated, isEmpty);
+
+      games.offline = false;
+      DeepLinkService.notifyAppReady();
+      await settle(tester);
+      expect(find.text('board XBnzfSW7'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a held link counts its lifetime from the hold, not from the '
+      'time spent on the splash error', (tester) async {
+    _signedIn = false;
+    await pumpApp(
+      tester,
+      overrides: [repertoirePositionsProvider.overrideWith(_OnePosition.new)],
+    );
+    await showAlone(tester, '/auth_screen');
+    final service = DeepLinkService.instance;
+    final arrived = DateTime.now();
+    DeepLinkService.notifyStartupFailed();
+    service.ingestNotificationData({'type': 'repertoire_game_added'});
+    await settle(tester);
+
+    // 40 minutes on the error page, then Retry routes to sign-in.
+    service.debugClock = () => arrived.add(const Duration(minutes: 40));
+    DeepLinkService.notifyAppReady();
+    await settle(tester);
+    expect(service.hasPendingDestination, isTrue);
+
+    // Signing in takes 5 more.
+    service.debugClock = () => arrived.add(const Duration(minutes: 45));
+    _signedIn = true;
+    container()
+      ..invalidate(authStateProvider)
+      ..invalidate(currentUserProvider);
+    await settle(tester);
+    await finishOnboarding(tester);
+    await settle(tester);
+    expect(pages.single, isA<MyRepertoireScreen>());
+  });
+
+  // ---------------------------------------------------------------------------
   group('player profile links with a view (issue 21)', () {
     test('identity and view parse as the web parses them', () {
       final cases = <List<String>, (String, PlayerProfileTab?)?>{
@@ -673,6 +798,598 @@ void main() {
       ]);
     });
 
+    const roundPage =
+        'https://chessever.com/events/titled-tuesday/games'
+        '?tour=mKgqPByN&round=R0000001&tab=standings';
+    for (final path in [
+      '/games/NewGame2?fen=%FF',
+      '/games/%FF',
+      '/webview?url=%FF',
+      '/events/%FF/about',
+    ]) {
+      testWidgets('invalid encoding in $path is contained', (tester) async {
+        final games = _Games({'NewGame2'});
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            ...eventRepos(_Tours(), _Groups(), _Rounds()),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com$path'),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+        expect(games.byId, isEmpty);
+        expect(launched, isEmpty);
+        expect(stack.names, ['/home_screen']);
+      });
+    }
+
+    testWidgets(
+      'invalid encoding in a notification falls back to the valid game hint',
+      (tester) async {
+        final games = _Games({'NewGame2'});
+        await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            ...eventRepos(_Tours(), _Groups(), _Rounds()),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.ingestNotificationData({
+          'route': '/webview?url=%FF',
+          'game_id': 'NewGame2',
+        });
+        await settle(tester);
+        expect(find.text('board NewGame2'), findsOneWidget);
+      },
+    );
+
+    for (final address in [
+      'https://chessever.com/app/broadcast/tt/mKgqPByN?round=R0000001',
+      'https://app.chessever.com/events/cup/games?tour=mKgqPByN&round=R0000001',
+      'https://chessever.com/broadcast/tt/mKgqPByN/?round=R0000001',
+      'https://chessever.com/broadcast/mKgqPByN?round=R0000001',
+      'https://chessever.com/broadcast/mKgqPByN/?round=R0000001',
+    ]) {
+      testWidgets('migration: keep the shared round at $address', (
+        tester,
+      ) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(address),
+          navigatorKey,
+          ref,
+          linkSource: 'onelink',
+        );
+        await settle(tester);
+        expect(container().read(pendingRoundNavigationProvider), 'R0000001');
+        expect(generated, ['/tournament_detail_screen']);
+      });
+    }
+
+    testWidgets('an id-only broadcast link with a trailing slash opens the '
+        'event', (tester) async {
+      final groups = _Groups();
+      final ref = await pumpApp(
+        tester,
+        overrides: eventRepos(_Tours(), groups, _Rounds()),
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse('https://chessever.com/broadcast/mKgqPByN/'),
+        navigatorKey,
+        ref,
+      );
+      await settle(tester);
+      expect(launched, isEmpty);
+      expect(groups.requested, 'gb_mKgqPByN');
+      expect(generated, ['/tournament_detail_screen']);
+    });
+
+    testWidgets('an event whose access check ends after a newer tap selects '
+        'no round', (tester) async {
+      final past = Completer<bool?>();
+      await pumpApp(
+        tester,
+        overrides: [
+          ...eventRepos(_Tours(), _Groups(), _Rounds()),
+          gameRepositoryProvider.overrideWithValue(_Games({'NewGame2'})),
+          premiumAccessProvider.overrideWithValue(false),
+          pastEventMembershipProvider.overrideWith((ref, id) => past.future),
+          currentEventMembershipProvider.overrideWith((ref, id) => true),
+        ],
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.openEventFromApp(
+        tourId: 'mKgqPByN',
+        roundId: 'R0000001',
+      );
+      await settle(tester);
+      expect(generated, isEmpty, reason: 'the check is still out');
+
+      DeepLinkService.instance.ingestNotificationData({
+        'type': 'game_started',
+        'game_id': 'NewGame2',
+      });
+      await settle(tester);
+      expect(find.text('board NewGame2'), findsOneWidget);
+      container().read(pendingRoundNavigationProvider.notifier).state = null;
+
+      past.complete(false);
+      await settle(tester);
+      expect(container().read(pendingRoundNavigationProvider), isNull);
+      expect(generated, isEmpty);
+      expect(find.text('board NewGame2'), findsOneWidget);
+    });
+
+    for (final address in [
+      '/events?filter=fide',
+      '/events?date=2026-12-12&filter=fide',
+      '/events?q=sample&month=2026-11&page=2',
+      '/databases/twic/?player=fixture',
+      '/broadcast/tt/mKgqPByN?game=NewGame2&embed=1',
+      '/broadcast/tt/Wrong123/round/R0000001',
+      '/broadcast/tt/mKgqPByN?round=Expired1',
+      '/broadcast/?round=Expired1',
+    ]) {
+      testWidgets('preserve web selection $address', (tester) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+        );
+        DeepLinkService.notifyAppReady();
+        final uri = Uri.parse('https://chessever.com$address');
+        DeepLinkService.instance.handleDeepLink(uri, navigatorKey, ref);
+        await settle(tester);
+        expect(generated, isEmpty);
+        expect(launched, [(uri, LaunchMode.inAppBrowserView)]);
+      });
+    }
+
+    testWidgets(
+      'migration: failed browser launch leaves feedback on current page',
+      (tester) async {
+        final ref = await pumpApp(tester);
+        DeepLinkService.notifyAppReady();
+        ownWebPageLauncher = (uri, mode) async => false;
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com/events/chesscom'),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(stack.names, ['/home_screen']);
+        expect(find.text(kLinkFailedMessage), findsOneWidget);
+        await tester.pump(const Duration(seconds: 6));
+        await settle(tester);
+      },
+    );
+
+    testWidgets('a notification with no hints leaves onboarding in charge', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await showAlone(tester, '/onboarding');
+      DeepLinkService.instance.ingestNotificationData({
+        'type': 'call_to_action',
+      });
+      await settle(tester);
+      expect(stack.names, ['/onboarding']);
+      DeepLinkService.notifyAppReady();
+      await settle(tester);
+      expect(stack.names, ['/onboarding']);
+    });
+
+    testWidgets(
+      'a cold fallback waits for splash and yields to a newer action',
+      (tester) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+        );
+        await showAlone(tester, '/splash');
+        DeepLinkService.instance.ingestNotificationData({
+          'type': 'call_to_action',
+        });
+        await settle(tester);
+        expect(stack.names, ['/splash']);
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(roundPage),
+          navigatorKey,
+          ref,
+        );
+        await finishOnboarding(tester);
+        await settle(tester);
+        DeepLinkService.notifyAppReady();
+        await settle(tester);
+        expect(stack.names, ['/home_screen', '/tournament_detail_screen']);
+        expect(generated.where((name) => name == '/home_screen'), hasLength(1));
+      },
+    );
+
+    for (final data in [
+      {'route': roundPage},
+      {'url': roundPage},
+      {
+        'custom': {'i': 'fixture', 'u': roundPage},
+      },
+    ]) {
+      testWidgets(
+        'migration: buffered ${data.keys.first} opens the shared round once',
+        (tester) async {
+          final ref = await pumpApp(
+            tester,
+            attach: false,
+            overrides: [
+              ...eventRepos(_Tours(), _Groups(), _Rounds()),
+              appDestinationPageNavigationProvider.overrideWithValue(
+                (_, page, __) => pages.add(page),
+              ),
+            ],
+          );
+          final service = DeepLinkService.instance;
+          service.ingestNotificationData(data);
+          service.attachNotificationRouter(navigatorKey, ref);
+          await tester.pump(const Duration(seconds: 4));
+          expect(generated, isEmpty);
+          DeepLinkService.notifyAppReady();
+          await settle(tester);
+          expect(generated, ['/tournament_detail_screen']);
+          expect(
+            container().read(selectedTourModeProvider),
+            TournamentDetailScreenMode.standings,
+          );
+          expect(container().read(pendingRoundNavigationProvider), 'R0000001');
+          expect(launched, isEmpty);
+        },
+      );
+    }
+
+    for (final link in [
+      'https://chessever.com/broadcast/tt/mKgqPByN?round=R0000001',
+      'com.chessever.app://broadcast/tt/mKgqPByN/round/R0000001',
+    ]) {
+      testWidgets('migration: exact round from $link', (tester) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(link),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(generated, ['/tournament_detail_screen']);
+        expect(container().read(pendingRoundNavigationProvider), 'R0000001');
+      });
+    }
+
+    for (final suffix in [
+      'tour=mKgqPByN&round=Expired1',
+      'tour=Wrong123&round=R0000001',
+      'tour=Wrong123',
+      'round=Expired1',
+      'edition=other-year',
+      'tour=mKgqPByN&combined=1',
+    ]) {
+      testWidgets(
+        'migration: preserve unresolved event choices on the web ($suffix)',
+        (tester) async {
+          final ref = await pumpApp(
+            tester,
+            overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+          );
+          final uri = Uri.parse(
+            'https://chessever.com/events/titled-tuesday/games?$suffix',
+          );
+          DeepLinkService.notifyAppReady();
+          DeepLinkService.instance.handleDeepLink(uri, navigatorKey, ref);
+          await settle(tester);
+          expect(launched, [(uri, LaunchMode.inAppBrowserView)]);
+          expect(generated, isEmpty);
+          expect(container().read(pendingRoundNavigationProvider), isNull);
+        },
+      );
+    }
+
+    for (final filter in ['status=past', 'tab=upcoming']) {
+      testWidgets('migration: Events directory honors $filter', (tester) async {
+        final ref = await pumpApp(tester);
+        container().read(selectedGroupCategoryProvider.notifier).state =
+            GroupEventCategory.current;
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com/events?$filter'),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(
+          container().read(selectedGroupCategoryProvider).name,
+          filter.split('=').last,
+        );
+      });
+    }
+
+    testWidgets(
+      'migration: spectator game query opens the exact board and replaces an active game',
+      (tester) async {
+        final games = _Games({'OldGame1', 'NewGame2'});
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            ...eventRepos(_Tours(), _Groups(), _Rounds()),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        final service = DeepLinkService.instance;
+        service.handleDeepLink(
+          Uri.parse('https://chessever.com/games/OldGame1'),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(find.text('board OldGame1'), findsOneWidget);
+        service.handleDeepLink(
+          Uri.parse(
+            'https://chessever.com/broadcast/tt/mKgqPByN?game=NewGame2&ply=4',
+          ),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(find.text('board NewGame2'), findsOneWidget);
+        expect(stack.names, ['/home_screen', isNull]);
+        navigatorKey.currentState!.pop();
+        await settle(tester);
+        expect(stack.names, ['/home_screen']);
+      },
+    );
+
+    testWidgets(
+      'migration: a second move on the same game supersedes the first',
+      (tester) async {
+        final games = _Games({'NewGame2'});
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            ...eventRepos(_Tours(), _Groups(), _Rounds()),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        for (final ply in [2, 4, 4]) {
+          DeepLinkService.instance.handleDeepLink(
+            Uri.parse('https://chessever.com/games/NewGame2?ply=$ply'),
+            navigatorKey,
+            ref,
+          );
+          await tester.pump();
+        }
+        await settle(tester);
+        expect(games.byId, ['NewGame2', 'NewGame2']);
+        expect(stack.names, ['/home_screen', isNull]);
+      },
+    );
+
+    testWidgets(
+      'migration: duplicate push and URL do not cancel both game opens',
+      (tester) async {
+        final games = _Games({'NewGame2'});
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            ...eventRepos(_Tours(), _Groups(), _Rounds()),
+          ],
+        );
+        final service = DeepLinkService.instance;
+        service.handleDeepLink(
+          Uri.parse('https://chessever.com/games/NewGame2'),
+          navigatorKey,
+          ref,
+        );
+        service.ingestNotificationData({
+          'type': 'game_finished',
+          'game_id': 'NewGame2',
+        });
+        DeepLinkService.notifyAppReady();
+        await settle(tester);
+        expect(find.text('board NewGame2'), findsOneWidget);
+        expect(games.byId, ['NewGame2']);
+        expect(stack.names, ['/home_screen', isNull]);
+      },
+    );
+
+    testWidgets(
+      'migration: an old game context cannot replace a newer event choice',
+      (tester) async {
+        final rounds = _DelayedRound();
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(_Games({'OldGame1'})),
+            ...eventRepos(_Tours(), _Groups(), rounds),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        final service = DeepLinkService.instance;
+        service.handleDeepLink(
+          Uri.parse('https://chessever.com/games/OldGame1'),
+          navigatorKey,
+          ref,
+        );
+        await tester.pump();
+        expect(rounds.started, isTrue);
+        service.handleDeepLink(
+          Uri.parse(
+            'https://chessever.com/events/titled-tuesday/about?tour=mKgqPByN',
+          ),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        rounds.hold.complete();
+        await settle(tester);
+        expect(generated, ['/tournament_detail_screen']);
+        expect(container().read(pendingRoundNavigationProvider), isNull);
+        expect(container().read(userSelectedRoundProvider), isNull);
+      },
+    );
+
+    testWidgets(
+      'migration: newer tap cancels a pending browser launch during splash',
+      (tester) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+        );
+        for (final link in [
+          'https://chessever.com/events/chesscom',
+          roundPage,
+        ]) {
+          DeepLinkService.instance.handleDeepLink(
+            Uri.parse(link),
+            navigatorKey,
+            ref,
+          );
+        }
+        DeepLinkService.notifyAppReady();
+        await settle(tester);
+        expect(generated, ['/tournament_detail_screen']);
+        expect(launched, isEmpty);
+      },
+    );
+
+    for (final address in [
+      'https://elsewhere.invalid/games/NewGame2',
+      'https://chessever.com/games/NewGame2/unknown',
+    ]) {
+      testWidgets('migration: unrelated URL never opens a game ($address)', (
+        tester,
+      ) async {
+        final games = _Games({'NewGame2'});
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            gameRepositoryProvider.overrideWithValue(games),
+            ...eventRepos(_Tours(), _Groups(), _Rounds()),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse(address),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(games.byId, isEmpty);
+        expect(
+          launched.map((item) => item.$1.toString()),
+          address.contains('elsewhere') ? isEmpty : [address],
+        );
+      });
+    }
+
+    testWidgets(
+      'migration: a restored account cannot bypass onboarding with an app push',
+      (tester) async {
+        final opened = <Widget>[];
+        await pumpApp(
+          tester,
+          overrides: [
+            appDestinationPageNavigationProvider.overrideWithValue(
+              (_, page, __) => opened.add(page),
+            ),
+          ],
+        );
+        await showAlone(tester, '/onboarding');
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.ingestNotificationData({
+          'route': '/app/settings/notifications',
+        });
+        await settle(tester);
+        expect(opened, isEmpty);
+        expect(stack.names, ['/onboarding']);
+        expect(DeepLinkService.instance.hasPendingDestination, isTrue);
+        await finishOnboarding(tester);
+        await settle(tester);
+        expect(opened.single, isA<SettingsPage>());
+      },
+    );
+
+    testWidgets('migration: a collection handoff retains its tab', (
+      tester,
+    ) async {
+      final ref = await pumpApp(
+        tester,
+        overrides: [
+          collectionsRepositoryProvider.overrideWithValue(
+            _OneCollection(
+              const Collection(
+                id: 'fixture',
+                slug: 'test-cup',
+                kind: CollectionKind.book,
+                title: 'Cup',
+                access: CollectionAccess.free,
+              ),
+            ),
+          ),
+        ],
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse('com.chessever.app://collections/test-cup?tab=players'),
+        navigatorKey,
+        ref,
+      );
+      await settle(tester);
+      expect(pages.whereType<CollectionScreen>().single.initialTab, 2);
+    });
+
+    testWidgets(
+      'migration: TWIC is a database, extended searches stay on the web',
+      (tester) async {
+        final opened = <Widget>[];
+        final ref = await pumpApp(
+          tester,
+          overrides: [
+            appDestinationPageNavigationProvider.overrideWithValue(
+              (_, page, __) => opened.add(page),
+            ),
+          ],
+        );
+        DeepLinkService.notifyAppReady();
+        final url = Uri.parse(
+          'https://chessever.com/databases/twic?event=Cup+2026',
+        );
+        DeepLinkService.instance.handleDeepLink(url, navigatorKey, ref);
+        await settle(tester);
+        expect(
+          opened.whereType<TwicContentsScreen>().single.initialEvent,
+          'Cup 2026',
+        );
+        final advanced = Uri.parse('$url&player=fixture');
+        DeepLinkService.instance.handleDeepLink(advanced, navigatorKey, ref);
+        await settle(tester);
+        expect(launched, [(advanced, LaunchMode.inAppBrowserView)]);
+      },
+    );
+
     // The website's event pages (chessever_frontend_desktop 23.8.2):
     // /events/<slug>[/<section>]?tour=&round=, and /event/... and ?tab=.
     for (final entry in {
@@ -791,7 +1508,7 @@ void main() {
 
     for (final link in [
       'https://chessever.com/events',
-      'https://chessever.com/events?filter=fide',
+      'https://chessever.com/events?filter=all',
       'https://chessever.com/event',
     ]) {
       testWidgets('$link opens the Events list', (tester) async {
@@ -1048,6 +1765,36 @@ void main() {
       await settle(tester);
       expect(find.text('board XBnzfSW7'), findsOneWidget);
     });
+  });
+
+  testWidgets('invalid news cannot displace a game awaiting onboarding', (
+    tester,
+  ) async {
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(_Games({'XBnzfSW7'})),
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+      ],
+    );
+    DeepLinkService.notifyAppReady();
+    await showAlone(tester, '/onboarding');
+    DeepLinkService.instance.handleDeepLink(
+      Uri.parse('https://chessever.com/games/XBnzfSW7'),
+      navigatorKey,
+      ref,
+    );
+    DeepLinkService.instance.ingestNotificationData({
+      'type': 'favorite_player_news',
+      'source': 'unknown',
+    });
+    await settle(tester);
+    expect(find.text('board XBnzfSW7'), findsNothing);
+    expect(generated, isEmpty);
+    await finishOnboarding(tester);
+    await settle(tester);
+    expect(find.text('board XBnzfSW7'), findsOneWidget);
+    expect(stack.names, ['/home_screen', isNull]);
   });
 
   testWidgets('a game link while onboarding is held, then opens on Home '
@@ -1521,6 +2268,34 @@ void main() {
         expect(stack.names, ['/home_screen', '/app/inbox/message']);
       });
     }
+
+    testWidgets('migration: a round in Inbox keeps the message under it', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        overrides: [
+          tourRepositoryProvider.overrideWithValue(_Tours()),
+          groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+          roundRepositoryProvider.overrideWithValue(_Rounds()),
+          tourDetailRepoProvider.overrideWithValue(_Selection()),
+        ],
+      );
+      DeepLinkService.notifyAppReady();
+      await tapLink(
+        tester,
+        'https://chessever.com/events/cup/games?tour=mKgqPByN&round=R0000001',
+      );
+      expect(stack.names, [
+        '/home_screen',
+        '/app/inbox/message',
+        '/tournament_detail_screen',
+      ]);
+      expect(container().read(pendingRoundNavigationProvider), 'R0000001');
+      navigatorKey.currentState!.pop();
+      await settle(tester);
+      expect(stack.names, ['/home_screen', '/app/inbox/message']);
+    });
 
     testWidgets('a broadcast link opens the event over the message (O7)', (
       tester,
@@ -2643,6 +3418,44 @@ class _Games extends GameRepository {
 
   @override
   Future<List<Games>> getGamesByRoundId(String roundId) async => const [];
+}
+
+class _OfflineGames extends _Games {
+  _OfflineGames(super.ids);
+
+  bool offline = true;
+
+  @override
+  Future<Games> getGameByAnyId(String id) async {
+    if (offline) {
+      byId.add(id);
+      throw const SocketException('Failed host lookup');
+    }
+    return super.getGameByAnyId(id);
+  }
+}
+
+class _OnePosition extends RepertoirePositionsNotifier {
+  @override
+  List<RepertoirePosition> build(String? arg) => [
+    RepertoirePosition(
+      fen: 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1',
+      title: 'e4',
+      moves: const ['e4'],
+    ),
+  ];
+}
+
+class _DelayedRound extends _Rounds {
+  final hold = Completer<void>();
+  bool started = false;
+
+  @override
+  Future<Round> getRoundById(String id) async {
+    started = true;
+    await hold.future;
+    return super.getRoundById(id);
+  }
 }
 
 class _Rounds implements RoundRepository {

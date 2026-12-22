@@ -11,6 +11,14 @@ const String kCollectionSharePath = 'collections';
 const _webHosts = {'chessever.com', 'www.chessever.com'};
 const _appScheme = 'com.chessever.app';
 
+/// Collection details use About, Games and Players in display order.
+/// Older links without a tab continue to open Games.
+int collectionInitialTab(String? tab) => switch (tab) {
+  'about' => 0,
+  'players' => 2,
+  _ => 1,
+};
+
 /// `https://chessever.com/collections/<slug>`, the link Share sends. Null for
 /// a collection without a slug, which nobody else could open.
 String? buildCollectionShareUrl(String? slug) {

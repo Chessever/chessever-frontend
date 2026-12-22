@@ -69,7 +69,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     } on NoNetworkException catch (e) {
       // Remove native splash to show error UI
       FlutterNativeSplash.remove();
-      DeepLinkService.notifyAppReady();
+      // Links and taps wait for Retry to route instead of opening over the
+      // error page.
+      DeepLinkService.notifyStartupFailed();
       if (mounted) {
         setState(() {
           _errorMessage = e.message;
@@ -78,7 +80,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     } catch (e) {
       // Remove native splash to show error UI
       FlutterNativeSplash.remove();
-      DeepLinkService.notifyAppReady();
+      // Links and taps wait for Retry to route instead of opening over the
+      // error page.
+      DeepLinkService.notifyStartupFailed();
       if (mounted) {
         setState(() {
           _errorMessage = 'Something went wrong. Please try again.';
@@ -105,6 +109,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         _isRetrying = false;
       });
     }
+  }
+
+  @override
+  void dispose() {
+    // Whatever replaced the splash is on screen now (a failed splash can be
+    // replaced by Sign In), so held links stop waiting for its Retry.
+    DeepLinkService.notifyAppReady();
+    super.dispose();
   }
 
   @override

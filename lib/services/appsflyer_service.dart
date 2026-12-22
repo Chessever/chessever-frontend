@@ -63,6 +63,26 @@ abstract class AFParams {
   static const returnTo = 'chessever_return_to';
 }
 
+/// Install conversion data (GCD) can be replayed on later launches. Only
+/// the first launch carries a deferred tap. Live taps arrive through UDL.
+@visibleForTesting
+void handleAppsFlyerInstallConversion(
+  Map? data, {
+  required Future<void> Function(Map) cacheAttribution,
+  required void Function(String) openLink,
+}) {
+  if (data == null) return;
+  final payload = data['payload'] is Map ? data['payload'] as Map : data;
+  final first = payload['is_first_launch'];
+  if (first != true && first != 'true') return;
+
+  // Cache writes are queued by the service. Waiting for one here can put
+  // this link after a later tap or outside the router's UDL repeat window.
+  unawaited(cacheAttribution(payload));
+  final link = payload['link'];
+  if (link is String && link.trim().isNotEmpty) openLink(link.trim());
+}
+
 /// Accept utm_source when the SDK supplies it. Privacy-restricted new-user UDL
 /// callbacks only carry deep_link_* fields, so shared links should also map the
 /// partner into deep_link_sub1 for the deferred-install path.
@@ -297,8 +317,12 @@ class AppsflyerService {
       debugPrint('AppsflyerService: SDK initialized');
 
       _appsflyerSdk?.onInstallConversionData((data) {
-        debugPrint('AppsflyerService: onInstallConversionData: $data');
-        _handleConversionData(data, navigatorKey, ref);
+        handleAppsFlyerInstallConversion(
+          data,
+          cacheAttribution: _cacheFirstInstallAttribution,
+          openLink: (link) =>
+              _routeToDeepLink(link, navigatorKey, ref, isDeferred: true),
+        );
       });
 
       _appsflyerSdk?.onDeepLinking((DeepLinkResult res) {
@@ -894,35 +918,6 @@ class AppsflyerService {
     return _attributionWrite;
   }
 
-  void _handleConversionData(
-    Map? data,
-    GlobalKey<NavigatorState> navigatorKey,
-    WidgetRef ref,
-  ) async {
-    if (data == null) return;
-
-    // The Flutter plugin wraps the AppsFlyer GCD response as
-    // `{status: 'success', payload: {...attribution fields...}}`. Unwrap it
-    // before reading af_sub1 / is_first_launch — those live on the payload,
-    // not on the outer envelope.
-    final Map payload = data['payload'] is Map ? data['payload'] as Map : data;
-
-    final bool isFirstLaunch =
-        payload['is_first_launch'] == true ||
-        payload['is_first_launch'] == 'true';
-    if (isFirstLaunch) {
-      debugPrint('AppsflyerService: First launch attribution: $payload');
-      await _cacheFirstInstallAttribution(payload);
-    }
-
-    if (payload.containsKey('link')) {
-      final String? link = payload['link'] as String?;
-      if (link != null && link.isNotEmpty) {
-        _routeToDeepLink(link, navigatorKey, ref, isDeferred: isFirstLaunch);
-      }
-    }
-  }
-
   void _handleUnifiedDeepLink(
     DeepLink? deepLink,
     GlobalKey<NavigatorState> navigatorKey,
@@ -935,7 +930,6 @@ class AppsflyerService {
     );
     if (deferred != null) unawaited(_cacheFirstInstallAttribution(deferred));
     final String? deepLinkValue = deepLink.deepLinkValue;
-    debugPrint('AppsflyerService: Unified deep link value: $deepLinkValue');
     if (deepLinkValue == null || deepLinkValue.isEmpty) return;
 
     if (deepLinkValue.startsWith('http')) {
