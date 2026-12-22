@@ -94,6 +94,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # History without file contents, to find where the branch left stable.
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Test the result checker
         run: python3 -m unittest discover -s test/ci -p 'test_*.py'

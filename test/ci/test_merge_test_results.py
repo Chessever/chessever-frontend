@@ -130,6 +130,10 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(results.merge(self.reports, 2, self.files, known)[:4],
                          ([], {}, ["test/a_test.dart :: works"], []))
 
+    def test_branch_cannot_excuse_its_own_failure(self):
+        known, added = results.split_added({"a :: x": "fail", "b :: y": "fail"}, {"a :: x": "fail", "c :: z": "fail"})
+        self.assertEqual((known, added), ({"a :: x": "fail"}, ["b :: y"]))
+
     def test_unreadable_known_line(self):
         for line in ("skip test/a_test.dart :: works", "fail test/a_test.dart"):
             with self.assertRaises(ValueError):

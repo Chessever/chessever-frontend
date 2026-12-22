@@ -221,14 +221,23 @@ void main() {
         );
   });
 
-  tearDown(() {
+  tearDown(() async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/path_provider'),
           null,
         );
     repo.dispose();
-    directory.deleteSync(recursive: true);
+    // A download's last file write can land while the folder is being emptied,
+    // which fails the delete ("Directory not empty").
+    for (var attempt = 1; directory.existsSync(); attempt++) {
+      try {
+        directory.deleteSync(recursive: true);
+      } on FileSystemException {
+        if (attempt == 5) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
   });
 
   Future<ProviderContainer> loadedContainer() async {

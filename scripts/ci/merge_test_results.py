@@ -4,10 +4,12 @@
     merge_test_results.py <reports dir> <shards> <out dir>
 
 Passes only when every shard finished, every test file ran at least one test,
-and each failure is listed in test/ci/known_failures.txt.
+and each failure is listed in test/ci/known_failures.txt, both here and where
+the branch left stable: a branch cannot excuse its own failures.
 """
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -84,6 +86,16 @@ def read_known(text):
     return known
 
 
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def split_added(known, base):
+    """Return (entries that count, entries the branch added)."""
+    counts = {name: kind for name, kind in known.items() if name in base}
+    return counts, sorted(known.keys() - base.keys())
+
+
 def merge(reports, shards, files, known):
     """Return (problems, new failures, known failures seen, known ones that passed, tests, skipped)."""
     problems, failures, count, skipped = [], {}, 0, 0
@@ -114,7 +126,7 @@ def merge(reports, shards, files, known):
     return problems, new, seen, passed, count, skipped
 
 
-def describe(problems, new, seen, passed, count, skipped, files):
+def describe(problems, new, seen, passed, count, skipped, files, added=(), deleted=()):
     out = []
     if problems:
         out.append("FAILED: the run is incomplete, so it proves nothing until this is fixed.")
@@ -129,6 +141,12 @@ def describe(problems, new, seen, passed, count, skipped, files):
     if passed and not problems:
         out += ["", f"Known failures that passed ({len(passed)}). If you fixed them, delete their lines:"]
         out += [f"  {name}" for name in passed]
+    if added:
+        out += ["", f"Known failures this branch adds ({len(added)}). They excuse nothing until they are on stable:"]
+        out += [f"  {name}" for name in added]
+    if deleted:
+        out += ["", f"Test files this branch deletes or renames ({len(deleted)}):"]
+        out += [f"  {line}" for line in deleted]
     out += ["", f"{count} tests in {files} files, {len(seen)} known failures, {skipped} skipped."]
     return "\n".join(out)
 
@@ -136,9 +154,14 @@ def describe(problems, new, seen, passed, count, skipped, files):
 def main():
     reports, shards, out = Path(sys.argv[1]), int(sys.argv[2]), Path(sys.argv[3])
     files = test_files()
-    verdict = merge(reports, shards, files, read_known(KNOWN.read_text()))
+    base = git("merge-base", "origin/stable", "HEAD").strip()
+    listed = KNOWN.relative_to(ROOT).as_posix()
+    base_known = read_known(git("show", f"{base}:{listed}"))
+    known, added = split_added(read_known(KNOWN.read_text()), base_known)
+    deleted = git("diff", "--name-status", "--diff-filter=DR", "-M", base, "HEAD", "--", "test/*_test.dart").splitlines()
+    verdict = merge(reports, shards, files, known)
     problems, new = verdict[:2]
-    text = describe(*verdict, len(files))
+    text = describe(*verdict, len(files), added, deleted)
     print(text)
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.txt").write_text(text + "\n")

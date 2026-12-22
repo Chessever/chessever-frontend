@@ -38,8 +38,8 @@ So a shard job can be green while tests in it failed: only Result counts.
 
 `test/ci/known_failures.txt` lists what fails on `stable`: `fail` for tests that
 always fail, `flaky` for tests that sometimes fail without a code change. When a
-`fail` test passes, the report says so; delete its line. Do not add a line to
-get a branch through.
+`fail` test passes, the report says so; delete its line. A line that a
+branch adds excuses nothing until it is on `stable`.
 
 The list was recorded on 2026-12-22 and is the same on macOS and Linux: 33
 tests, of 12,074. No test needs a Mac. They fail because the test or the code
