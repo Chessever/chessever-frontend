@@ -190,6 +190,36 @@ void main() {
       await _tearDown(tester);
     });
 
+    testWidgets('a castling right without its rook shows as disabled', (
+      tester,
+    ) async {
+      await _pumpEditor(
+        tester,
+        boardEditorAt('4k3/8/8/8/8/8/8/4K2R w K - 0 1'),
+        _MemorySpace(),
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BoardEditorScreen)),
+      );
+      String rights() =>
+          container.read(boardEditorProvider).fullFen.split(' ')[2];
+      final boxes = tester.widgetList<Checkbox>(find.byType(Checkbox));
+      expect(boxes.map((box) => box.value), [true, false, false, false]);
+      expect(boxes.map((box) => box.onChanged != null), [
+        true,
+        false,
+        false,
+        false,
+      ]);
+      await tester.tap(find.text('\u2654 O-O-O'));
+      await tester.pump();
+      expect(rights(), 'K');
+      await tester.tap(find.text('\u2654 O-O'));
+      await tester.pump();
+      expect(rights(), '-');
+      await _tearDown(tester);
+    });
+
     testWidgets('new positions do not offer My Space additions', (
       tester,
     ) async {

@@ -3482,8 +3482,7 @@ class DeepLinkService {
     }
   }
 
-  /// Transient, user-environment errors (slow/offline network) that are
-  /// expected and recovered from — not actionable crashes.
+  /// The game itself is gone or never existed: asking again won't help.
   bool _isGameNotFound(Object error) {
     final text = error.toString().toLowerCase();
     return text.contains('no rows found') ||
@@ -3491,6 +3490,8 @@ class DeepLinkService {
         text.contains('gamebase game not found');
   }
 
+  /// Transient, user-environment errors (slow/offline network) that are
+  /// expected and recovered from — not actionable crashes.
   bool _isTransientNetworkError(Object error) {
     if (error is TimeoutException) return true;
     final text = error.toString().toLowerCase();
