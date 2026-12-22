@@ -139,7 +139,15 @@ class ForYouFeedLocalStorage {
       }
 
       final meta = await database.getCache(key: _metaKey);
-      if (meta == null) return null;
+      if (meta == null) {
+        // The first launch after an update from before 40.8.14: until a feed
+        // is saved, the old build's page is the only one there is.
+        if (!fallback) return null;
+        final legacy = await database.getCache(key: _legacyKey);
+        if (legacy == null) return null;
+        final entry = await decodeForYouFeedCache(legacy.value);
+        return usable(entry.filterKey, entry.cachedAt) ? entry : null;
+      }
       final metaJson = jsonDecode(meta.value) as Map<String, dynamic>;
       if (!usable(
         metaJson['filterKey'] as String,

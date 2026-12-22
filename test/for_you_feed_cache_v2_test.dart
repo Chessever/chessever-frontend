@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:chessever2/repository/local_storage/for_you/for_you_feed_local_storage.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -96,6 +98,46 @@ void main() {
     database.reads.clear();
     expect(await storage.read(filterKey: 'other'), isNull);
     expect(database.reads, hasLength(1));
+  });
+
+  group('a page saved by a build before 40.8.14', () {
+    const legacyKey = 'for_you_first_page_v1';
+
+    _Database upgraded(Duration age) => _Database()
+      ..entries[legacyKey] = CacheEntry(
+        value: jsonEncode(
+          _page(cachedAt: DateTime.now().subtract(age)).toJson(),
+        ),
+        cachedAt: DateTime.now().subtract(age),
+      );
+
+    test('stands in when the first request after the update fails', () async {
+      final storage = ForYouFeedLocalStorage(upgraded(const Duration(hours: 2)));
+      final read = await storage.read(filterKey: filterKey, fallback: true);
+      expect(read?.broadcasts.single.id, 'event-0');
+    });
+
+    test('is held to the same age and filter limits', () async {
+      final old = ForYouFeedLocalStorage(upgraded(const Duration(hours: 13)));
+      expect(await old.read(filterKey: filterKey, fallback: true), isNull);
+      final other = ForYouFeedLocalStorage(upgraded(const Duration(hours: 2)));
+      expect(await other.read(filterKey: 'other', fallback: true), isNull);
+    });
+
+    test('is not read on a normal start', () async {
+      final database = upgraded(const Duration(minutes: 1));
+      final storage = ForYouFeedLocalStorage(database);
+      expect(await storage.read(filterKey: filterKey), isNull);
+      expect(database.reads, isNot(contains(legacyKey)));
+    });
+
+    test('gives way to the new page once one is saved', () async {
+      final database = upgraded(const Duration(hours: 2));
+      final storage = ForYouFeedLocalStorage(database);
+      await storage.write(_page(cachedAt: DateTime.now(), events: 2));
+      final read = await storage.read(filterKey: filterKey, fallback: true);
+      expect(read?.broadcasts, hasLength(2));
+    });
   });
 
   test('a large page decodes and encodes off the UI isolate', () async {
