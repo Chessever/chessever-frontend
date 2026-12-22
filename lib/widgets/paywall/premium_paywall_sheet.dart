@@ -97,7 +97,8 @@ Future<bool> resumePremiumAction(
 /// Show the premium paywall sheet, upgrading guests to a full account first.
 /// Returns `true` if the user already has Premium or successfully subscribes.
 ///
-/// [trigger] selects the reference headline; other entry points use settings.
+/// [trigger] selects the scene and the headline; other entry points use
+/// settings.
 ///
 /// [featureId] names the feature or CTA that asked for Premium
 /// ('most_liked_rankings') and [returnTo] the surface the caller resumes on
@@ -225,7 +226,7 @@ Future<bool> showPremiumPaywallSheet({
     // sheet's bounds. Route via the root navigator so it spans the screen.
     useRootNavigator: true,
     isScrollControlled: true,
-    useSafeArea: true,
+    // The art runs under the status bar; the view keeps its controls clear.
     constraints: ResponsiveHelper.bottomSheetConstraints,
     builder: (_) => _PremiumPaywallSheet(
       hostContext: context,
@@ -278,7 +279,7 @@ Future<void> showPremiumPlansSheet(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
-    useSafeArea: true,
+    // The art runs under the status bar; the view keeps its controls clear.
     constraints: ResponsiveHelper.bottomSheetConstraints,
     builder: (_) => _PremiumPaywallSheet(
       hostContext: context,
@@ -606,7 +607,10 @@ class _PaywallContent extends HookConsumerWidget {
       );
     }
 
+    final window = View.of(context);
     return PremiumPaywallView(
+      // The sheet route takes the top padding away, so ask the window.
+      topInset: window.padding.top / window.devicePixelRatio,
       trigger: trigger,
       plan: selectedPlan.value,
       annual: annualPackage,

@@ -8,6 +8,8 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provide
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_view.dart'
+    show PaywallTrigger;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -160,6 +162,7 @@ Future<bool> _askForPastEvent(BuildContext context) => ensurePremiumGameAccess(
   context,
   featureId: 'past_events',
   returnTo: 'events/past',
+  trigger: PaywallTrigger.pastEvent,
 );
 
 Future<bool> _askForPastEventGame(BuildContext context) =>
@@ -167,6 +170,7 @@ Future<bool> _askForPastEventGame(BuildContext context) =>
       context,
       featureId: 'past_event_games',
       returnTo: 'events/past/games',
+      trigger: PaywallTrigger.pastEvent,
     );
 
 /// Opening a game of the event on screen asks for Premium when that event

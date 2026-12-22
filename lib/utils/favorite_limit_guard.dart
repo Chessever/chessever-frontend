@@ -9,8 +9,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Checks whether the user can add another favorite player.
 ///
 /// Onboarding enforces a hard cap of [kFreeFavoriteLimit] with a friendly
-/// "add more after signing in" toast — never a paywall, because there's no
-/// account yet. In-app, only paid subscriptions bypass the cap. Free and
+/// toast that names the limit, never a paywall, because there's no account
+/// yet. In-app, only paid subscriptions bypass the cap. Free and
 /// rewarded users get the subscription paywall at the limit.
 ///
 /// When [currentSelectedCount] is provided (e.g. during onboarding where
@@ -26,7 +26,10 @@ Future<bool> canAddMoreFavorites(
     if (currentCount < kFreeFavoriteLimit) return true;
 
     if (context.mounted) {
-      showAppSnack(context, 'You can follow more players after signing in');
+      showAppSnack(
+        context,
+        'Free accounts follow $kFreeFavoriteLimit players. Premium removes the limit.',
+      );
     }
     return false;
   }

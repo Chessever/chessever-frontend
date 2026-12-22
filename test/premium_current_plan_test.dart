@@ -3,6 +3,7 @@
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/services/store_ratings.dart';
 import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart'
     show initialPaywallPlan, subscribedInApp;
@@ -421,24 +422,29 @@ void main() {
       final plan = ValueNotifier(initial);
       addTearDown(plan.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: ValueListenableBuilder<PlanType>(
-            valueListenable: plan,
-            builder: (_, selected, _) => PremiumPaywallView(
-              plan: selected,
-              annual: annual,
-              monthly: monthly,
-              busy: busy,
-              loadingProducts: false,
-              onSelect: (value) => plan.value = value,
-              onPurchase: () => purchaseLog?.add(1),
-              onRestore: () {},
-              onRedeem: () {},
-              onClose: () {},
-              onRetry: () {},
-              onOpenUrl: (_) {},
-              current: current,
-              onManage: () => manageLog?.add(1),
+        ProviderScope(
+          overrides: [
+            storeRatingsProvider.overrideWith((_) async => kNoStoreRatings),
+          ],
+          child: MaterialApp(
+            home: ValueListenableBuilder<PlanType>(
+              valueListenable: plan,
+              builder: (_, selected, _) => PremiumPaywallView(
+                plan: selected,
+                annual: annual,
+                monthly: monthly,
+                busy: busy,
+                loadingProducts: false,
+                onSelect: (value) => plan.value = value,
+                onPurchase: () => purchaseLog?.add(1),
+                onRestore: () {},
+                onRedeem: () {},
+                onClose: () {},
+                onRetry: () {},
+                onOpenUrl: (_) {},
+                current: current,
+                onManage: () => manageLog?.add(1),
+              ),
             ),
           ),
         ),
@@ -454,12 +460,12 @@ void main() {
       }
     }
 
-    testWidgets('a free reader sees the paywall as before', (tester) async {
+    testWidgets('a free reader is offered the plans', (tester) async {
       final purchases = <int>[];
       await pump(tester, current: null, purchaseLog: purchases);
       expect(find.text('Get Premium'), findsOneWidget);
       expect(find.text('Current plan'), findsNothing);
-      expect(find.text('Restore purchases'), findsOneWidget);
+      expect(find.text('Restore'), findsOneWidget);
       expect(find.text('Manage subscription'), findsNothing);
       await tester.tap(find.text('Get Premium'));
       expect(purchases, hasLength(1));
@@ -487,8 +493,8 @@ void main() {
       // Badge on the monthly row, and the button itself.
       expect(find.text('Current plan'), findsNWidgets(2));
       expect(find.text('Get Premium'), findsNothing);
-      expect(find.text('Restore purchases'), findsNothing);
-      expect(find.text('SAVE 17%'), findsNothing);
+      expect(find.text('Restore'), findsNothing);
+      expect(find.textContaining('Save '), findsNothing);
       expect(find.text('Renews Jan 12, 2027.'), findsOneWidget);
       await tapAll(tester, find.text('Current plan'));
       expect(purchases, isEmpty);

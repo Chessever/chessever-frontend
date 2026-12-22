@@ -7,13 +7,15 @@ import 'package:chessever2/providers/guest_session_provider.dart';
 import 'package:chessever2/screens/players/providers/player_providers.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
+import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/authentication/model/exceptions.dart';
+import 'package:chessever2/screens/onboarding/account_step.dart';
 import 'package:chessever2/screens/onboarding/notification_permission_step.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
 import 'package:chessever2/screens/onboarding/widgets/onboarding_ui.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
-import 'package:chessever2/utils/favorite_constants.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -23,6 +25,8 @@ import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/country_dropdown.dart';
+import 'package:chessever2/widgets/paywall/premium_showcase.dart'
+    show PremiumInk;
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -31,7 +35,6 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:chessever2/screens/chessboard/utils/legible_ink.dart';
 
 // Premium spring curves for buttery smooth animations. Defined in
 // `widgets/onboarding_ui.dart` so steps in their own files ease identically.
@@ -125,34 +128,6 @@ class OnboardingFlowScreen extends HookConsumerWidget {
         backgroundColor: context.colors.background,
         body: Stack(
           children: [
-            // Progress indicator at top
-            Positioned(
-              top: topPadding + 16.h,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: ResponsiveHelper.isTablet
-                        ? 500.0
-                        : double.infinity,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: ResponsiveHelper.adaptive(
-                        phone: 24.w,
-                        tablet: 32.w,
-                      ),
-                    ),
-                    child: _PageIndicator(
-                      currentPage: currentPage.value,
-                      totalPages: totalPages,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
             // Main content
             Positioned.fill(
               child: PageView(
@@ -220,13 +195,9 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                       right: ResponsiveHelper.isTablet ? 16.w : 0,
                     ),
                     child: PlayerSelectionContent(
-                      title:
-                          'Follow $kFreeFavoriteLimit players to get started',
-                      subtitle: 'Tap a player to follow. Tap again to undo.',
                       isCurrentStep:
                           currentPage.value == OnboardingStep.players.index,
                       actionLabel: 'Continue',
-                      badgeLabel: null,
                       onComplete: () async {
                         // iOS only: trigger Apple's ATT system dialog so the
                         // install can be attributed to the creator/campaign
@@ -266,10 +237,23 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                       },
                     )
                   else
-                    _AuthStep(
+                    OnboardingAccountStep(
+                      players: onboardingFavoritePlayers(ref),
+                      selectedCount: selectedCount(),
+                      countryCode: countryState.valueOrNull?.countryCode,
                       topPadding: topPadding,
                       bottomPadding: bottomPadding,
-                      onSignIn: () async {
+                      onGoogle: () => signInFromOnboarding(
+                        context,
+                        journey: journey,
+                        signIn: (auth) => auth.signInWithGoogle(),
+                      ),
+                      onApple: () => signInFromOnboarding(
+                        context,
+                        journey: journey,
+                        signIn: (auth) => auth.signInWithApple(),
+                      ),
+                      onHaveAccount: () async {
                         journey.choose(
                           OnboardingPath.accountSignIn,
                           selected: selectedCount(),
@@ -316,10 +300,76 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                 ],
               ),
             ),
+
+            // Progress, over the pages: the last one's art fills the screen.
+            Positioned(
+              top: topPadding + 16.h,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: ResponsiveHelper.isTablet
+                        ? 500.0
+                        : double.infinity,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: ResponsiveHelper.adaptive(
+                        phone: 24.w,
+                        tablet: 32.w,
+                      ),
+                    ),
+                    child: _PageIndicator(
+                      currentPage: currentPage.value,
+                      totalPages: totalPages,
+                      onArt:
+                          !isAuthenticated &&
+                          currentPage.value == OnboardingStep.account.index,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
+  }
+}
+
+/// Signs in from the account step and enters the app with the players and
+/// the country just chosen. The auth listener moves them to the account;
+/// a cancelled or failed attempt leaves the reader on the step.
+Future<void> signInFromOnboarding(
+  BuildContext context, {
+  required OnboardingTelemetry journey,
+  required Future<AppUser> Function(AuthController auth) signIn,
+}) async {
+  // The container outlives this widget; see [markOnboardingComplete].
+  final container = ProviderScope.containerOf(context, listen: false);
+  journey.choose(
+    OnboardingPath.accountSignIn,
+    selected: container.read(onboardingSelectedFideIdsProvider).length,
+  );
+  await AttPromptService.instance.ensurePrompted(context);
+  try {
+    await signIn(container.read(authStateProvider.notifier));
+  } on CancelledSignInException {
+    return;
+  } catch (e) {
+    if (kDebugMode) debugPrint('[Onboarding] Sign-in failed: $e');
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        userFacingError(e, fallback: 'Could not sign in. Please try again.'),
+        tone: AppSnackTone.danger,
+      );
+    }
+    return;
+  }
+  if (context.mounted) {
+    await markOnboardingComplete(context, journey: journey);
   }
 }
 
@@ -376,341 +426,6 @@ Future<void> continueAsGuest(
 
   if (context.mounted) {
     await markOnboardingComplete(context, journey: journey);
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// AUTH STEP - FOMO-inducing sign up encouragement
-// ════════════════════════════════════════════════════════════════════════════
-
-class _AuthStep extends HookWidget {
-  const _AuthStep({
-    required this.topPadding,
-    required this.bottomPadding,
-    required this.onSignIn,
-    required this.onNotNow,
-  });
-
-  final double topPadding;
-  final double bottomPadding;
-  final VoidCallback onSignIn;
-
-  /// Enters the app as a guest. Guests get the same free account as everyone
-  /// else; we ask again on day 7 and require an account on day 28.
-  final VoidCallback onNotNow;
-
-  @override
-  Widget build(BuildContext context) {
-    // Tablet-specific constraints
-    final horizontalPadding = ResponsiveHelper.adaptive(
-      phone: 24.w,
-      tablet: 32.w,
-    );
-    final maxWidth = ResponsiveHelper.isTablet ? 500.0 : double.infinity;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: OnboardingScrollBody(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              topPadding + 50.h,
-              horizontalPadding,
-              bottomPadding + 8.h,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(height: 8.h),
-                    _UnlockVisual().animate().scale(
-                      begin: const Offset(0.8, 0.8),
-                      end: const Offset(1, 1),
-                      duration: 700.ms,
-                      curve: _smoothSpring,
-                    ),
-                    SizedBox(height: 16.h),
-                    Text(
-                      'Unlock the full\nexperience',
-                      textAlign: TextAlign.center,
-                      style: AppTypography.displayXsBold.copyWith(
-                        color: context.colors.textPrimary,
-                        height: 1.2,
-                      ),
-                    ),
-                    SizedBox(height: 6.h),
-                    Text(
-                      'Create an account to access all features',
-                      textAlign: TextAlign.center,
-                      style: AppTypography.textSmRegular.copyWith(
-                        color: context.textInk(0.6),
-                      ),
-                    ),
-                    SizedBox(height: 16.h),
-                    _FeaturesList()
-                        .animate(delay: 400.ms)
-                        .move(begin: const Offset(0, 20), curve: _smoothSpring),
-                  ],
-                ),
-                SizedBox(height: 24.h),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    OnboardingPrimaryButton(
-                      label: 'Create free account',
-                      onTap: onSignIn,
-                    ),
-                    SizedBox(height: 12.h),
-                    TextButton(
-                      onPressed: onSignIn,
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                      ),
-                      child: Text(
-                        'I already have an account',
-                        textAlign: TextAlign.center,
-                        style: AppTypography.textSmMedium.copyWith(
-                          color: context.colors.accentText,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      key: e2eKey(E2eIds.onboardingNotNowButton),
-                      onPressed: onNotNow,
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                      ),
-                      child: Text(
-                        'Not now',
-                        style: AppTypography.textSmRegular.copyWith(
-                          color: context.textInk(0.55),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _UnlockVisual extends HookWidget {
-  @override
-  Widget build(BuildContext context) {
-    final pulseController = useAnimationController(
-      duration: const Duration(milliseconds: 2000),
-    )..repeat(reverse: true);
-
-    final pulseAnimation = useAnimation(
-      CurvedAnimation(parent: pulseController, curve: Curves.easeInOut),
-    );
-
-    return SizedBox(
-      height: 100.h,
-      width: 100.w,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Outer glow
-          Transform.scale(
-            scale: 1.0 + pulseAnimation * 0.08,
-            child: Container(
-              width: 95.w,
-              height: 95.h,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                // Blooms only read on black; paper gets the flat mark.
-                gradient: context.isLightTheme
-                    ? null
-                    : RadialGradient(
-                        colors: [
-                          kPrimaryColor.withValues(alpha: 0.2),
-                          kPrimaryColor.withValues(alpha: 0.0),
-                        ],
-                      ),
-              ),
-            ),
-          ),
-
-          // Inner circle with lock
-          Container(
-            width: 72.w,
-            height: 72.h,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: context.colors.surface.withValues(alpha: 0.9),
-              border: Border.all(
-                color: kPrimaryColor.withValues(alpha: 0.3),
-                width: 2,
-              ),
-              boxShadow: context.isLightTheme
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: kPrimaryColor.withValues(alpha: 0.2),
-                        blurRadius: 20,
-                        spreadRadius: 3,
-                      ),
-                    ],
-            ),
-            child: Center(
-              child: Icon(
-                Icons.lock_open_rounded,
-                size: 32.ic,
-                color: context.colors.accentText,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FeaturesList extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    final features = [
-      _FeatureItem(
-        icon: Icons.favorite_rounded,
-        title: 'Save favorites',
-        subtitle: 'Players, games & events',
-        color: const Color(0xFFFF6B6B),
-      ),
-      _FeatureItem(
-        icon: Icons.psychology_rounded,
-        title: 'Analysis vault',
-        subtitle: 'Store unlimited analyses',
-        color: const Color(0xFF4ECDC4),
-      ),
-      _FeatureItem(
-        icon: Icons.palette_rounded,
-        title: 'Customization',
-        subtitle: 'Board themes & pieces',
-        color: const Color(0xFFFFE66D),
-      ),
-      _FeatureItem(
-        icon: Icons.cloud_sync_rounded,
-        title: 'Sync everywhere',
-        subtitle: 'Access on any device',
-        color: const Color(0xFF95E1D3),
-      ),
-    ];
-
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16.br),
-        color: context.colors.surface.withValues(alpha: 0.5),
-        border: Border.all(
-          color: context.colors.textPrimary.withValues(alpha: 0.06),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'What you\'ll get with an account:',
-            style: AppTypography.textXsMedium.copyWith(
-              color: context.textInk(0.5),
-              letterSpacing: 0.5,
-            ),
-          ),
-          SizedBox(height: 10.h),
-          ...features.asMap().entries.map((entry) {
-            final index = entry.key;
-            final feature = entry.value;
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: index < features.length - 1 ? 8.h : 0,
-              ),
-              child: feature,
-            );
-          }),
-        ],
-      ),
-    );
-  }
-}
-
-class _FeatureItem extends StatelessWidget {
-  const _FeatureItem({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.color,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        // Icon container
-        Container(
-          width: 34.w,
-          height: 34.h,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8.br),
-            color: color.withValues(alpha: 0.15),
-          ),
-          child: Center(
-            child: Icon(
-              icon,
-              size: 18.ic,
-              color: legibleHueInk(
-                context,
-                color,
-                minContrast: 3,
-                on: Color.alphaBlend(
-                  color.withValues(alpha: 0.15),
-                  context.colors.background,
-                ),
-              ),
-            ),
-          ),
-        ),
-        SizedBox(width: 10.w),
-        // Text
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title,
-                style: AppTypography.textSmMedium.copyWith(
-                  color: context.colors.textPrimary,
-                ),
-              ),
-              Text(
-                subtitle,
-                style: AppTypography.textXsRegular.copyWith(
-                  color: context.textInk(0.5),
-                ),
-              ),
-            ],
-          ),
-        ),
-        // Lock indicator
-        Icon(
-          Icons.lock_outline_rounded,
-          size: 14.ic,
-          color: context.textInk(0.25),
-        ),
-      ],
-    );
   }
 }
 
@@ -1274,10 +989,17 @@ class _Particle {
 // ════════════════════════════════════════════════════════════════════════════
 
 class _PageIndicator extends StatelessWidget {
-  const _PageIndicator({required this.currentPage, required this.totalPages});
+  const _PageIndicator({
+    required this.currentPage,
+    required this.totalPages,
+    this.onArt = false,
+  });
 
   final int currentPage;
   final int totalPages;
+
+  /// Over the account step's scene, which is dark in both themes.
+  final bool onArt;
 
   @override
   Widget build(BuildContext context) {
@@ -1292,7 +1014,9 @@ class _PageIndicator extends StatelessWidget {
             height: 4.h,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(2.br),
-              color: isActive
+              color: onArt
+                  ? PremiumInk.accent
+                  : isActive
                   ? context.colors.accentText
                   : context.colors.textPrimary.withValues(alpha: 0.12),
             ),

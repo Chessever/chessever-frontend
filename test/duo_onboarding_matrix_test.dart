@@ -4,6 +4,7 @@ import 'package:chessever2/providers/guest_session_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
+import 'package:chessever2/repository/authentication/model/exceptions.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/onboarding/onboarding_flow_screen.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
@@ -92,6 +93,18 @@ class _FailedGuest extends AuthController {
       throw StateError('private error');
 }
 
+class _Auth extends AuthController {
+  _Auth(this.error);
+  final Object error;
+
+  @override
+  Future<AppAuthState> build() async => const AppAuthState.unauthenticated();
+
+  @override
+  Future<AppUser> signInWithGoogle({bool allowAnonymousUpgrade = true}) async =>
+      throw error;
+}
+
 class _GuestClock extends GuestSessionNotifier {
   @override
   Future<GuestSessionState> build() async => const GuestSessionState.unknown();
@@ -174,6 +187,61 @@ void main() {
     expect(events.toString(), isNot(contains('private error')));
   });
 
+  for (final cancelled in [true, false]) {
+    testWidgets(
+      '${cancelled ? 'cancelled' : 'failed'} Google sign-in keeps the reader on the account step',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              countryDropdownProvider.overrideWith((ref) => _Country()),
+              onboardingPlayerProvider.overrideWith((ref) => _Players()),
+              favoritePlayersProviderNew.overrideWith(_Favorites.new),
+              authStateProvider.overrideWith(
+                () => _Auth(
+                  cancelled
+                      ? const CancelledSignInException()
+                      : StateError('private error'),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              builder: (_, child) => AdaptiveWindowScope(child: child!),
+              home: const OnboardingFlowScreen(),
+              routes: {
+                '/auth_screen': (_) => const Scaffold(body: Text('Auth')),
+                '/home_screen': (_) => const Scaffold(body: Text('Home')),
+              },
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        tester
+            .widget<PageView>(find.byType(PageView))
+            .controller!
+            .jumpToPage(4);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.tap(find.text('Continue with Google'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text('Continue with Google'), findsOneWidget);
+        expect(find.text('Home'), findsNothing);
+        expect(find.text('Auth'), findsNothing);
+        expect(
+          find.text('Could not sign in. Please try again.'),
+          cancelled ? findsNothing : findsOneWidget,
+        );
+        expect(find.textContaining('private error'), findsNothing);
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   testWidgets('one initial load, safe retry and clear keep player progress', (
     tester,
   ) async {
@@ -204,7 +272,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(players.loads, 1);
     expect(find.text('Could not load players.'), findsOneWidget);
-    expect(find.textContaining('Pick 1 more'), findsOneWidget);
+    expect(find.text('2 of 3 selected'), findsOneWidget);
     expect(
       tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
       isNull,
@@ -224,7 +292,7 @@ void main() {
     expect(selected.state, {'one', 'two'});
     selected.state = {'one', 'two', 'three'};
     await tester.pumpAndSettle();
-    expect(find.textContaining('Ready to continue'), findsOneWidget);
+    expect(find.text('3 of 3 selected'), findsOneWidget);
     expect(
       tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
       isNotNull,
@@ -323,7 +391,7 @@ void main() {
               }
               final action = find.text(switch (page) {
                 0 => 'Get Started',
-                4 => 'Create free account',
+                4 => 'Continue with Google',
                 _ => 'Continue',
               });
               // Each page uses its own vertical scroll surface. EnsureVisible

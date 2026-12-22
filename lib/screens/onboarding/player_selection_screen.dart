@@ -19,11 +19,12 @@ import 'package:chessever2/utils/favorite_constants.dart';
 import 'package:chessever2/utils/favorite_limit_guard.dart';
 import 'package:chessever2/utils/favorites_migration.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
+import 'package:chessever2/widgets/paywall/premium_showcase.dart'
+    show PremiumHeadline, PremiumInk;
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/search/search_cancel_button.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
@@ -59,8 +60,6 @@ class PlayerSelectionScreen extends HookConsumerWidget {
         backgroundColor: context.colors.background,
         body: SafeArea(
           child: PlayerSelectionContent(
-            title: 'Follow $kFreeFavoriteLimit players to get started',
-            subtitle: 'Tap a player to follow. Tap again to undo.',
             actionLabel: 'Next',
             onComplete: () => _completeOnboarding(context),
           ),
@@ -76,21 +75,15 @@ class PlayerSelectionScreen extends HookConsumerWidget {
 
 class PlayerSelectionContent extends HookConsumerWidget {
   const PlayerSelectionContent({
-    required this.title,
-    required this.subtitle,
     required this.actionLabel,
     required this.onComplete,
     this.isCurrentStep = true,
-    this.badgeLabel,
     super.key,
   });
 
-  final String title;
-  final String subtitle;
   final String actionLabel;
   final Future<void> Function() onComplete;
   final bool isCurrentStep;
-  final String? badgeLabel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -212,7 +205,6 @@ class PlayerSelectionContent extends HookConsumerWidget {
     final isSearching = searchQuery.value.isNotEmpty;
     final isLoading = playerState.isLoading && players.isEmpty;
     final selectedCount = selectedIds.length;
-    final remaining = kFreeFavoriteLimit - selectedCount;
     final loadFailed = playerState.hasError && players.isEmpty && !isLoading;
     useEffect(() {
       if (!isCurrentStep || !loadFailed) return null;
@@ -253,220 +245,217 @@ class PlayerSelectionContent extends HookConsumerWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header section
-              Flexible(
-                fit: FlexFit.loose,
-                child: SingleChildScrollView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(20.sp, 12.sp, 20.sp, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Title
-                        Text(
-                          title,
-                          style: AppTypography.textLgBold.copyWith(
+          child: LayoutBuilder(
+            builder: (context, box) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header section: its own height, scrolling only when a short
+                // window or larger text would leave the list no room.
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: box.maxHeight * .4),
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20.sp, 12.sp, 20.sp, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          PremiumHeadline(
+                            'Follow $kFreeFavoriteLimit players',
+                            'to get started.',
+                            size: 36.f,
+                            align: TextAlign.start,
                             color: context.colors.textPrimary,
+                            italicColor: context.isLightTheme
+                                ? context.colors.accentText
+                                : PremiumInk.italic,
                           ),
-                        ).animate(),
-                        SizedBox(height: 4.h),
-                        // Selection counter
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            remaining > 0
-                                ? '$selectedCount of $kFreeFavoriteLimit selected · Pick $remaining more'
-                                : '$selectedCount selected · Ready to continue',
-                            style: AppTypography.textSmRegular.copyWith(
-                              color: context.textInk(0.6),
-                            ),
-                          ),
-                        ),
-                        SizedBox(height: 16.h),
-                        // Search, in X's order: the field (the clear button
-                        // in it while it holds words), then Cancel while the
-                        // field has the cursor or holds words.
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(12.br),
-                                  color: context.colors.surface,
-                                ),
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 14.sp,
-                                  vertical: 12.sp,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.search,
-                                      color: context.textInk(0.5),
-                                      size: 20.ic,
-                                    ),
-                                    SizedBox(width: 10.w),
-                                    Expanded(
-                                      child: TextField(
-                                        key: e2eKey(
-                                          E2eIds.playerSelectionSearchField,
-                                        ),
-                                        controller: searchController,
-                                        focusNode: searchFocus,
-                                        style: AppTypography.textSmRegular
-                                            .copyWith(
-                                              color: context.colors.textPrimary,
-                                            ),
-                                        decoration: InputDecoration(
-                                          hintText: 'Find any player...',
-                                          hintStyle: AppTypography.textSmRegular
-                                              .copyWith(
-                                                color: context.textInk(0.4),
-                                              ),
-                                          border: InputBorder.none,
-                                          isDense: true,
-                                          contentPadding: EdgeInsets.zero,
-                                        ),
-                                      ),
-                                    ),
-                                    // No taller than the magnifier, so the
-                                    // field keeps its height; part of the
-                                    // field, so pressing it keeps the
-                                    // keyboard up.
-                                    SizedBox(
-                                      height: 20.ic,
-                                      child: SearchClearButton(
-                                        controller: searchController,
-                                        focusNode: searchFocus,
-                                        // The magnifier's tint.
+                          SizedBox(height: 12.h),
+                          _SelectionCount(selectedCount),
+                          SizedBox(height: 16.h),
+                          // Search, in X's order: the field (the clear button
+                          // in it while it holds words), then Cancel while the
+                          // field has the cursor or holds words.
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(12.br),
+                                    color: context.colors.surface,
+                                  ),
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 14.sp,
+                                    vertical: 12.sp,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.search,
                                         color: context.textInk(0.5),
-                                        onTap: clearSearch,
+                                        size: 20.ic,
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ).animate(),
-                            ),
-                            // The field's least height (its padding around
-                            // the magnifier): Cancel's taller tap never moves
-                            // the list.
-                            SizedBox(
-                              height: 24.sp + 20.ic,
-                              child: SearchCancelButton(
-                                controller: searchController,
-                                focusNode: searchFocus,
-                                onCancel: cancelSearch,
-                                cancelKey: const ValueKey(
-                                  'player_selection_search_cancel',
-                                ),
-                                // The word at the field's own size, as X
-                                // sets it.
-                                textStyle: AppTypography.textSmRegular,
+                                      SizedBox(width: 10.w),
+                                      Expanded(
+                                        child: TextField(
+                                          key: e2eKey(
+                                            E2eIds.playerSelectionSearchField,
+                                          ),
+                                          controller: searchController,
+                                          focusNode: searchFocus,
+                                          style: AppTypography.textSmRegular
+                                              .copyWith(
+                                                color:
+                                                    context.colors.textPrimary,
+                                              ),
+                                          decoration: InputDecoration(
+                                            hintText: 'Find any player...',
+                                            hintStyle: AppTypography
+                                                .textSmRegular
+                                                .copyWith(
+                                                  color: context.textInk(0.4),
+                                                ),
+                                            border: InputBorder.none,
+                                            isDense: true,
+                                            contentPadding: EdgeInsets.zero,
+                                          ),
+                                        ),
+                                      ),
+                                      // No taller than the magnifier, so the
+                                      // field keeps its height; part of the
+                                      // field, so pressing it keeps the
+                                      // keyboard up.
+                                      SizedBox(
+                                        height: 20.ic,
+                                        child: SearchClearButton(
+                                          controller: searchController,
+                                          focusNode: searchFocus,
+                                          // The magnifier's tint.
+                                          color: context.textInk(0.5),
+                                          onTap: clearSearch,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ).animate(),
                               ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 12.h),
-                        // Subtitle tip
-                        Text(
-                          subtitle,
-                          style: AppTypography.textXsRegular.copyWith(
-                            color: context.textInk(0.6),
+                              // The field's least height (its padding around
+                              // the magnifier): Cancel's taller tap never moves
+                              // the list.
+                              SizedBox(
+                                height: 24.sp + 20.ic,
+                                child: SearchCancelButton(
+                                  controller: searchController,
+                                  focusNode: searchFocus,
+                                  onCancel: cancelSearch,
+                                  cancelKey: const ValueKey(
+                                    'player_selection_search_cancel',
+                                  ),
+                                  // The word at the field's own size, as X
+                                  // sets it.
+                                  textStyle: AppTypography.textSmRegular,
+                                ),
+                              ),
+                            ],
                           ),
-                        ).animate(),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              SizedBox(height: 12.h),
-              // Player list
-              Expanded(
-                flex: 2,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: isLoading
-                      ? Center(
-                          child: CircularProgressIndicator(
-                            color: context.colors.textPrimary,
-                          ),
-                        )
-                      : Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 20.sp),
-                          child: _buildPlayerList(
-                            context,
-                            ref,
-                            controller: listController,
-                            players: isSearching
-                                ? players
-                                : recommendedResult.players,
-                            selectedIds: selectedIds,
-                            onToggle: (player) => _toggleFavorite(
+                SizedBox(height: 12.h),
+                if (!isSearching && players.isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20.sp, 4.sp, 20.sp, 4.sp),
+                    child: Text(
+                      'Popular players',
+                      style: AppTypography.textXsMedium.copyWith(
+                        color: context.textInk(0.6),
+                      ),
+                    ),
+                  ),
+                // Player list
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: isLoading
+                        ? Center(
+                            child: CircularProgressIndicator(
+                              color: context.colors.textPrimary,
+                            ),
+                          )
+                        : Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 20.sp),
+                            child: _buildPlayerList(
                               context,
                               ref,
-                              player,
-                              isOnboarding: true,
-                            ),
-                            isSearching: isSearching,
-                            loadFailed: loadFailed,
-                            retry: retryPlayers,
-                            clear: cancelSearch,
-                            hasMore: ref
-                                .read(onboardingPlayerProvider.notifier)
-                                .hasMore,
-                            isFetchingMore: ref
-                                .read(onboardingPlayerProvider.notifier)
-                                .isFetching,
-                          ),
-                        ),
-                ),
-              ),
-              // Bottom action area
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(20.sp, 12.sp, 20.sp, 12.sp),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minWidth: double.infinity,
-                      minHeight: 52.h.clamp(44.0, double.infinity),
-                    ),
-                    child: ElevatedButton(
-                      key: e2eKey(E2eIds.playerSelectionContinueButton),
-                      onPressed: selectedCount >= kFreeFavoriteLimit
-                          ? () async {
-                              HapticFeedback.mediumImpact();
-                              await onComplete();
-                            }
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: selectedCount >= kFreeFavoriteLimit
-                            ? context.colors.textPrimary
-                            : context.colors.textPrimary.withValues(
-                                alpha: 0.16,
+                              controller: listController,
+                              players: isSearching
+                                  ? players
+                                  : recommendedResult.players,
+                              selectedIds: selectedIds,
+                              onToggle: (player) => _toggleFavorite(
+                                context,
+                                ref,
+                                player,
+                                isOnboarding: true,
                               ),
-                        foregroundColor: selectedCount >= kFreeFavoriteLimit
-                            ? context.colors.textInverse
-                            : context.textInk(0.6),
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14.br),
-                        ),
+                              isSearching: isSearching,
+                              loadFailed: loadFailed,
+                              retry: retryPlayers,
+                              clear: cancelSearch,
+                              hasMore: ref
+                                  .read(onboardingPlayerProvider.notifier)
+                                  .hasMore,
+                              isFetchingMore: ref
+                                  .read(onboardingPlayerProvider.notifier)
+                                  .isFetching,
+                            ),
+                          ),
+                  ),
+                ),
+                if (selectedCount == kFreeFavoriteLimit) const _FreeLimitNote(),
+                // Bottom action area
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(20.sp, 12.sp, 20.sp, 12.sp),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: double.infinity,
+                        minHeight: 52.h.clamp(44.0, double.infinity),
                       ),
-                      child: Text(
-                        actionLabel,
-                        style: AppTypography.textMdMedium,
+                      child: ElevatedButton(
+                        key: e2eKey(E2eIds.playerSelectionContinueButton),
+                        onPressed: selectedCount >= kFreeFavoriteLimit
+                            ? () async {
+                                HapticFeedback.mediumImpact();
+                                await onComplete();
+                              }
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: selectedCount >= kFreeFavoriteLimit
+                              ? context.colors.textPrimary
+                              : context.colors.textPrimary.withValues(
+                                  alpha: 0.16,
+                                ),
+                          foregroundColor: selectedCount >= kFreeFavoriteLimit
+                              ? context.colors.textInverse
+                              : context.textInk(0.6),
+                          elevation: 0,
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(
+                          actionLabel,
+                          style: AppTypography.textMdMedium,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -911,14 +900,10 @@ class _PlayerTile extends HookWidget {
         scale: isPressed.value ? 0.97 : 1.0,
         duration: const Duration(milliseconds: 100),
         curve: _snappyCurve,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          curve: _springCurve,
-          margin: EdgeInsets.only(bottom: 6.sp),
-          padding: EdgeInsets.symmetric(horizontal: 12.sp, vertical: 10.sp),
+        child: Container(
+          padding: EdgeInsets.symmetric(vertical: 10.sp),
           decoration: BoxDecoration(
-            color: context.colors.surface,
-            borderRadius: BorderRadius.circular(14.br),
+            border: Border(bottom: BorderSide(color: context.colors.divider)),
           ),
           child: Row(
             children: [
@@ -930,6 +915,15 @@ class _PlayerTile extends HookWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(
+                      _playerName,
+                      style: AppTypography.textSmMedium.copyWith(
+                        color: context.colors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    SizedBox(height: 2.h),
                     Row(
                       children: [
                         if (flagEmoji.isNotEmpty)
@@ -937,61 +931,152 @@ class _PlayerTile extends HookWidget {
                             padding: EdgeInsets.only(right: 6.w),
                             child: Text(
                               flagEmoji,
-                              style: TextStyle(fontSize: 14.f),
+                              style: TextStyle(fontSize: 13.f),
                             ),
                           ),
-                        Expanded(
-                          child: Text(
-                            _playerName,
-                            style: AppTypography.textSmMedium.copyWith(
-                              color: context.colors.textPrimary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        Text(
+                          '$rating',
+                          style: AppTypography.textXsRegular.copyWith(
+                            color: context.textInk(0.6),
                           ),
                         ),
                       ],
                     ),
-                    SizedBox(height: 2.h),
-                    Text(
-                      '$rating',
-                      style: AppTypography.textXsRegular.copyWith(
-                        color: context.textInk(0.5),
-                      ),
-                    ),
                   ],
                 ),
               ),
-              // Select indicator - minimal design matching mockup
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                curve: _snappyCurve,
-                width: 24.w,
-                height: 24.h,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isSelected ? kGreenColor : Colors.transparent,
-                  border: Border.all(
-                    color: isSelected
-                        ? kGreenColor
-                        : context.colors.textPrimary.withValues(alpha: 0.18),
-                    width: isSelected ? 0 : 1,
-                  ),
-                ),
-                child: Icon(
-                  isSelected ? Icons.check : Icons.add,
-                  size: isSelected ? 14.ic : 12.ic,
-                  color: isSelected
-                      ? context.colors.textPrimary
-                      : context.textInk(0.3),
-                ),
-              ),
+              SizedBox(width: 10.w),
+              _FollowPill(following: isSelected),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+/// Says what a tap did: "Follow" until it is followed, then "Following".
+class _FollowPill extends StatelessWidget {
+  const _FollowPill({required this.following});
+
+  final bool following;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final ink = following ? colors.accentText : colors.textPrimary;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: _snappyCurve,
+      constraints: BoxConstraints(minHeight: 34.h.clamp(32, 44)),
+      padding: EdgeInsets.symmetric(horizontal: 13.w, vertical: 6.h),
+      decoration: ShapeDecoration(
+        color: following ? colors.accentText.withValues(alpha: .14) : null,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: following
+                ? colors.accentText
+                : colors.textPrimary.withValues(alpha: .32),
+          ),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (following) ...[
+            Icon(Icons.check_rounded, size: 15.ic, color: ink),
+            SizedBox(width: 5.w),
+          ],
+          Text(
+            following ? 'Following' : 'Follow',
+            style: AppTypography.textXsMedium.copyWith(color: ink),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "2 of 3 selected", with a dot filled for each pick.
+class _SelectionCount extends StatelessWidget {
+  const _SelectionCount(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        children: [
+          for (var i = 0; i < kFreeFavoriteLimit; i++)
+            Container(
+              width: 8.sp,
+              height: 8.sp,
+              margin: EdgeInsets.only(right: 5.w),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: i < count
+                    ? colors.accentText
+                    : colors.textPrimary.withValues(alpha: .2),
+              ),
+            ),
+          SizedBox(width: 5.w),
+          Flexible(
+            child: Text(
+              // An account that follows more than the free three keeps them.
+              count > kFreeFavoriteLimit
+                  ? '$count selected'
+                  : '$count of $kFreeFavoriteLimit selected',
+              style: AppTypography.textSmMedium.copyWith(
+                color: colors.accentText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FreeLimitNote extends StatelessWidget {
+  const _FreeLimitNote();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(20.sp, 10.sp, 20.sp, 0),
+    child: Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 14.sp, vertical: 11.sp),
+      decoration: BoxDecoration(
+        color: context.colors.textPrimary.withValues(alpha: .05),
+        borderRadius: BorderRadius.circular(14.br),
+        border: Border.all(
+          color: context.colors.textPrimary.withValues(alpha: .1),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.info_outline_rounded,
+            size: 18.ic,
+            color: context.colors.accentText,
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Text(
+              'That’s your $kFreeFavoriteLimit free players. Premium removes '
+              'the limit.',
+              style: AppTypography.textXsRegular.copyWith(
+                color: context.textInk(0.75),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Widget to display player photo with fallback to initials

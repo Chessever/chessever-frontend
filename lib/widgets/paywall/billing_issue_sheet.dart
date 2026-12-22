@@ -1,18 +1,18 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
-import 'package:app_settings/app_settings.dart';
+import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/paywall/subscription_notice.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:chessever2/utils/own_web_page.dart';
 
 /// SharedPreferences key for the "Remind me later" snooze timestamp.
 const _kBillingIssueSnoozeKey = 'billing_issue_sheet_snoozed_until_ms';
@@ -23,12 +23,6 @@ const _kBillingIssueSnoozeKey = 'billing_issue_sheet_snoozed_until_ms';
 /// to find their card and update it without our app interrupting them every
 /// session.
 const _kSnoozeDuration = Duration(hours: 24);
-
-/// chessever.com/account — where Stripe-billed users manage payment methods.
-/// RevenueCat's managementURL is null for subscriptions that don't exist in
-/// the device's store, so web-billed users need this web surface instead
-/// (same routing as manage_subscription_sheet.dart).
-final Uri _kAccountUrl = Uri.https('chessever.com', '/account');
 
 /// Imperatively show the billing-issue sheet. Reads provider, expiration and
 /// management URL live from [subscriptionProvider]. Returns `true` if the
@@ -109,7 +103,11 @@ class _BillingIssueSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(subscriptionProvider);
-    final isStripe = state.provider == 'stripe';
+    final place = BillingPlace.of(
+      ref.watch(currentPlanProvider),
+      state,
+      isIOS: Platform.isIOS,
+    );
     final topPadding = MediaQuery.paddingOf(context).top;
 
     return Padding(
@@ -121,11 +119,12 @@ class _BillingIssueSheet extends ConsumerWidget {
         child: SafeArea(
           top: false,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 24.h),
+            padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 12.h),
             child: SingleChildScrollView(
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
                     child: Container(
@@ -139,50 +138,43 @@ class _BillingIssueSheet extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  SizedBox(height: 24.h),
-                  // The mark stands bare, no tinted disc behind it.
-                  Icon(
-                    Icons.credit_card_off_rounded,
-                    color: context.colors.accentText,
-                    size: 40.ic,
+                  SizedBox(height: 20.h),
+                  const SubscriptionSheetTitle('Check your payment method'),
+                  SizedBox(height: 16.h),
+                  const SubscriptionNotice(
+                    warning: true,
+                    icon: Icons.credit_card_rounded,
+                    title: 'You still have Premium',
+                    detail: 'Your last payment didn’t go through.',
+                  ),
+                  SizedBox(height: 16.h),
+                  Text(
+                    billingIssueBody(place, state.expirationDate),
+                    style: AppTypography.textSmRegular.copyWith(
+                      color: context.colors.textPrimary.withValues(alpha: 0.78),
+                      height: 1.45,
+                    ),
                   ),
                   SizedBox(height: 20.h),
-                  Text(
-                    'Update your payment method',
-                    textAlign: TextAlign.center,
-                    style: AppTypography.textLgBold.copyWith(
-                      color: context.colors.textPrimary,
-                      letterSpacing: -0.3,
-                    ),
+                  SubscriptionSheetButton(
+                    label: place.openLabel,
+                    onTap: () {
+                      Navigator.of(context, rootNavigator: true).pop(true);
+                      unawaited(
+                        place.open(
+                          managementUrl: state.managementUrl,
+                          isIOS: Platform.isIOS,
+                        ),
+                      );
+                    },
                   ),
-                  SizedBox(height: 12.h),
-                  Text(
-                    _bodyCopy(state.expirationDate, isStripe: isStripe),
-                    textAlign: TextAlign.center,
-                    style: AppTypography.textSmRegular.copyWith(
-                      color: context.colors.textPrimary.withValues(alpha: 0.7),
-                      height: 1.4,
-                    ),
-                  ),
-                  SizedBox(height: 24.h),
-                  _PrimaryButton(
-                    label: isStripe
-                        ? 'Manage on chessever.com'
-                        : 'Update payment method',
-                    onTap: () => _openBillingManagement(
-                      context,
-                      isStripe: isStripe,
-                      managementUrl: state.managementUrl,
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
                   TextButton(
                     onPressed: () =>
                         Navigator.of(context, rootNavigator: true).pop(false),
                     style: TextButton.styleFrom(
                       minimumSize: Size(double.infinity, 48.h),
                       foregroundColor: context.colors.textPrimary.withValues(
-                        alpha: 0.6,
+                        alpha: 0.7,
                       ),
                     ),
                     child: Text(
@@ -198,99 +190,17 @@ class _BillingIssueSheet extends ConsumerWidget {
       ),
     );
   }
-
-  /// Same provider routing as manage_subscription_sheet.dart: Stripe subs
-  /// don't exist in the device's store (managementURL is null), so they go
-  /// to the web account page; store subs go to the store's subscription
-  /// screen, falling back to the OS subscription settings.
-  Future<void> _openBillingManagement(
-    BuildContext context, {
-    required bool isStripe,
-    required String? managementUrl,
-  }) async {
-    if (isStripe) {
-      if (context.mounted) {
-        Navigator.of(context, rootNavigator: true).pop(true);
-      }
-      unawaited(openOwnWebPage(_kAccountUrl));
-      return;
-    }
-
-    if (managementUrl != null && managementUrl.isNotEmpty) {
-      final uri = Uri.tryParse(managementUrl);
-      if (uri != null) {
-        if (context.mounted) {
-          Navigator.of(context, rootNavigator: true).pop(true);
-        }
-        unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-        return;
-      }
-    }
-
-    if (context.mounted) {
-      Navigator.of(context, rootNavigator: true).pop(true);
-    }
-    unawaited(AppSettings.openAppSettings(type: AppSettingsType.subscriptions));
-  }
-
-  String _bodyCopy(DateTime? expirationDate, {required bool isStripe}) {
-    final where = isStripe
-        ? 'Update your card at chessever.com/account'
-        : 'Update your card';
-    final exp = expirationDate;
-    if (exp == null) {
-      return "We couldn't process your latest ChessEver Premium payment. "
-          '$where to keep your subscription active.';
-    }
-    final daysLeft = exp.difference(DateTime.now()).inDays;
-    if (daysLeft <= 0) {
-      return "We couldn't process your latest ChessEver Premium payment. "
-          '$where to keep your Premium benefits.';
-    }
-    if (daysLeft == 1) {
-      return "We couldn't process your latest ChessEver Premium payment. "
-          "You'll lose Premium access tomorrow unless you update your card.";
-    }
-    return "We couldn't process your latest ChessEver Premium payment. "
-        "You'll lose Premium access in $daysLeft days unless you update your card.";
-  }
 }
 
-class _PrimaryButton extends StatelessWidget {
-  const _PrimaryButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      height: 54.h,
-      child: DecoratedBox(
-        // One solid brand fill, no cyan-to-blue gradient and no bloom.
-        decoration: BoxDecoration(
-          color: context.colors.brand,
-          borderRadius: BorderRadius.circular(16.br),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(16.br),
-            child: Center(
-              child: Text(
-                label,
-                style: AppTypography.textMdBold.copyWith(
-                  // White on the cyan fill was 2.4:1; the ink made for
-                  // brand fills clears AA in both themes.
-                  color: context.colors.inkOnAccent,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+/// Where to fix the payment, and until when Premium lasts without it.
+@visibleForTesting
+String billingIssueBody(
+  BillingPlace place,
+  DateTime? expiresAt, {
+  DateTime? now,
+}) {
+  final until = expiresAt != null && expiresAt.isAfter(now ?? DateTime.now())
+      ? ' after ${formatPlanDate(expiresAt)}'
+      : '';
+  return 'To keep access$until, update your payment method ${place.where}.';
 }

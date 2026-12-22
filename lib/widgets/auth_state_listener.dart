@@ -37,6 +37,12 @@ bool mayRedirectAfterSignOut(PhoneUpdateRouteObserver routes) {
       !protectedRoutes.contains(page.settings.name);
 }
 
+/// Whether onboarding is on screen, where nobody can sign out: only a
+/// sign-in attempt can end.
+@visibleForTesting
+bool keepsOnboardingPicks(PhoneUpdateRouteObserver routes) =>
+    routes.currentPage?.settings.name == '/onboarding';
+
 /// Widget that listens to auth state changes and handles navigation.
 /// Receives the root [navigatorKey] so we can interact with the app navigator
 /// even though this listener wraps the entire [MaterialApp].
@@ -290,6 +296,9 @@ class AuthStateListener extends ConsumerWidget {
           if (!context.mounted) return;
           ref.invalidate(favoriteEventsProvider);
           ref.invalidate(favoritePlayersProviderNew);
+          // A sign-in cancelled on onboarding's last step reads as signed out
+          // too. The players just picked there belong to no account yet.
+          if (keepsOnboardingPicks(routes)) return;
           ref.invalidate(pendingFavoriteSelectionsProvider);
           ref.invalidate(onboardingSelectedFideIdsProvider);
 

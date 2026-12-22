@@ -601,13 +601,12 @@ final List<DialogScene> dialogScenes = [
   ),
   DialogScene(
     'celebration',
-    shown: () => find.text('Welcome to Premium!'),
+    shown: () => find.text('Start exploring'),
     open: (tester, {required light}) async {
       final context = await pumpDialogsHost(tester, light: light);
       return () => unawaited(showPremiumCelebration(context));
     },
-    // Its own 3.5 s auto-dismiss: let it run out with the page gone, so no
-    // review prompt follows.
+    // Closed with the page gone, so no review prompt follows.
     close: (tester) async {
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 4));

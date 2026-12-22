@@ -169,7 +169,7 @@ cohort definitions, limitations, changed legacy properties and verification.
 | `Botvinnik Opened` | `source`, `has_board_context` | The chat opens | `chat/chat_screen.dart` |
 | `Botvinnik Message Sent` | `conversation_turn`, `has_board_context`, `method` (button, suggestion, resend), `is_new_conversation`. Never the text | A message is sent | `chat_screen.dart` |
 | `Botvinnik Response Rated` | `rating` (up, down, cleared) | Thumbs on a reply | `chat_screen.dart` |
-| `Paywall Viewed` | `paywall_kind` (rewarded_choice, sign_in_gate), `trigger`, `feature_id`, `is_expired` | A Premium gate the existing `paywall_shown` did not report | `widgets/paywall/premium_paywall_sheet.dart`, `rewarded_premium/rewarded_access_ui.dart` |
+| `Paywall Viewed` | `paywall_kind` (rewarded_choice, sign_in_gate), `trigger` (settings, favorites, database, pastEvent), `feature_id`, `is_expired` | A Premium gate the existing `paywall_shown` did not report | `widgets/paywall/premium_paywall_sheet.dart`, `rewarded_premium/rewarded_access_ui.dart` |
 
 ## Existing event names
 
