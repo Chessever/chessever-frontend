@@ -96,7 +96,8 @@ SubscribedPlanInfo? planFromBackend(BackendEntitlementSnapshot? backend) {
 /// When both name the same product the backend's lifecycle is the fresher one,
 /// and it knows the billing interval of a web (Stripe) plan, which RevenueCat
 /// carries only as a `prod_...` id. A grant gives way to a plan the reader
-/// bought, so they are always led to what they pay for.
+/// bought, and a cancelled plan to one that renews, so they are always led to
+/// what they pay for next.
 SubscribedPlanInfo? mergePlanSources(
   SubscribedPlanInfo? local,
   BackendEntitlementSnapshot? backend,
@@ -119,9 +120,9 @@ SubscribedPlanInfo? mergePlanSources(
   final remoteWasBought =
       remote.store != PlanStore.promotional &&
       remote.store != PlanStore.unknown;
-  return local.store == PlanStore.promotional &&
-          !local.nonExpiring &&
-          remoteWasBought
+  if (!remoteWasBought || local.nonExpiring) return local;
+  final remoteBillsNext = local.willRenew == false && remote.willRenew == true;
+  return local.store == PlanStore.promotional || remoteBillsNext
       ? remote
       : local;
 }

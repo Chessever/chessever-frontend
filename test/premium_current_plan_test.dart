@@ -484,6 +484,27 @@ void main() {
         );
       });
 
+      test('a cancelled store plan gives way to the web plan bought '
+          'after it', () async {
+        final container = await read(
+          local: entitlement(
+            productId: 'rc_chessever_monthly',
+            expiresAt: inDays(20).toIso8601String(),
+            willRenew: false,
+          ),
+          backend: BackendEntitlementSnapshot.fromJson({
+            'is_premium': true,
+            'provider': 'stripe',
+            'interval': 'month',
+            'product_id': 'prod_web_tier1',
+            'expires_at': inDays(30).toIso8601String(),
+          }),
+        );
+        final plan = container.read(currentPlanProvider)!;
+        expect(plan.store, PlanStore.web);
+        expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(30))}');
+      });
+
       test('a web Lifetime outranks a dated plan', () async {
         final container = await read(
           local: entitlement(
