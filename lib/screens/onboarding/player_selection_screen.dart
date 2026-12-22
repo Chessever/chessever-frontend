@@ -17,7 +17,6 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/fide_photo_service.dart';
 import 'package:chessever2/utils/favorite_constants.dart';
 import 'package:chessever2/utils/favorite_limit_guard.dart';
-import 'package:chessever2/utils/favorites_migration.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -494,8 +493,6 @@ Future<void> markOnboardingComplete(
       }
       return;
     }
-
-    await FavoritesMigration.cleanupBadMigrationDataIfNeeded();
 
     try {
       await container

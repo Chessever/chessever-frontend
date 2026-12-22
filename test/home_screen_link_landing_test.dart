@@ -226,11 +226,7 @@ void main() {
         );
     SqflitePlugin.registerWith();
     await AppDatabase.instance.database;
-    // The guest's one-off favorites cleanup already ran (onboarding's end
-    // reads it).
-    SharedPreferences.setMockInitialValues({
-      'favorites_cleanup_v1_$inboxOwnerA': true,
-    });
+    SharedPreferences.setMockInitialValues({});
     await SharedPreferencesService.instance.initialize();
     await Supabase.initialize(
       url: 'http://127.0.0.1:54321',

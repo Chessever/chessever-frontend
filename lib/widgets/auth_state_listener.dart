@@ -181,15 +181,6 @@ class AuthStateListener extends ConsumerWidget {
                     );
                   }
 
-                  // If onboarding hasn't been completed yet (fresh session),
-                  // clear any legacy favorite event data that could pollute a new account.
-                  final hasSeenOnboarding = await ref
-                      .read(onboardingRepositoryProvider)
-                      .hasSeenOnboarding(userId: currentUserId);
-                  if (!hasSeenOnboarding) {
-                    await FavoritesMigration.cleanupBadMigrationDataIfNeeded();
-                  }
-
                   // Step 0: Clear stale favorite caches (fixes duplicate UI issue)
                   // This runs once per user and forces fresh sync from Supabase
                   // Fire and forget - don't block auth flow
