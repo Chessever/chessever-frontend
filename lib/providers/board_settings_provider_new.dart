@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/pip_mode_provider.dart';
 import 'package:chessever2/repository/board_settings/models/board_settings_model.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
@@ -195,6 +196,8 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       ref.invalidateSelf();
     });
     ref.onDispose(subscription.cancel);
+    // Back in the app is when a change made offline can usually be sent.
+    ref.listen(appResumedSignalProvider, (_, _) => _sendUnsaved());
     return await _loadSettings();
   }
 
@@ -210,14 +213,16 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
 
       // Fetch from Supabase (source of truth)
       // Note: Using user_engine_settings table (unified settings table)
-      final row =
+      var row =
           await _supabase
               .from('user_engine_settings')
               .select()
               .eq('user_id', userId)
               .maybeSingle();
 
-      if (row == null) {
+      if (row != null) {
+        _rowOwner = userId;
+      } else {
         debugPrint(
           '[BoardSettings] No settings found in Supabase, creating defaults',
         );
@@ -231,20 +236,18 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
             '[BoardSettings] Info: ${e.toString().contains('duplicate') ? 'Settings already exist' : 'Error creating defaults: $e'}',
           );
         }
-        const settings = BoardSettingsNew();
-        await _preloadPieceImages(settings);
-        return settings;
+        final now = DateTime.now().toUtc().toIso8601String();
+        row = {
+          'id': '',
+          'user_id': userId,
+          'created_at': now,
+          'updated_at': now,
+          ..._columns(const BoardSettingsNew()),
+        };
       }
 
-      _rowOwner = userId;
       final response = _unsaved.over(userId, row);
-      if (_unsaved.isPending(userId)) {
-        unawaited(
-          _save(userId, const {}).catchError((Object e) {
-            debugPrint('[BoardSettings] Unsaved change not sent: $e');
-          }),
-        );
-      }
+      _sendUnsaved();
       final model = BoardSettingsModel.fromSupabase(response);
 
       // Migration: If boardThemeIndex is 0 (default) but boardColorIndex is set,
@@ -482,6 +485,16 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       debugPrint('[BoardSettings] Stack: $st');
       // Don't rethrow - we don't want to block UI on persistence errors
     }
+  }
+
+  void _sendUnsaved() {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || !_unsaved.isPending(userId)) return;
+    unawaited(
+      _save(userId, const {}).catchError((Object e) {
+        debugPrint('[BoardSettings] Unsaved change not sent: $e');
+      }),
+    );
   }
 
   Future<void> _save(String userId, Map<String, Object?> changes) =>

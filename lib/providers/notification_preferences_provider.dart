@@ -170,12 +170,10 @@ class NotificationPreferencesNotifier
           .eq('user_id', userId)
           .maybeSingle();
 
-      if (row == null) {
-        _knownOwner = userId;
-        return NotificationPreferences.defaults;
-      }
-      _rowOwner = _knownOwner = userId;
-      final response = _unsaved.over(userId, row);
+      _knownOwner = userId;
+      if (row != null) _rowOwner = userId;
+      // With no row every choice is a default, but for one not sent yet.
+      final response = _unsaved.over(userId, row ?? const {});
       if (_unsaved.isPending(userId)) {
         unawaited(
           _save(userId, const {}).catchError((Object e) {

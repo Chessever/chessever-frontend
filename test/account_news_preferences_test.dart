@@ -328,6 +328,24 @@ void main() {
       expect(saved['heads_up_alerts'], isFalse);
       expect(saved['heads_up_lead_minutes'], 30);
     });
+
+    test('with no row, a change not sent yet still shows and goes', () async {
+      accounts['account-a'] = {};
+      failRead = false;
+      failWrite = true;
+      final c = device();
+      addTearDown(c.dispose);
+      await c.read(notificationPreferencesProvider.future);
+      await c
+          .read(notificationPreferencesProvider.notifier)
+          .setCallToActionAlerts(false);
+      failWrite = false;
+      c.invalidate(notificationPreferencesProvider);
+      final prefs = await c.read(notificationPreferencesProvider.future);
+      expect(prefs.callToActionAlerts, isFalse);
+      await pumpEventQueue();
+      expect(accounts['account-a']!['call_to_action_alerts'], isFalse);
+    });
   });
 
   test('a change that could not be saved goes after the next load', () async {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_context.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
@@ -731,6 +732,8 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
 
   @override
   Future<EngineSettings> build() async {
+    // Back in the app is when a change made offline can usually be sent.
+    ref.listen(appResumedSignalProvider, (_, _) => _sendUnsaved());
     return await _loadSettings();
   }
 
@@ -747,7 +750,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
       }
 
       // Fetch from Supabase (source of truth)
-      final row = await _supabase
+      var row = await _supabase
           .from('user_engine_settings')
           .select()
           .eq('user_id', userId)
@@ -775,8 +778,14 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
             '[EngineSettings] Info: ${e.toString().contains('duplicate') ? 'Settings already exist' : 'Error creating defaults: $e'}',
           );
         }
-        await _cacheSettings(settings);
-        return settings;
+        final now = DateTime.now().toUtc().toIso8601String();
+        row = {
+          'id': '',
+          'user_id': userId,
+          'created_at': now,
+          'updated_at': now,
+          ..._columns(settings),
+        };
       }
 
       final response = _unsaved.over(userId, row);
@@ -823,13 +832,7 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         );
       }
 
-      if (_unsaved.isPending(userId)) {
-        unawaited(
-          _save(userId, settings, const []).catchError((Object e) {
-            debugPrint('[EngineSettings] Unsaved change not sent: $e');
-          }),
-        );
-      }
+      _sendUnsaved();
 
       // Cache locally
       await _cacheSettings(settings);
@@ -1145,11 +1148,24 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     List<String> columns,
   ) {
     final all = _columns(settings);
-    return _unsaved.save(
-      userId,
-      {for (final column in columns) column: all[column]},
-      isCurrent: () => _supabase.auth.currentUser?.id == userId,
-      write: (columns) => _upsert(userId, columns),
+    return _send(userId, {for (final column in columns) column: all[column]});
+  }
+
+  Future<void> _send(String userId, Map<String, Object?> changes) =>
+      _unsaved.save(
+        userId,
+        changes,
+        isCurrent: () => _supabase.auth.currentUser?.id == userId,
+        write: (columns) => _upsert(userId, columns),
+      );
+
+  void _sendUnsaved() {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || !_unsaved.isPending(userId)) return;
+    unawaited(
+      _send(userId, const {}).catchError((Object e) {
+        debugPrint('[EngineSettings] Unsaved change not sent: $e');
+      }),
     );
   }
 

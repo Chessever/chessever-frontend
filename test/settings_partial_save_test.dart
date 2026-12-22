@@ -2,6 +2,7 @@
 // shows defaults. Changing one setting then must not save the others.
 import 'dart:convert';
 
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
@@ -57,6 +58,32 @@ Map<String, dynamic> _saved() => {
   'toby_enabled': false,
 };
 
+/// What the table itself puts in a new row.
+const _tableDefaults = {
+  'id': 'row',
+  'created_at': '2026-09-08T00:00:00Z',
+  'updated_at': '2026-09-08T00:00:00Z',
+  'board_color_index': 0,
+  'board_theme_index': 9,
+  'show_evaluation_bar': true,
+  'sound_enabled': true,
+  'chat_enabled': true,
+  'piece_style_index': 0,
+  'games_list_view_mode_index': 1,
+  'use_figurine': true,
+  'show_coordinates': true,
+  'raw_pgn_mode': false,
+  'pip_mode': 0,
+  'show_engine_gauge': true,
+  'show_depth_overlay': true,
+  'show_pv_arrows': true,
+  'show_engine_analysis': true,
+  'search_time_index': 0,
+  'engine_lines_view_index': 1,
+  'principal_variation_index': 2,
+  'max_arrows_on_board': 2,
+};
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -85,6 +112,7 @@ void main() {
     final onlyIfMissing =
         request.headers['Prefer']?.contains('ignore-duplicates') ?? false;
     if (!onlyIfMissing || row.isEmpty) {
+      if (row.isEmpty) row.addAll(_tableDefaults);
       row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
     }
     return http.Response('', 201, request: request);
@@ -183,7 +211,7 @@ void main() {
   });
 
   test('a change that could not be saved stays, and goes after the next '
-      'load', () async {
+      'load, or back in the app', () async {
     failRead = false;
     await container.read(boardSettingsProviderNew.future);
     final board = container.read(boardSettingsProviderNew.notifier);
@@ -205,9 +233,43 @@ void main() {
       container.read(boardSettingsProviderNew).requireValue.soundEnabled,
       isTrue,
     );
-    expect(await changed(engine.refresh), {'show_pv_arrows': true});
+    // The app loads these once; coming back to it sends what is left.
+    expect(
+      await changed(
+        () async => container.read(appResumedSignalProvider.notifier).state++,
+      ),
+      {'show_pv_arrows': true},
+    );
     // Sent once: nothing is left for the next load.
     expect(await changed(board.refresh), isEmpty);
+  });
+
+  test('with no row on the account, a change not sent yet still shows and '
+      'goes', () async {
+    row = {};
+    await container.read(boardSettingsProviderNew.future);
+    await container.read(engineSettingsProviderNew.future);
+    final board = container.read(boardSettingsProviderNew.notifier);
+    final engine = container.read(engineSettingsProviderNew.notifier);
+    failWrite = true;
+    await board.toggleSound(false);
+    await engine.togglePvArrows(false);
+    await pumpEventQueue();
+    failWrite = failRead = false;
+    await board.refresh();
+    await engine.refresh();
+    await pumpEventQueue();
+    expect(
+      container.read(boardSettingsProviderNew).requireValue.soundEnabled,
+      isFalse,
+    );
+    expect(
+      container.read(engineSettingsProviderNew).requireValue.showPvArrows,
+      isFalse,
+    );
+    expect(row['sound_enabled'], isFalse);
+    expect(row['show_pv_arrows'], isFalse);
+    expect(row['pip_mode'], 1);
   });
 
   test('a phone too full for a database does not send a signed-in reader '
