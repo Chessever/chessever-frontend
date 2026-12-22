@@ -2,6 +2,7 @@ import 'package:chessever2/screens/standings/team_standing_model.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
+import 'package:chessever2/utils/share_event_title.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
 import 'package:chessever2/utils/share_player_name.dart';
 import 'package:chessever2/widgets/team_crest_avatar.dart';
@@ -120,17 +121,7 @@ class TeamStandingsShareImageCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            Text(
-              hasEvent ? title : 'Team Tournament',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.textXlBold.copyWith(
-                color: p.textHi,
-                fontSize: 21,
-                height: 1.15,
-                letterSpacing: -0.3,
-              ),
-            ),
+            ShareEventTitle(hasEvent ? title : 'Team Tournament'),
             const SizedBox(height: 8),
             Container(
               width: 38,

@@ -4,6 +4,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
+import 'package:chessever2/utils/share_event_title.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
 import 'package:flutter/material.dart';
 
@@ -145,17 +146,7 @@ class BracketShareImageCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            Text(
-              hasEvent ? title : 'Knockout Bracket',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.textXlBold.copyWith(
-                color: p.textHi,
-                fontSize: 21,
-                height: 1.15,
-                letterSpacing: -0.3,
-              ),
-            ),
+            ShareEventTitle(hasEvent ? title : 'Knockout Bracket'),
             const SizedBox(height: 8),
             Container(
               width: 38,

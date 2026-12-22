@@ -2,6 +2,7 @@ import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
+import 'package:chessever2/utils/share_event_title.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
 import 'package:chessever2/utils/share_player_name.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
@@ -201,17 +202,7 @@ class PlayerEventShareImageCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   // Event name (the headline at the top, per the brief)
-                  Text(
-                    hasEvent ? eventTitle : 'Tournament',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.textXlBold.copyWith(
-                      color: p.textHi,
-                      fontSize: 21,
-                      height: 1.15,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
+                  ShareEventTitle(hasEvent ? eventTitle : 'Tournament'),
                   const SizedBox(height: 8),
                   // Cyan kicker accent under the event name.
                   Container(

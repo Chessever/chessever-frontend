@@ -5,6 +5,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/utils/share_event_title.dart';
 import 'package:chessever2/widgets/team_country_code.dart';
 import 'package:chessever2/widgets/team_crest_avatar.dart';
 import 'package:country_flags/country_flags.dart'
@@ -363,12 +364,7 @@ class TeamEventShareImageCard extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           if (eventName != null && eventName!.trim().isNotEmpty) ...[
-            Text(
-              eventName!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.textMdBold.copyWith(color: p.textHi),
-            ),
+            ShareEventTitle(eventName!.trim()),
             const SizedBox(height: 6),
             Container(
               width: 36,
