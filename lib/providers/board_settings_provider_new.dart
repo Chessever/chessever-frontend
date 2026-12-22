@@ -178,7 +178,10 @@ final boardSettingsCacheProvider = Provider<AppDatabase>(
 
 class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
   static const String _cacheKey = 'cached_board_settings';
-  final _unsaved = UnsavedColumns();
+  late final _unsaved = UnsavedColumns(
+    'board',
+    () => ref.read(boardSettingsCacheProvider),
+  );
 
   /// The account whose row is known to exist. Without it a save first makes
   /// sure of one with the app's defaults, which the table's do not all match.
@@ -213,12 +216,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
 
       // Fetch from Supabase (source of truth)
       // Note: Using user_engine_settings table (unified settings table)
-      var row =
-          await _supabase
-              .from('user_engine_settings')
-              .select()
-              .eq('user_id', userId)
-              .maybeSingle();
+      var row = await _read(userId);
 
       if (row != null) {
         _rowOwner = userId;
@@ -246,7 +244,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
         };
       }
 
-      final response = _unsaved.over(userId, row);
+      final response = await _unsaved.over(userId, row);
       _sendUnsaved();
       final model = BoardSettingsModel.fromSupabase(response);
 
@@ -489,7 +487,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
 
   void _sendUnsaved() {
     final userId = _supabase.auth.currentUser?.id;
-    if (userId == null || !_unsaved.isPending(userId)) return;
+    if (userId == null) return;
     unawaited(
       _save(userId, const {}).catchError((Object e) {
         debugPrint('[BoardSettings] Unsaved change not sent: $e');
@@ -503,6 +501,7 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
         changes,
         // A queued write cannot use the next account's auth session.
         isCurrent: () => _supabase.auth.currentUser?.id == userId,
+        read: () => _read(userId).retry(enabled: false),
         write: (columns) async {
           if (_rowOwner != userId) {
             await _upsert(
@@ -514,7 +513,15 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
           await _upsert(userId, columns);
           _rowOwner = userId;
         },
+        onReplaced: ref.invalidateSelf,
       );
+
+  PostgrestTransformBuilder<Map<String, dynamic>?> _read(String userId) =>
+      _supabase
+          .from('user_engine_settings')
+          .select()
+          .eq('user_id', userId)
+          .maybeSingle();
 
   /// The board's columns of the unified settings table.
   Map<String, Object?> _columns(BoardSettingsNew settings) => {
