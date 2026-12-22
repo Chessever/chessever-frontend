@@ -151,36 +151,56 @@ class TeamEventShareImageCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 18),
-                Container(
-                  color: p.band,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: _padH,
-                    vertical: 14,
-                  ),
-                  child: Row(
-                    children: [
-                      _logoBadge(28, p),
-                      const SizedBox(width: 10),
-                      Text(
-                        'ChessEver',
-                        style: AppTypography.textSmBold.copyWith(
-                          color: p.textHi,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        footerSlogan,
-                        style: AppTypography.textXsMedium.copyWith(
-                          color: p.textLo,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                _buildFooter(p),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// The sign-off every share card ends on, address included.
+  Widget _buildFooter(ShareCardPalette p) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: p.hairline, width: 1)),
+      ),
+      padding: const EdgeInsets.fromLTRB(_padH, 15, _padH, 16),
+      child: Row(
+        children: [
+          _logoBadge(30, p),
+          const SizedBox(width: 11),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'ChessEver',
+                style: AppTypography.textSmBold.copyWith(
+                  color: p.textHi,
+                  fontSize: 14.5,
+                ),
+              ),
+              const SizedBox(height: 1),
+              Text(
+                footerSlogan,
+                style: AppTypography.textXxsMedium.copyWith(
+                  color: p.textLo,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          Text(
+            'chessever.com',
+            style: AppTypography.textXsBold.copyWith(
+              color: p.accentInk,
+              fontSize: 12.5,
+            ),
+          ),
+        ],
       ),
     );
   }
