@@ -641,6 +641,31 @@ void main() {
     expect(stack.names, hasLength(2));
   });
 
+  testWidgets('a held game still opens after a link that went to the '
+      'browser', (tester) async {
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(_Games({'XBnzfSW7'})),
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+      ],
+    );
+    DeepLinkService.notifyAppReady();
+    await showAlone(tester, '/onboarding');
+    for (final path in ['games/XBnzfSW7', 'events?q=carlsen']) {
+      DeepLinkService.instance.handleDeepLink(
+        Uri.parse('https://chessever.com/$path'),
+        navigatorKey,
+        ref,
+      );
+      await settle(tester);
+    }
+    expect(launched, hasLength(1));
+    await finishOnboarding(tester);
+    await settle(tester);
+    expect(find.text('board XBnzfSW7'), findsOneWidget);
+  });
+
   testWidgets('a held link counts its lifetime from the hold, not from the '
       'time spent on the splash error', (tester) async {
     _signedIn = false;
@@ -1043,6 +1068,26 @@ void main() {
         expect(container().read(pendingRoundNavigationProvider), 'R0000001');
       });
     }
+
+    testWidgets('a push that names its event waits for its tour once', (
+      tester,
+    ) async {
+      await pumpApp(
+        tester,
+        overrides: eventRepos(_HungTours(), _Groups(), _Rounds()),
+      );
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.ingestNotificationData({
+        'type': 'round_started',
+        'group_broadcast_id': 'gb_mKgqPByN',
+        'tour_id': 'mKgqPByN',
+        'round_id': 'R0000001',
+      });
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 11));
+      await settle(tester);
+      expect(generated, ['/tournament_detail_screen']);
+    });
 
     testWidgets('an id-only broadcast link with a trailing slash opens the '
         'event', (tester) async {
@@ -3634,6 +3679,12 @@ class _FlakyRounds extends _Rounds {
     requested.add(id);
     throw const SocketException('Connection reset by peer');
   }
+}
+
+class _HungTours extends _Tours {
+  @override
+  Future<List<Tour>> getToursByIds(List<String> ids) =>
+      Completer<List<Tour>>().future;
 }
 
 class _FlakyTours extends _Tours {

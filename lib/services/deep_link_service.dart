@@ -1396,7 +1396,7 @@ class DeepLinkService {
       'deep link opened on the web',
       data: {'reason': reason, ..._sanitizedUriData(uri)},
     );
-    final generation = ++_destinationGeneration;
+    final generation = _nextGenerationKeepingHeld();
     unawaited(() async {
       await awaitAppReadyToRoute();
       if (generation != _destinationGeneration) return;
@@ -3028,11 +3028,7 @@ class DeepLinkService {
         ),
       );
     }
-    // A tap that names nothing is no newer destination: the one held stays.
-    final held = _pending;
-    final keepsHeld = held?.heldGeneration == _destinationGeneration;
-    final generation = ++_destinationGeneration;
-    if (keepsHeld) held?.heldGeneration = generation;
+    final generation = _nextGenerationKeepingHeld();
     void openWhenReady() {
       if (generation != _destinationGeneration || _signInOnScreen) return;
       final ref = _routerRef;
@@ -3332,6 +3328,17 @@ class DeepLinkService {
         if (underWay) 'authUnderWay': true,
       },
     );
+  }
+
+  /// The next generation, for a tap that opens no page in the app (it names
+  /// nothing, or goes to a browser): it is no newer destination, so the link
+  /// held for Home stays.
+  int _nextGenerationKeepingHeld() {
+    final held = _pending;
+    final isNewest = held?.heldGeneration == _destinationGeneration;
+    final generation = ++_destinationGeneration;
+    if (isNewest) held?.heldGeneration = generation;
+    return generation;
   }
 
   /// The held link or push, or null once a newer tap has gone its own way:
@@ -4203,9 +4210,12 @@ class DeepLinkService {
     final lookupId = resolvedTourId ?? probeId;
     if (lookupId != null) {
       try {
-        final tours = await _retriedOnce(
-          () => ref.read(tourRepositoryProvider).getToursByIds([lookupId]),
-        );
+        Future<List<Tour>> fetchTours() =>
+            ref.read(tourRepositoryProvider).getToursByIds([lookupId]);
+        // Only a link with no other way to its event is worth a second wait.
+        final tours = resolvedGroupBroadcastId == null
+            ? await _retriedOnce(fetchTours)
+            : await fetchTours().timeout(_fetchTimeout);
         if (tours.isNotEmpty) {
           resolvedTourId ??= tours.first.id;
           final tourGroupId = _asNonEmptyString(tours.first.groupBroadcastId);
