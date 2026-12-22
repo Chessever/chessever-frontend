@@ -124,9 +124,9 @@ class CurrentPlan {
 
   bool get isLifetime => period == PlanPeriod.lifetime;
 
-  /// Billed by the store this device buys through: another plan bought here
-  /// is a change of this subscription (one App Store subscription group;
-  /// Google Play through RevenueCat's product change), never a second one.
+  /// Billed by the store this device buys through. On Apple devices that does
+  /// not prove the device's Apple Account is the one billed, nor that this
+  /// app sold the plan (see [switchesInStore]).
   bool get isSameStore =>
       deviceStore != null &&
       store == deviceStore &&
@@ -141,6 +141,12 @@ class CurrentPlan {
       (period == PlanPeriod.monthly ||
           period == PlanPeriod.quarterly ||
           period == PlanPeriod.annual);
+
+  /// The change is made on Apple's subscriptions page, never by a purchase in
+  /// the app: a purchase made with another Apple Account than the billed one,
+  /// or for a plan the Mac app sold, would start a second subscription.
+  /// Google Play is told which subscription it replaces, so it changes here.
+  bool get switchesInStore => canSwitch && store != PlanStore.playStore;
 
   /// Whether [plan]'s package is this plan.
   bool isPackage(Package? package) {

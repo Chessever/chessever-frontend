@@ -515,6 +515,16 @@ class _PaywallContent extends HookConsumerWidget {
         // A subscriber: never buy the plan they are on, and change the
         // other only where their store can (CurrentPlan.canSwitch).
         if (!currentPlan.canSwitch || currentPlan.isPackage(package)) return;
+        if (currentPlan.switchesInStore) {
+          final opened = await openStoreSubscriptions(currentPlan.store);
+          // Not when a double tap's first launch is already closing it.
+          if (opened &&
+              context.mounted &&
+              (ModalRoute.of(context)?.isCurrent ?? false)) {
+            closePaywall();
+          }
+          return;
+        }
         isLoading.value = true;
         final result = await ref
             .read(subscriptionProvider.notifier)

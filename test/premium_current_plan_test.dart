@@ -568,7 +568,10 @@ void main() {
       await tester.pump();
       expect(view.plan.value, PlanType.annual);
       expect(find.text('Switch to annual'), findsOneWidget);
-      expect(find.textContaining('App Store applies the change'), findsOne);
+      expect(
+        find.textContaining('Change it in your App Store subscriptions'),
+        findsOne,
+      );
       await tester.tap(find.text('Switch to annual'));
       expect(purchases, hasLength(1));
 
@@ -591,6 +594,7 @@ void main() {
       );
       expect(find.text('Switch to monthly'), findsOneWidget);
       expect(find.text('Current plan'), findsOneWidget);
+      expect(find.textContaining('Google Play applies the change'), findsOne);
     });
 
     testWidgets('another store shows where to manage it, no buy button', (

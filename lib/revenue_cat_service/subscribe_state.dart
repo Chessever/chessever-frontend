@@ -974,11 +974,10 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     }
   }
 
-  /// Switches a subscriber's plan to [package] in the store that bills the
-  /// current one ([current] must be [CurrentPlan.canSwitch]). The App Store
-  /// treats the purchase as a change inside the one subscription group;
-  /// Google Play is told which subscription it replaces, so neither starts a
-  /// second subscription.
+  /// Switches a Google Play subscriber's plan to [package]. Google Play is
+  /// told which subscription it replaces, so no second one starts. Refused
+  /// for an App Store plan, which is changed on Apple's own page
+  /// ([CurrentPlan.switchesInStore]).
   ///
   /// Not a new subscription: no AppsFlyer purchase event, and the paywall
   /// closes on the returned result (the entitlement was active before).
@@ -987,7 +986,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     CurrentPlan current,
   ) async {
     final oldProductId = current.productId;
-    if (!current.canSwitch || oldProductId == null) {
+    if (!current.canSwitch || current.switchesInStore || oldProductId == null) {
       return PurchaseAttemptResult.error('This plan cannot be changed here.');
     }
     final account = _beginAccountRead();
@@ -995,9 +994,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     try {
       final result = await _revenueCat.changeSubscriptionPlan(
         package,
-        replacingProductId: current.store == PlanStore.playStore
-            ? playSubscriptionId(oldProductId)
-            : null,
+        replacingProductId: playSubscriptionId(oldProductId),
       );
       if (!_ownsAccount(account)) {
         return PurchaseAttemptResult.error(

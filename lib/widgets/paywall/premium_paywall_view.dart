@@ -93,6 +93,12 @@ const _subscriberCopy = _Copy(
 String switchPlanLabel(PlanType plan) =>
     plan == PlanType.annual ? 'Switch to annual' : 'Switch to monthly';
 
+/// How a plan that is changed on Apple's page is changed
+/// ([CurrentPlan.switchesInStore]).
+String switchInStoreHint(CurrentPlan plan) =>
+    'Change it in your ${planStoreLabel(plan.store)} subscriptions, with the '
+    'Apple Account that pays for this plan.';
+
 class PremiumPaywallView extends StatelessWidget {
   const PremiumPaywallView({
     super.key,
@@ -194,6 +200,9 @@ class PremiumPaywallView extends StatelessWidget {
       if (_isCurrent(_plan)) {
         final renewal = current.renewalLine;
         return renewal == null ? 'Your current plan.' : '$renewal.';
+      }
+      if (current.switchesInStore) {
+        return switchInStoreHint(current);
       }
       final price = _selected?.storeProduct.priceString;
       final per = _plan == PlanType.annual ? 'year' : 'month';

@@ -517,24 +517,22 @@ class RevenueCatService {
     );
   }
 
-  /// Changes the active subscription to [package]. On Google Play,
+  /// Google Play only: changes the active subscription to [package].
   /// [replacingProductId] names the subscription it replaces (RevenueCat's
   /// product change; Play applies its default replacement mode), so Play
-  /// never runs two subscriptions side by side. The App Store needs nothing:
-  /// both plans are in one subscription group, where StoreKit treats the
-  /// purchase as an upgrade or downgrade.
+  /// never runs two subscriptions side by side. StoreKit takes no such id: a
+  /// purchase from another Apple Account would be a second subscription, so
+  /// App Store plans change on Apple's own page.
   Future<PurchaseAttemptResult> changeSubscriptionPlan(
     Package package, {
-    String? replacingProductId,
+    required String replacingProductId,
   }) {
     return _runPurchase(
       label: 'change → ${package.storeProduct.identifier}',
       run: () => Purchases.purchase(
         PurchaseParams.package(
           package,
-          productChangeInfo: replacingProductId == null
-              ? null
-              : StoreProductChangeInfo(replacingProductId),
+          productChangeInfo: StoreProductChangeInfo(replacingProductId),
         ),
       ),
     );

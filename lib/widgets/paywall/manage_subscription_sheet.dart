@@ -161,11 +161,26 @@ class _ManageSubscriptionSheet extends ConsumerWidget {
             else
               _StoreBody(plan: plan),
             if (switchTo != null) ...[
+              if (plan!.switchesInStore) ...[
+                SizedBox(height: 14.h),
+                Text(
+                  switchInStoreHint(plan),
+                  style: AppTypography.textSmRegular.copyWith(
+                    color: context.colors.textPrimaryMuted,
+                    height: 1.45,
+                  ),
+                ),
+              ],
               SizedBox(height: 10.h),
               _SecondaryAction(
                 label: switchPlanLabel(switchTo),
                 onTap: () async {
                   HapticFeedbackService.buttonPress();
+                  if (plan.switchesInStore) {
+                    final opened = await openStoreSubscriptions(plan.store);
+                    if (opened && context.mounted) _closeIfOnTop(context);
+                    return;
+                  }
                   // Over this sheet, which is still here when it closes.
                   await showPremiumPlansSheet(context, select: switchTo);
                 },

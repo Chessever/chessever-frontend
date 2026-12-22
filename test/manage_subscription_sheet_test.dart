@@ -1,15 +1,22 @@
-// Manage subscription for a Lifetime owner: buying Lifetime does not cancel an
-// App Store or Google Play subscription, so the sheet must say so and always
-// lead to the store.
+// Manage subscription must not hide or start a second charge. Buying Lifetime
+// does not cancel an App Store or Google Play subscription, so the sheet says
+// so and always leads to the store. An App Store plan changes on Apple's own
+// page, never by a purchase here; Google Play still replaces the old plan.
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
+import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:purchases_flutter/purchases_flutter.dart';
+
+import 'support/offline_premium_fakes.dart';
 
 const _apple = 'https://apps.apple.com/account/subscriptions';
 const _play = 'https://play.google.com/store/account/subscriptions';
@@ -18,12 +25,48 @@ class _Subscription extends StateNotifier<SubscriptionState>
     implements SubscriptionNotifier {
   _Subscription(super.state);
 
+  /// The plan changes asked of the store: (package, from product).
+  final changes = <(String, String?)>[];
+
+  @override
+  Future<PurchaseAttemptResult> changePlan(
+    Package package,
+    CurrentPlan current,
+  ) async {
+    changes.add((package.storeProduct.identifier, current.productId));
+    return PurchaseAttemptResult.cancelled();
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+Package _package(PackageType type, String id, String label) => Package(
+  type.name,
+  type,
+  StoreProduct(id, '', '', 1, label, 'USD'),
+  const PresentedOfferingContext('default', null, null),
+);
+
+/// RevenueCat, recording the product changes it is asked for.
+class _PlayBilling extends OfflineRevenueCat {
+  _PlayBilling() : super(() async => null);
+
+  final changes = <(String, String?)>[];
+
+  @override
+  Future<PurchaseAttemptResult> changeSubscriptionPlan(
+    Package package, {
+    String? replacingProductId,
+  }) async {
+    changes.add((package.storeProduct.identifier, replacingProductId));
+    return PurchaseAttemptResult.cancelled();
+  }
+}
+
 void main() {
   late List<String> opened;
+  late _Subscription subscription;
 
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -44,6 +87,7 @@ void main() {
     WidgetTester tester, {
     required SubscriptionState state,
     PlanStore deviceStore = PlanStore.appStore,
+    Future<void> Function(BuildContext) open = showManageSubscriptionSheet,
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -51,7 +95,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          subscriptionProvider.overrideWith((ref) => _Subscription(state)),
+          subscriptionProvider.overrideWith(
+            (ref) => subscription = _Subscription(state),
+          ),
           deviceStoreProvider.overrideWithValue(deviceStore),
         ],
         child: MaterialApp(
@@ -62,7 +108,7 @@ void main() {
           },
           home: Builder(
             builder: (context) => TextButton(
-              onPressed: () => showManageSubscriptionSheet(context),
+              onPressed: () => open(context),
               child: const Text('open'),
             ),
           ),
@@ -125,5 +171,98 @@ void main() {
       await tester.pumpAndSettle();
       expect(opened, [_apple]);
     });
+  });
+
+  group('switching a recurring plan', () {
+    SubscriptionState monthly(PlanStore store) => SubscriptionState(
+      isSubscribed: true,
+      provider: store == PlanStore.playStore ? 'google' : 'apple',
+      products: [
+        _package(PackageType.monthly, 'rc_chessever_monthly', r'$11.99'),
+        _package(PackageType.annual, 'rc_chessever_annual', r'$119.99'),
+      ],
+      plan: SubscribedPlanInfo(store: store, productId: 'rc_chessever_monthly'),
+    );
+
+    testWidgets('on an iPhone opens Apple\'s page and buys nothing', (
+      tester,
+    ) async {
+      await openSheet(tester, state: monthly(PlanStore.appStore));
+      expect(find.textContaining('with the Apple Account that pays'), findsOne);
+      await tester.tap(find.text('Switch to annual'));
+      await tester.tap(find.text('Switch to annual'));
+      await tester.pumpAndSettle();
+      expect(opened.toSet(), {_apple});
+      expect(find.text('open'), findsOneWidget);
+      expect(find.byType(PremiumPaywallView), findsNothing);
+      expect(subscription.changes, isEmpty);
+    });
+
+    testWidgets('the plans page on an iPhone buys nothing either', (
+      tester,
+    ) async {
+      await openSheet(
+        tester,
+        state: monthly(PlanStore.appStore),
+        open: (context) =>
+            showPremiumPlansSheet(context, select: PlanType.annual),
+      );
+      await tester.tap(find.text('Switch to annual'));
+      await tester.pumpAndSettle();
+      expect(subscription.changes, isEmpty);
+      expect(opened, [_apple]);
+    });
+
+    testWidgets('on Android still changes the plan in the app', (tester) async {
+      await openSheet(
+        tester,
+        state: monthly(PlanStore.playStore),
+        deviceStore: PlanStore.playStore,
+      );
+      expect(find.textContaining('Apple Account'), findsNothing);
+      await tester.tap(find.text('Switch to annual'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(PremiumPaywallView),
+          matching: find.text('Switch to annual'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(subscription.changes, [
+        ('rc_chessever_annual', 'rc_chessever_monthly'),
+      ]);
+      expect(opened, isEmpty);
+    });
+
+    test(
+      'only Google Play is asked, and told which plan it replaces',
+      () async {
+        final billing = _PlayBilling();
+        final notifier = SubscriptionNotifier(
+          revenueCat: billing,
+          offlineCache: MemoryPremiumCache({}),
+          currentUserId: () => 'reader',
+        );
+        addTearDown(notifier.dispose);
+        final annual = _package(PackageType.annual, 'premium:annual', '');
+        CurrentPlan plan(PlanStore store) => CurrentPlan(
+          store: store,
+          deviceStore: store,
+          period: PlanPeriod.monthly,
+          productId: 'premium:monthly',
+        );
+
+        final refused = await notifier.changePlan(
+          annual,
+          plan(PlanStore.appStore),
+        );
+        expect(refused.success, isFalse);
+        expect(billing.changes, isEmpty);
+
+        await notifier.changePlan(annual, plan(PlanStore.playStore));
+        expect(billing.changes, [('premium:annual', 'premium')]);
+      },
+    );
   });
 }
