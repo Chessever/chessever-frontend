@@ -11,6 +11,8 @@ import 'package:chessever2/screens/my_likes/my_likes_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
     show DiscoveryAction, DiscoveryActionLead;
 import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
+import 'package:chessever2/screens/group_event/providers/supabase_combined_search_provider.dart'
+    show isSearchableQuery;
 import 'package:chessever2/screens/library/miniatures_screen.dart';
 import 'package:chessever2/screens/library/pgn_import_preview_screen.dart';
 import 'package:chessever2/screens/library/providers/library_folders_provider.dart';
@@ -18,6 +20,7 @@ import 'package:chessever2/screens/library/twic_contents_screen.dart';
 import 'package:chessever2/screens/library/widgets/add_to_library_sheet.dart';
 import 'package:chessever2/screens/library/widgets/create_folder_dialog.dart';
 import 'package:chessever2/screens/library/widgets/folder_card.dart';
+import 'package:chessever2/screens/library/widgets/library_search_page.dart';
 import 'package:chessever2/screens/my_prep/library/prep_library.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -95,13 +98,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => GamebaseExplorerScreen.scoped()));
-  }
-
-  List<LibraryFolder> _filterFolders(List<LibraryFolder> folders) {
-    if (_searchQuery.isEmpty) return folders;
-    return folders
-        .where((folder) => folder.name.toLowerCase().contains(_searchQuery))
-        .toList();
   }
 
   Future<void> _handlePlusButton() async {
@@ -197,9 +193,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final isPremium = ref.read(subscriptionProvider).isSubscribed;
     if (!isPremium) {
       final folders = await ref.read(libraryFoldersStreamProvider.future);
-      final ownedBookCount = folders
-          .where((f) => !f.isSubscribed && f.id != kTwicBookId && f.isDatabase)
-          .length;
+      final ownedBookCount = ownedDatabaseCount(folders);
       if (ownedBookCount >= kFreeBookCreationLimit) {
         if (!mounted) return;
         await showPremiumPaywallSheet(
@@ -365,7 +359,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   /// The same field as the Events bar: its surface, its height, its type.
-  /// Only the behaviour is Library's, filtering folders by name as you type.
+  /// Only the behaviour is Library's: the databases first
+  /// ([LibrarySearchPage]).
   ///
   /// In X's order: the field (magnifier, words, the clear button while it
   /// holds any), then Cancel. Cancel shows only while the field has the
@@ -386,7 +381,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 ),
                 child: SimpleSearchBar(
                   textFieldKey: e2eKey(E2eIds.librarySearchField),
-                  hintText: 'Search',
+                  hintText: 'Search any game',
                   controller: _searchController,
                   focusNode: _searchFocusNode,
                   onChanged: _onSearchChanged,
@@ -420,14 +415,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   void _onSearchChanged(String query) {
-    final next = query.trim().toLowerCase();
+    final next = query.trim();
     if (next == _searchQuery) return;
     setState(() => _searchQuery = next);
   }
 
   /// The field's clear button: the words go, the cursor stays (as X's
   /// does), and a field at rest takes the cursor. `TextField.onChanged` does
-  /// not fire for a programmatic clear, so the filter is reset here.
+  /// not fire for a programmatic clear, so the search is reset here.
   void _clearField() {
     _searchController.clear();
     _onSearchChanged('');
@@ -444,6 +439,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _onSearchChanged('');
   }
 
+  /// Two letters make a search, as on the Search page; under that the
+  /// Library stays as it is.
+  bool get _searching => isSearchableQuery(_searchQuery);
+
   Widget _buildContent() {
     final ownedFoldersAsync = ref.watch(libraryFoldersStreamProvider);
     final subscribedFoldersAsync = ref.watch(subscribedBooksProvider);
@@ -451,6 +450,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ownedFoldersAsync: ownedFoldersAsync,
       subscribedFoldersAsync: subscribedFoldersAsync,
     );
+
+    if (_searching) {
+      return LibrarySearchPage(
+        query: _searchQuery,
+        named: _namedCards([
+          ...?ownedFoldersAsync.valueOrNull,
+          ...?subscribedFoldersAsync.valueOrNull,
+        ]),
+      );
+    }
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -491,7 +500,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           // behind the list, where the 8dp gaps between cards sliced its
           // headline into glyph fragments. It never extends the scroll: when
           // the free space is shorter than the decoration it is not drawn.
-          if (contentState.hasFolders && _searchQuery.isEmpty)
+          if (contentState.hasFolders)
             const SliverFillRemaining(
               hasScrollBody: false,
               fillOverscroll: false,
@@ -545,16 +554,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final subscribedFolders =
         subscribedFoldersAsync.valueOrNull ?? const <LibraryFolder>[];
 
-    // Filter logic:
-    // 1. If searching, show all matching folders regardless of hierarchy.
-    // 2. If not searching, show only root-level folders (parentId == null).
-    final combinedFolders =
-        <LibraryFolder>[...ownedFolders, ...subscribedFolders].where((f) {
-          if (_searchQuery.isNotEmpty) {
-            return f.name.toLowerCase().contains(_searchQuery);
-          }
-          return f.parentId == null;
-        }).toList();
+    // Only what sits at the top: a folder shows its own on its page.
+    final combinedFolders = <LibraryFolder>[
+      ...ownedFolders,
+      ...subscribedFolders,
+    ].where((f) => f.parentId == null).toList();
 
     // Keep the page in loading until the initial async surface is truly settled.
     // This prevents brief provider errors from flashing the full-page error UI.
@@ -585,7 +589,26 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  Widget _buildFoldersSliver(List<LibraryFolder> folders) {
+  /// The cards the field's words name, at any level, in the Library's order.
+  List<Widget> _namedCards(List<LibraryFolder> folders) {
+    final query = _searchQuery.toLowerCase();
+    bool named(String name) => name.toLowerCase().contains(query);
+    final prepProfiles = ref.watch(prepLibraryProfilesProvider);
+    return [
+      for (final folder in _inLibraryOrder(folders, prepProfiles.length))
+        if (named(folder.name) || named(folder.displayName))
+          _folderCard(folder, prepCount: prepProfiles.length),
+      // The Library root keeps these behind one card; a name typed can still
+      // jump straight to a player's databases.
+      for (final profile in prepProfiles)
+        if (named(profile.name)) PrepLibraryFolderCard(profile: profile),
+    ];
+  }
+
+  List<LibraryFolder> _inLibraryOrder(
+    List<LibraryFolder> folders,
+    int prepCount,
+  ) {
     // Pin the permanent collections at the top: real per-user Liked Games
     // folder first (auto-created via ensureDefaultFolders), then TWIC, then
     // the rest in normal order.
@@ -593,44 +616,33 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final rest = likedIdx == -1
         ? folders
         : (List<LibraryFolder>.from(folders)..removeAt(likedIdx));
-    // Keep the Library root compact. A deliberate name search can still
-    // jump straight to a player's existing databases.
-    final prepProfiles = ref.watch(prepLibraryProfilesProvider);
-    final prepById = {
-      if (_searchQuery.isNotEmpty)
-        for (final p in prepProfiles)
-          if (p.name.toLowerCase().contains(_searchQuery)) p.id: p,
-    };
-    final allFolders = <LibraryFolder>[
+    return <LibraryFolder>[
       if (likedIdx != -1) folders[likedIdx],
       kTwicFolder,
       if (!widget.databasesOnly) kMiniaturesFolder,
-      if (prepProfiles.isNotEmpty) kPrepPlayersCollection,
-      for (final p in prepById.values) prepLibraryFolder(p),
+      if (prepCount > 0) kPrepPlayersCollection,
       ...rest,
     ];
-    final filteredFolders = _filterFolders(allFolders);
+  }
 
-    if (filteredFolders.isEmpty) {
-      return _buildSearchEmptyState('No results match your search');
+  Widget _folderCard(LibraryFolder folder, {required int prepCount}) {
+    if (folder.id == kPrepPlayersCollection.id) {
+      return PrepPlayersCollectionCard(count: prepCount);
     }
+    return FolderCard(
+      folder: folder,
+      isExpanded: true,
+      isFeatured:
+          folder.id == kTwicBookId ||
+          folder.id == kMiniaturesBookId ||
+          folder.isLikedGames,
+      onTap: () => _navigateToFolder(folder),
+    );
+  }
 
-    Widget card(LibraryFolder folder) {
-      if (folder.id == kPrepPlayersCollection.id) {
-        return PrepPlayersCollectionCard(count: prepProfiles.length);
-      }
-      final prep = prepById[prepProfileIdOfLibraryFolder(folder.id)];
-      if (prep != null) return PrepLibraryFolderCard(profile: prep);
-      return FolderCard(
-        folder: folder,
-        isExpanded: true,
-        isFeatured:
-            folder.id == kTwicBookId ||
-            folder.id == kMiniaturesBookId ||
-            folder.isLikedGames,
-        onTap: () => _navigateToFolder(folder),
-      );
-    }
+  Widget _buildFoldersSliver(List<LibraryFolder> folders) {
+    final prepCount = ref.watch(prepLibraryProfilesProvider).length;
+    final allFolders = _inLibraryOrder(folders, prepCount);
 
     final horizontalPadding = ResponsiveHelper.adaptive(
       phone: 16.w,
@@ -647,7 +659,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         return SliverPadding(
           padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           sliver: SliverList.builder(
-            itemCount: (filteredFolders.length / columns).ceil(),
+            itemCount: (allFolders.length / columns).ceil(),
             itemBuilder: (context, row) => Padding(
               padding: EdgeInsets.only(bottom: columns == 1 ? 8.h : 16.sp),
               child: Row(
@@ -656,8 +668,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   for (var column = 0; column < columns; column++) ...[
                     if (column > 0) SizedBox(width: 16.sp),
                     Expanded(
-                      child: row * columns + column < filteredFolders.length
-                          ? card(filteredFolders[row * columns + column])
+                      child: row * columns + column < allFolders.length
+                          ? _folderCard(
+                              allFolders[row * columns + column],
+                              prepCount: prepCount,
+                            )
                           : const SizedBox.shrink(),
                     ),
                   ],
@@ -667,31 +682,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildSearchEmptyState(String message) {
-    return SliverFillRemaining(
-      hasScrollBody: false,
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.search_off_outlined,
-              size: 56.sp,
-              color: context.textInk(0.4),
-            ),
-            SizedBox(height: 12.h),
-            Text(
-              message,
-              style: AppTypography.textMdMedium.copyWith(
-                color: context.colors.textPrimary.withValues(alpha: 0.7),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

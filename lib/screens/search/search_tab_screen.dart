@@ -10,16 +10,12 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/collections/collections_data.dart'
     show Collection;
 import 'package:chessever2/screens/feed/news/news_models.dart' show FeedNews;
-import 'package:chessever2/screens/for_you/open_for_you_event.dart';
-import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever2/screens/group_event/providers/supabase_combined_search_provider.dart'
     show isSearchableQuery;
 import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event_provider.dart';
-import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/my_space/actions/space_star_pin.dart';
-import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/search/search_feeds.dart';
 import 'package:chessever2/screens/search/search_landing.dart';
 import 'package:chessever2/screens/search/search_page_landing.dart';
@@ -27,6 +23,7 @@ import 'package:chessever2/screens/search/search_page_results.dart';
 import 'package:chessever2/screens/search/search_page_sections.dart';
 import 'package:chessever2/screens/search/search_recents_store.dart';
 import 'package:chessever2/screens/search/search_recents_view.dart';
+import 'package:chessever2/screens/search/search_result_opens.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
@@ -289,12 +286,7 @@ class SearchTabScreen extends HookConsumerWidget {
         resultType: 'event',
         shared: RecentSearchEntry.tournament(tournament),
       );
-      openForYouEvent(
-        context,
-        ref,
-        eventId: tournament.id,
-        category: GroupEventCategory.search,
-      );
+      openSearchedEvent(context, ref, tournament);
     }
 
     void openPlayer(SearchPlayer player) {
@@ -303,21 +295,7 @@ class SearchTabScreen extends HookConsumerWidget {
         resultType: 'player',
         shared: RecentSearchEntry.player(player),
       );
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PlayerProfileScreen(
-            fideId: player.fideId,
-            playerName: player.name,
-            title: player.title,
-            federation: player.fed,
-            rating: player.rating,
-            gamebasePlayerId: player.gamebasePlayerId,
-            memorialSourceIdentity: player.memorialSourceIdentity,
-            memorialRouteId: player.memorialRouteId,
-          ),
-        ),
-      );
+      openSearchedPlayer(context, player);
     }
 
     void openOpening(OpeningSearchSelection opening) {
@@ -326,29 +304,12 @@ class SearchTabScreen extends HookConsumerWidget {
         resultType: 'opening',
         shared: RecentSearchEntry.openingSelection(opening),
       );
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SmartEventScreen(
-            request: SmartEventRequest.forOpeningSelection(opening),
-            // Opened from Search it is exactly what was searched for: no
-            // Filters on it (the title's tier dropdown still moves it).
-            showFilters: false,
-          ),
-        ),
-      );
+      openSearchedOpening(context, opening);
     }
 
     void openSmartEvent(SmartEventRequest request) {
       remember(SearchRecentPick.smartEvent(request), resultType: 'smart_event');
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          // As its card opens it on the Search tab: no Filters.
-          builder: (_) =>
-              SmartEventScreen(request: request, showFilters: false),
-        ),
-      );
+      openSearchedSmartEvent(context, request);
     }
 
     void collectionOpened(Collection collection) => remember(

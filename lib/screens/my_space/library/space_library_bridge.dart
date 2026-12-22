@@ -148,15 +148,9 @@ Future<void> spaceOpenLibraryFolder(
 }
 
 String _gameCount(int count) {
-  if (count == 0) return 'Empty database';
+  if (count == 0) return 'No games yet';
   if (count == 1) return '1 game';
   return '${formatCompactCount(count)} games';
-}
-
-String _childCount(int count) {
-  if (count == 0) return 'Empty folder';
-  if (count == 1) return '1 item';
-  return '$count items';
 }
 
 /// The Library card's second line, live: game or item count, the master
@@ -181,8 +175,8 @@ class SpaceLibraryCountText extends ConsumerWidget {
           ? '${formatCompactCount(count)} miniatures'
           : 'Short decisive games';
     } else if (folder.isFolder) {
-      text = _childCount(
-        ref.watch(childLibraryFoldersProvider(folder.id)).length,
+      text = folderContentsLabel(
+        ref.watch(childLibraryFoldersProvider(folder.id)),
       );
     } else {
       final count = ref.watch(folderAnalysisCountProvider(folder.id));
@@ -374,9 +368,7 @@ Future<void> _createDatabase(
 ) async {
   if (!ref.read(subscriptionProvider).isSubscribed) {
     final folders = await ref.read(libraryFoldersStreamProvider.future);
-    final owned = folders
-        .where((f) => !f.isSubscribed && f.id != kTwicBookId && f.isDatabase)
-        .length;
+    final owned = ownedDatabaseCount(folders);
     if (owned >= kFreeBookCreationLimit) {
       if (!context.mounted) return;
       await showPremiumPaywallSheet(

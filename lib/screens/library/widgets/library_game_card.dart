@@ -37,6 +37,7 @@ class LibraryGameCard extends HookConsumerWidget {
     this.reserveTagSlot = false,
     this.tagCounts,
     this.trailing,
+    this.footerNote,
   });
 
   final GamesTourModel game;
@@ -67,6 +68,10 @@ class LibraryGameCard extends HookConsumerWidget {
   /// corner, or with no tag slot at all, it is left out, and the card's
   /// long-press stays the way in. Hosts pass it with [reserveTagSlot].
   final Widget? trailing;
+
+  /// Quiet words at the end of the footer's first line, in place of the ECO
+  /// code and the date (in a search, the database a saved game is in).
+  final String? footerNote;
 
   /// The [trailing] control's glyph: the size of the footer's time-control
   /// coin, the only other mark on that line.
@@ -238,8 +243,24 @@ class LibraryGameCard extends HookConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (footerNote case final note?) ...[
+                            SizedBox(width: 8.w),
+                            ConstrainedBox(
+                              constraints: BoxConstraints(maxWidth: 150.w),
+                              child: Text(
+                                note,
+                                style: AppTypography.textXsRegular.copyWith(
+                                  color: context.colors.textSecondary,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                           // ECO code (only if available)
-                          if (showRound && displayEco.isNotEmpty) ...[
+                          if (footerNote == null &&
+                              showRound &&
+                              displayEco.isNotEmpty) ...[
                             SizedBox(width: 8.w),
                             Text(
                               displayEco,
@@ -249,7 +270,8 @@ class LibraryGameCard extends HookConsumerWidget {
                             ),
                           ],
                           // The Repertoire opening footer is opening + ECO only.
-                          if (footerTitle == null &&
+                          if (footerNote == null &&
+                              footerTitle == null &&
                               displayDate.isNotEmpty) ...[
                             SizedBox(width: 8.w),
                             Text(

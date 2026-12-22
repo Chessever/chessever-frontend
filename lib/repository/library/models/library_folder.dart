@@ -45,14 +45,17 @@ class LibraryFolder with LibraryFolderMappable {
     this.isLikedGames = false,
   });
 
+  /// The name of the database every account starts with.
+  static const String starterDatabaseName = 'My Database';
+
   /// Old builds seeded every account with "My Database" holding
   /// "My Subdatabase"; the backend later promoted the parent to a folder.
-  /// Show those untouched seed names with today's Folder/Database wording.
+  /// Show those untouched seed names as "My Folder" holding "My Database".
   /// Display only: the stored row keeps its name until the user edits it.
   static String _relabelLegacySeedName(String name, String nodeType) {
     if (nodeType == nodeTypeFolder && name == 'My Database') return 'My Folder';
     if (nodeType == nodeTypeDatabase && name == 'My Subdatabase') {
-      return 'Database';
+      return starterDatabaseName;
     }
     return name;
   }
