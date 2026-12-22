@@ -5,6 +5,7 @@ import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/guest_session_provider.dart';
+import 'package:chessever2/repository/api_utils/api_exceptions.dart';
 import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
@@ -216,13 +217,16 @@ class _SplashScreenProvider {
 
   /// Fills the Current list before the splash lets go, for a reader whose
   /// start section is Events and who has none saved (first launch, cleared
-  /// data). Errors are the splash's: no network is [NoNetworkException].
+  /// data). No network is the splash's error ([NoNetworkException]). Anything
+  /// else, such as a failing server, must not keep the reader out of the app:
+  /// Home opens and the Events tab shows its own error and Retry.
   Future<void> _fetchCurrentEventsForStart(
     GroupBroadcastLocalStorage currentStorage,
   ) async {
     try {
       await Future.wait([
-        currentStorage.fetchAndSaveGroupBroadcasts(),
+        // Not fetchAndSaveGroupBroadcasts, which hides every error.
+        currentStorage.refresh(),
         ref
             .read(starredProvider(GroupEventCategory.current.name).notifier)
             .init(),
@@ -235,10 +239,9 @@ class _SplashScreenProvider {
       }
       if (isNetworkUnavailableError(e)) {
         throw NoNetworkException(
-          'Network error. Please check your connection.',
+          'No internet connection. Please check it and try again.',
         );
       }
-      rethrow;
     }
   }
 
@@ -377,7 +380,8 @@ bool shouldPrefetchTodayFromSplash({
 /// the server.
 @visibleForTesting
 bool isNetworkUnavailableError(Object error) {
-  if (error is SocketException) return true;
+  // BaseRepository turns a SocketException into a NetworkException.
+  if (error is SocketException || error is NetworkException) return true;
   final text = error.toString();
   return text.contains('SocketException') ||
       text.contains('Failed host lookup') ||
