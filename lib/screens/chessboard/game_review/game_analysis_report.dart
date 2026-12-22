@@ -778,9 +778,8 @@ class GameAnalysisReportController extends ChangeNotifier {
       if (_evaluator == null) {
         await _stockfish.waitForBoardIdle();
         if (_disposed || generation != _generation) return;
-        // Intentional exception: Game Review may start Stockfish in debug.
-        // Board analysis must not copy allowInDebug: true — see
-        // kEnableStockfishInDebug (it can hang hot restart).
+        // Game Review is the one flow that starts Stockfish in debug; see
+        // kEnableStockfishInDebug.
         await _stockfish.warmUp(allowInDebug: true);
         if (_disposed || generation != _generation) return;
       }
@@ -1318,8 +1317,8 @@ class GameAnalysisReportController extends ChangeNotifier {
             ownerId: ownerId,
             onProgress: onProgress,
           )
-        // allowInDebug: true is Game Review only. Do not mirror this on the
-        // board eval bar path (kEnableStockfishInDebug / hot-restart guard).
+        // Game Review is the one flow that starts Stockfish in debug; see
+        // kEnableStockfishInDebug.
         : await _stockfish.evaluatePosition(
             fen,
             depth: depth,

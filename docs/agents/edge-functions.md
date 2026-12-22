@@ -16,16 +16,8 @@ unreachable, silently:
   legacy anon key (`401 UNAUTHORIZED_LEGACY_JWT`), so functions called before
   sign-in break for every new user.
 
-These must stay false, whichever repo owns them:
-
-```
-stripe-webhook             revenuecat-webhook        revenuecat-sync
-onesignal-dispatch         github-webhook            fetch-fide-photo-webp
-fetch-lichess-annotations  stripe-checkout           stripe-portal
-entitlement                prep-games-check          finish-live-saved-games
-collection-purchase        collection-stripe-webhook gift
-index-game-positions
-```
+This holds for every function in the project, whichever repo owns it; the owner
+pins it in its own `supabase/config.toml`.
 
 ### Deploy
 
@@ -39,11 +31,12 @@ MCP `deploy_edge_function` tool, the dashboard and the Management API ignore
 config.toml and default to `true` (the MCP tool's description even says to
 enable it).
 
-After any deploy, by any route:
-
-```bash
-../chessever_frontend_desktop_oss/scripts/check_edge_function_auth.sh   # must exit 0
-```
+After any deploy, by any route, confirm the slug you deployed:
+`supabase functions list --project-ref oelbsuggrzyqwzmvidju -o json` must show
+`verify_jwt` false for it.
+`../chessever_frontend_desktop_oss/scripts/check_edge_function_auth.sh` also
+probes the Stripe, RevenueCat, dispatcher, GitHub and gift endpoints, but it
+does not check most functions in this repo, so exit 0 alone is not proof.
 
 Read the response body, not the status: a healthy `revenuecat-webhook`
 answers 401 from its own auth. Only the gateway says
@@ -59,11 +52,19 @@ Before deploying a function that exists in more than one repo:
 
 Deploying a stale copy rolls production back. `onesignal-dispatch`,
 `fetch-fide-photo-webp` and `revenuecat-webhook` have stale copies elsewhere;
-this repo owns the notification, RevenueCat and photo functions.
+this repo's are the source. Run the script when a slug is not covered here:
 
-`create-news` and `partner-news-sync` are owned and deployed from
-`chessever_web_frontend/supabase/functions/`. Do not add or deploy a mobile
-copy. Their historical SQL migrations and DB tests stay here unchanged.
+- This repo: the slugs in `supabase/functions/`, except `partner-news-sync`
+  (README only).
+- `chessever_frontend_desktop`: gamebase-proxy, delete-account,
+  account-data-cleanup, apple-*, creator-youtube-avatars, rewarded-web.
+- `chessever_frontend_desktop_oss`: the only source of the Stripe subscription,
+  entitlement, payment-analytics and revenuecat-sync functions.
+- `chessever-admin-portal`: push-token-sync, admin-push-provider,
+  streamer-catalog.
+- `chessever_web_frontend`: create-news, create-auxnews, partner-news-sync,
+  news-websub. Do not add or deploy a mobile copy; their historical SQL
+  migrations and DB tests stay here unchanged.
 
 ## Stars ask before they notify
 
@@ -74,8 +75,10 @@ A new star on an event, smart event, collection, player or Prep profile asks
 - The choice is written with the first insert: `metadata.starAlertsOptIn` on
   `user_favorite_events` / `user_favorite_players`; collections use
   `metadata.notificationsEnabled`.
-- Only an explicit `false` is quiet; stars from older builds, desktop and web
-  have no choice and still notify. Every server read of stars for pushes
+- Only an explicit `false` is quiet. Stars from older builds, and event or
+  player stars from desktop and chessever.com, carry no choice and still
+  notify; a smart event starred there is written as `false`, because those apps
+  cannot ask the question. Every server read of stars for pushes
   filters `metadata->'starAlertsOptIn' IS DISTINCT FROM 'false'`
   (`match_notification_favorite_players`, `smart_event_stories_since`,
   `queue_smart_event_digests`, `onesignal-dispatch` REST lookups). A new push

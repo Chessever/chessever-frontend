@@ -1,18 +1,14 @@
-# Push Notifications (OneSignal + Supabase)
+# Push notifications (Supabase outbox and dispatcher)
 
 This document describes the current push notification pipeline for ChessEver and the operational steps to enable live updates.
 
 ## Overview
 
-- **Client:** OneSignal Flutter SDK (`onesignal_flutter`) with external user ID set to Supabase `auth.users.id`.
+- **Client:** since 37.8.2 the app registers FCM/APNs tokens directly and has no OneSignal SDK (`docs/onesignal-removal.md`). OneSignal delivery below serves older builds only.
 - **Server:** Supabase `notification_outbox` table + `onesignal-dispatch` Edge Function.
 - **Dispatch:** Trigger-based immediate dispatch via `pg_net` + 1-minute fallback heartbeat cron.
 
 ## Environment Variables
-
-Add to your Flutter build (see `CODEMAGIC_DART_DEFINES.txt`):
-
-- `ONESIGNAL_APP_ID`
 
 Configure these secrets in Supabase Edge Functions:
 
@@ -44,7 +40,7 @@ Vault secrets (Supabase DB):
 
 - `user_notification_preferences`: user opt-in + per-category preferences.
 - `user_push_tokens`: device subscription IDs + tokens for OneSignal (kept current).
-- `user_live_game_subscriptions`: per-game opt-ins for Live Activities / Android live notifications.
+- `user_live_game_subscriptions`: per-game opt-ins for Live Activities / Android live notifications, written only by older builds.
 - `notification_outbox`: server-side queue for notification dispatch.
 - `notification_user_windows`: start-family cooldown state (service-role only).
 
@@ -55,16 +51,12 @@ Vault secrets (Supabase DB):
   - When the first move of a round lands and a `round_started` row is already parked in the future (queued by cron at the scheduled start, rescheduled by the dispatcher while it waited for a move), the trigger pulls its `not_before` to `now()` and calls `dispatch_notification_now()`. Only the first board of the round matches, so a 12-board simultaneous start still pokes once. Includes `board_nr` in payload. Also handles round-level events via its internal `round_started` and `round_finished` branches: it piggybacks `round_started` when a game goes live and has a `round_id` (catches rounds missed by cron), and enqueues `round_finished` when the last game in a round finishes (embeds the full results array in the payload and uses dedupe key `round_finished:{round_id}` to handle simultaneous last-game finishes).
 - `queue_round_start_notifications()` (cron): backstop that enqueues `round_started` for rounds whose `starts_at` is within the last 60 minutes. It does **not** require a move — the dispatcher gates the send on `hasRoundWithMoves` and reschedules until one exists, so the row is staged and ready before the round begins.
 - `queue_round_heads_up_notifications()` (cron): enqueues `round_heads_up` for rounds 25-45 min away.
-- `queue_live_game_updates()` (cron/trigger): enqueues `live_game_update` for active games.
 
 ### Dispatch Triggers
 
-Two `AFTER INSERT` triggers on `notification_outbox` provide immediate dispatch:
+The `AFTER INSERT` trigger `dispatch_notification_outbox` on `notification_outbox` provides immediate dispatch: it calls the Edge Function via `pg_net` for every event type except `live_game_update`.
 
-- `dispatch_live_game_update_outbox`: fires for `live_game_update` events only, calls the Edge Function via `pg_net`.
-- `dispatch_notification_outbox`: fires for all other event types, calls the Edge Function via `pg_net`.
-
-Both use named parameters for `net.http_post` and authenticate with `x-stream-token` from Vault.
+It uses named parameters for `net.http_post` and authenticates with `x-stream-token` from Vault.
 
 ### Fallback Heartbeat
 
@@ -105,7 +97,7 @@ This function:
 6. For `round_started`: player-favourite users get per-user combined messages (Scenarios A/B/C); event-starred users get a pairings digest ("Carlsen–Nepo · Caruana–Giri +4 more").
 7. For `round_heads_up`: same Scenario A/B/C per-user messages for player-favourites; event template for event-starred.
 8. For `round_finished`: results digest for event-starred users only ("Carlsen 1-0 · Caruana ½-½ +3").
-9. Sends regular notifications via OneSignal by expanding each user to every active `user_push_tokens` subscription ID, so a signed-in user receives pushes on all synced devices. Users without synced token rows fall back to OneSignal `external_id` targeting.
+9. Hands each send to the delivery service (`notification_handoff.ts`). Users not yet moved to it are sent through OneSignal by `external_id`, falling back to `user_push_tokens` subscription IDs only when OneSignal reports no recipients.
 10. All round/event data payloads include `tour_id`, `round_id`, and `group_broadcast_id` for deep-link routing.
 11. Database activity payloads include `folder_id` and a deep-link URL so taps can land directly on the subscribed database screen on both iOS and Android.
 12. Records 900-second bidirectional cooldown windows after sending `game_started` or `round_started` (player channel).
@@ -114,14 +106,9 @@ This function:
 15. Sends every push at OneSignal `priority: 10`. Without it FCM treats the message as normal priority and Android may hold it until the next Doze maintenance window. `game_started` / `round_started` also carry `ttl: 900` so a delayed "is live" expires instead of arriving stale.
 
 
-## Live Updates (Per-Game)
+## Live Activities and Android live notifications (removed)
 
-Live Activities / Android Live Notifications are opt-in per game:
-
-- Client upserts `user_live_game_subscriptions` with `game_id` + `platform`.
-- `onesignal-dispatch` uses these rows to send:
-  - iOS Live Activity updates (OneSignal Live Activities API).
-  - Android Live Notifications (collapse_id + `live_notification` payload).
+The app no longer has either. `queue_live_game_updates()` does nothing, and the dispatcher marks any `live_game_update` row as skipped. The separate `live-activity-refresh` function serves the subscriptions older builds still create.
 
 ## Scheduling (pg_cron)
 
@@ -143,12 +130,3 @@ pg_cron's finest granularity is one minute, so the three offset heartbeats sleep
 into the minute before posting. That takes the fallback floor from 60s to 15s;
 the `AFTER INSERT` dispatch trigger is still the fast path and normally fires in
 under a second.
-
-## Live Activities / Live Notifications
-
-Now supported:
-
-- **iOS Live Activities:** ActivityKit + Widget extension + OneSignal Live Activities updates.
-- **Android Live Notifications:** Notification Service Extension + `live_notification` payloads.
-
-See `ios/ChessEverLiveActivity/` and `android/app/src/main/kotlin/com/chessEver/app/NotificationServiceExtension.kt`.

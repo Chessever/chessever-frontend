@@ -22,10 +22,11 @@ control under the same tour (a rapid playoff) would get a bonus it never had.
 - Old builds stay wrong until users update. The emergency fix is data: rewrite
   `tours.info.tc` into a form the parser declines (a `|` or `Round N-M`), e.g.
   `Rounds 1-11: … | Playoff: 15+10 …`.
-- Three copies, one rule: chessever-broadcasting
+- Four copies, one rule: chessever-broadcasting
   `packages/domain/src/clockRule.ts` (ingest), chessever_web_frontend
-  `src/broadcast/lib/clock-rule.ts`, and here, with tests in
-  `test/time_control_bonus_test.dart`.
+  `src/broadcast/lib/clock-rule.ts`, chessever_frontend_desktop
+  `lib/desktop/reports/report_time_control_bonus.dart` (this file's code, used
+  by Reports), and here, with tests in `test/time_control_bonus_test.dart`.
 
 ## Rating changes: the section decides the list
 
@@ -75,9 +76,10 @@ The scorecard, the standings fallback and the team average need the FIDE list
   total -3).
 - Known limits: `get_for_you_top_games` rows and `getGameWithPGN` carry no
   section fields, so cards falling back to them rate by the event label.
-- Three copies, one rule: desktop and app.chessever.com carry
-  `fide_time_control_pool.dart` byte for byte plus their own
-  `fide_rating_change.dart`; chessever.com ports both to
+- Three copies, one rule: desktop and chessever.com (one codebase,
+  `chessever_frontend_desktop`) carry `fide_time_control_pool.dart` byte for
+  byte plus their own `fide_rating_change.dart`; `chessever_web_frontend`
+  (still used by embeds, server data and pages not yet migrated) ports both to
   `src/broadcast/lib/fide-time-control-pool.ts` and `fide-rating-change.ts`
   with twinned test tables. The data hub
   (`chessever_data_hub_monorepo/models/group_broadcast.py`) is the source of

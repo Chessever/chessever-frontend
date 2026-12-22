@@ -255,3 +255,6 @@ config/production-internal-push.local.json
 # Local AdMob production build configuration
 ios/Flutter/AdMob-production.xcconfig
 supabase/tests/node_modules/
+
+# Kiro CLI settings (machine-local)
+.kiro/

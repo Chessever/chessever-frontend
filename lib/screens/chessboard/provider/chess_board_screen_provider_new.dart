@@ -67,9 +67,6 @@ bool _shouldPersistCloudEval(CloudEval eval) {
   );
 }
 
-// REMOVED: Hardcoded limit - now we use all PVs that were requested
-// const int _kMaxPrincipalVariations = 3;
-
 enum ChessboardView {
   favScorecard,
   tour,
@@ -3512,8 +3509,7 @@ class ChessBoardScreenNotifierNew
         return;
       }
 
-      // NEW APPROACH: Commit the move to the navigator instead of just exploring
-      // This makes PV moves part of the permanent analysis history
+      // Commit the move to the navigator so PV moves stay in the analysis history.
       if (_analysisNavigator != null) {
         _releaseLog('🎯 PLAY VARIANT FORWARD: Committing move to navigator');
         final (positionAfterMove, san) = currentState.analysisState.position
@@ -3683,8 +3679,7 @@ class ChessBoardScreenNotifierNew
       return;
     }
 
-    // NEW APPROACH: If no active variant pointer, use navigator undo
-    // This handles moves that were committed (via forward PV or manual board moves)
+    // With no variant pointer, undo through the navigator: the move was committed there.
     if (currentState.variantMovePointer.isEmpty ||
         currentState.selectedVariantIndex == null) {
       _releaseLog(
@@ -4034,8 +4029,6 @@ class ChessBoardScreenNotifierNew
     await goToMove(freshState.currentMoveIndex - 1);
     return true;
   }
-
-  // REMOVED: toggleAnalysisMode - analysis mode is always active and cannot be toggled
 
   Future<void> _initializeAnalysisBoard() async {
     if (_analysisGame != null) {
@@ -7152,10 +7145,8 @@ class ChessBoardScreenNotifierNew
       // Full user search budget from resolveBoardSearchProfile() — no local
       // overrides (no 10s / 800ms caps). multiPV / maxDepth / movetime all
       // come from EngineSettings.
-      // Do not pass allowInDebug: true here. Board eval
-      // must keep default false so debug hot restart is not hung by native
-      // Stockfish FFI isolates. See kEnableStockfishInDebug in
-      // stockfish_singleton.dart. Empty board PVs in debug are expected.
+      // No allowInDebug here: the engine stays off in debug (kEnableStockfishInDebug),
+      // so empty board PVs there are expected.
       EngineTrace.mark(
         'board starts local Stockfish (incumbent $startingDepth)',
       );
@@ -7837,8 +7828,8 @@ class ChessBoardScreenNotifierNew
               ? primaryPvs.first.mate
               : null; // Use engine mate directly, null if no mate
 
-      // BUG FIX: Validate mate=0 - only allow it if position is actually checkmate
-      // This fixes the bug where "M" appears on regular positions
+      // mate=0 is only real in checkmate; otherwise the board would show "M" on an
+      // ordinary position.
       final int? mateScore = (rawMateScore == 0 && !position.isCheckmate)
               ? null // Invalid mate=0, treat as regular position
               : rawMateScore;
@@ -7989,7 +7980,7 @@ class ChessBoardScreenNotifierNew
         _activeEvalKey = null;
         _activeEvalStartTime = null; // Clear start time on completion
 
-        // FINAL SAFETY: Ensure loading spinner stops when the search completes
+        // Stop the loading spinner when the search completes.
         final finalState = state.value;
         if (finalState != null && finalState.isEvaluating) {
           state = AsyncValue.data(finalState.copyWith(isEvaluating: false));

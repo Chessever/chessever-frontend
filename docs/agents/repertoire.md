@@ -5,7 +5,7 @@
 Saved openings, positions, the star and feed filters are per account in
 `public.repertoire_entries` and `public.repertoire_settings` (migration
 `20261211120000_repertoire_sync.sql`), shared with desktop and
-app.chessever.com. Contract: `../_hubs/chessever/contracts/repertoire-sync-contract.md`.
+chessever.com. Contract: `../_hubs/chessever/contracts/repertoire-sync-contract.md`.
 
 - Last write wins per row by the client's `updated_at`. Triggers skip an
   update that is not newer (a tie keeps the stored row) and clamp clocks more

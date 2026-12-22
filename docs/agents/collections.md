@@ -1,7 +1,7 @@
 # Collections: authors, Premium and paid books
 
 The binding contract is `docs/collections-marketplace/CONTRACT.md`. Gamebase,
-desktop, app.chessever.com and the console implement the same names, shapes
+desktop, chessever.com and the console implement the same names, shapes
 and codes.
 
 ## Access
@@ -44,7 +44,7 @@ and codes.
   product. The ledger stores RevenueCat ids, never the client's string. A
   second purchase of an owned book, or one not tied to exactly one open
   intent, becomes a `credit` spent on the next intent at that price.
-- Desktop and app.chessever.com use Stripe (`checkout`, `confirm`,
+- Desktop and chessever.com use Stripe (`checkout`, `confirm`,
   `collection-stripe-webhook` with `STRIPE_COLLECTION_WEBHOOK_SECRET`). Return
   URLs are built on the server, a session is granted only if
   `collection-purchase` created it, test-mode events are refused, and a double
@@ -90,11 +90,12 @@ and codes.
   `_shared/` and `revenuecat-webhook/`; `supabase/tests/collection_purchases.sql`
   and `collection_purchase_attribution.sql` in a scratch Postgres only;
   `python3 -m unittest test_collection_billing` in `scripts/billing`.
-- Deploy order, all additive: migration; gamebase 1.17.0 (`npm run
-  db:collection-offers` first) with `COLLECTIONS_PAID_ENABLED` and
-  `COLLECTION_SALES_CHANNELS` unset; edge functions with `--no-verify-jwt`
-  (`revenuecat-webhook` from this repo only); Stripe and store products;
-  clients. Before rolling gamebase back below 1.17.0, run
+- Ship server first: migration, then gamebase, then edge functions with
+  `--no-verify-jwt`, then clients, because an older server rejects parameters
+  and routes a new client uses. Do not unset gamebase's
+  `COLLECTION_SALES_CHANNELS` (paid books disappear from every list and stop
+  opening) or `COLLECTIONS_PAID_ENABLED` (no paid mode can be set). Before
+  rolling gamebase back below 1.17.0, run
   `npm run db:collection-offers-rollback`.
 
 ## Collection authors
