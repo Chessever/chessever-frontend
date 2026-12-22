@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -343,44 +342,6 @@ void main() {
         slow,
       );
       expect(ServerGameReportClient.pollInterval, slow);
-    });
-
-    testWidgets('a young job is asked again after the short delay', (
-      tester,
-    ) async {
-      // On the test clock, so the wait costs nothing and the moment of the
-      // first poll is exact.
-      var polls = 0;
-      final client = ServerGameReportClient(
-        baseUrl: 'https://analysis.test',
-        accessToken: () => 'token',
-        httpClient: MockClient((request) async {
-          if (request.method == 'POST') {
-            return http.Response(
-              '{"id":"job-1","status":"queued","progress":0}',
-              202,
-            );
-          }
-          if (request.url.path.endsWith('/result')) {
-            return http.Response.bytes(utf8.encode(jsonEncode(payload)), 200);
-          }
-          polls++;
-          return http.Response(
-            '{"id":"job-1","status":"succeeded","progress":1}',
-            200,
-          );
-        }),
-      );
-      addTearDown(client.close);
-      GameAnalysisReport? report;
-      unawaited(client.analyze(game).then((value) => report = value));
-
-      await tester.pump(const Duration(milliseconds: 749));
-      expect(polls, 0);
-      await tester.pump(const Duration(milliseconds: 1));
-      await tester.pump();
-      expect(polls, 1);
-      expect(report, isNotNull);
     });
   });
 

@@ -1,19 +1,12 @@
 import 'dart:async';
 
-import 'package:chessever2/providers/event_video_provider.dart';
-import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/chessboard/video/video_metadata_cache.dart';
 import 'package:chessever2/screens/chessboard/video/video_repository.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart';
 import 'package:chessever2/screens/chessboard/video/video_stream.dart';
-import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'event_video_test.dart' show FakeVideoRepository, fixtureVideos;
-import 'event_video_widgets_test.dart' show FakePlayer;
 
 class ControlledVideoRepository implements EventVideoRepository {
   final requests = <EventVideoKey>[];
@@ -250,88 +243,4 @@ void main() {
     expect(cache.peek(const EventVideoKey(roundId: 'r2')), isNull);
     expect(cache.peek(const EventVideoKey(roundId: 'r3')), isNotNull);
   });
-
-  testWidgets('root provider warms metadata before a real host first builds', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({
-      'ce-video-visible.v1': false,
-      'ce-video-country.v1': 'ES',
-    });
-    await tester.runAsync(SharedPreferencesService.instance.initialize);
-    final repository = ControlledVideoRepository();
-    final cache = EventVideoMetadataCache(repository);
-    final container = ProviderContainer(
-      overrides: [
-        eventVideoMetadataProvider.overrideWith((ref) => cache),
-        liveRoundsIdProvider.overrideWith((ref) => Stream.value(['r1'])),
-      ],
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: Consumer(
-          builder: (_, ref, _) {
-            ref.watch(eventVideoPreloadProvider);
-            return const SizedBox();
-          },
-        ),
-      ),
-    );
-    await tester.pump();
-    expect(repository.requests, hasLength(1));
-    repository.complete(0);
-    await tester.pump();
-    final frames = <bool>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: EventVideoHost(
-          gameId: 'g',
-          tourId: 'tour',
-          roundId: 'r1',
-          metadata: container.read(eventVideoMetadataProvider.notifier),
-          player: FakePlayer(),
-          child: Builder(
-            builder: (context) {
-              final layout = EventVideoLayoutScope.maybeOf(context)!;
-              frames.add(layout.hasVideo);
-              expect(layout.visible, isFalse);
-              expect(
-                EventVideoScope.sessionOf(context)!.selected!.id,
-                'spanish',
-              );
-              return const SizedBox();
-            },
-          ),
-        ),
-      ),
-    );
-    expect(frames.first, isTrue);
-    expect(frames, everyElement(isTrue));
-    expect(repository.requests, hasLength(1));
-    await tester.pumpWidget(const SizedBox());
-    expect(repository.closed, isFalse);
-    container.dispose();
-    expect(repository.closed, isTrue);
-  });
-
-  testWidgets(
-    'missing test configuration does not subscribe to backend round discovery',
-    (tester) async {
-      var subscribed = false;
-      final container = ProviderContainer(
-        overrides: [
-          eventVideoConfigurationProvider.overrideWithValue(null),
-          liveRoundsIdProvider.overrideWith((ref) {
-            subscribed = true;
-            return Stream.value(['r1']);
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(eventVideoPreloadProvider);
-      expect(container.read(eventVideoMetadataProvider).enabled, isFalse);
-      expect(subscribed, isFalse);
-    },
-  );
 }

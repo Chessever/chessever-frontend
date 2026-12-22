@@ -11,7 +11,6 @@ import 'package:chessever2/screens/feed/logic/feed_pgn.dart';
 import 'package:chessever2/screens/feed/models/feed_models.dart';
 import 'package:chessever2/screens/feed/widgets/feed_format.dart';
 import 'package:chessever2/screens/stories/story_models.dart';
-import 'package:chessever2/screens/stories/story_moments.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessground/chessground.dart' show Arrow;
 import 'package:dartchess/dartchess.dart';
@@ -105,8 +104,10 @@ void main() {
       );
       expect(leadIn.first.startingComments, ['Instead']);
       // A game with neither writes no extra keys.
-      expect(ChessGame.fromPgn('x', '1. e4 e5 *').toJson().containsKey('rc'),
-          isFalse);
+      expect(
+        ChessGame.fromPgn('x', '1. e4 e5 *').toJson().containsKey('rc'),
+        isFalse,
+      );
     });
 
     test('PGN export round-trips every comment and stays legal', () {
@@ -116,10 +117,7 @@ void main() {
       final reparsed = PgnGame.parsePgn(pgn);
       expect(reparsed.comments.single, contains(_intro));
       // The alternative to 92...Rb2 is its sibling, playable from the FEN.
-      expect(
-        reparsed.moves.children.map((n) => n.data.san),
-        ['Rb2', 'Kf6'],
-      );
+      expect(reparsed.moves.children.map((n) => n.data.san), ['Rb2', 'Kf6']);
 
       final again = ChessGame.fromPgn('fragment', pgn);
       expect(again.rootComments, game.rootComments);
@@ -132,19 +130,21 @@ void main() {
   });
 
   group('board navigator', () {
-    test('playing the book alternative to move 92 enters the annotated line',
-        () {
-      final game = ChessGame.fromPgn('fragment', _fragment);
-      final navigator = ChessGameNavigator(game)..goToHead();
-      final before = game.mainline.first.variations!.length;
+    test(
+      'playing the book alternative to move 92 enters the annotated line',
+      () {
+        final game = ChessGame.fromPgn('fragment', _fragment);
+        final navigator = ChessGameNavigator(game)..goToHead();
+        final before = game.mainline.first.variations!.length;
 
-      navigator.makeOrGoToMove('g7f6'); // 92... Kf6
+        navigator.makeOrGoToMove('g7f6'); // 92... Kf6
 
-      final state = navigator.state;
-      expect(state.game.mainline.first.variations, hasLength(before));
-      expect(state.currentMove?.san, 'Kf6');
-      expect(state.currentMove?.comments, ['Too slow.']);
-    });
+        final state = navigator.state;
+        expect(state.game.mainline.first.variations, hasLength(before));
+        expect(state.currentMove?.san, 'Kf6');
+        expect(state.currentMove?.comments, ['Too slow.']);
+      },
+    );
 
     test('promoting the alternative to move 92 swaps it with 92...Rb2', () {
       final game = ChessGame.fromPgn('fragment', _fragment);
@@ -163,10 +163,9 @@ void main() {
       expect(isAlternativeToMove(promoted.mainline.first, demoted), isTrue);
       expect(demoted.first.comments, ['The rook goes behind.']);
       // Rb2 keeps its own branch (the lead-in line replacing 93.Rd7).
-      expect(
-        demoted.first.variations!.single.first.startingComments,
-        ['Instead'],
-      );
+      expect(demoted.first.variations!.single.first.startingComments, [
+        'Instead',
+      ]);
 
       // The saved/shared PGN stays legal and keeps every line.
       final again = ChessGame.fromPgn('again', exportGameToPgn(promoted));
@@ -176,57 +175,56 @@ void main() {
   });
 
   group('board notation', () {
-    test('reads intro, numbered first move, alternative and lead-in in order',
-        () {
-      final game = ChessGame.fromPgn('fragment', _fragment);
-      final tokens = _tokens(game);
-      final read = [
-        for (final t in tokens)
-          if (t.type == NotationTokenType.move ||
-              t.type == NotationTokenType.comment ||
-              t.type == NotationTokenType.openParen)
-            t.type == NotationTokenType.openParen ? '(' : t.text,
-      ];
+    test(
+      'reads intro, numbered first move, alternative and lead-in in order',
+      () {
+        final game = ChessGame.fromPgn('fragment', _fragment);
+        final tokens = _tokens(game);
+        final read = [
+          for (final t in tokens)
+            if (t.type == NotationTokenType.move ||
+                t.type == NotationTokenType.comment ||
+                t.type == NotationTokenType.openParen)
+              t.type == NotationTokenType.openParen ? '(' : t.text,
+        ];
 
-      expect(read.take(8), [
-        _intro, // the [%cal] command is drawn, not printed
-        '92... Rb2',
-        'The rook goes behind.',
-        '(',
-        'Kf6', // its header names the move it replaces
-        'Too slow.',
-        '93. Rd7',
-        '93. Rd7',
-      ]);
-      expect(read.skip(8).take(5), [
-        'Activating at once.',
-        '(',
-        'Instead',
-        '93. h5',
-        'gxh5',
-      ]);
-      for (final text in [
-        'and Black is fine.',
-        'A useful check.',
-        'Back again.',
-        'Repetition.',
-      ]) {
-        expect(read.where((r) => r == text), hasLength(1), reason: text);
-      }
+        expect(read.take(8), [
+          _intro, // the [%cal] command is drawn, not printed
+          '92... Rb2',
+          'The rook goes behind.',
+          '(',
+          'Kf6', // its header names the move it replaces
+          'Too slow.',
+          '93. Rd7',
+          '93. Rd7',
+        ]);
+        expect(read.skip(8).take(5), [
+          'Activating at once.',
+          '(',
+          'Instead',
+          '93. h5',
+          'gxh5',
+        ]);
+        for (final text in [
+          'and Black is fine.',
+          'A useful check.',
+          'Back again.',
+          'Repetition.',
+        ]) {
+          expect(read.where((r) => r == text), hasLength(1), reason: text);
+        }
 
-      // Text written before a move is shown as the source wrote it.
-      final intro = tokens.first;
-      expect(intro.commentId, isNotNull);
-      expect(intro.editable, isFalse);
-      expect(
-        tokens.firstWhere((t) => t.text == 'Instead').editable,
-        isFalse,
-      );
-      expect(
-        tokens.firstWhere((t) => t.text == 'The rook goes behind.').editable,
-        isTrue,
-      );
-    });
+        // Text written before a move is shown as the source wrote it.
+        final intro = tokens.first;
+        expect(intro.commentId, isNotNull);
+        expect(intro.editable, isFalse);
+        expect(tokens.firstWhere((t) => t.text == 'Instead').editable, isFalse);
+        expect(
+          tokens.firstWhere((t) => t.text == 'The rook goes behind.').editable,
+          isTrue,
+        );
+      },
+    );
 
     test('the alternative to the first move sits on its own move', () {
       final game = ChessGame.fromPgn('fragment', _fragment);
@@ -249,15 +247,19 @@ void main() {
       final head = alternative.moves.first;
       expect(head.moveNumber, 92);
       expect(head.isWhiteMove, isFalse);
-      expect(variationAlternativeToText(alternative, pointerMap),
-          'Alt to 92...Rb2');
+      expect(
+        variationAlternativeToText(alternative, pointerMap),
+        'Alt to 92...Rb2',
+      );
 
       final continuation = tree.mainline.first.variations.singleWhere(
         (v) => !v.replacesParent,
       );
       expect(continuation.moves.first.moveNumber, 93);
-      expect(variationAlternativeToText(continuation, pointerMap),
-          'Alt to 93.Rd7');
+      expect(
+        variationAlternativeToText(continuation, pointerMap),
+        'Alt to 93.Rd7',
+      );
     });
 
     test('raw PGN mode still hides prose', () {
@@ -298,10 +300,7 @@ void main() {
       final story = parseStoryPgn(_fragment)!;
       expect(story.game.comments.single, contains(_intro));
 
-      final segments = completeCollectionStory(
-        story,
-        pickStorySegments(story),
-      );
+      final segments = completeCollectionStory(story, pickStorySegments(story));
       final first = segments.first;
       expect(first.ply, 1);
       expect(first.number, '92…');

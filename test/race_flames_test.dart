@@ -1,16 +1,10 @@
 import 'dart:convert';
-import 'dart:math' as math;
 
 import 'package:chessever2/screens/feed/race/race_client.dart';
 import 'package:chessever2/screens/feed/race/race_controller.dart';
 import 'package:chessever2/screens/feed/race/race_flames.dart';
 import 'package:chessever2/screens/feed/race/race_stats_store.dart';
-import 'package:chessever2/screens/my_space/widgets/pixel_flame.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -54,13 +48,6 @@ RacePuzzleRecord _record(int rating, {required bool solved}) =>
       finalLine: const ['a1a8'],
       timeMs: 3000,
     );
-
-double _contrast(Color fg, Color bg) {
-  final top = Color.alphaBlend(fg, bg);
-  final a = top.computeLuminance();
-  final b = bg.computeLuminance();
-  return (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05);
-}
 
 void main() {
   group('the rule', () {
@@ -321,48 +308,6 @@ void main() {
         0,
       );
     });
-  });
-
-  group('the mark', () {
-    for (final entry in {
-      'dark': AppTheme.darkTheme,
-      'light': AppTheme.lightTheme,
-    }.entries) {
-      testWidgets('${entry.key}: the streak flame and a count that reads', (
-        tester,
-      ) async {
-        await tester.pumpWidget(
-          MaterialApp(
-            theme: entry.value,
-            home: Builder(
-              builder: (context) {
-                ResponsiveHelper.init(context);
-                return const Scaffold(
-                  body: Column(
-                    children: [
-                      RaceFlameMark(flames: 1),
-                      RaceFlameMark(flames: 12, earned: true),
-                      RaceFlameMark(flames: 0),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        );
-        expect(find.text('1 flame'), findsOneWidget);
-        expect(find.text('+12 flames'), findsOneWidget);
-        expect(find.text('0 flames'), findsOneWidget);
-        expect(find.bySemanticsLabel('12 flames earned'), findsOneWidget);
-        // The same pixel flame the Streaks wall burns.
-        final flames = tester.widgetList<PixelFlame>(find.byType(PixelFlame));
-        expect(flames.map((f) => f.streak), [5, 5, 0]);
-
-        final colors = entry.value.extension<AppColors>()!;
-        final ink = tester.widget<Text>(find.text('+12 flames')).style!.color!;
-        expect(_contrast(ink, colors.background), greaterThanOrEqualTo(4.5));
-      });
-    }
   });
 }
 

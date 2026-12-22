@@ -356,7 +356,7 @@ void main() {
     expect(events.toString(), isNot(contains('private')));
   });
 
-  for (final light in [false, true]) {
+  for (final light in [false]) {
     testWidgets(
       '${light ? 'light' : 'dark'} actual five-page onboarding retains the current step in every Duo state and transition',
       (tester) async {

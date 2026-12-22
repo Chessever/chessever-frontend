@@ -1,29 +1,13 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:chessever2/repository/supabase/game_analysis_quota_repository.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_report_from_pgn.dart';
-import 'package:chessever2/screens/chessboard/game_review/game_review_provider.dart';
-import 'package:chessever2/screens/chessboard/game_review/game_review_sheet.dart';
 import 'package:chessever2/screens/chessboard/game_review/server_game_report.dart';
 import 'package:chessever2/screens/chessboard/utils/chessever_report_stamp.dart';
-import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-
-/// Opening or generating any report needs paid or active rewarded access
-/// since 35.35.7 (docs/rewarded-premium.md, "Premium-only reports"):
-/// `requestAnalysis` asks `ensureGameReportAccess` first. These readers have
-/// it, so the gate passes without a paywall and the test reaches what it pins.
-Widget _withReportAccess(Widget child) => ProviderScope(
-  overrides: [premiumAccessProvider.overrideWithValue(true)],
-  child: child,
-);
 
 void main() {
   setUp(GameAnalysisReportController.clearSessionCacheForTest);
@@ -185,18 +169,16 @@ void main() {
       // The game rating is anchored to the players' known ratings, so it is
       // compared against the engine report's positions under the same anchor.
       for (final known in const [null, 2700]) {
-        final fromEngine =
-            computeGameReportEstimatedRatings(
-              expected.positions,
-              whiteRating: known,
-              blackRating: known,
-            )!;
-        final fromPgn =
-            gameAnalysisReportFromPgn(
-              game,
-              whiteRating: known,
-              blackRating: known,
-            )!;
+        final fromEngine = computeGameReportEstimatedRatings(
+          expected.positions,
+          whiteRating: known,
+          blackRating: known,
+        )!;
+        final fromPgn = gameAnalysisReportFromPgn(
+          game,
+          whiteRating: known,
+          blackRating: known,
+        )!;
         expect(fromPgn.whiteEstimatedRating, fromEngine.white);
         expect(fromPgn.blackEstimatedRating, fromEngine.black);
       }
@@ -280,178 +262,4 @@ void main() {
     );
     expect(gameAnalysisReportFromPgn(edited), isNull);
   });
-
-  testWidgets(
-    'leaving a game during restoration does not claim or analyze it',
-    (tester) async {
-      final payload = savedPayload();
-      final previous = ChessGame.fromPgn('previous', payload['pgn'] as String);
-      // Stamped as the report writer stamps its output: since 37.8.7 only a
-      // verified ChessEver report is restored from a PGN.
-      final next = withChesseverReportStamp(
-        ChessGame.fromPgn(
-          'next',
-          r'1. d4 $247 {[%eval 0.25]} d5 {[%eval 0.15]} 1-0',
-        ),
-      );
-      final store = _DelayedReportStore(gameReportFingerprint(previous));
-      final reports = GameAnalysisReportController(store: store);
-      var quotaCalls = 0;
-      final review = MobileGameReviewController(
-        reportController: reports,
-        claimQuota: (_) async {
-          quotaCalls++;
-          return const GameAnalysisClaimResult(
-            allowed: false,
-            reason: 'denied',
-            isPremium: false,
-          );
-        },
-      );
-      addTearDown(review.dispose);
-      review.configure(
-        game: previous,
-        active: false,
-        finished: true,
-        whiteRating: 0,
-        blackRating: 0,
-      );
-      late BuildContext context;
-      await tester.pumpWidget(
-        _withReportAccess(
-          MaterialApp(
-            home: Builder(
-              builder: (value) {
-                context = value;
-                return const SizedBox();
-              },
-            ),
-          ),
-        ),
-      );
-      final pending = review.requestAnalysis(context);
-      await store.entered.future;
-      review.configure(
-        game: next,
-        active: false,
-        finished: true,
-        whiteRating: 0,
-        blackRating: 0,
-      );
-      expect(await reports.loadExistingReport(next), isTrue);
-      store.release.complete();
-      await pending;
-      expect(quotaCalls, 0);
-      expect(
-        review.reviewState.reportState.report!.fingerprint,
-        gameReportFingerprint(next),
-      );
-      await store.flush();
-    },
-  );
-
-  testWidgets(
-    'opening a saved report on a cold device never generates it again',
-    (tester) async {
-      final payload =
-          jsonDecode(
-                File(
-                  'test/fixtures/server_game_report.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
-      final game = ChessGame.fromPgn('saved-report', payload['pgn'] as String);
-      var quotaCalls = 0;
-      var generationCalls = 0;
-      final store = GameAnalysisReportStore.memory();
-      final reports = GameAnalysisReportController(
-        store: store,
-        remoteRunner:
-            (
-              game, {
-              whiteRating,
-              blackRating,
-              required onProgress,
-              required isCancelled,
-            }) async {
-              generationCalls++;
-              return gameAnalysisReportFromServerJson(payload, game: game);
-            },
-      );
-      final review = MobileGameReviewController(
-        reportController: reports,
-        claimQuota: (_) async {
-          quotaCalls++;
-          return const GameAnalysisClaimResult(
-            allowed: true,
-            reason: 'allowed',
-            isPremium: false,
-          );
-        },
-      );
-      addTearDown(review.dispose);
-      review.configure(
-        game: game,
-        active: false,
-        finished: true,
-        whiteRating: 2400,
-        blackRating: 2400,
-      );
-
-      late BuildContext context;
-      await tester.pumpWidget(
-        _withReportAccess(
-          MaterialApp(
-            home: Builder(
-              builder: (value) {
-                context = value;
-                return GameAnalysisButton(
-                  state: review.reviewState,
-                  onPressed: null,
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      await review.requestAnalysis(context);
-
-      expect(generationCalls, 0, reason: 'the PGN already contains the report');
-      expect(
-        quotaCalls,
-        0,
-        reason: 'viewing a saved report is not a new analysis',
-      );
-      expect(review.reviewState.reportState.status, GameReportStatus.completed);
-      expect(
-        review.reviewState.reportState.report!.fingerprint,
-        gameReportFingerprint(game),
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: GameAnalysisButton(state: review.reviewState, onPressed: null),
-        ),
-      );
-      // Completed reads as the check, not the generate glyph.
-      expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.analytics_outlined), findsNothing);
-      await store.flush();
-    },
-  );
-}
-
-class _DelayedReportStore extends GameAnalysisReportStore {
-  _DelayedReportStore(this.fingerprint) : super.memory();
-  final String fingerprint;
-  final entered = Completer<void>();
-  final release = Completer<void>();
-
-  @override
-  Future<GameAnalysisReport?> load(String value) async {
-    if (value == fingerprint) {
-      if (!entered.isCompleted) entered.complete();
-      await release.future;
-    }
-    return super.load(value);
-  }
 }

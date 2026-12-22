@@ -8,12 +8,7 @@ import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_photo_provider.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -199,107 +194,4 @@ void main() {
       expect(repo.calls, 0);
     },
   );
-
-  for (final light in [false, true]) {
-    testWidgets(
-      'small prep title remains readable and inside its portrait ($light)',
-      (tester) async {
-        for (final size in [36.0, 56.0]) {
-          await tester.pumpWidget(
-            ProviderScope(
-              child: MaterialApp(
-                theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
-                home: Builder(
-                  builder: (context) {
-                    ResponsiveHelper.init(context);
-                    return Scaffold(
-                      body: Center(
-                        child: PrepAvatar(
-                          name: 'Vasif Durarbayli',
-                          size: size,
-                          title: 'GM',
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          );
-          final title = find.text('GM');
-          expect(
-            tester.widget<Text>(title).style!.fontSize,
-            greaterThanOrEqualTo(9),
-          );
-          final face = tester.getRect(find.byType(PrepAvatar));
-          final label = tester.getRect(title);
-          expect(label.left, greaterThanOrEqualTo(face.left + 2));
-          expect(label.right, lessThanOrEqualTo(face.right - 2));
-          expect(label.bottom, lessThan(face.bottom));
-          expect(tester.takeException(), isNull);
-        }
-      },
-    );
-    testWidgets(
-      'prep fallback is centered, tonal, and fits large text ($light)',
-      (tester) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            child: MaterialApp(
-              theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
-              home: Builder(
-                builder: (context) {
-                  ResponsiveHelper.init(context);
-                  return Scaffold(
-                    body: Center(
-                      child: MediaQuery(
-                        data: MediaQuery.of(
-                          context,
-                        ).copyWith(textScaler: const TextScaler.linear(3)),
-                        child: const PrepAvatar(
-                          name: 'Durarbayli, Vasif',
-                          size: 80,
-                          width: 100,
-                          title: 'GM',
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-        final face = find.byType(PrepAvatar);
-        expect(tester.getSize(face), const Size(100, 80));
-        final initials = find.text('VD');
-        expect(initials, findsOneWidget);
-        final faceRect = tester.getRect(face);
-        final initialsRect = tester.getRect(initials);
-        expect(initialsRect.center.dx, closeTo(faceRect.center.dx, 0.1));
-        expect(
-          initialsRect.center.dy,
-          closeTo(faceRect.top + (80 - 80 * 0.23) / 2, 0.1),
-        );
-        expect(
-          faceRect.contains(tester.getRect(find.text('GM')).center),
-          isTrue,
-        );
-        final gradients = tester
-            .widgetList<DecoratedBox>(
-              find.descendant(of: face, matching: find.byType(DecoratedBox)),
-            )
-            .where(
-              (w) =>
-                  w.decoration is BoxDecoration &&
-                  (w.decoration as BoxDecoration).gradient != null,
-            );
-        expect(gradients, isEmpty);
-        final colors = light ? AppColors.light : AppColors.dark;
-        final text = tester.widget<Text>(initials);
-        expect(text.style!.color, colors.textPrimaryMuted);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
 }

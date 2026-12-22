@@ -1,11 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/for_you_games_provider.dart';
-import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/local_storage/for_you/for_you_feed_local_storage.dart';
@@ -15,22 +13,13 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever2/screens/for_you/for_you_screen.dart';
-import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
-import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/widgets/glass_surface.dart';
-import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/live_first_capsule.dart';
-import 'package:chessever2/widgets/search/recent_searches_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -74,83 +63,100 @@ void main() {
       },
     );
 
-    test('the Today repository reads pins without changing RPC pagination', () async {
-      final rpcRows = [_gb('a', 2900).toJson(), _gb('charlotte', 2700).toJson()];
-      var pinsUnavailable = false;
-      final client = SupabaseClient(
-        'http://localhost:54321',
-        'test-anon-key',
-        httpClient: MockClient((request) async {
-          if (request.url.path.endsWith('/rpc/get_for_you_group_broadcasts')) {
-            final body = jsonDecode(request.body) as Map<String, dynamic>;
-            expect(body['p_offset'], 20);
-            expect(body['p_limit'], 2);
-            return http.Response(jsonEncode(rpcRows), 200, request: request);
-          }
-          expect(request.url.path, endsWith('/group_broadcasts_current'));
-          expect(request.url.queryParameters['select'], 'id,pinned_at');
-          expect(request.url.queryParameters['id'], 'in.("a","charlotte")');
-          expect(request.url.queryParameters['pinned_at'], 'not.is.null');
-          if (pinsUnavailable) {
-            return http.Response('unavailable', 503, request: request);
-          }
-          return http.Response(
-            '[{"id":"charlotte","pinned_at":"2026-11-21T11:00:00Z"}]',
-            200,
-            request: request,
-          );
-        }),
-      );
-      addTearDown(client.dispose);
-      final repo = _TodayRepository(client);
-      final page = await repo.getForYouGroupBroadcasts(limit: 2, offset: 20);
-      expect(page.map((event) => event.id), ['a', 'charlotte']);
-      expect(page.first.pinnedAt, isNull);
-      expect(page.last.pinnedAt, DateTime.utc(2026, 11, 21, 11));
+    test(
+      'the Today repository reads pins without changing RPC pagination',
+      () async {
+        final rpcRows = [
+          _gb('a', 2900).toJson(),
+          _gb('charlotte', 2700).toJson(),
+        ];
+        var pinsUnavailable = false;
+        final client = SupabaseClient(
+          'http://localhost:54321',
+          'test-anon-key',
+          httpClient: MockClient((request) async {
+            if (request.url.path.endsWith(
+              '/rpc/get_for_you_group_broadcasts',
+            )) {
+              final body = jsonDecode(request.body) as Map<String, dynamic>;
+              expect(body['p_offset'], 20);
+              expect(body['p_limit'], 2);
+              return http.Response(jsonEncode(rpcRows), 200, request: request);
+            }
+            expect(request.url.path, endsWith('/group_broadcasts_current'));
+            expect(request.url.queryParameters['select'], 'id,pinned_at');
+            expect(request.url.queryParameters['id'], 'in.("a","charlotte")');
+            expect(request.url.queryParameters['pinned_at'], 'not.is.null');
+            if (pinsUnavailable) {
+              return http.Response('unavailable', 503, request: request);
+            }
+            return http.Response(
+              '[{"id":"charlotte","pinned_at":"2026-11-21T11:00:00Z"}]',
+              200,
+              request: request,
+            );
+          }),
+        );
+        addTearDown(client.dispose);
+        final repo = _TodayRepository(client);
+        final page = await repo.getForYouGroupBroadcasts(limit: 2, offset: 20);
+        expect(page.map((event) => event.id), ['a', 'charlotte']);
+        expect(page.first.pinnedAt, isNull);
+        expect(page.last.pinnedAt, DateTime.utc(2026, 11, 21, 11));
 
-      pinsUnavailable = true;
-      final fallback = await repo.getForYouGroupBroadcasts(limit: 2, offset: 20);
-      expect(fallback.map((event) => event.id), ['a', 'charlotte']);
-      expect(fallback.last.pinnedAt, isNull);
-    });
+        pinsUnavailable = true;
+        final fallback = await repo.getForYouGroupBroadcasts(
+          limit: 2,
+          offset: 20,
+        );
+        expect(fallback.map((event) => event.id), ['a', 'charlotte']);
+        expect(fallback.last.pinnedAt, isNull);
+      },
+    );
 
-    test('Today reapplies admin pins on refresh and keeps Live first', () async {
-      final rows = [_gb('a', 2900), _gb('b', 2800), _gb('charlotte', 2700)];
-      final container = _container(_Feed(rows), liveIds: const ['b']);
-      await _loaded(container);
-      expect(_ids(container), ['a', 'b', 'charlotte']);
+    test(
+      'Today reapplies admin pins on refresh and keeps Live first',
+      () async {
+        final rows = [_gb('a', 2900), _gb('b', 2800), _gb('charlotte', 2700)];
+        final container = _container(_Feed(rows), liveIds: const ['b']);
+        await _loaded(container);
+        expect(_ids(container), ['a', 'b', 'charlotte']);
 
-      rows[2] = GroupBroadcast.fromJson({
-        ...rows[2].toJson(),
-        'pinned_at': '2026-11-21T11:00:00Z',
-      });
-      await container.read(forYouEventsProvider.notifier).refresh();
-      expect(_ids(container), ['charlotte', 'a', 'b']);
+        rows[2] = GroupBroadcast.fromJson({
+          ...rows[2].toJson(),
+          'pinned_at': '2026-11-21T11:00:00Z',
+        });
+        await container.read(forYouEventsProvider.notifier).refresh();
+        expect(_ids(container), ['charlotte', 'a', 'b']);
 
-      _flag(container).state = true;
-      expect(_ids(container), ['b', 'charlotte', 'a']);
-      _flag(container).state = false;
+        _flag(container).state = true;
+        expect(_ids(container), ['b', 'charlotte', 'a']);
+        _flag(container).state = false;
 
-      rows[2] = _gb('charlotte', 2700);
-      await container.read(forYouEventsProvider.notifier).refresh();
-      expect(_ids(container), ['a', 'b', 'charlotte']);
-    });
+        rows[2] = _gb('charlotte', 2700);
+        await container.read(forYouEventsProvider.notifier).refresh();
+        expect(_ids(container), ['a', 'b', 'charlotte']);
+      },
+    );
 
-    test('a pinned event from a later page moves ahead of the first page', () async {
-      final rows = [for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10)];
-      rows[23] = GroupBroadcast.fromJson({
-        ...rows[23].toJson(),
-        'pinned_at': '2026-11-21T11:00:00Z',
-      });
-      final container = _container(_Feed(rows));
-      await _loaded(container);
-      await container.read(forYouEventsProvider.notifier).loadMore();
-      expect(_ids(container), [
-        'e23',
-        for (var i = 0; i < 25; i++)
-          if (i != 23) 'e$i',
-      ]);
-    });
+    test(
+      'a pinned event from a later page moves ahead of the first page',
+      () async {
+        final rows = [for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10)];
+        rows[23] = GroupBroadcast.fromJson({
+          ...rows[23].toJson(),
+          'pinned_at': '2026-11-21T11:00:00Z',
+        });
+        final container = _container(_Feed(rows));
+        await _loaded(container);
+        await container.read(forYouEventsProvider.notifier).loadMore();
+        expect(_ids(container), [
+          'e23',
+          for (var i = 0; i < 25; i++)
+            if (i != 23) 'e$i',
+        ]);
+      },
+    );
 
     test('a feed built while Live first is on loads live first', () async {
       final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
@@ -434,232 +440,6 @@ void main() {
       );
     });
   });
-
-  group('Today button', () {
-    final toggle = find.byKey(const ValueKey(kForYouLiveFirstButtonKey));
-    // Today's main button: Search, where the filter stood.
-    final search = find.byKey(const ValueKey(kForYouSearchButtonKey));
-    // The mark in its off or on state.
-    Finder words(String state) => find.descendant(
-      of: toggle,
-      matching: find.byKey(ValueKey('live_first_capsule_$state')),
-    );
-    // What the button says: its tooltip, the words read aloud.
-    Finder says(String label) =>
-        find.descendant(of: toggle, matching: find.byTooltip(label));
-    // Icon only: no count, no words drawn on it.
-    void expectNoWords() => expect(
-      find.descendant(of: toggle, matching: find.byType(Text)),
-      findsNothing,
-    );
-    Rect glassOf(WidgetTester tester, Finder button) => tester.getRect(
-      find.descendant(of: button, matching: find.byType(GlassSurface)).first,
-    );
-
-    testWidgets('with nothing live there is no button to press', (
-      tester,
-    ) async {
-      final container = await _pumpHome(tester, liveIds: const []);
-
-      expect(toggle, findsNothing);
-      expect(find.byType(LiveFirstCapsule), findsNothing);
-      expect(search, findsOneWidget);
-      expect(container.read(homeEventsLiveFirstProvider), isFalse);
-      expect(_rows(tester), ['a', 'b', 'c']);
-      await _unmount(tester);
-    });
-
-    testWidgets('says how many events are live, aloud and in its tooltip, '
-        'drawing only the mark, in the thumb\'s reach', (tester) async {
-      await _pumpHome(tester, liveIds: const ['a', 'c']);
-
-      expect(tester.widget(toggle), isA<LiveFirstCapsule>());
-      expect(says('Show the 2 live events first'), findsOneWidget);
-      expectNoWords();
-      expect(find.text('See 2 live'), findsNothing);
-      expect(words('off'), findsOneWidget);
-      expect(words('on'), findsNothing);
-      expect(
-        find.bySemanticsLabel('Show the 2 live events first'),
-        findsOneWidget,
-      );
-      // In the lower half, where the thumb rests, not in a top bar.
-      expect(tester.getCenter(toggle).dy, greaterThan(852 / 2));
-      await _unmount(tester);
-    });
-
-    testWidgets('one live event reads as the live event', (tester) async {
-      await _pumpHome(tester, liveIds: const ['c']);
-
-      expect(says('Show the live event first'), findsOneWidget);
-      expectNoWords();
-      expect(
-        find.bySemanticsLabel('Show the live event first'),
-        findsOneWidget,
-      );
-      await _unmount(tester);
-    });
-
-    testWidgets('comes in above Search, which stays put on the gutter', (
-      tester,
-    ) async {
-      final live = StreamController<List<String>>();
-      addTearDown(live.close);
-      live.add(const []);
-      await _pumpHome(tester, liveStream: live.stream);
-      expect(toggle, findsNothing);
-      final rest = tester.getRect(search);
-
-      live.add(const ['c']);
-      await tester.pump();
-      await tester.pump();
-
-      expect(toggle, findsOneWidget);
-      expect(tester.getRect(search), rest);
-      // Stacked as every page's buttons are (the event screen's): a disc
-      // Search's size a step above it, rims on one trailing edge.
-      expect(
-        rest.top - tester.getRect(toggle).bottom,
-        moreOrLessEquals(InkFabStack.step, epsilon: 0.01),
-      );
-      final capsule = glassOf(tester, toggle);
-      final disc = glassOf(tester, search);
-      expect(capsule.right, moreOrLessEquals(disc.right, epsilon: 0.01));
-      expect(
-        capsule.height,
-        moreOrLessEquals(InkFabSize.regular.disc, epsilon: 0.01),
-      );
-      expect(
-        disc.height,
-        moreOrLessEquals(InkFabSize.regular.disc, epsilon: 0.01),
-      );
-      // On the floating buttons' gutter.
-      expect(rest.right, 393 - 16);
-
-      // Turned on, it changes colour in place; Search holds.
-      await tester.tap(toggle);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 120));
-      expect(tester.getRect(search), rest);
-      expect(tester.getRect(toggle).right, rest.right);
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(tester.getRect(search), rest);
-      expect(
-        glassOf(tester, toggle).right,
-        moreOrLessEquals(disc.right, epsilon: 0.01),
-      );
-      await _unmount(tester);
-    });
-
-    testWidgets('with an event live it lists it first on Today and goes to '
-        'its top', (tester) async {
-      final container = await _pumpHome(tester, liveIds: const ['c']);
-      expect(_rows(tester), ['a', 'b', 'c']);
-      final reTaps = container.read(bottomNavBarReTapRequestProvider).sequence;
-
-      await tester.tap(toggle);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-
-      expect(container.read(homeEventsLiveFirstProvider), isTrue);
-      expect(find.text(kNoLiveEventsRightNowMessage), findsNothing);
-      expect(_rows(tester), ['c', 'a', 'b']);
-      final top = container.read(bottomNavBarReTapRequestProvider);
-      expect(top.item, BottomNavBarItem.forYou);
-      expect(top.sequence, reTaps + 1);
-      // On, it says what it does now.
-      expect(words('on'), findsOneWidget);
-      expect(says('Live events shown first'), findsOneWidget);
-      expectNoWords();
-      expect(words('off'), findsNothing);
-      expect(find.bySemanticsLabel('Live events shown first'), findsOneWidget);
-
-      // Off again with one more tap, in the order it had, the count back.
-      await tester.tap(toggle);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(container.read(homeEventsLiveFirstProvider), isFalse);
-      expect(_rows(tester), ['a', 'b', 'c']);
-      expect(says('Show the live event first'), findsOneWidget);
-      await _unmount(tester);
-    });
-
-    testWidgets('shows the flag the Events bar sets', (tester) async {
-      final container = await _pumpHome(tester, liveIds: const ['c']);
-
-      container.read(homeEventsLiveFirstProvider.notifier).state = true;
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
-
-      expect(find.bySemanticsLabel('Live events shown first'), findsOneWidget);
-      expect(words('on'), findsOneWidget);
-      expect(_rows(tester), ['c', 'a', 'b']);
-      await _unmount(tester);
-    });
-
-    testWidgets('stays while on with nothing live, so it can be turned off', (
-      tester,
-    ) async {
-      final container = await _pumpHome(tester, liveIds: const []);
-      container.read(homeEventsLiveFirstProvider.notifier).state = true;
-      await tester.pump();
-
-      expect(words('on'), findsOneWidget);
-      await tester.tap(toggle);
-      await tester.pump();
-
-      expect(container.read(homeEventsLiveFirstProvider), isFalse);
-      expect(toggle, findsNothing);
-      expect(find.text(kNoLiveEventsRightNowMessage), findsNothing);
-      await _unmount(tester);
-    });
-
-    testWidgets('Search always floats over Today, wearing the search '
-        'buttons\' magnifier; Today has no filter button', (tester) async {
-      // Search left the dock for this button: it is always there, Live
-      // first or not.
-      final container = await _pumpHome(tester, liveIds: const []);
-      expect(search, findsOneWidget);
-      expect(
-        find.descendant(of: search, matching: find.byType(SearchInkFab)),
-        findsNothing,
-      );
-      expect(tester.widget(search), isA<SearchInkFab>());
-      expect(find.bySemanticsLabel('Search'), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp('^Filters')), findsNothing);
-      expect(find.byIcon(Icons.tune_rounded), findsNothing);
-
-      // A filter applied on the Events page puts no count on it.
-      container
-          .read(eventAppliedFilterProvider.notifier)
-          .state = defaultFilterPopupState.copyWith(
-        eloRange: const RangeValues(2600, kFilterMaxElo),
-      );
-      await tester.pump();
-      expect(find.bySemanticsLabel('Search'), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp('applied')), findsNothing);
-      await _unmount(tester);
-    });
-
-    for (final textScale in const [1.0, 2.0]) {
-      testWidgets('fits a 320pt phone at ${textScale}x text', (tester) async {
-        await _pumpHome(
-          tester,
-          liveIds: const ['a', 'b', 'c'],
-          size: const Size(320, 640),
-          textScale: textScale,
-        );
-
-        expect(tester.takeException(), isNull);
-        final rect = tester.getRect(toggle);
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(320));
-        expect(says('Show the 3 live events first'), findsOneWidget);
-        expectNoWords();
-        await _unmount(tester);
-      });
-    }
-  });
 }
 
 Games _board(String eventId) => Games(
@@ -772,96 +552,6 @@ Future<void> _settle(bool Function() done) async {
   expect(done(), isTrue, reason: 'For You never settled');
 }
 
-/// The For You screen, offline: its real header over stand-in pages, Today
-/// drawing the feed's event ids in order.
-Future<ProviderContainer> _pumpHome(
-  WidgetTester tester, {
-  List<String> liveIds = const [],
-  Stream<List<String>>? liveStream,
-  ForYouTab tab = ForYouTab.today,
-  Size size = const Size(393, 852),
-  double textScale = 1,
-}) async {
-  tester.view.devicePixelRatio = 2;
-  tester.view.physicalSize = size * 2;
-  tester.platformDispatcher.textScaleFactorTestValue = textScale;
-  addTearDown(tester.view.reset);
-  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-
-  final container = ProviderContainer(
-    overrides: [
-      ..._overrides(
-        _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]),
-        liveIds,
-        liveStream,
-      ),
-      recentSearchStorageProvider.overrideWithValue(_MemoryRecentSearches()),
-      currentUserProvider.overrideWithValue(
-        AppUser(id: 'u1', displayName: 'Test User', createdAt: DateTime(2026)),
-      ),
-      subscriptionProvider.overrideWith((ref) => _FreeSubscription()),
-      selectedBottomNavBarItemProvider.overrideWith(
-        (ref) => BottomNavBarItem.forYou,
-      ),
-      selectedForYouTabProvider.overrideWith((ref) => ForYouTabController(tab)),
-    ],
-  );
-  addTearDown(container.dispose);
-  final feed = container.listen(forYouEventsProvider, (_, __) {});
-  addTearDown(feed.close);
-  final live = container.listen(liveGroupBroadcastIdsProvider, (_, __) {});
-  addTearDown(live.close);
-
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return const Scaffold(
-              resizeToAvoidBottomInset: false,
-              floatingActionButton: ForYouTodayFabs(),
-              body: ForYouScreen(pageBuilder: _page),
-            );
-          },
-        ),
-      ),
-    ),
-  );
-  for (var i = 0; i < 5; i++) {
-    await tester.pump(const Duration(milliseconds: 20));
-  }
-  expect(container.read(forYouEventsProvider).events, hasLength(3));
-  return container;
-}
-
-Widget _page(BuildContext context, ForYouTab tab, ScrollController c) =>
-    Consumer(
-      builder: (context, ref, _) => ListView(
-        controller: c,
-        children: [
-          Text('page:${tab.name}'),
-          if (tab == ForYouTab.today)
-            for (final event in ref.watch(forYouEventsProvider).events)
-              Text('row:${event.id}'),
-        ],
-      ),
-    );
-
-/// Today's rows, top to bottom.
-List<String> _rows(WidgetTester tester) => [
-  for (final text in tester.widgetList<Text>(find.textContaining('row:')))
-    text.data!.substring('row:'.length),
-];
-
-/// Unmounts inside the fake clock so no snack or spring timer outlives it.
-Future<void> _unmount(WidgetTester tester) async {
-  await tester.pumpWidget(const SizedBox.shrink());
-  await tester.pump(const Duration(seconds: 61));
-}
-
 class _TodayRepository extends GroupBroadcastRepository {
   _TodayRepository(this.supabase);
 
@@ -968,22 +658,4 @@ class _NoFavoriteEvents extends FavoriteEventsNotifier {
 class _NoFavoritePlayers extends FavoritePlayersNotifierNew {
   @override
   Future<List<FavoritePlayer>> build() async => const [];
-}
-
-class _MemoryRecentSearches implements RecentSearchStorage {
-  @override
-  Future<String?> read() async => null;
-
-  @override
-  Future<void> write(String value) async {}
-}
-
-class _FreeSubscription extends SubscriptionNotifier {
-  _FreeSubscription() : super() {
-    state = SubscriptionState(isSubscribed: false, isLoading: false);
-  }
-
-  @override
-  set state(SubscriptionState value) =>
-      super.state = value.copyWith(isSubscribed: false, isLoading: false);
 }

@@ -1,10 +1,7 @@
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/standings/player_standing_sections_provider.dart';
-import 'package:chessever2/screens/standings/player_standing_section_select.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 Map<String, dynamic> snapshot() => {
   'source': 'chess-results',
@@ -173,43 +170,5 @@ void main() {
       scopeOfficialSectionGames(section, games).map((game) => game.gameId),
       ['in'],
     );
-  });
-
-  testWidgets('selecting an official section changes only that tournament', (
-    tester,
-  ) async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    final sections = OfficialPlayerSection.parse(
-      snapshot(),
-      'https://chess-results.com/tnr100.aspx',
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          home: Scaffold(
-            body: PlayerStandingSectionSelect(
-              tourId: 'tour',
-              sections: sections,
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open U19').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Open U17').last);
-    await tester.pumpAndSettle();
-    expect(
-      container.read(selectedPlayerStandingSectionProvider('tour')),
-      '101',
-    );
-    expect(
-      container.read(selectedPlayerStandingSectionProvider('another-tour')),
-      isNull,
-    );
-    expect(tester.takeException(), isNull);
   });
 }

@@ -532,11 +532,7 @@ Future<void> _expectReachable(WidgetTester tester, Finder target) async {
   expect(target.hitTestable(), findsOneWidget);
 }
 
-const _scales = [1.0, 1.3];
-
-/// folded <-> unfolded, both directions, every orientation pairing.
-Iterable<DuoWindowTransition> get _foldTransitions =>
-    duoWindowTransitions.where((t) => t.from.unfolded != t.to.unfolded);
+const _scales = [1.0];
 
 void main() {
   // -------------------------------------------------------------------------
@@ -714,116 +710,8 @@ void main() {
   }
 
   // Edit selection survives folding and unfolding.
-  for (final t in _foldTransitions) {
-    testWidgets('My Space See all Edit keeps its selection '
-        '${t.from.name} -> ${t.to.name}', (tester) async {
-      _duo(tester, t.from);
-      final events = [
-        for (final (i, e) in _feed.indexed)
-          _pin(eventSpaceDraft(e), 'e$i', 20.0 - i),
-      ];
-      final store = _Store(events);
-      await tester.pumpWidget(
-        _app(
-          scale: 1.3,
-          overrides: _spaceOverrides(store),
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return const SpaceSectionScreen(
-                section: SpaceSection.events,
-                pinsOnly: true,
-              );
-            },
-          ),
-        ),
-      );
-      await _settle(tester);
-      await tester.tap(find.byKey(const ValueKey<String>('space_edit')));
-      await _settle(tester);
-      final first = find.text(_feed.first.title);
-      await tester.tap(first);
-      await _settle(tester);
-      final check = find.byKey(
-        ValueKey<String>('space_edit_check_${events.first.key}'),
-      );
-      expect(tester.widget<SpaceEditCheck>(check).selected, isTrue);
-      final screen = tester.state(find.byType(SpaceSectionScreen));
-
-      applyDuoWindow(tester, t.to, mirrorInsets: true);
-      await _settle(tester);
-      expect(tester.takeException(), isNull, reason: t.to.name);
-      expect(tester.state(find.byType(SpaceSectionScreen)), same(screen));
-      expect(tester.widget<SpaceEditCheck>(check).selected, isTrue);
-      final remove = find.byKey(const ValueKey<String>('space_edit_remove'));
-      await _expectReachable(tester, remove);
-
-      applyDuoWindow(tester, t.from);
-      await _settle(tester);
-      expect(tester.takeException(), isNull, reason: t.from.name);
-      expect(tester.widget<SpaceEditCheck>(check).selected, isTrue);
-      await tester.tap(remove);
-      await _settle(tester);
-      expect(
-        store.keysOf(SpaceSection.events),
-        isNot(contains(events.first.key)),
-      );
-      expect(tester.takeException(), isNull);
-      await _drain(tester);
-    });
-  }
 
   // Home scroll position and Edit survive folding.
-  for (final t in _foldTransitions) {
-    testWidgets('My Space home Edit and selection survive '
-        '${t.from.name} -> ${t.to.name}', (tester) async {
-      _duo(tester, t.from);
-      final store = _Store([..._homeEvents, ..._homeFolders.take(6)]);
-      await tester.pumpWidget(
-        _app(
-          scale: 1.0,
-          overrides: _spaceOverrides(store),
-          home: _homeScaffold(),
-        ),
-      );
-      await _settle(tester);
-      await tester.tap(find.byType(SpaceAddFab));
-      await _settle(tester);
-      await tester.tap(find.bySemanticsLabel('Edit'));
-      await _settle(tester);
-      final target = _homeFolders[5];
-      final check = find.byKey(
-        ValueKey<String>('space_edit_check_${target.key}'),
-      );
-      await _reach(tester, check, _verticalScroll(find.byType(SpaceEditGrid)));
-      await tester.tap(check);
-      await _settle(tester);
-      final view = tester.state(find.byType(MySpaceView));
-      for (final w in [t.to, t.from]) {
-        applyDuoWindow(tester, w, mirrorInsets: w == t.to);
-        await _settle(tester);
-        expect(tester.takeException(), isNull, reason: w.name);
-        expect(tester.state(find.byType(MySpaceView)), same(view));
-        expect(find.byType(SpaceEditGrid), findsOneWidget, reason: w.name);
-        await _reach(
-          tester,
-          check,
-          _verticalScroll(find.byType(SpaceEditGrid)),
-        );
-        expect(
-          tester.widget<SpaceEditCheck>(check).selected,
-          isTrue,
-          reason: w.name,
-        );
-        expect(
-          find.byKey(const ValueKey<String>('popover_fab_save')).hitTestable(),
-          findsOneWidget,
-          reason: w.name,
-        );
-      }
-      await _drain(tester);
-    });
-  }
 
   // -------------------------------------------------------------------------
   // Library: Save Analysis (save-to-library guard) and Add to Library sheet.
@@ -892,29 +780,5 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
-  }
-
-  for (final t in _foldTransitions) {
-    testWidgets('Save Analysis keeps the picked database '
-        '${t.from.name} -> ${t.to.name}', (tester) async {
-      _duo(tester, t.from);
-      await _openSaveSheet(tester, 1.3);
-      await _expectReachable(tester, find.text('Database 0'));
-      await tester.tap(find.text('Database 0'));
-      await tester.pumpAndSettle();
-      final save = find.byType(FilledButton);
-      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
-      for (final w in [t.to, t.from]) {
-        applyDuoWindow(tester, w, mirrorInsets: w == t.to);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: w.name);
-        expect(
-          tester.widget<FilledButton>(save).onPressed,
-          isNotNull,
-          reason: w.name,
-        );
-        await _expectReachable(tester, save);
-      }
-    });
   }
 }

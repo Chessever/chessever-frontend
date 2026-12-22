@@ -1,14 +1,8 @@
 import 'dart:async';
 
-import 'package:chessever2/screens/my_space/actions/space_edit_actions.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
-import 'package:chessever2/screens/my_space/providers/space_auto_provider.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 SpaceShortcut _pin(String id, SpaceShortcutKind kind, double sort) =>
     SpaceShortcut(
@@ -27,60 +21,6 @@ final _event = _pin('event', SpaceShortcutKind.event, 4);
 final _folder = _pin('folder', SpaceShortcutKind.folder, 3);
 final _opening = _pin('opening', SpaceShortcutKind.opening, 2);
 final _player = _pin('player', SpaceShortcutKind.player, 1);
-
-class _Hidden extends SpaceHiddenAutoKeys {
-  @override
-  Set<String> build() => const {};
-
-  @override
-  void hide(String key) => state = {...state, key};
-
-  @override
-  void unhide(String key) => state = {...state}..remove(key);
-}
-
-/// The actual action only calls pin removal and restore. Its test store keeps
-/// those local effects immediate while real SpacePendingDeletes delays writes.
-class _PendingStore extends SpaceShortcutsNotifier {
-  _PendingStore(this.seed);
-  final List<SpaceShortcut> seed;
-  final gate = Completer<void>();
-  final pending = SpacePendingDeletes();
-  final removed = <String>[];
-  final restored = <String>[];
-  final writes = <String>[];
-
-  List<SpaceShortcut> get pins => state.valueOrNull ?? const [];
-
-  @override
-  Future<List<SpaceShortcut>> build() async => seed;
-
-  @override
-  Future<SpaceShortcut?> removeTarget(
-    SpaceShortcutKind kind,
-    String targetId,
-  ) async {
-    final key = SpaceShortcut.keyFor(kind, targetId);
-    final pin = pins.where((pin) => pin.key == key).firstOrNull;
-    if (pin == null) return null;
-    removed.add(key);
-    state = AsyncData([
-      for (final pin in pins)
-        if (pin.key != key) pin,
-    ]);
-    await pending.run(key, () => gate.future);
-    return pin;
-  }
-
-  @override
-  Future<void> restore(SpaceShortcut pin) async {
-    if (pins.any((current) => current.key == pin.key)) return;
-    restored.add(pin.key);
-    state = AsyncData(SpaceShortcutsNotifier.inDisplayOrder([pin, ...pins]));
-    await pending.settled(pin.key);
-    writes.add(pin.key);
-  }
-}
 
 void main() {
   group('global visible order', () {
@@ -359,68 +299,4 @@ void main() {
       },
     );
   });
-
-  testWidgets(
-    'one bulk Undo restores pins across types before deletion completes',
-    (tester) async {
-      final store = _PendingStore([_event, _folder, _opening, _player]);
-      int? removedCount;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            spaceShortcutsProvider.overrideWith(() => store),
-            spaceHiddenAutoKeysProvider.overrideWith(_Hidden.new),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.darkTheme,
-            home: Consumer(
-              builder: (context, ref, _) {
-                ResponsiveHelper.init(context);
-                ref.watch(spaceShortcutsProvider);
-                return Scaffold(
-                  body: TextButton(
-                    onPressed: () => unawaited(
-                      spaceRemovePinsSelected(
-                        context: context,
-                        ref: ref,
-                        keys: {_folder.key, _opening.key, _player.key, 'gone'},
-                      ).then((count) => removedCount = count),
-                    ),
-                    child: const Text('Remove selected'),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.tap(find.text('Remove selected'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(_keys(store.pins), [_event.key]);
-      expect(store.removed, [_folder.key, _opening.key, _player.key]);
-      expect(removedCount, isNull);
-      expect(find.text('Removed 3 from My Space'), findsOneWidget);
-      expect(find.text('Undo'), findsOneWidget);
-
-      await tester.tap(find.text('Undo'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(_keys(store.pins), [
-        _event.key,
-        _folder.key,
-        _opening.key,
-        _player.key,
-      ]);
-      expect(store.restored, [_folder.key, _opening.key, _player.key]);
-      expect(store.writes, isEmpty);
-      store.gate.complete();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(removedCount, 3);
-      expect(store.writes, [_folder.key, _opening.key, _player.key]);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
 }

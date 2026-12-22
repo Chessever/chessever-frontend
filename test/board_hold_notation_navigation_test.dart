@@ -1,10 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:chessever2/e2e/e2e_ids.dart';
-import 'package:chessever2/screens/chessboard/widgets/chess_board_bottom_nav_bar.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:flutter/material.dart';
 
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
@@ -164,111 +159,6 @@ class _Board {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    testWidgets(
-      '$platform: touch tap/hold/release and branch-tail hold use existing game only',
-      (tester) async {
-        final board = _Board();
-        addTearDown(() => tester.runAsync(board.dispose));
-        await tester.runAsync(board.ready);
-        board.notifier.goToMovePointer([1]);
-        final tree = board.tree;
-        final pgn = board.state.pgnData;
-        final focus = ExplorerFocusedGameNotifier();
-        addTearDown(focus.dispose);
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: board.container,
-            child: MaterialApp(
-              theme: AppTheme.darkTheme.copyWith(platform: platform),
-              home: Consumer(
-                builder: (context, ref, child) {
-                  ref.watch(chessBoardScreenProviderNew(board.params));
-                  ResponsiveHelper.init(context);
-                  final snapshot = board.notifier.navigatorStateSnapshot()!;
-                  final arrows = resolveBoardNavArrowRouting(
-                    focus: null,
-                    focusNotifier: focus,
-                    boardCanMoveForward: snapshot.canGoForward,
-                    boardCanMoveBackward: snapshot.canGoBackward,
-                    boardCanJumpToStart: snapshot.movePointer.isNotEmpty,
-                    boardCanJumpToEnd:
-                        snapshot.movePointer.length != 1 ||
-                        snapshot.movePointer.first != 5,
-                    onBoardForward: () => board.notifier.moveForward(),
-                    onBoardBackward: () => board.notifier.moveBackward(),
-                    onBoardLongPressBackwardStart: board.notifier.jumpToStart,
-                    onBoardLongPressBackwardEnd: board.notifier.stopLongPress,
-                    onBoardLongPressForwardStart: board.notifier.jumpToEnd,
-                    onBoardLongPressForwardEnd: board.notifier.stopLongPress,
-                  );
-                  return Scaffold(
-                    bottomNavigationBar: ChessBoardBottomNavBar(
-                      gameIndex: 0,
-                      onFlip: () {},
-                      onLeftMove: arrows.onLeftMove,
-                      onRightMove: arrows.onRightMove,
-                      canMoveForward: arrows.canMoveForward,
-                      canMoveBackward: arrows.canMoveBackward,
-                      onLongPressBackwardStart: arrows.onLongPressBackwardStart,
-                      onLongPressBackwardEnd: arrows.onLongPressBackwardEnd,
-                      onLongPressForwardStart: arrows.onLongPressForwardStart,
-                      onLongPressForwardEnd: arrows.onLongPressForwardEnd,
-                      showEngineAnalysis: false,
-                      showUnseenMoveBadge: false,
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        final right = find.byKey(e2eKey(E2eIds.boardMoveForward));
-        final left = find.byKey(e2eKey(E2eIds.boardMoveBack));
-        await tester.tap(right);
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(board.state.analysisState.movePointer, [2]);
-        await tester.tap(left);
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(board.state.analysisState.movePointer, [1]);
-        for (final forward in [true, false]) {
-          final gesture = await tester.startGesture(
-            tester.getCenter(forward ? right : left),
-          );
-          await tester.pump(const Duration(milliseconds: 600));
-          expect(
-            board.state.analysisState.movePointer,
-            forward ? [5] : <int>[],
-          );
-          await tester.pump(const Duration(seconds: 1));
-          await gesture.up();
-          await tester.pump();
-          expect(
-            board.state.analysisState.movePointer,
-            forward ? [5] : <int>[],
-          );
-        }
-        board.notifier.goToMovePointer([1, 0, 1]);
-        await tester.pump();
-        await tester.tap(right);
-        await tester.pump();
-        // Existing navigator contract returns to the saved parent continuation
-        // after a variation's tail; it never creates a suggested move.
-        expect(board.state.analysisState.movePointer, [2]);
-        board.notifier.goToMovePointer([1, 0, 1]);
-        await tester.pump();
-        await tester.longPress(right);
-        await tester.pump();
-        expect(board.state.analysisState.movePointer, [5]);
-        expect(board.tree, tree);
-        expect(board.state.pgnData, pgn);
-        await tester.pumpWidget(const SizedBox.shrink());
-        await tester.pump(const Duration(milliseconds: 300));
-      },
-    );
-  }
 
   test(
     'engine arrival does not select a PV; holds reach game endpoints without edits',

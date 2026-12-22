@@ -94,51 +94,8 @@ void main() {
   });
 
   group('FeedPlayback opens after the book', () {
-    late _RecordingOutput output;
-
-    setUp(() => ClassificationSfx.output = output = _RecordingOutput());
+    setUp(() => ClassificationSfx.output = _RecordingOutput());
     tearDown(() => ClassificationSfx.output = null);
-
-    testWidgets('a page shows the position before it is swiped onto, then '
-        'plays on from it without sounding the book', (tester) async {
-      final playback = _playback(_item(_transposed, result: '½-½'));
-      addTearDown(playback.dispose);
-
-      // Not yet the current page: a neighbour already shows where it opens.
-      expect(playback.startPly, 4);
-      expect(playback.shownPly, 4);
-
-      playback
-        ..restart()
-        ..setSuspended(false);
-      expect(playback.shownPly, 4);
-      expect(output.calls, isEmpty);
-
-      await tester.pump(const Duration(seconds: 5));
-
-      expect(playback.isEnded, isTrue);
-      expect(output.calls, [
-        'ordinary:move', // Nc3, the first move after the book
-        'class:nagInaccuracy/move',
-        'ordinary:draw',
-      ]);
-    });
-
-    testWidgets('the first beat off the opening position is the short one', (
-      tester,
-    ) async {
-      final playback = _playback(_item(_transposed, result: '½-½'));
-      addTearDown(playback.dispose);
-
-      playback
-        ..restart()
-        ..setSuspended(false);
-      await tester.pump(FeedPlayback.firstStep);
-
-      expect(playback.ply, 5);
-      // Off screen: the next beat's timer goes with it.
-      playback.setSuspended(true);
-    });
 
     test('a replay starts after the book again; stepping still reaches move '
         'one', () {

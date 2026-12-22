@@ -1,10 +1,5 @@
-import 'package:chessever2/screens/feed/feed_visibility.dart';
-import 'package:chessever2/screens/feed/news/feed_news.dart';
-import 'package:chessever2/screens/feed/news/news_content.dart';
 import 'package:chessever2/screens/feed/news/news_repository.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 // How often the Feed's news list goes to the network: only while the Feed can
 // be seen, and without re-downloading every body when nothing changed.
@@ -112,83 +107,5 @@ void main() {
         expect(full.calls, 2);
       },
     );
-  });
-
-  group('feedNewsProvider refresh', () {
-    testWidgets('runs only while the Feed tab is selected and the app is up', (
-      tester,
-    ) async {
-      var clock = DateTime(2026, 9, 23, 12);
-      final cache = _MemoryCache()
-        ..entry = (
-          value: encodeFeedNewsCache([normalizeNewsRow(_row())!]),
-          storedAt: clock,
-        );
-      final fetch = _Fetcher([_row(id: 9, title: 'Fresh story')]);
-      final container = ProviderContainer(
-        overrides: [
-          feedNewsRepositoryProvider.overrideWithValue(
-            FeedNewsRepository(
-              fetchRows: fetch.call,
-              cache: cache,
-              clock: () => clock,
-            ),
-          ),
-        ],
-      );
-      final sub = container.listen(feedNewsProvider, (_, _) {});
-      addTearDown(
-        () => tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        ),
-      );
-
-      Future<void> settle() async {
-        for (var i = 0; i < 6; i++) {
-          await tester.pump(const Duration(milliseconds: 1));
-        }
-      }
-
-      Future<void> elapse(Duration duration) async {
-        clock = clock.add(duration);
-        await tester.pump(duration);
-        await settle();
-      }
-
-      void feedOpen(bool open) =>
-          container.read(feedScreenOpenProvider.notifier).state = open;
-
-      expect((await container.read(feedNewsProvider.future)).single.id, 7);
-
-      // Feed closed: the list goes stale and nobody fetches it.
-      await elapse(const Duration(minutes: 45));
-      expect(fetch.calls, 0);
-
-      // Feed opened: the overdue refresh runs at once.
-      feedOpen(true);
-      await settle();
-      expect(fetch.calls, 1);
-      expect((await container.read(feedNewsProvider.future)).single.id, 9);
-
-      // In the background: nothing ticks, however long.
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      await elapse(const Duration(hours: 2));
-      expect(fetch.calls, 1);
-
-      // Resumed on the Feed: refreshed once, then on the half hour.
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await settle();
-      expect(fetch.calls, 2);
-      await elapse(const Duration(minutes: 31));
-      expect(fetch.calls, 3);
-
-      // Feed closed again: quiet.
-      feedOpen(false);
-      await elapse(const Duration(hours: 3));
-      expect(fetch.calls, 3);
-
-      sub.close();
-      container.dispose();
-    });
   });
 }

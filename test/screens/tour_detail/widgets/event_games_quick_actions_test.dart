@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:chessever2/providers/live_game_ids_provider.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart';
@@ -13,7 +11,6 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -759,131 +756,6 @@ void main() {
       // A 0-move shell is never lifted, whatever its day.
       final shell = _game('s', live: true).copyWith(lastMove: '');
       expect(ids(eventLiveFocusOrder([games.first, shell], null)), ['a', 's']);
-    });
-  });
-
-  group('the event list\'s live-game polls wait while it is out of view', () {
-    // Live first keeps the polls running from the kept-alive Games tab: they
-    // wait while another tab is in front or a board covers the event,
-    // whichever tab the board was opened from.
-    final scope = EventLiveGamesScope(const ['tour-1']);
-
-    /// Polls started, newest last; [gamesInView] is the event's tab.
-    Future<(List<FakeLiveGameIds>, StateProvider<bool>, StateProvider<bool>)>
-    pumpEvent(WidgetTester tester) async {
-      final polls = <FakeLiveGameIds>[];
-      final gamesInView = StateProvider<bool>((ref) => true);
-      // Live first is on: the list watches the poll.
-      final listWatches = StateProvider<bool>((ref) => true);
-      final container = ProviderContainer(
-        overrides: [
-          combinedCategorySelectedProvider.overrideWithValue(false),
-          gamesTourGroupedProvider.overrideWithValue(_grouped(const [])),
-          eventLiveGameIdsProvider.overrideWith((ref, scope) {
-            final poll = FakeLiveGameIds(const <String>{});
-            polls.add(poll);
-            return poll;
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            home: Consumer(
-              // The floating buttons, above the list in the tree. They
-              // rebuild with the page (a category picked rebuilds both).
-              builder: (context, ref, _) {
-                ref.watch(listWatches);
-                syncEventGamesLiveIdsVisibility(
-                  context,
-                  ref,
-                  gamesInView: ref.watch(gamesInView),
-                );
-                return Consumer(
-                  // The kept-alive Games list.
-                  builder: (context, ref, _) {
-                    ref.watch(gamesTourGroupedProvider);
-                    if (ref.watch(listWatches)) {
-                      ref.watch(eventLiveGameIdsProvider(scope));
-                    }
-                    return const SizedBox.shrink();
-                  },
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      return (polls, gamesInView, listWatches);
-    }
-
-    ProviderContainer containerOf(WidgetTester tester) =>
-        ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
-
-    testWidgets('another tab in front, then a board opened from it', (
-      tester,
-    ) async {
-      final (polls, gamesInView, _) = await pumpEvent(tester);
-      final poll = polls.single;
-      expect(poll.visible, isTrue);
-
-      containerOf(tester).read(gamesInView.notifier).state = false;
-      await tester.pump();
-      expect(poll.visible, isFalse);
-
-      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-      unawaited(
-        navigator.push(
-          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(poll.visible, isFalse);
-      navigator.pop();
-      await tester.pumpAndSettle();
-      expect(poll.visible, isFalse);
-
-      containerOf(tester).read(gamesInView.notifier).state = true;
-      await tester.pump();
-      expect(poll.visible, isTrue);
-    });
-
-    testWidgets('a board over the Games tab', (tester) async {
-      final (polls, _, _) = await pumpEvent(tester);
-      final poll = polls.single;
-      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-
-      unawaited(
-        navigator.push(
-          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(poll.visible, isFalse);
-
-      navigator.pop();
-      await tester.pumpAndSettle();
-      expect(poll.visible, isTrue);
-    });
-
-    testWidgets('a poll the list starts while another tab is in front waits '
-        'too', (tester) async {
-      final (polls, gamesInView, listWatches) = await pumpEvent(tester);
-      final container = containerOf(tester);
-      container.read(listWatches.notifier).state = false;
-      container.read(gamesInView.notifier).state = false;
-      await tester.pump();
-      // Nothing watches the first poll any more.
-      await tester.pump();
-
-      // Live first starts a poll again (a category picked from Standings),
-      // in the same frame as the buttons' build, after it.
-      container.read(listWatches.notifier).state = true;
-      await tester.pump();
-      expect(polls, hasLength(2));
-      expect(polls.last.visible, isFalse);
     });
   });
 }

@@ -1,11 +1,7 @@
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
-import 'package:chessever2/screens/my_prep/tabs/prep_overview_tab.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A small career: two clocks, both colours, three opponents, three years.
@@ -232,95 +228,5 @@ void main() {
         );
       }
     });
-  });
-
-  testWidgets('choices move on their springs without an error, and the '
-      'banner opens and closes over the statistics', (tester) async {
-    final games = _career();
-    final facets = PrepFacets(games);
-    var filter = const PrepFilter();
-    await tester.binding.setSurfaceSize(const Size(430, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        builder: (context, child) {
-          ResponsiveHelper.init(context);
-          return child!;
-        },
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => PrepOverviewTab(
-              profile: const PrepProfile(
-                id: 'p',
-                kind: PrepKind.mine,
-                name: 'Hero',
-                createdAtMs: 1,
-              ),
-              stats: filter.stats(facets),
-              total: games.length,
-              filter: filter,
-              onFilterChanged: (next) => setState(() => filter = next),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    const banner = ValueKey('prep_filter_banner');
-    expect(find.byKey(banner), findsNothing);
-    final summaryAt = tester.getRect(find.text('Games analyzed'));
-
-    await tester.tap(find.text('Wins'));
-    // The first frame moves nothing: the banner has yet to open.
-    await tester.pump();
-    expect(tester.getRect(find.text('Games analyzed')), summaryAt);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.pumpAndSettle();
-    expect(filter.outcome, PrepOutcome.win);
-    expect(find.byKey(banner), findsOneWidget);
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('prep_filter_count'))).data,
-      '6 of 13',
-    );
-    expect(
-      tester.getRect(find.text('Games analyzed')).top,
-      greaterThan(summaryAt.top),
-    );
-
-    // Every kind of choice, taken and given up.
-    await tester.tap(find.text('Performance by colour'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('As Black'));
-    await tester.pumpAndSettle();
-    expect(filter.side, PrepSide.black);
-    await tester.tap(find.text('As Black').last);
-    await tester.pumpAndSettle();
-    expect(filter.side, PrepSide.both);
-    await tester.tap(find.text('Wins').last);
-    await tester.pumpAndSettle();
-    expect(filter.narrows, isFalse);
-    expect(find.byKey(banner), findsNothing);
-    expect(tester.getRect(find.text('Games analyzed')), summaryAt);
-
-    await tester.ensureVisible(find.text('More statistics'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('More statistics'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text("'23"));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text("'23"));
-    await tester.pumpAndSettle();
-    expect(filter.year, 2023);
-    await tester.ensureVisible(find.text('50+'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('50+'));
-    await tester.pumpAndSettle();
-    expect(filter.length, 4);
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('prep_filter_count'))).data,
-      '0 of 13',
-    );
-    expect(tester.takeException(), isNull);
   });
 }

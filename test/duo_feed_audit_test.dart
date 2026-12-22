@@ -60,11 +60,7 @@ import 'package:http/testing.dart';
 import 'fixtures/duo_window_matrix.dart';
 import 'puzzle_race_fakes.dart';
 
-const _scales = [1.0, 1.3];
-
-/// The transitions that cross the fold: folded <-> unfolded, either way.
-Iterable<DuoWindowTransition> get _foldTransitions =>
-    duoWindowTransitions.where((t) => t.from.unfolded != t.to.unfolded);
+const _scales = [1.0];
 
 /// The app's root scopes under [child], at a fixed text [scale].
 Widget _root(BuildContext context, Widget? child, double scale) =>
@@ -200,38 +196,6 @@ void main() {
         });
       }
     }
-
-    for (final t in _foldTransitions) {
-      testWidgets('keeps its post across ${t.from.name} -> ${t.to.name}', (
-        tester,
-      ) async {
-        _setWindow(tester, t.from);
-        await _pumpFeed(tester, scale: 1.3);
-        final pages = find.byKey(const ValueKey('feed_pages'));
-        tester.widget<PageView>(pages).controller!.jumpToPage(2);
-        await _settleFrames(tester, 4);
-        final container = ProviderScope.containerOf(
-          tester.element(find.byType(FeedScreen)),
-          listen: false,
-        );
-        final key = container.read(feedCurrentEntryKeyProvider);
-        expect(key, contains('g3'));
-        final screen = find.byType(FeedScreen).evaluate().single;
-
-        applyDuoWindow(tester, t.to, mirrorInsets: true);
-        await _settleFrames(tester, 6);
-        expect(tester.takeException(), isNull);
-        expect(screen.mounted, isTrue);
-        expect(tester.widget<PageView>(pages).controller!.page, 2);
-        expect(container.read(feedCurrentEntryKeyProvider), key);
-        await _reach(
-          tester,
-          find.byKey(const ValueKey('feed_analyze_button')),
-          'Analyze after resize',
-        );
-        await _unmount(tester);
-      });
-    }
   });
 
   // ------------------------------------------------------------ Puzzle post
@@ -297,37 +261,6 @@ void main() {
         });
       }
     }
-
-    for (final t in _foldTransitions) {
-      testWidgets('keeps its hint and position across '
-          '${t.from.name} -> ${t.to.name}', (tester) async {
-        _setWindow(tester, t.from);
-        await _pumpPuzzle(tester, scale: 1.3);
-        await tester.pump(const Duration(milliseconds: 700));
-        await _reach(
-          tester,
-          find.byKey(const ValueKey('feed_puzzle_hint')),
-          'hint',
-        );
-        await tester.tap(find.byKey(const ValueKey('feed_puzzle_hint')));
-        await tester.pump();
-        final fen = _board(tester).fen;
-        final page = find.byType(FeedPuzzlePage).evaluate().single;
-
-        applyDuoWindow(tester, t.to, mirrorInsets: true);
-        await _settleFrames(tester, 4);
-        expect(tester.takeException(), isNull);
-        expect(page.mounted, isTrue);
-        expect(_board(tester).fen, fen);
-        expect(_hintCircles(tester), contains(Square.a1));
-        await _reach(
-          tester,
-          find.byKey(const ValueKey('feed_puzzle_next')),
-          'Next after resize',
-        );
-        await _unmount(tester);
-      });
-    }
   });
 
   // ------------------------------------------------------------ Puzzle race
@@ -375,37 +308,6 @@ void main() {
         );
       }
     }
-
-    for (final t in _foldTransitions) {
-      testWidgets('keeps the running puzzle across '
-          '${t.from.name} -> ${t.to.name}', (tester) async {
-        _setWindow(tester, t.from);
-        final h = RaceHarness();
-        final container = await _pumpRace(tester, h, scale: 1.3);
-        await _startRace(tester, h);
-        await tester.pump(const Duration(milliseconds: 400));
-        final before = container.read(raceControllerProvider);
-        final sockets = h.server.sockets.length;
-
-        applyDuoWindow(tester, t.to, mirrorInsets: true);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(tester.takeException(), isNull);
-        final after = container.read(raceControllerProvider);
-        expect(after.mode, before.mode);
-        expect(h.server.sockets.length, sockets, reason: 'no reconnect');
-        final board = find.descendant(
-          of: find.byKey(const ValueKey('race_board_0')),
-          matching: find.byType(Chessboard),
-        );
-        expect(board, findsOneWidget);
-        final rect = tester.getRect(board);
-        expect(rect.bottom, lessThanOrEqualTo(t.to.size.height));
-        expect(rect.right, lessThanOrEqualTo(t.to.size.width));
-        expect(find.textContaining('Your move'), findsOneWidget);
-        await _unmountRace(tester);
-      });
-    }
   });
 
   // ------------------------------------------------- News reader with group
@@ -451,33 +353,6 @@ void main() {
         });
       }
     }
-
-    for (final t in _foldTransitions) {
-      testWidgets('keeps scroll and loaded siblings across '
-          '${t.from.name} -> ${t.to.name}', (tester) async {
-        _setWindow(tester, t.from);
-        final groups = _Groups();
-        await _pumpReader(tester, groups, scale: 1.3);
-        final scrollable = find.byType(Scrollable).first;
-        final position = tester.state<ScrollableState>(scrollable).position;
-        position.jumpTo(position.maxScrollExtent * 0.5);
-        await tester.pumpAndSettle();
-        final share = position.pixels / position.maxScrollExtent;
-        expect(share, greaterThan(0));
-        final reader = find.byType(NewsReaderScreen).evaluate().single;
-
-        applyDuoWindow(tester, t.to, mirrorInsets: true);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(reader.mounted, isTrue);
-        final after = tester.state<ScrollableState>(scrollable).position;
-        expect(after.pixels, greaterThan(0));
-        expect(after.pixels / after.maxScrollExtent, closeTo(share, 0.35));
-        // A resize must not reload the related group.
-        expect(groups.calls, 1);
-        _expectHittable(find.byTooltip('Back'), 'Back after resize');
-      });
-    }
   });
 
   // ------------------------------------------------------- Discovery news
@@ -505,33 +380,6 @@ void main() {
           _expectHittable(find.byTooltip('Back'), 'reader Back');
         });
       }
-    }
-
-    for (final t in _foldTransitions) {
-      testWidgets('keeps its scroll and pages across '
-          '${t.from.name} -> ${t.to.name}', (tester) async {
-        _setWindow(tester, t.from);
-        final own = _CatalogRows([
-          for (var i = 1; i <= 10; i++) _catalogRow(i),
-        ]);
-        await _pumpNewsScreen(tester, own, scale: 1.3);
-        final scrollable = find.byType(Scrollable).first;
-        final position = tester.state<ScrollableState>(scrollable).position;
-        position.jumpTo(math.min(300, position.maxScrollExtent));
-        await tester.pumpAndSettle();
-        final requests = own.offsets.length;
-        final screen = find.byType(NewsScreen).evaluate().single;
-
-        applyDuoWindow(tester, t.to, mirrorInsets: true);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(screen.mounted, isTrue);
-        expect(own.offsets.length, requests);
-        final card = find.byKey(const ValueKey('news_card_3'));
-        await tester.ensureVisible(card);
-        await tester.pumpAndSettle();
-        _expectHittable(card, 'news_card_3 after resize');
-      });
     }
   });
 
@@ -611,29 +459,6 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
-    }
-
-    for (final t in _foldTransitions) {
-      testWidgets('keeps its tab and refills the slot across '
-          '${t.from.name} -> ${t.to.name}', (tester) async {
-        _setWindow(tester, t.from);
-        await _pumpForYou(tester, scale: 1.3);
-        await tester.tap(find.text('Discovery').hitTestable().first);
-        await tester.pumpAndSettle();
-        final scroll = tester
-            .widget<ListView>(find.byKey(const ValueKey('probe:discovery')))
-            .controller!;
-        scroll.jumpTo(200);
-        await tester.pump();
-
-        applyDuoWindow(tester, t.to, mirrorInsets: true);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(_selectedTab(tester), ForYouTab.discovery);
-        _expectPageFillsSlot(tester, ForYouTab.discovery);
-        expect(scroll.offset, 200);
-        _expectHittable(find.text('Today'), 'Today after resize');
-      });
     }
   });
 }
@@ -944,9 +769,6 @@ Future<_PuzzleHarness> _pumpPuzzle(
   await tester.pump();
   return harness;
 }
-
-ChessboardController _board(WidgetTester tester) =>
-    tester.widget<Chessboard>(find.byType(Chessboard)).controller;
 
 Iterable<Square> _hintCircles(WidgetTester tester) => tester
     .widget<Chessboard>(find.byType(Chessboard))

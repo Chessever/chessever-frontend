@@ -74,7 +74,7 @@ def main():
     if not files:
         sys.exit(f"Shard {shard} of {shards} has no test files.")
     print(f"Shard {shard}: {len(files)} test files", flush=True)
-    run(files, out, "--no-pub", "--reporter=github", mode=["--concurrency=4"])
+    run(files, out, "--no-pub", "--reporter=github", mode=FAST)
 
 
 if __name__ == "__main__":

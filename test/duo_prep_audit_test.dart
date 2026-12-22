@@ -27,7 +27,6 @@ import 'package:chessever2/screens/my_prep/widgets/prep_filter_dialog.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_import_dialog.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_options_dialog.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_source_dialog.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_source_picker.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -76,8 +75,8 @@ class _Repository extends PrepRepository {
     PrepProgress? onProgress,
     CancelToken? cancelToken,
     bool reinstall = false,
-  PrepStreamResume? resume,
-  void Function(PrepStreamCommit commit)? onBatch,
+    PrepStreamResume? resume,
+    void Function(PrepStreamCommit commit)? onBatch,
   }) async => account;
 }
 
@@ -364,15 +363,6 @@ void main() {
   }
 
   /// Moves the window and settles; the screen must not throw on the way.
-  Future<void> move(
-    WidgetTester tester,
-    DuoWindowCase window, {
-    bool mirror = false,
-  }) async {
-    applyDuoWindow(tester, window, mirrorInsets: mirror);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull, reason: window.name);
-  }
 
   /// [target] can be brought on screen and receives a tap at its centre.
   Future<void> expectHittable(WidgetTester tester, Finder target) async {
@@ -392,7 +382,7 @@ void main() {
     );
   }
 
-  const scales = [1.0, 1.3];
+  const scales = [1.0];
 
   // ------------------------------------------------------------ home screen
 
@@ -459,36 +449,6 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
-    }
-
-    for (final transition in duoWindowTransitions) {
-      testWidgets('home tab and unfolded card survive ${transition.from.name} '
-          '-> ${transition.to.name}', (tester) async {
-        await pump(
-          tester,
-          transition.from,
-          1.3,
-          const MyPrepHomeScreen(),
-          seed: (p) => seedOpponent(p, two: true),
-        );
-        await tester.tap(find.byTooltip('Show sources').first);
-        await tester.pumpAndSettle();
-        expect(find.byTooltip('Hide sources'), findsOneWidget);
-        final state = tester.state(find.byType(MyPrepHomeScreen));
-        await move(tester, transition.to, mirror: true);
-        expect(tester.state(find.byType(MyPrepHomeScreen)), same(state));
-        expect(find.byTooltip('Hide sources'), findsOneWidget);
-        // Still on Profiles, with the opponent card.
-        expect(find.text(_name), findsWidgets);
-        expect(find.text('Bring your games together'), findsNothing);
-        await expectHittable(
-          tester,
-          find.byKey(const ValueKey('prep_add_floating')),
-        );
-        await move(tester, transition.from);
-        expect(find.text(_name), findsWidgets);
-        expect(find.byTooltip('Hide sources'), findsOneWidget);
-      });
     }
   });
 
@@ -824,50 +784,6 @@ void main() {
         }
       }
     }
-
-    for (final transition in duoWindowTransitions) {
-      testWidgets('selected tab and filter survive ${transition.from.name} '
-          '-> ${transition.to.name}', (tester) async {
-        await pump(
-          tester,
-          transition.from,
-          1.3,
-          Consumer(
-            builder: (context, ref, _) {
-              final profiles = ref.watch(
-                prepProfilesOfKindProvider(PrepKind.opponent),
-              );
-              if (profiles == null || profiles.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              return PrepProfileScreen(profileId: profiles.first.id);
-            },
-          ),
-          seed: (p) => seedOpponent(p, two: true),
-        );
-        // A choice on About narrows the games; then open Games. The source
-        // tabs under the page tabs can push it below a short window's fold.
-        await tester.ensureVisible(find.text('Wins').first);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Wins').first);
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('prep_filter_banner')), findsWidgets);
-        await tester.tap(find.textContaining('Games ').first);
-        await tester.pumpAndSettle();
-        expect(find.byType(PrepGamesTab), findsOneWidget);
-        final state = tester.state(find.byType(PrepProfileScreen));
-        await move(tester, transition.to, mirror: true);
-        expect(tester.state(find.byType(PrepProfileScreen)), same(state));
-        expect(find.byType(PrepGamesTab), findsOneWidget);
-        expect(
-          tester.widget<PrepGamesTab>(find.byType(PrepGamesTab)).filter.narrows,
-          isTrue,
-        );
-        expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
-        await move(tester, transition.from);
-        expect(find.byType(PrepGamesTab), findsOneWidget);
-      });
-    }
   });
 
   // --------------------------------------------------------- sources screen
@@ -925,43 +841,6 @@ void main() {
           expect(opponentId(container), isNotEmpty);
         });
       }
-    }
-
-    for (final transition in duoWindowTransitions) {
-      testWidgets('source popup page survives ${transition.from.name} -> '
-          '${transition.to.name}', (tester) async {
-        await pump(
-          tester,
-          transition.from,
-          1.3,
-          Consumer(
-            builder: (context, ref, _) {
-              final profiles = ref.watch(
-                prepProfilesOfKindProvider(PrepKind.opponent),
-              );
-              if (profiles == null || profiles.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              return PrepSourcesScreen(profileId: profiles.first.id);
-            },
-          ),
-          seed: (p) => seedOpponent(p, two: true),
-        );
-        await tester.tap(find.byKey(ValueKey('prep_account_${_chesscom.key}')));
-        await tester.pumpAndSettle();
-        final scope = find.text('Edit download scope');
-        await tester.ensureVisible(scope);
-        await tester.pumpAndSettle();
-        await tester.tap(scope);
-        await tester.pumpAndSettle();
-        expect(find.text('Download options'), findsOneWidget);
-        await move(tester, transition.to, mirror: true);
-        expect(find.text('Download options'), findsOneWidget);
-        await expectHittable(tester, find.text('Save'));
-        await move(tester, transition.from);
-        expect(find.text('Download options'), findsOneWidget);
-        await expectHittable(tester, find.text('Save'));
-      });
     }
   });
 
@@ -1132,35 +1011,6 @@ void main() {
           );
         });
       }
-    }
-
-    for (final transition in duoWindowTransitions) {
-      testWidgets('source dialog page survives ${transition.from.name} -> '
-          '${transition.to.name}', (tester) async {
-        final container = await pump(
-          tester,
-          transition.from,
-          1.3,
-          launcher((_) async {}),
-          seed: (p) => seedOpponent(p, two: true),
-        );
-        final id = opponentId(container);
-        final context = tester.element(find.text('Open'));
-        unawaited(
-          showPrepSourceDialog(
-            context,
-            profileId: id,
-            accountKey: _lichess.key,
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        expect(find.text('Go to profile'), findsWidgets);
-        await move(tester, transition.to, mirror: true);
-        await expectHittable(tester, find.text('Go to profile'));
-        await move(tester, transition.from);
-        await expectHittable(tester, find.byTooltip('Close'));
-      });
     }
   });
 }

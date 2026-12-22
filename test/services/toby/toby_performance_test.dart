@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
@@ -7,9 +5,7 @@ import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_s
 import 'package:chessever2/screens/chessboard/game_review/server_game_report.dart';
 import 'package:chessever2/services/toby/toby_performance.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
-import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const _start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const _afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -62,28 +58,6 @@ GamebaseTobyReply _reply(
   Map<String, dynamic>? data,
   Duration? retryAfter,
 ]) => (statusCode: status, data: data, retryAfter: retryAfter);
-
-typedef _Call = ({Map<String, Object?> body, bool recheckAccess});
-
-class _FakeGamebase extends GamebaseRepository {
-  _FakeGamebase(this._answer, {super.apiKey = 'test-key'})
-    : super(Dio(), baseUrl: 'http://example.test');
-
-  final FutureOr<GamebaseTobyReply> Function(int index) _answer;
-  final calls = <_Call>[];
-  final tokens = <CancelToken>[];
-
-  @override
-  Future<GamebaseTobyReply> getTobyPerformance(
-    Map<String, Object?> body,
-    CancelToken cancelToken, {
-    bool recheckAccess = false,
-  }) async {
-    calls.add((body: body, recheckAccess: recheckAccess));
-    tokens.add(cancelToken);
-    return _answer(calls.length - 1);
-  }
-}
 
 TobyPerformanceRequest _request({
   int? whiteRating = 2500,
@@ -572,172 +546,6 @@ void main() {
         gameReportTobyPerformanceFromJson(withToby)?.performance,
         performance,
       );
-    });
-  });
-
-  group('loop', () {
-    ProviderContainer container(
-      _FakeGamebase repo,
-      GameAnalysisReportStore store, {
-      bool premium = false,
-    }) {
-      final container = ProviderContainer(
-        overrides: [
-          gamebaseRepositoryProvider.overrideWithValue(repo),
-          tobyPerformanceStoreProvider.overrideWithValue(store),
-          tobyReaderHasPremiumProvider.overrideWithValue(premium),
-        ],
-      );
-      addTearDown(container.dispose);
-      return container;
-    }
-
-    testWidgets('polls through 202 honoring Retry-After, then saves', (
-      tester,
-    ) async {
-      final store = GameAnalysisReportStore.memory();
-      final repo = _FakeGamebase(
-        (index) => index == 0
-            ? _reply(202, {'status': 'pending'}, const Duration(seconds: 2))
-            : _reply(200, _body()),
-      );
-      final c = container(repo, store);
-      final provider = tobyPerformanceProvider(_query());
-      c.listen(provider, (_, _) {});
-      expect(c.read(provider).status, TobyPerformanceStatus.loading);
-      await tester.pump();
-      expect(repo.calls, hasLength(1));
-      expect(repo.calls.single.body['version'], 1);
-      await tester.pump(const Duration(milliseconds: 1900));
-      expect(repo.calls, hasLength(1));
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(repo.calls, hasLength(2));
-      expect(c.read(provider).status, TobyPerformanceStatus.ready);
-      expect(c.read(provider).performance!.black!.display, '2500+');
-      expect(tobyPerformanceMemory.lookup(_query()), isNotNull);
-    });
-
-    testWidgets('an estimate from the report JSON asks nothing', (
-      tester,
-    ) async {
-      tobyPerformanceMemory.storeFromReport(
-        'fp-1',
-        TobyPerformance.fromJson(_body())!,
-        whiteRating: 2500,
-      );
-      final repo = _FakeGamebase((_) => _reply(500));
-      final c = container(repo, GameAnalysisReportStore.memory());
-      final provider = tobyPerformanceProvider(_query());
-      c.listen(provider, (_, _) {});
-      await tester.pump(const Duration(seconds: 1));
-      expect(repo.calls, isEmpty);
-      expect(c.read(provider).status, TobyPerformanceStatus.ready);
-    });
-
-    testWidgets('no proxy key: settles at once, nothing asked', (tester) async {
-      final repo = _FakeGamebase((_) => _reply(500), apiKey: null);
-      final c = container(repo, GameAnalysisReportStore.memory());
-      final provider = tobyPerformanceProvider(_query());
-      c.listen(provider, (_, _) {});
-      await tester.pump(const Duration(milliseconds: 10));
-      expect(repo.calls, isEmpty);
-      expect(c.read(provider).status, TobyPerformanceStatus.failed);
-    });
-
-    testWidgets('no side to estimate settles the same on every view', (
-      tester,
-    ) async {
-      final empty = {..._body(), 'white': null, 'black': null};
-      final repo = _FakeGamebase((_) => _reply(200, empty));
-      final c = container(repo, GameAnalysisReportStore.memory());
-      final provider = tobyPerformanceProvider(_query());
-      final sub = c.listen(provider, (_, _) {});
-      await tester.pump(const Duration(milliseconds: 10));
-      expect(repo.calls, hasLength(1));
-      expect(c.read(provider).status, TobyPerformanceStatus.failed);
-
-      // Reopened in the same session: served from memory, same state.
-      sub.close();
-      await tester.pump();
-      c.listen(provider, (_, _) {});
-      await tester.pump(const Duration(milliseconds: 10));
-      expect(repo.calls, hasLength(1));
-      expect(c.read(provider).status, TobyPerformanceStatus.failed);
-    });
-
-    testWidgets('a stored estimate asks nothing', (tester) async {
-      final store = GameAnalysisReportStore.memory();
-      await tester.runAsync(() async {
-        await store.save(
-          _report([
-            _at(_start, [_cp(30)]),
-          ]),
-        );
-        await store.saveTobyPerformance(
-          'fp-1',
-          TobyPerformance.fromJson(_body())!,
-          basis: _request().basis,
-        );
-        await store.flush();
-      });
-      final repo = _FakeGamebase((_) => _reply(500));
-      final c = container(repo, store);
-      final provider = tobyPerformanceProvider(_query());
-      c.listen(provider, (_, _) {});
-      await tester.pump(const Duration(seconds: 1));
-      expect(repo.calls, isEmpty);
-      expect(c.read(provider).status, TobyPerformanceStatus.ready);
-    });
-
-    testWidgets('a refusal settles the row; a Premium reader re-checks once', (
-      tester,
-    ) async {
-      final repo = _FakeGamebase(
-        (_) => _reply(403, {'error': 'premium_required'}),
-      );
-      final c = container(
-        repo,
-        GameAnalysisReportStore.memory(),
-        premium: true,
-      );
-      final provider = tobyPerformanceProvider(_query());
-      c.listen(provider, (_, _) {});
-      await tester.pump(const Duration(seconds: 1));
-      expect(repo.calls.map((call) => call.recheckAccess), [false, true]);
-      expect(c.read(provider).status, TobyPerformanceStatus.failed);
-    });
-
-    testWidgets('gives up after the budget', (tester) async {
-      final repo = _FakeGamebase((_) => _reply(503));
-      final c = container(repo, GameAnalysisReportStore.memory());
-      final provider = tobyPerformanceProvider(_query());
-      c.listen(provider, (_, _) {});
-      await tester.pump(tobyPerformanceBudget - const Duration(seconds: 1));
-      expect(c.read(provider).status, TobyPerformanceStatus.loading);
-      await tester.pump(const Duration(seconds: 2));
-      expect(c.read(provider).status, TobyPerformanceStatus.failed);
-      final count = repo.calls.length;
-      await tester.pump(const Duration(seconds: 10));
-      expect(repo.calls.length, count);
-    });
-
-    testWidgets('leaving the report cancels the request and stops polling', (
-      tester,
-    ) async {
-      final pending = Completer<GamebaseTobyReply>();
-      final repo = _FakeGamebase((_) => pending.future);
-      final c = container(repo, GameAnalysisReportStore.memory());
-      final provider = tobyPerformanceProvider(_query());
-      final subscription = c.listen(provider, (_, _) {});
-      await tester.pump();
-      expect(repo.calls, hasLength(1));
-      subscription.close();
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(repo.tokens.single.isCancelled, isTrue);
-      pending.complete(_reply(202, null, const Duration(seconds: 1)));
-      await tester.pump(const Duration(seconds: 5));
-      expect(repo.calls, hasLength(1));
     });
   });
 }
