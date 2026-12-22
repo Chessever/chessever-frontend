@@ -142,10 +142,11 @@ class PlayerProfileShareImageCard extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                isMemorial ? 'Memorial profile' : 'Player profile',
-                style: AppTypography.textXsMedium.copyWith(
+                isMemorial ? 'MEMORIAL PROFILE' : 'PLAYER PROFILE',
+                style: AppTypography.textXxsBold.copyWith(
                   color: p.textLo,
-                  fontSize: 11,
+                  fontSize: 10,
+                  letterSpacing: 1.4,
                 ),
               ),
             ],
