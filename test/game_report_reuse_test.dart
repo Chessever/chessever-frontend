@@ -1,13 +1,28 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever2/repository/supabase/game_analysis_quota_repository.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_report_from_pgn.dart';
+import 'package:chessever2/screens/chessboard/game_review/game_review_provider.dart';
+import 'package:chessever2/screens/chessboard/game_review/game_review_sheet.dart';
 import 'package:chessever2/screens/chessboard/game_review/server_game_report.dart';
 import 'package:chessever2/screens/chessboard/utils/chessever_report_stamp.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// Opening or generating any report needs paid or active rewarded access
+/// since 35.35.7 (docs/rewarded-premium.md, "Premium-only reports"):
+/// `requestAnalysis` asks `ensureGameReportAccess` first. These readers have
+/// it, so the gate passes without a paywall and the test reaches what it pins.
+Widget _withReportAccess(Widget child) => ProviderScope(
+  overrides: [premiumAccessProvider.overrideWithValue(true)],
+  child: child,
+);
 
 void main() {
   setUp(GameAnalysisReportController.clearSessionCacheForTest);
@@ -262,4 +277,93 @@ void main() {
     );
     expect(gameAnalysisReportFromPgn(edited), isNull);
   });
+
+  testWidgets(
+    'opening a saved report on a cold device never generates it again',
+    (tester) async {
+      final payload =
+          jsonDecode(
+                File(
+                  'test/fixtures/server_game_report.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>;
+      final game = ChessGame.fromPgn('saved-report', payload['pgn'] as String);
+      var quotaCalls = 0;
+      var generationCalls = 0;
+      final store = GameAnalysisReportStore.memory();
+      final reports = GameAnalysisReportController(
+        store: store,
+        remoteRunner:
+            (
+              game, {
+              whiteRating,
+              blackRating,
+              required onProgress,
+              required isCancelled,
+            }) async {
+              generationCalls++;
+              return gameAnalysisReportFromServerJson(payload, game: game);
+            },
+      );
+      final review = MobileGameReviewController(
+        reportController: reports,
+        claimQuota: (_) async {
+          quotaCalls++;
+          return const GameAnalysisClaimResult(
+            allowed: true,
+            reason: 'allowed',
+            isPremium: false,
+          );
+        },
+      );
+      addTearDown(review.dispose);
+      review.configure(
+        game: game,
+        active: false,
+        finished: true,
+        whiteRating: 2400,
+        blackRating: 2400,
+      );
+
+      late BuildContext context;
+      await tester.pumpWidget(
+        _withReportAccess(
+          MaterialApp(
+            home: Builder(
+              builder: (value) {
+                context = value;
+                return GameAnalysisButton(
+                  state: review.reviewState,
+                  onPressed: null,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await review.requestAnalysis(context);
+
+      expect(generationCalls, 0, reason: 'the PGN already contains the report');
+      expect(
+        quotaCalls,
+        0,
+        reason: 'viewing a saved report is not a new analysis',
+      );
+      expect(review.reviewState.reportState.status, GameReportStatus.completed);
+      expect(
+        review.reviewState.reportState.report!.fingerprint,
+        gameReportFingerprint(game),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GameAnalysisButton(state: review.reviewState, onPressed: null),
+        ),
+      );
+      // Completed reads as the check, not the generate glyph.
+      expect(find.byIcon(Icons.check_circle_outline_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.analytics_outlined), findsNothing);
+      await store.flush();
+    },
+  );
 }

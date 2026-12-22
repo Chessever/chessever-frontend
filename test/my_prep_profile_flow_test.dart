@@ -2,21 +2,44 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
+import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
+import 'package:chessever2/screens/my_prep/library/prep_library.dart';
+import 'package:chessever2/screens/my_prep/prep_access.dart';
+import 'package:chessever2/screens/my_prep/prep_profile_screen.dart';
+import 'package:chessever2/screens/my_prep/prep_source_actions.dart';
+import 'package:chessever2/screens/my_prep/prep_sources_screen.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
+import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
 import 'package:chessever2/screens/my_prep/services/prep_index.dart';
 import 'package:chessever2/services/game_tree/game_tree_builder.dart';
 import 'package:chessever2/services/game_tree/game_tree_codec.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
+import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
+import 'package:chessever2/services/deep_link_service.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart'
+    show PrepSourceTabs;
+import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
+import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/screens/my_prep/tabs/prep_games_tab.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
+import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:chessever2/widgets/card_context_menu.dart' show CardMoreButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:dio/dio.dart';
 
 import 'my_prep_sources_test.dart' show databasePlayer, sourceGame;
+import 'support/signed_in_auth.dart';
 
 class _PickerRepository extends PrepRepository {
   _PickerRepository()
@@ -76,6 +99,45 @@ class _PickerRepository extends PrepRepository {
   }
 }
 
+/// The players the reader follows in Favorites, newest first.
+class _Follows extends FavoritePlayersNotifierNew {
+  _Follows(this.seed);
+  final List<FavoritePlayer> seed;
+
+  @override
+  Future<List<FavoritePlayer>> build() async => seed;
+}
+
+class _SpaceShortcuts extends SpaceShortcutsNotifier {
+  final added = <SpaceShortcut>[];
+
+  @override
+  Future<List<SpaceShortcut>> build() async => const [];
+
+  @override
+  Future<bool> add(SpaceShortcut draft) async {
+    added.add(draft);
+    return true;
+  }
+}
+
+/// The server's copy of starred profiles, as calls.
+class _WatchRemote extends PrepWatchRemote {
+  final calls = <String>[];
+
+  @override
+  Future<bool> watch(PrepProfile profile) async {
+    calls.add('watch ${profile.id}');
+    return true;
+  }
+
+  @override
+  Future<bool> unwatch(String profileId) async {
+    calls.add('unwatch $profileId');
+    return true;
+  }
+}
+
 Future<void> _loaded(ProviderContainer container) async {
   final ready = Completer<void>();
   final sub = container.listen(prepProfilesProvider, (_, state) {
@@ -90,9 +152,15 @@ void main() {
   late Directory directory;
   late _PickerRepository repo;
 
+  /// What Prep asked Premium for, with whether the ad unlock was offered,
+  /// and what the stand-in sheet answers.
+  late List<(String, bool)> asked;
+  late bool grant;
   setUp(() {
     directory = Directory.systemTemp.createTempSync('prep_flow_');
     repo = _PickerRepository();
+    asked = [];
+    grant = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/path_provider'),
@@ -336,12 +404,568 @@ void main() {
     },
   );
 
+  Future<ProviderContainer> pump(
+    WidgetTester tester,
+    Widget child, {
+    bool light = false,
+    bool premium = false,
+    double scale = 1,
+    List<FavoritePlayer> follows = const [],
+    List<Override> overrides = const [],
+    GlobalKey<NavigatorState>? navigatorKey,
+    RouteFactory? onGenerateRoute,
+    SubscriptionNotifier Function()? subscription,
+    Size size = const Size(320, 640),
+  }) async {
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final rewardedAccess = StateProvider<bool>((ref) => false);
+    final container = ProviderContainer(
+      overrides: [
+        prepRepositoryProvider.overrideWithValue(repo),
+        // A real subscription state decides Premium and the limits itself.
+        if (subscription != null)
+          subscriptionProvider.overrideWith((ref) => subscription())
+        else ...[
+          premiumAccessProvider.overrideWith(
+            (ref) => premium || ref.watch(rewardedAccess),
+          ),
+          // A Premium fixture is a subscriber: no limit applies either.
+          prepUnlimitedProvider.overrideWithValue(premium),
+        ],
+        prepPremiumPromptProvider.overrideWithValue((
+          context,
+          feature, {
+          required rewarded,
+        }) async {
+          asked.add((feature, rewarded));
+          if (grant && rewarded) {
+            ProviderScope.containerOf(
+              context,
+              listen: false,
+            ).read(rewardedAccess.notifier).state = true;
+          }
+          return grant;
+        }),
+        favoritePlayersProviderNew.overrideWith(() => _Follows(follows)),
+        spaceShortcutsProvider.overrideWith(_SpaceShortcuts.new),
+        ...overrides,
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.runAsync(() => _loaded(container));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scale),
+              disableAnimations: true,
+            ),
+            child: AdaptiveWindowScope(child: child!),
+          ),
+          navigatorKey: navigatorKey,
+          onGenerateRoute: onGenerateRoute,
+          home: child,
+        ),
+      ),
+    );
+    await tester.pump();
+    return container;
+  }
+
   /// Lets a running attach reach its download prompt, then confirms it.
+  Future<void> confirmDownload(
+    WidgetTester tester, {
+    required String subtitle,
+  }) async {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Download games'), findsOneWidget);
+    expect(find.text(subtitle), findsOneWidget);
+    await tester.ensureVisible(find.text('Download'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download'));
+    await tester.pumpAndSettle();
+  }
 
   /// Taps a control of the add dialog, scrolling its card when a short
   /// screen leaves the control below the fold.
 
   /// Walks the add dialog's download pages, one per chosen account.
+
+  testWidgets('changing one username still replaces only that account', (
+    tester,
+  ) async {
+    const account = PrepAccount(
+      source: PrepSource.chesscom,
+      username: 'OldHandle',
+    );
+    late PrepProfile profile;
+    Future<void>? action;
+    final container = await pump(
+      tester,
+      Scaffold(
+        body: Consumer(
+          builder: (context, ref, _) => TextButton(
+            onPressed: () =>
+                action = prepChangeAccount(context, ref, profile, account),
+            child: const Text('Start'),
+          ),
+        ),
+      ),
+      premium: true,
+    );
+    final profiles = container.read(prepProfilesProvider.notifier);
+    profile = (await tester.runAsync(() async {
+      final created = profiles.create(
+        kind: PrepKind.opponent,
+        name: 'Club Player',
+        accounts: [
+          account,
+          const PrepAccount(
+            source: PrepSource.chesscom,
+            username: 'OtherHandle',
+          ),
+        ],
+      );
+      await profiles.debugDrainWrites();
+      return created;
+    }))!;
+    await tester.runAsync(() => tester.tap(find.text('Start')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('prep_source_query')),
+      'NewHandle',
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('chesscom:newhandle')));
+    await tester.pumpAndSettle();
+    expect(find.text('Add source'), findsOneWidget);
+    await tester.tap(find.text('Add source'));
+    await tester.pumpAndSettle();
+    // The account it replaces was never downloaded, so this one asks.
+    await confirmDownload(tester, subtitle: 'NewHandle on Chess.com');
+    await tester.runAsync(() => action!);
+    await tester.runAsync(() => profiles.debugDrainWrites());
+    await tester.pumpAndSettle();
+    expect(profiles.byId(profile.id)!.accounts.map((a) => a.username), [
+      'OtherHandle',
+      'NewHandle',
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without a subscription My Games links three sources and Prep '
+      'holds three opponents', (tester) async {
+    final nav = GlobalKey<NavigatorState>();
+    final container = await pump(
+      tester,
+      const MyPrepHomeScreen(),
+      navigatorKey: nav,
+      overrides: [
+        prepAnalysisProvider.overrideWith(
+          (ref, id) async => PrepAnalysis.empty(id),
+        ),
+      ],
+    );
+    unawaited(
+      nav.currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => const MyPrepHomeScreen.myGames()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      final profiles = container.read(prepProfilesProvider.notifier);
+      for (final name in ['Rival', 'Second', 'Third']) {
+        profiles.create(kind: PrepKind.opponent, name: name, accounts: []);
+      }
+      profiles.create(
+        kind: PrepKind.mine,
+        name: 'Me',
+        accounts: const [
+          PrepAccount(source: PrepSource.lichess, username: 'mine-one'),
+          PrepAccount(source: PrepSource.lichess, username: 'mine-two'),
+          PrepAccount(source: PrepSource.chesscom, username: 'mine-three'),
+        ],
+      );
+      await profiles.debugDrainWrites();
+    });
+    await tester.pumpAndSettle();
+    final fab = find.byKey(const ValueKey('prep_add_floating'));
+
+    final sources = find.byType(PrepSourceTabs);
+    PrepSourceTabs sourceTabs() => tester.widget<PrepSourceTabs>(sources);
+    expect(find.byType(PlayerProfileScreen), findsOneWidget);
+    expect(sourceTabs().tabs[sourceTabs().current].source, isNull);
+    for (final label in [
+      'Chess.com · mine-three',
+      'Lichess · mine-two',
+      'All sources',
+    ]) {
+      // The strip scrolls sideways when its segments outgrow the line.
+      final segment = find.descendant(
+        of: sources,
+        matching: find.byTooltip(label),
+      );
+      await tester.ensureVisible(segment);
+      await tester.pumpAndSettle();
+      await tester.tap(segment);
+      await tester.pumpAndSettle();
+      expect(sourceTabs().tabs[sourceTabs().current].label, label);
+    }
+    expect(find.text('Stats · Premium'), findsOneWidget);
+
+    // The profile plus opens the existing list even at the source limit.
+    final manage = find.descendant(
+      of: sources,
+      matching: find.byTooltip('Manage sources'),
+    );
+    await tester.ensureVisible(manage);
+    await tester.pumpAndSettle();
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepSourcesScreen), findsOneWidget);
+    expect(find.text('mine-one'), findsOneWidget);
+    expect(find.text('mine-two'), findsOneWidget);
+    expect(find.text('mine-three'), findsOneWidget);
+    expect(find.text('Add a source'), findsNothing);
+    expect(asked, isEmpty);
+
+    // Only trying to add a fourth source asks for the subscription, not an ad.
+    await tester.tap(find.byKey(const ValueKey('prep_add_source')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('prep_attach_lichess')));
+    await tester.pumpAndSettle();
+    expect(asked, [('prep_own_sources', false)]);
+    expect(find.text('Add your accounts'), findsNothing);
+
+    // So does a fourth opponent.
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Rival'), findsOneWidget);
+    await tester.tap(fab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chess.com').last);
+    await tester.pumpAndSettle();
+    expect(asked.last, ('prep_opponents', false));
+    expect(find.text('Add a player'), findsNothing);
+
+    // Subscribed, the sheet opens.
+    grant = true;
+    await tester.tap(fab);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Chess.com').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Add a player'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('prep_source_cancel')));
+    await tester.pumpAndSettle();
+    // Nothing kept past a limit is ever removed.
+    final kept = container.read(prepProfilesProvider).valueOrNull ?? const [];
+    expect(kept.where((p) => p.kind == PrepKind.opponent), hasLength(3));
+    expect(
+      kept.singleWhere((p) => p.kind == PrepKind.mine).accounts,
+      hasLength(3),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a free reader watches an ad or subscribes before statistics, '
+      'Games and Build Tree open', (tester) async {
+    const account = PrepAccount(
+      source: PrepSource.lichess,
+      username: 'ClubPlayer',
+      gameCount: 3,
+    );
+    const profile = PrepProfile(
+      id: 'p',
+      kind: PrepKind.opponent,
+      name: 'Club Player',
+      createdAtMs: 1,
+      accounts: [account],
+    );
+    final games = [
+      for (var i = 0; i < 3; i++)
+        PrepGame(
+          index: i,
+          source: account.source,
+          sourcePath: PrepRepository.gamesFileName(account),
+          white: 'ClubPlayer',
+          black: 'Opponent $i',
+          result: i == 0 ? '0-1' : '1-0',
+          plies: 4,
+          speed: PrepTimeControl.rapid,
+          playerIsWhite: true,
+        ),
+    ];
+    await pump(
+      tester,
+      const PrepProfileScreen(profileId: 'p'),
+      size: const Size(390, 980),
+      overrides: [
+        prepProfileProvider.overrideWith((ref, id) => profile),
+        prepAnalysisProvider.overrideWith(
+          (ref, id) async => PrepAnalysis(profileId: id, games: games),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    // The bar opens Sources; the opponent's star is in its menu.
+    expect(find.byTooltip('Manage sources'), findsOneWidget);
+    await tester.tap(find.byType(CardMoreButton).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Star'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    // The summary is free to read.
+    expect(find.text('Games analyzed'), findsOneWidget);
+
+    // Declined, each stays as it was.
+    await tester.tap(find.text('Wins'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('prep_filter_banner')), findsNothing);
+    await tester.tap(find.text('Performance by colour'));
+    await tester.pumpAndSettle();
+    expect(find.text('As White'), findsNothing);
+    await tester.tap(find.text('Games'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepGamesTab), findsNothing);
+    await tester.tap(find.text('Build Tree'));
+    await tester.pumpAndSettle();
+    expect(find.text('Opening trees'), findsNothing);
+    expect(asked, [
+      ('prep_statistics', true),
+      ('prep_statistics', true),
+      ('prep_games', true),
+      ('build_tree', true),
+    ]);
+    // Nor can a swipe slide Games in.
+    await tester.drag(find.text('Games analyzed'), const Offset(-280, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Games analyzed'), findsOneWidget);
+    expect(find.byType(PrepGamesTab), findsNothing);
+
+    // An ad watched, each opens.
+    grant = true;
+    await tester.tap(find.text('Performance by colour'));
+    await tester.pumpAndSettle();
+    expect(find.text('As White'), findsOneWidget);
+    await tester.tap(find.text('Wins'));
+    await tester.pumpAndSettle();
+    // The tab names the two wins the choice leaves.
+    await tester.tap(find.text('Games'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<PrepGamesTab>(find.byType(PrepGamesTab)).games,
+      hasLength(2),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  group('a "new games" push opens the profile on Games', () {
+    const account = PrepAccount(
+      source: PrepSource.lichess,
+      username: 'durarbayli',
+      gameCount: 2,
+    );
+    const profile = PrepProfile(
+      id: 'p',
+      kind: PrepKind.opponent,
+      name: 'Vasif Durarbayli',
+      createdAtMs: 1,
+      accounts: [account],
+    );
+    final games = [
+      for (var i = 0; i < 2; i++)
+        PrepGame(
+          index: i,
+          source: account.source,
+          sourcePath: PrepRepository.gamesFileName(account),
+          white: 'durarbayli',
+          black: 'Opponent $i',
+          result: '1-0',
+          plies: 4,
+          speed: PrepTimeControl.blitz,
+          playerIsWhite: true,
+        ),
+    ];
+    final overrides = [
+      prepProfileProvider.overrideWith((ref, id) => profile),
+      prepAnalysisProvider.overrideWith(
+        (ref, id) async => PrepAnalysis(profileId: id, games: games),
+      ),
+    ];
+
+    for (final granted in [false, true]) {
+      testWidgets('a free reader is asked first, as the tab asks '
+          '(${granted ? 'granted' : 'declined'})', (tester) async {
+        grant = granted;
+        await pump(
+          tester,
+          const PrepProfileScreen(
+            profileId: 'p',
+            initialTab: prepProfileGamesTab,
+          ),
+          overrides: overrides,
+        );
+        await tester.pumpAndSettle();
+        expect(asked, [('prep_games', true)]);
+        expect(
+          find.byType(PrepGamesTab),
+          granted ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('Games analyzed'),
+          granted ? findsNothing : findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  group('tapping a Prep "new games" push, through the notification router', () {
+    const account = PrepAccount(
+      source: PrepSource.lichess,
+      username: 'durarbayli',
+      gameCount: 2,
+    );
+    const player = PrepProfile(
+      id: 'vasif',
+      kind: PrepKind.opponent,
+      name: 'Vasif Durarbayli',
+      createdAtMs: 1,
+      accounts: [account],
+    );
+    final games = [
+      for (var i = 0; i < 2; i++)
+        PrepGame(
+          index: i,
+          source: account.source,
+          sourcePath: PrepRepository.gamesFileName(account),
+          white: 'durarbayli',
+          black: 'Opponent $i',
+          result: '1-0',
+          plies: 4,
+          speed: PrepTimeControl.blitz,
+          playerIsWhite: true,
+        ),
+    ];
+
+    /// The app with [profiles] on the device, and the tap of the push
+    /// onesignal-dispatch sends (FCM: every value a string).
+    Future<_WatchRemote> tapPush(
+      WidgetTester tester,
+      List<PrepProfile> profiles, {
+      List<String> unstarsNotSent = const [],
+    }) async {
+      File('${directory.path}/prep/profiles.json')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          jsonEncode({
+            'profiles': [for (final p in profiles) p.toJson()],
+            'unwatch': unstarsNotSent,
+          }),
+        );
+      final remote = _WatchRemote();
+      final navigatorKey = GlobalKey<NavigatorState>();
+      late WidgetRef captured;
+      DeepLinkService.instance.dispose();
+      addTearDown(DeepLinkService.instance.detachNotificationRouter);
+      addTearDown(DeepLinkService.instance.dispose);
+      final host = Consumer(
+        builder: (_, ref, _) {
+          captured = ref;
+          return const SizedBox.shrink();
+        },
+      );
+      await pump(
+        tester,
+        host,
+        premium: true,
+        navigatorKey: navigatorKey,
+        onGenerateRoute: (settings) =>
+            MaterialPageRoute<void>(settings: settings, builder: (_) => host),
+        overrides: [
+          // A push opens for a reader with a session (a guest's too).
+          signedInAuthOverride(),
+          prepWatchRemoteProvider.overrideWithValue(remote),
+          prepAnalysisProvider.overrideWith(
+            (ref, id) async => PrepAnalysis(profileId: id, games: games),
+          ),
+        ],
+      );
+      DeepLinkService.instance.attachNotificationRouter(navigatorKey, captured);
+      DeepLinkService.notifyAppReady();
+      DeepLinkService.instance.ingestNotificationData(const {
+        'type': 'prep_games_added',
+        'prep_profile_id': 'vasif',
+        'added': '7',
+        // Added by the notification service on the way to the phone.
+        'url': '',
+        'delivery_id': '5b1c9f0e-0d1a-4c7e-9a52-0f3c6d2e8a11',
+        'campaign_id': '856a94b6-a8e3-4529-9abb-b344b431c8bd',
+      });
+      await tester.pumpAndSettle();
+      return remote;
+    }
+
+    testWidgets('a starred player opens on their Games tab', (tester) async {
+      final remote = await tapPush(tester, [player.copyWith(watching: true)]);
+      final screen = tester.widget<PrepProfileScreen>(
+        find.byType(PrepProfileScreen),
+      );
+      expect(screen.profileId, 'vasif');
+      expect(screen.initialTab, prepProfileGamesTab);
+      expect(screen.newGames, 7);
+      expect(find.byType(PrepGamesTab), findsOneWidget);
+      expect(find.text('Vasif Durarbayli played 7 new games.'), findsOneWidget);
+      expect(remote.calls.where((c) => c.startsWith('unwatch')), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('a free reader is asked before a Prep database in the Library '
+      'lists its games', (tester) async {
+    const account = PrepAccount(
+      source: PrepSource.lichess,
+      username: 'ClubPlayer',
+    );
+    const profile = PrepProfile(
+      id: 'p',
+      kind: PrepKind.opponent,
+      name: 'Club Player',
+      createdAtMs: 1,
+      accounts: [account],
+    );
+    await pump(
+      tester,
+      const PrepLibraryFolderScreen(profileId: 'p'),
+      overrides: [
+        prepProfileProvider.overrideWith((ref, id) => profile),
+        prepAnalysisProvider.overrideWith(
+          (ref, id) async => PrepAnalysis(profileId: id, games: const []),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Combined'));
+    await tester.pumpAndSettle();
+    expect(asked, [('prep_games', true)]);
+    expect(find.byType(PrepLibraryDatabaseScreen), findsNothing);
+
+    grant = true;
+    await tester.tap(find.text('Combined'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PrepLibraryDatabaseScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   test('freshness never starts the first game download', () async {
     final container = ProviderContainer(

@@ -152,6 +152,51 @@ const _storageChannels = [
   MethodChannel('plugins.flutter.io/path_provider'),
 ];
 
+/// The event page as named routes over a root page, for tests of what happens
+/// to it when the app navigates.
+Widget eventPageHost({
+  required GlobalKey<NavigatorState> navigatorKey,
+  required void Function(WidgetRef ref) onRef,
+}) => ProviderScope(
+  overrides: [
+    for (final (index, o) in _overrides(
+      TournamentDetailScreenMode.games,
+    ).indexed)
+      // The tab stays the real provider.
+      if (index != 2) o,
+  ],
+  child: Consumer(
+    builder: (context, ref, _) {
+      onRef(ref);
+      return MaterialApp(
+        navigatorKey: navigatorKey,
+        theme: AppTheme.darkTheme,
+        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+          settings: settings,
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return settings.name == '/tournament_detail_screen'
+                ? const TournamentDetailScreen()
+                : Scaffold(body: Text('${settings.name}'));
+          },
+        ),
+      );
+    },
+  ),
+);
+
+/// Answers the local database's platform calls with a failure at once.
+void mockStorage() {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  for (final channel in _storageChannels) {
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => throw PlatformException(code: 'unavailable'),
+    );
+  }
+}
+
 void main() {
   // The tabs open the local database on their way in. Answer its platform
   // calls with a failure at once, so stores fall back to empty inside the
@@ -177,21 +222,6 @@ void main() {
   final searchFab = find.byKey(const ValueKey('event_search_fab'));
 
   final searchHeader = find.byType(SearchModeHeader);
-
-  group('closing the Games search', () {});
-
-  group('a search with no hits', () {});
-
-  group('the Games list through a search', () {
-    // The list itself: every game is the board list the Games tab paints,
-    // forty round sections (folded, so no card needs a live feed), and the
-    // event's own grouped games say which boards are in play.
-
-    /// Scrolls the list well down, then back up a little so the header and
-    /// the floating buttons (which scroll away with it) are in reach.
-
-    /// Scrolls the list to its very end.
-  });
 
   for (final size in const [Size(393, 852), Size(820, 1180)]) {
     testWidgets('the event page and its search open at ${size.width} wide', (

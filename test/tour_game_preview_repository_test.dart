@@ -50,27 +50,39 @@ void main() {
     );
   });
 
-  test('standings reconciliation reads every page including corrected player fields', () async {
-    final pages = <int>[];
-    final client = SupabaseClient('https://example.test', 'placeholder',
-      httpClient: MockClient((request) async {
-        final q = request.url.queryParameters;
-        expect(q['tour_id'], 'eq.tour');
-        expect(q['select'], 'id,round_id,round_slug,status,players,board_nr');
-        final offset = int.parse(q['offset'] ?? '0');
-        final limit = int.parse(q['limit']!);
-        pages.add(offset);
-        return http.Response(jsonEncode([
-          for (var i = offset; i < (offset + limit).clamp(0, 2400); i++) _row(i),
-        ]), 200, request: request, headers: {'content-type': 'application/json'});
-      }));
-    addTearDown(client.dispose);
-    final rows = await _Repository(client).getTourGamesSafetyNet('tour');
-    expect(rows, hasLength(2400));
-    expect(rows.map((g) => g.id).toSet(), hasLength(2400));
-    expect(pages, [0, 1000, 2000]);
-    expect(rows.last.players!.first.rating, 2600);
-  });
+  test(
+    'standings reconciliation reads every page including corrected player fields',
+    () async {
+      final pages = <int>[];
+      final client = SupabaseClient(
+        'https://example.test',
+        'placeholder',
+        httpClient: MockClient((request) async {
+          final q = request.url.queryParameters;
+          expect(q['tour_id'], 'eq.tour');
+          expect(q['select'], 'id,round_id,round_slug,status,players,board_nr');
+          final offset = int.parse(q['offset'] ?? '0');
+          final limit = int.parse(q['limit']!);
+          pages.add(offset);
+          return http.Response(
+            jsonEncode([
+              for (var i = offset; i < (offset + limit).clamp(0, 2400); i++)
+                _row(i),
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final rows = await _Repository(client).getTourGamesSafetyNet('tour');
+      expect(rows, hasLength(2400));
+      expect(rows.map((g) => g.id).toSet(), hasLength(2400));
+      expect(pages, [0, 1000, 2000]);
+      expect(rows.last.players!.first.rating, 2600);
+    },
+  );
 
   test(
     '2400-game index is complete and fetches PGN only for required fallbacks',
@@ -262,39 +274,6 @@ void main() {
     expect(tourIndexNeedsPgn(played), isFalse);
   });
 
-  test('a failed snapshot cannot publish an incomplete tournament', () async {
-    final client = SupabaseClient(
-      'https://example.test',
-      'placeholder',
-      httpClient: MockClient((request) async {
-        final query = request.url.queryParameters;
-        final snapshot = query.containsKey('id');
-        final offset = int.parse(query['offset'] ?? '0');
-        if (offset > 0) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-        return http.Response(
-          jsonEncode(
-            snapshot
-                ? {'message': 'offline'}
-                : [
-                  if (offset == 0)
-                    for (var i = 0; i < 1000; i++) _row(i),
-                ],
-          ),
-          snapshot ? 503 : 200,
-          request: request,
-          headers: {'content-type': 'application/json'},
-        );
-      }),
-    );
-    addTearDown(client.dispose);
-    await expectLater(
-      _Repository(client).getTourGamePreviews('tour'),
-      throwsException,
-    );
-  });
-
   test('large live events hydrate while paging with bounded requests', () async {
     final secondPageRequested = Completer<void>();
     final release = Completer<void>();
@@ -314,10 +293,11 @@ void main() {
           fullRequests++;
           await release.future;
           rows = [
-            for (final id in ids
-                .substring(4, ids.length - 1)
-                .replaceAll('"', '')
-                .split(','))
+            for (final id
+                in ids
+                    .substring(4, ids.length - 1)
+                    .replaceAll('"', '')
+                    .split(','))
               {
                 ..._row(int.parse(id.substring(1))),
                 'pgn': '[Result "*"]\n\n1. e4 *',

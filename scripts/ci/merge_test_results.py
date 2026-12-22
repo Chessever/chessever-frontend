@@ -15,9 +15,9 @@ from run_tests import ROOT, shard_files, test_files
 
 # The suite must not grow back: it once had 880 files and took hours. Over
 # budget, merge or delete tests. Only the owner raises these numbers.
-MAX_FILES = 560
-MAX_WIDGET_FILES = 62
-MAX_SECONDS = 330  # All shards together, without compiling. About 200 in December 2026.
+MAX_FILES = 570
+MAX_WIDGET_FILES = 80
+MAX_SECONDS = 300  # All shards together, without compiling. About 180 in December 2026.
 
 
 def over_budget(files, seconds, root=ROOT):

@@ -11,10 +11,12 @@ import 'dart:typed_data';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/stories/story_models.dart';
+import 'package:chessever2/screens/stories/story_pages.dart';
 import 'package:chessever2/screens/stories/story_row_prefs.dart';
 import 'package:chessever2/screens/stories/story_seen_store.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -88,6 +90,65 @@ void main() {
         ], reason: tier.name);
         expect(server.pgnReads, isEmpty, reason: tier.name);
       }
+    });
+  });
+
+  group('opening asks for Premium', () {
+    testWidgets('View collection: a free reader meets the chooser; Not now '
+        'opens nothing and the story plays on', (tester) async {
+      final (_, _, opens) = await pumpStories(
+        tester,
+        tier: Tier.free,
+        collection: book,
+      );
+      await tapAction(tester, 'story_view_collection');
+      expect(opens.chooserShown, 1);
+      expect(find.byKey(const ValueKey('collection_page')), findsNothing);
+      expect(find.byType(StoryFrameView), findsOneWidget);
+    });
+
+    testWidgets('Open game: a free reader meets the chooser before any full '
+        'game is read; Not now opens nothing', (tester) async {
+      final (_, server, opens) = await pumpStories(
+        tester,
+        tier: Tier.free,
+        collection: book,
+      );
+      await tapAction(tester, 'story_open_game');
+      expect(opens.chooserShown, 1);
+      expect(server.playableReads, 0);
+      expect(opens.boards, isEmpty);
+      expect(find.byType(StoryFrameView), findsOneWidget);
+    });
+
+    testWidgets('Open game: a Premium reader opens directly', (tester) async {
+      final (_, server, opens) = await pumpStories(
+        tester,
+        tier: Tier.premium,
+        collection: book,
+      );
+      await tapAction(tester, 'story_open_game');
+      expect(opens.chooserShown, 0);
+      expect(server.playableReads, 1);
+      expect(opens.boards, hasLength(1));
+    });
+  });
+
+  group('a guest opening from a story', () {
+    testWidgets('Upgrade into another account: nothing opens for the guest '
+        'who asked, no error, and the story plays on', (tester) async {
+      final (_, server, opens) = await pumpStories(
+        tester,
+        tier: Tier.guest,
+        collection: book,
+      );
+      opens.signsInAs = readerOf(Tier.free);
+      await tapAction(tester, 'story_open_game');
+      expect(opens.chooserShown, 1);
+      expect(server.playableReads, 0);
+      expect(opens.boards, isEmpty);
+      expect(find.textContaining("Couldn't"), findsNothing);
+      expect(find.byType(StoryFrameView), findsOneWidget);
     });
   });
 
