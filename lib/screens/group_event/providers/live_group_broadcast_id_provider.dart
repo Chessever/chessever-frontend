@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
+import 'package:chessever2/providers/live_refresh.dart';
 import 'package:chessever2/repository/api_utils/api_exceptions.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
@@ -16,11 +17,22 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 const liveIndicatorStaleAfter = Duration(hours: 2);
 const _liveIndicatorRefreshInterval = Duration(minutes: 1);
 
+/// How long the last answer stands while the server fails.
+const _liveAnswerStandsFor = Duration(minutes: 10);
+
+/// Shortest time between two server checks caused by the live rounds
+/// changing. In a Swiss event rounds come and go every few seconds, and each
+/// change cost every open app a call (14 a minute measured on the website
+/// during a Titled Tuesday).
+final liveIdsResolveGapProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 15),
+);
+
 final configuredLiveGroupBroadcastIdsProvider =
     AutoDisposeStreamProvider<List<String>>(
       (ref) => ownedStream(
         ref,
-        ref.read(settingsRepositoryProvider).subscribeToLiveGroupBroadcastIds(),
+        watchLiveSettingIds(ref, (settings) => settings.liveGroupBroadcastIds),
       ),
     );
 
@@ -31,176 +43,160 @@ final _strictLiveGroupBroadcastResolverProvider =
       ),
     );
 
+/// The events in play, by the server's strict rule. Asked:
+///
+/// * once the live settings are known, and on return to the app;
+/// * at once when the server's list of live events changes, and at most once
+///   per [liveIdsResolveGapProvider] when only live rounds inside them do;
+/// * a minute after the last answer, for the rule's activity cutoff.
+///
+/// One timer holds the next ask, and nothing is asked while the app is in the
+/// background. When a call fails the last answer stands for
+/// [_liveAnswerStandsFor], then nothing is called live, and the next call
+/// waits longer each time, whatever changes meanwhile.
 final liveGroupBroadcastIdsProvider = AutoDisposeStreamProvider<List<String>>((
   ref,
 ) {
   final resolver = ref.read(_strictLiveGroupBroadcastResolverProvider);
-  final settingsRepository = ref.read(settingsRepositoryProvider);
+  final gap = ref.read(liveIdsResolveGapProvider);
   final controller = StreamController<List<String>>();
-  final settingsStream = settingsRepository.subscribeToSettings();
-  var liveRoundIds = const <String>[];
-  var hasSettingsSnapshot = false;
-  var refreshedAfterRealtimeInterruption = false;
-  var resolveInFlight = false;
-  var resolveQueued = false;
-  var settingsSnapshotVersion = 0;
+  final retry = LiveRetryGate();
+  Settings? settings;
+  var hasSettings = false;
+  var foreground = ref.read(appInForegroundProvider);
+  // The next settings row is resolved even if it changed nothing: the first
+  // one, and the first after a return to the app.
+  var recheck = true;
+  // Bumped per call and on leaving the app; a call whose number is no longer
+  // current (one frozen while the app was suspended) publishes nothing.
+  var generation = 0;
+  var asking = false;
+  // What changed during a call: null nothing, zero ask again at once.
+  Duration? askAfter;
+  DateTime? askedAt;
+  DateTime? answeredAt;
+  Timer? next;
   List<String>? lastResolvedIds;
 
-  void emit(List<String> nextIds) {
-    if (controller.isClosed) {
-      return;
-    }
-
-    final stableIds = List<String>.unmodifiable(nextIds);
-    if (lastResolvedIds != null && listEquals(lastResolvedIds, stableIds)) {
-      return;
-    }
-
-    lastResolvedIds = stableIds;
-    controller.add(stableIds);
+  bool answerIsOld() {
+    final at = answeredAt;
+    return at != null &&
+        DateTime.now().difference(at).abs() >= _liveAnswerStandsFor;
   }
 
-  Future<List<String>?> resolve({required List<String> liveRoundIds}) async {
+  void emit(List<String> ids) {
+    if (controller.isClosed) return;
+    final last = lastResolvedIds;
+    if (last != null && setEquals(last.toSet(), ids.toSet())) return;
+    lastResolvedIds = List<String>.unmodifiable(ids);
+    controller.add(lastResolvedIds!);
+  }
+
+  late Future<void> Function() ask;
+
+  void askIn(Duration wait) {
+    next?.cancel();
+    next = controller.isClosed || !foreground
+        ? null
+        : Timer(wait, () => unawaited(ask()));
+  }
+
+  ask = () async {
+    next?.cancel();
+    next = null;
+    if (controller.isClosed || !foreground || !hasSettings) return;
+    final mine = ++generation;
+    asking = true;
+    askAfter = null;
+    askedAt = DateTime.now();
     try {
-      return await resolver.resolve(liveRoundIds: liveRoundIds);
+      final ids = await resolver
+          .resolve(liveRoundIds: settings?.liveRoundIds ?? const <String>[])
+          .timeout(kLiveReadTimeout);
+      if (controller.isClosed || mine != generation) return;
+      retry.reset();
+      answeredAt = DateTime.now();
+      emit(ids);
+      askIn(askAfter ?? _liveIndicatorRefreshInterval);
     } catch (error, stackTrace) {
+      if (controller.isClosed || mine != generation) return;
       _logStrictLiveResolveIssue('resolve live event IDs', error, stackTrace);
-      return null;
-    }
-  }
-
-  Future<void> emitResolvedIds() async {
-    if (!hasSettingsSnapshot) {
-      return;
-    }
-    if (resolveInFlight) {
-      resolveQueued = true;
-      return;
-    }
-
-    resolveInFlight = true;
-    try {
-      do {
-        resolveQueued = false;
-        final resolvedIds = await resolve(
-          liveRoundIds: List<String>.of(liveRoundIds),
-        );
-        if (controller.isClosed) return;
-        if (!resolveQueued && resolvedIds != null) {
-          emit(resolvedIds);
-        }
-      } while (resolveQueued && !controller.isClosed);
+      final now = DateTime.now();
+      retry.failed(now);
+      if (answerIsOld()) emit(const <String>[]);
+      final wait = retry.remaining(now);
+      askIn(wait < gap ? gap : wait);
     } finally {
-      resolveInFlight = false;
+      if (mine == generation) asking = false;
     }
-  }
+  };
 
-  void applySettingsSnapshot(Settings? settings, {bool forceResolve = false}) {
-    final nextLiveRoundIds = List<String>.unmodifiable(
-      settings?.liveRoundIds ?? const <String>[],
-    );
-    final liveInputsChanged =
-        !hasSettingsSnapshot ||
-        !setEquals(liveRoundIds.toSet(), nextLiveRoundIds.toSet());
-    if (liveInputsChanged) {
-      settingsSnapshotVersion += 1;
-    }
-
-    liveRoundIds = nextLiveRoundIds;
-    hasSettingsSnapshot = true;
-    refreshedAfterRealtimeInterruption = false;
-    if (!forceResolve && !liveInputsChanged) {
+  void changed({required bool atOnce}) {
+    if (asking) {
+      if (atOnce || askAfter == null) askAfter = atOnce ? Duration.zero : gap;
       return;
     }
-    unawaited(emitResolvedIds());
-  }
-
-  Future<void> refreshSettingsSnapshot(String reason) async {
-    final requestSnapshotVersion = settingsSnapshotVersion;
-    try {
-      final settings = await settingsRepository.getSettings();
-      if (controller.isClosed ||
-          requestSnapshotVersion != settingsSnapshotVersion) {
-        return;
-      }
-      // Explicit snapshot pulls happen only on startup, recovery, and app
-      // resume. Force those to re-check activity even when settings IDs are
-      // unchanged; ordinary Realtime row replays are deduplicated above.
-      applySettingsSnapshot(settings, forceResolve: true);
-    } catch (error, stackTrace) {
-      if (_isRecoverableRealtimeSettingsStreamError(error)) {
-        debugPrint(
-          '[StrictLiveEvents] Settings snapshot refresh skipped after $reason; keeping cached live IDs: $error',
-        );
-      } else {
-        _logStrictLiveResolveIssue(
-          'settings snapshot refresh after $reason',
-          error,
-          stackTrace,
-        );
-      }
-
-      if (!hasSettingsSnapshot) {
-        hasSettingsSnapshot = true;
-        unawaited(emitResolvedIds());
-      }
+    // After a failure the next ask is already set, later each time.
+    if (retry.failing) return;
+    final last = askedAt;
+    final since = last == null ? gap : DateTime.now().difference(last);
+    if (atOnce || since.isNegative || since >= gap) {
+      unawaited(ask());
+    } else {
+      askIn(gap - since);
     }
   }
 
   // Unblock first-load callers immediately; strict IDs will stream in later.
   emit(const <String>[]);
 
-  unawaited(refreshSettingsSnapshot('startup'));
+  ref.listen<AsyncValue<Settings?>>(liveSettingsProvider, (_, value) {
+    if (!value.hasValue || value.isLoading) return;
+    final before = settings;
+    final now = value.value;
+    settings = now;
+    hasSettings = true;
+    bool same(List<String> Function(Settings) ids) => setEquals(
+      (before == null ? const <String>[] : ids(before)).toSet(),
+      (now == null ? const <String>[] : ids(now)).toSet(),
+    );
+    final sameEvents = same((s) => s.liveGroupBroadcastIds);
+    if (recheck || !sameEvents) {
+      recheck = false;
+      changed(atOnce: true);
+    } else if (!same((s) => s.liveRoundIds)) {
+      changed(atOnce: false);
+    }
+  }, fireImmediately: true);
 
-  final settingsSubscription = settingsStream.listen(
-    applySettingsSnapshot,
-    onError: (Object error, StackTrace stackTrace) {
-      if (_isRecoverableRealtimeSettingsStreamError(error)) {
-        if (!refreshedAfterRealtimeInterruption) {
-          refreshedAfterRealtimeInterruption = true;
-          unawaited(refreshSettingsSnapshot('realtime interruption'));
-        }
-        return;
-      }
-
-      _logStrictLiveResolveIssue('settings stream', error, stackTrace);
-      unawaited(refreshSettingsSnapshot('stream error'));
-    },
-  );
-
-  // Keep the time-based activity cutoff accurate during long foreground
-  // sessions. The heartbeat now performs one compact IDs-only RPC instead of
-  // the previous multi-table client sweep, and unchanged sets do not emit.
-  final refreshTimer = Timer.periodic(_liveIndicatorRefreshInterval, (_) {
-    unawaited(emitResolvedIds());
-  });
-
-  // The realtime settings stream can die silently while the app is
-  // backgrounded; re-pull the snapshot on resume so live ids (and everything
-  // derived from them) reflect events/rounds that started in the meantime.
-  ref.listen<int>(appResumedSignalProvider, (_, __) {
-    unawaited(refreshSettingsSnapshot('app resume'));
+  // Leaving stops the timer and drops a call in flight. The settings stream
+  // opens again on return and its first row asks; the timer is there for when
+  // that stream cannot.
+  ref.listen<bool>(appInForegroundProvider, (_, visible) {
+    foreground = visible;
+    next?.cancel();
+    next = null;
+    if (!visible) {
+      generation++;
+      asking = false;
+      return;
+    }
+    recheck = true;
+    retry.reset();
+    askIn(
+      answerIsOld()
+          ? const Duration(seconds: 5)
+          : _liveIndicatorRefreshInterval,
+    );
   });
 
   ref.onDispose(() {
-    refreshTimer.cancel();
-    unawaited(settingsSubscription.cancel());
+    next?.cancel();
     unawaited(controller.close());
   });
 
   return controller.stream;
 });
-
-@visibleForTesting
-bool isRecoverableRealtimeSettingsStreamError(Object error) =>
-    _isRecoverableRealtimeSettingsStreamError(error);
-
-bool _isRecoverableRealtimeSettingsStreamError(Object error) {
-  final message = error.toString();
-  return message.contains('RealtimeSubscribeException') &&
-      (message.contains('RealtimeSubscribeStatus.channelError') ||
-          message.contains('RealtimeSubscribeStatus.timedOut'));
-}
 
 class _StrictLiveGroupBroadcastResolver {
   const _StrictLiveGroupBroadcastResolver({required this.gameRepository});

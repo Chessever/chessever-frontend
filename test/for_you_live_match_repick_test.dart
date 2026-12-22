@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/for_you_games_logic.dart';
@@ -234,6 +236,90 @@ void main() {
       });
     },
   );
+
+  // 2026-12-22: Home stayed empty while the database was slow, and an open
+  // Home kept its old rows after one failed read.
+  test('Today left open re-reads its list in place, asks again for a match '
+      'whose read failed, and rests while hidden', () {
+    fakeAsync((async) {
+      final games = _Boards();
+      final feedRepository = _Feed();
+      final start = DateTime.now();
+      final container = _container(
+        games,
+        feed: feedRepository,
+        now: () => start.add(async.elapsed),
+      );
+      final feed = container.listen(forYouEventsProvider, (_, _) {});
+      final loading = <bool>[];
+      container.read(forYouSurfaceVisibleProvider.notifier).state = true;
+      final check = container.listen(forYouLiveBoardCheckProvider, (_, _) {});
+      async.elapse(const Duration(seconds: 1));
+      container.listen(
+        forYouEventsProvider,
+        (_, next) => loading.add(next.isLoading),
+      );
+      ForYouState shown() => container.read(forYouEventsProvider);
+
+      // The new match starts while the server fails, then recovers.
+      games
+        ..failing = true
+        ..inPlay = [_live('caruana-sindarov-1')];
+      async.elapse(const Duration(minutes: 1));
+      games.failing = false;
+      async.elapse(const Duration(minutes: 2));
+      expect(
+        container
+            .read(forYouTopGamesSnapshotCacheProvider)[_eventId]
+            ?.visibleGames
+            .first
+            .gameId,
+        'caruana-sindarov-1',
+      );
+
+      // An outage as the list comes due: rows stay, tries thin out, and the
+      // new event is there after it.
+      feedRepository
+        ..failing = true
+        ..extra = true;
+      // Only the small live-board query still answers: it names a match the
+      // rows cannot show, so it must not vouch for them.
+      games
+        ..failing = true
+        ..inPlay = [_live('caruana-sindarov-2')];
+      final before = feedRepository.reads;
+      async.elapse(const Duration(minutes: 12));
+      expect(feedRepository.reads - before, inInclusiveRange(4, 14));
+      expect(shown().events.map((event) => event.id), [_eventId]);
+      expect(shown().savedAt, isNotNull);
+      feedRepository.failing = false;
+      games.failing = false;
+      async.elapse(const Duration(minutes: 3));
+      expect(shown().events, hasLength(2));
+      expect(shown().savedAt, isNull);
+      expect(loading, isNot(contains(true)));
+
+      // Hidden: nothing is asked. Back: one read of the list.
+      container.read(forYouSurfaceVisibleProvider.notifier).state = false;
+      final reads = feedRepository.reads;
+      final boardReads = games.topGameReads + games.liveChecks;
+      async.elapse(const Duration(hours: 1));
+      expect(feedRepository.reads, reads);
+      expect(games.topGameReads + games.liveChecks, boardReads);
+      container.read(forYouSurfaceVisibleProvider.notifier).state = true;
+      unawaited(
+        container.read(forYouEventsProvider.notifier).refreshForVisibility(),
+      );
+      async.elapse(const Duration(seconds: 5));
+      expect(feedRepository.reads, reads + 1);
+
+      check.close();
+      feed.close();
+      container.dispose();
+      async.elapse(Duration.zero); // Riverpod's own cleanup.
+      expect(async.pendingTimers, isEmpty);
+    });
+  });
 }
 
 const _eventId = 'gb_fqCjSUpE';
@@ -241,13 +327,17 @@ const _tourId = 'fqCjSUpE';
 const _quarterfinalRound = 'qhktidXj';
 const _roundOf16 = '60IswAYI';
 
-ProviderContainer _container(_Boards games) => ProviderContainer(
+ProviderContainer _container(
+  _Boards games, {
+  _Feed? feed,
+  DateTime Function()? now,
+}) => ProviderContainer(
   overrides: [
     forYouEventsProvider.overrideWith((ref) {
       ref.keepAlive();
-      return ForYouNotifier(ref);
+      return ForYouNotifier(ref, now: now);
     }),
-    groupBroadcastRepositoryProvider.overrideWithValue(_Feed()),
+    groupBroadcastRepositoryProvider.overrideWithValue(feed ?? _Feed()),
     gameRepositoryProvider.overrideWithValue(games),
     forYouFeedLocalStorageProvider.overrideWithValue(
       ForYouFeedLocalStorage(_Database()),
@@ -327,6 +417,7 @@ Games _game({
 class _Boards implements GameRepository {
   List<Games> inPlay = const [];
   bool serverFollowsLiveBoards = true;
+  bool failing = false;
   int topGameReads = 0;
   int liveChecks = 0;
 
@@ -336,6 +427,7 @@ class _Boards implements GameRepository {
     int boardsPerEvent = 4,
   }) async {
     topGameReads++;
+    if (failing) throw TimeoutException('statement timeout');
     final rows = serverFollowsLiveBoards && inPlay.isNotEmpty
         ? [...inPlay, ..._roundOf16Done]
         : _quarterfinal;
@@ -372,6 +464,12 @@ class _Boards implements GameRepository {
 }
 
 class _Feed implements GroupBroadcastRepository {
+  bool failing = false;
+
+  /// A second event has entered the list.
+  bool extra = false;
+  int reads = 0;
+
   @override
   Future<List<GroupBroadcast>> getForYouGroupBroadcasts({
     int limit = 20,
@@ -382,6 +480,8 @@ class _Feed implements GroupBroadcastRepository {
     Set<String>? statusFilters,
   }) async {
     if (offset > 0) return const [];
+    reads++;
+    if (failing) throw TimeoutException('statement timeout');
     final now = DateTime.now();
     return [
       GroupBroadcast(
@@ -393,6 +493,16 @@ class _Feed implements GroupBroadcastRepository {
         dateEnd: now.add(const Duration(days: 3)),
         maxAvgElo: 2714,
       ),
+      if (extra)
+        GroupBroadcast(
+          id: 'gb_new',
+          name: 'New event',
+          search: const [],
+          createdAt: now,
+          dateStart: now,
+          dateEnd: now.add(const Duration(days: 3)),
+          maxAvgElo: 2600,
+        ),
     ];
   }
 

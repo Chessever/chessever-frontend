@@ -9,10 +9,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const kForYouFeedCacheMaxAge = Duration(minutes: 5);
 
-/// How old a saved feed may be when the server could not be reached. An older
-/// page beats the error screen; the next refresh replaces it.
-const kForYouFeedFallbackCacheMaxAge = Duration(hours: 12);
-
 String forYouFeedCacheFilterKey(FilterPopupState filters) {
   final formatsAndStates =
       filters.formatsAndStates
@@ -51,13 +47,11 @@ class ForYouFeedCacheEntry {
         cachedAt.toLocal().day == now.toLocal().day;
   }
 
-  /// Whether this page may stand in for a feed request that failed.
-  bool isFallbackFor(String requestedFilterKey, DateTime now) {
-    final age = now.difference(cachedAt);
-    return filterKey == requestedFilterKey &&
-        age >= Duration.zero &&
-        age <= kForYouFeedFallbackCacheMaxAge;
-  }
+  /// Whether this page may stand in while the server does not answer: the
+  /// last list the app had, however old. It says when it is from, and the
+  /// first answer replaces it.
+  bool isFallbackFor(String requestedFilterKey, DateTime now) =>
+      filterKey == requestedFilterKey && !now.isBefore(cachedAt);
 
   Map<String, dynamic> toJson() => {
     'filterKey': filterKey,

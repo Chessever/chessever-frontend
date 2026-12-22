@@ -166,7 +166,6 @@ void main() {
         second,
         third,
       ]);
-      final liveRounds = StreamController<List<String>>.broadcast();
       final container = ProviderContainer(
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(broadcasts),
@@ -181,17 +180,16 @@ void main() {
               'titled-tuesday-2',
             ]),
           ),
-          liveRoundsIdProvider.overrideWith((ref) => liveRounds.stream),
+          liveRoundsIdProvider.overrideWith(
+            (ref) => const Stream<List<String>>.empty(),
+          ),
           liveTourIdProvider.overrideWith(
             (ref) => const Stream<List<String>>.empty(),
           ),
           forYouSurfaceVisibleProvider.overrideWith((ref) => true),
         ],
       );
-      addTearDown(() async {
-        container.dispose();
-        await liveRounds.close();
-      });
+      addTearDown(container.dispose);
 
       final subscription = container.listen<ForYouState>(
         forYouEventsProvider,
@@ -210,7 +208,7 @@ void main() {
         <String>['titled-tuesday-1', 'titled-tuesday-2'],
       );
 
-      liveRounds.add(const <String>['round-6']);
+      unawaited(container.read(forYouEventsProvider.notifier).refresh());
       await _waitFor(() => broadcasts.calls >= 2);
       await _waitFor(
         () => container.read(forYouEventsProvider).isLoading == false,
@@ -223,7 +221,7 @@ void main() {
         <String>['titled-tuesday-1', 'titled-tuesday-2'],
       );
 
-      liveRounds.add(const <String>['round-7']);
+      unawaited(container.read(forYouEventsProvider.notifier).refresh());
       await _waitFor(() => broadcasts.calls >= 3);
       await _waitFor(
         () => container.read(forYouEventsProvider).isLoading == false,
@@ -254,7 +252,6 @@ void main() {
         initial,
         withNewStar,
       ]);
-      final liveRounds = StreamController<List<String>>.broadcast();
       final container = ProviderContainer(
         overrides: [
           groupBroadcastRepositoryProvider.overrideWithValue(broadcasts),
@@ -268,17 +265,16 @@ void main() {
           liveGroupBroadcastIdsProvider.overrideWith(
             (ref) => Stream<List<String>>.value(const <String>[]),
           ),
-          liveRoundsIdProvider.overrideWith((ref) => liveRounds.stream),
+          liveRoundsIdProvider.overrideWith(
+            (ref) => const Stream<List<String>>.empty(),
+          ),
           liveTourIdProvider.overrideWith(
             (ref) => const Stream<List<String>>.empty(),
           ),
           forYouSurfaceVisibleProvider.overrideWith((ref) => true),
         ],
       );
-      addTearDown(() async {
-        container.dispose();
-        await liveRounds.close();
-      });
+      addTearDown(container.dispose);
 
       final subscription = container.listen<ForYouState>(
         forYouEventsProvider,
@@ -297,7 +293,7 @@ void main() {
         <String>['regular-a', 'regular-b'],
       );
 
-      liveRounds.add(const <String>['new-live-round']);
+      unawaited(container.read(forYouEventsProvider.notifier).refresh());
       await _waitFor(
         () =>
             broadcasts.calls >= 2 &&

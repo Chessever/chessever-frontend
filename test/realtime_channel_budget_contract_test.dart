@@ -114,6 +114,7 @@ class _StreamProviderDeclaration {
 
   bool get ownsItsSource {
     if (body.contains('ownedStream(')) return true;
+    if (body.contains('keepLiveStream(')) return true;
     // Hand-owned: the provider listens to its source and cancels it itself.
     if (body.contains('ref.onDispose(') && body.contains('.cancel()')) {
       return true;

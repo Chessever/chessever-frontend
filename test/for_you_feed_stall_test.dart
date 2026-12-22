@@ -240,11 +240,11 @@ void main() {
         filterKey: forYouFeedCacheFilterKey(
           container.read(forYouAppliedFilterProvider),
         ),
-        // Hours old: too stale to show at launch, still better than an error.
-        cachedAt: DateTime.now().subtract(const Duration(hours: 2)),
+        // Days old: too stale to show at launch, still better than an error.
+        cachedAt: DateTime.now().subtract(const Duration(days: 3)),
         broadcasts: [_broadcast('saved-event')],
         gamesByEventId: {
-          'saved-event': [_game()],
+          'saved-event': [_game().copyWith(status: '*')],
         },
         hasMore: false,
       );
@@ -258,7 +258,22 @@ void main() {
       // The saved page is too old for launch: Today is still loading.
       expect(container.read(forYouEventsProvider).events, isEmpty);
 
-      await tester.pump(const Duration(seconds: 15));
+      // It does not wait for the request to fail, says how old it is, and
+      // shows no board as still being played.
+      await tester.pump(const Duration(seconds: 4));
+      await _flush(tester);
+      expect(
+        container.read(forYouEventsProvider).events.single.id,
+        'saved-event',
+      );
+      expect(container.read(forYouEventsProvider).savedAt, isNotNull);
+      final board = container
+          .read(forYouTopGamesSnapshotCacheProvider)['saved-event']!
+          .visibleGames
+          .single;
+      expect(board.gameStatus.isOngoing, isFalse);
+
+      await tester.pump(const Duration(seconds: 11));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(seconds: 15));
       await _flush(tester);
@@ -273,6 +288,7 @@ void main() {
       await _flush(tester);
       expect(container.read(forYouEventsProvider).events.single.id, 'event-1');
       expect(container.read(forYouEventsProvider).error, isNull);
+      expect(container.read(forYouEventsProvider).savedAt, isNull);
     },
   );
 

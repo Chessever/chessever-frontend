@@ -5,6 +5,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 final liveRoundsIdProvider = AutoDisposeStreamProvider<List<String>>(
   (ref) => ownedStream(
     ref,
-    ref.read(settingsRepositoryProvider).subscribeToLiveRoundIds(),
+    watchLiveSettingIds(ref, (settings) => settings.liveRoundIds),
   ),
 );

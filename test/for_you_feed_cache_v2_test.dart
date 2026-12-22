@@ -117,9 +117,10 @@ void main() {
       expect(read?.broadcasts.single.id, 'event-0');
     });
 
-    test('is held to the same age and filter limits', () async {
-      final old = ForYouFeedLocalStorage(upgraded(const Duration(hours: 13)));
-      expect(await old.read(filterKey: filterKey, fallback: true), isNull);
+    test('stands in however old it is, but never for another filter', () async {
+      final old = ForYouFeedLocalStorage(upgraded(const Duration(days: 13)));
+      final read = await old.read(filterKey: filterKey, fallback: true);
+      expect(read?.broadcasts.single.id, 'event-0');
       final other = ForYouFeedLocalStorage(upgraded(const Duration(hours: 2)));
       expect(await other.read(filterKey: 'other', fallback: true), isNull);
     });
