@@ -295,6 +295,76 @@ void main() {
       expect(plan.canSwitch, isFalse);
     });
 
+    test('a web plan RevenueCat carries keeps the backend interval', () async {
+      final expiresAt = DateTime.now()
+          .add(const Duration(days: 200))
+          .toUtc()
+          .toIso8601String();
+      final web = customerInfoWith(
+        entitlement(
+          productId: 'prod_web_tier1',
+          store: Store.stripe,
+          expiresAt: expiresAt,
+        ),
+      );
+      final revenueCat = OfflineRevenueCat(
+        () async => BackendEntitlementSnapshot.fromJson({
+          'is_premium': true,
+          'provider': 'stripe',
+          'interval': 'year',
+          'product_id': 'prod_web_tier1',
+          'expires_at': expiresAt,
+        }),
+      )..customerInfo = web;
+      final container = ProviderContainer(
+        overrides: [
+          subscriptionProvider.overrideWith(
+            (ref) => SubscriptionNotifier(
+              revenueCat: revenueCat,
+              offlineCache: MemoryPremiumCache({}),
+              currentUserId: () => 'reader',
+            ),
+          ),
+          deviceStoreProvider.overrideWithValue(PlanStore.appStore),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(subscriptionProvider);
+      await pumpEventQueue();
+
+      void expectAnnual() {
+        final plan = container.read(currentPlanProvider)!;
+        expect(plan.store, PlanStore.web);
+        expect(plan.periodLabel, 'Annual');
+        expect(plan.isPackage(annual), isTrue);
+        expect(plan.isPackage(monthly), isFalse);
+        expect(plan.canSwitch, isFalse);
+      }
+
+      expectAnnual();
+      // The SDK's own update later must not lose it again.
+      revenueCat.customerInfoListener!(web);
+      await pumpEventQueue();
+      expectAnnual();
+    });
+
+    test('a store plan never takes the interval of a web one', () {
+      final plan = mergePlanSources(
+        planFromEntitlement(
+          entitlement(productId: 'rc_chessever_monthly', expiresAt: '2027-01'),
+        ),
+        BackendEntitlementSnapshot.fromJson({
+          'is_premium': true,
+          'provider': 'stripe',
+          'interval': 'year',
+          'product_id': 'prod_web_tier1',
+          'expires_at': '2027-01-01T00:00:00Z',
+        }),
+      )!;
+      expect(plan.store, PlanStore.appStore);
+      expect(plan.interval, isNull);
+    });
+
     test('a lapsed subscription clears the plan', () async {
       final container = launch(
         backend: const BackendEntitlementSnapshot(isActive: false),

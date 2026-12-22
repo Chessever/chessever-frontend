@@ -84,6 +84,29 @@ SubscribedPlanInfo? planFromBackend(BackendEntitlementSnapshot? backend) {
   );
 }
 
+/// RevenueCat's plan, else the backend's. RevenueCat carries web (Stripe)
+/// subscriptions too, but only as a `prod_...` id that says nothing about the
+/// period, so a web plan takes the backend's billing interval.
+SubscribedPlanInfo? mergePlanSources(
+  SubscribedPlanInfo? local,
+  BackendEntitlementSnapshot? backend,
+) {
+  final remote = planFromBackend(backend);
+  if (local == null) return remote;
+  if (remote?.interval == null ||
+      local.store != PlanStore.web ||
+      remote!.store != PlanStore.web) {
+    return local;
+  }
+  return SubscribedPlanInfo(
+    store: local.store,
+    productId: local.productId,
+    productPlanId: local.productPlanId,
+    interval: remote.interval,
+    nonExpiring: local.nonExpiring,
+  );
+}
+
 class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   final RevenueCatService _revenueCat;
   Timer? _periodicSyncTimer;
@@ -313,7 +336,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       inBillingGracePeriod: merged.inBillingGracePeriod,
       billingIssueDetectedAt: merged.billingIssueDetectedAt,
       plan: merged.isSubscribed
-          ? (localSnapshot.plan ?? planFromBackend(backendEntitlement))
+          ? mergePlanSources(localSnapshot.plan, backendEntitlement)
           : null,
     );
 
@@ -648,7 +671,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
           ? billingIssueDetectedAt
           : state.billingIssueDetectedAt,
       plan: isSubscribed
-          ? (_localPlan ?? planFromBackend(backend))
+          ? mergePlanSources(_localPlan, backend)
           : (backend != null ? null : state.plan),
     );
 
@@ -732,7 +755,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
             : state.managementUrl,
         inBillingGracePeriod: backendEntitlement.inBillingGracePeriod,
         billingIssueDetectedAt: backendEntitlement.billingIssueDetectedAt,
-        plan: _localPlan ?? planFromBackend(backendEntitlement),
+        plan: mergePlanSources(_localPlan, backendEntitlement),
       );
       _rememberPremium();
       if (backendEntitlement.expiresAt != null) {
