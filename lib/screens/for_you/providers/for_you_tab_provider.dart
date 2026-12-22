@@ -1,3 +1,4 @@
+import 'package:chessever2/services/restart_place.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -65,11 +66,20 @@ class ForYouTabController extends StateNotifier<ForYouTab> {
   }
 }
 
+/// The page to come back to when a patch has just restarted the app.
+ForYouTab? _pageBeforeRestart() {
+  final name = RestartPlace.read(
+    SharedPreferencesService.instance.prefsOrNull,
+    DateTime.now(),
+  )?.homePage;
+  return ForYouTab.values.where((tab) => tab.name == name).firstOrNull;
+}
+
 /// Kept alive for the session so leaving For You and coming back lands on the
 /// same page.
 final selectedForYouTabProvider =
     StateNotifierProvider<ForYouTabController, ForYouTab>(
-      (ref) => ForYouTabController(),
+      (ref) => ForYouTabController(_pageBeforeRestart()),
     );
 
 /// The query behind the For You header's transient Search page. Non-empty

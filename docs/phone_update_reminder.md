@@ -3,9 +3,8 @@
 Scope
 - The App Store/Play Store version prompt (`CustomUpgradeAlert`) owns the exact
   label `Remind me in 3 days`. Shorebird patches are separate: silent by
-  default, and a required patch (`app_patch_policy`, `ShorebirdPatchGate`)
-  shows its own blocking Restart dialog without route deferral
-  (docs/ci/github-actions-release.md).
+  default, and applied sooner only at a safe moment when `app_patch_policy`
+  asks for it (`ShorebirdPatchGate`, docs/ci/github-actions-release.md).
 - Android/iOS app only. A foreground timer checks the store at expiry.
   There are no push notifications, background jobs or server-side reminders.
 

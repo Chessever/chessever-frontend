@@ -1,3 +1,4 @@
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
@@ -320,14 +321,18 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
     if (!await ensurePgnImportAccess(context) || !context.mounted) return;
     FilePickerResult? result;
     try {
-      result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['pgn'],
-        withData: false,
+      result = await RestartSafety.instance.during(
+        () => FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['pgn'],
+          withData: false,
+        ),
       );
     } catch (_) {
       try {
-        result = await FilePicker.platform.pickFiles(type: FileType.any);
+        result = await RestartSafety.instance.during(
+          () => FilePicker.platform.pickFiles(type: FileType.any),
+        );
       } catch (e, st) {
         talker.handle(e, st);
         if (!mounted) return;
@@ -581,10 +586,10 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
         'method': 'share',
         'files_count': xFiles.length,
         'result': shared.status == ShareResultStatus.success
-          ? 'completed'
-          : shared.status == ShareResultStatus.dismissed
-          ? 'dismissed'
-          : 'unknown',
+            ? 'completed'
+            : shared.status == ShareResultStatus.dismissed
+            ? 'dismissed'
+            : 'unknown',
       });
       HapticFeedbackService.success();
     } catch (e, st) {

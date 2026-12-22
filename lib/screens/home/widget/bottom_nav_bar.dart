@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chessever2/services/restart_place.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 
 import 'package:chessever2/chat/botvinnik_provider.dart';
@@ -332,7 +333,7 @@ final selectedBottomNavBarItemProvider =
       ref.onDispose(
         () => PhoneUpdateRouteObserver.homeSectionSafe.value = true,
       );
-      final initial = readDefaultBottomTab();
+      final initial = _sectionBeforeRestart() ?? readDefaultBottomTab();
       publish(initial);
       return initial;
     });
@@ -459,6 +460,15 @@ void _selectSection(
 /// Home, one tap from it. Events saved as the start screen before 38.18
 /// (`tournaments`) opens Events again.
 const String defaultBottomTabPrefsKey = 'default_bottom_tab_v1';
+
+/// The section to come back to when a patch has just restarted the app.
+BottomNavBarItem? _sectionBeforeRestart() {
+  final name = RestartPlace.read(
+    SharedPreferencesService.instance.prefsOrNull,
+    DateTime.now(),
+  )?.section;
+  return BottomNavBarItem.values.where((i) => i.name == name).firstOrNull;
+}
 
 BottomNavBarItem readDefaultBottomTab() {
   final name = SharedPreferencesService.instance.prefsOrNull?.getString(

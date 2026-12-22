@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'dart:math' as math;
@@ -858,6 +859,9 @@ final prepSyncProvider =
 class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
   PrepSyncController(this._ref) : super(const {}) {
     _graceExpiring;
+    _removeBusyCheck = RestartSafety.instance.addCheck(
+      () => state.isNotEmpty || _jobs.state.any((j) => j.building),
+    );
     _lifecycle = AppLifecycleListener(
       onHide: () {
         _hides++;
@@ -886,6 +890,7 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
 
   final Ref _ref;
   late final AppLifecycleListener _lifecycle;
+  late final void Function() _removeBusyCheck;
 
   /// iOS is ending the grace: every job's state is written now.
   late final StreamSubscription<void> _graceExpiring = BackgroundGrace
@@ -920,6 +925,7 @@ class PrepSyncController extends StateNotifier<Map<String, PrepSyncStatus>> {
 
   @override
   void dispose() {
+    _removeBusyCheck();
     unawaited(_graceExpiring.cancel());
     _lifecycle.dispose();
     final resumed = _resumed;

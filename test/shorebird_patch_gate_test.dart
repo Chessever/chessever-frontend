@@ -131,7 +131,7 @@ void main() {
     expect(updater.updateCalls, 1);
     expect(_dialog, findsOneWidget);
     expect(find.text(ShorebirdUpdateDialog.forcedTitle), findsOneWidget);
-    expect(find.text(ShorebirdUpdateDialog.forcedBody), findsOneWidget);
+    expect(find.text(ShorebirdUpdateDialog.reopenBody), findsOneWidget);
     expect(find.text('Later'), findsNothing);
 
     // Neither back nor the barrier closes it.
@@ -141,7 +141,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(_dialog, findsOneWidget);
 
-    await tester.tap(find.text('Restart'));
+    await tester.tap(find.text(ShorebirdUpdateDialog.closeLabel));
     await tester.pumpAndSettle();
     expect(restarts, 1);
   });
@@ -159,7 +159,7 @@ void main() {
     await tester.pumpAndSettle();
     // Already on disk: no second download.
     expect(updater.updateCalls, 0);
-    await tester.tap(find.text('Restart'));
+    await tester.tap(find.text(ShorebirdUpdateDialog.closeLabel));
     await tester.pumpAndSettle();
     expect(
       find.text(ShorebirdUpdateDialog.restartFailedMessage),
@@ -171,7 +171,7 @@ void main() {
   testWidgets('a patch not published yet is retried with backoff', (
     tester,
   ) async {
-    final updater = FakePatchUpdater(current: 1);
+    final updater = FakePatchUpdater(current: 1, next: 1);
     await _pumpGate(
       tester,
       updater: updater,
@@ -474,7 +474,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(_dialog, launch == 0 ? findsOneWidget : findsNothing);
           if (launch == 0) {
-            await tester.tap(find.text('Restart'));
+            await tester.tap(find.text(ShorebirdUpdateDialog.closeLabel));
             await tester.pump();
           }
           await tester.pumpWidget(const SizedBox.shrink());
@@ -520,7 +520,10 @@ void main() {
     );
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(find.text('Restart').hitTestable(), findsOneWidget);
+    expect(
+      find.text(ShorebirdUpdateDialog.closeLabel).hitTestable(),
+      findsOneWidget,
+    );
     policy.change(null);
     await tester.pumpAndSettle();
     expect(find.text('pending tournament'), findsOneWidget);
@@ -544,9 +547,9 @@ void main() {
             },
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Restart'));
+          await tester.tap(find.text(ShorebirdUpdateDialog.closeLabel));
           await tester.pump();
-          await tester.tap(find.text('Restart'));
+          await tester.tap(find.text(ShorebirdUpdateDialog.closeLabel));
           await tester.pump();
           expect(restarts, 1);
           await tester.pump(const Duration(seconds: 10));
@@ -580,7 +583,7 @@ void main() {
         restart: () => pending.future,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Restart'));
+      await tester.tap(find.text(ShorebirdUpdateDialog.closeLabel));
       policy.change(null);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 15));
@@ -604,10 +607,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('Restart'));
+        await tester.ensureVisible(find.text(ShorebirdUpdateDialog.closeLabel));
         await tester.pumpAndSettle();
-        expect(find.text('Restart').hitTestable(), findsOneWidget);
-        await tester.tap(find.text('Restart'));
+        expect(
+          find.text(ShorebirdUpdateDialog.closeLabel).hitTestable(),
+          findsOneWidget,
+        );
+        await tester.tap(find.text(ShorebirdUpdateDialog.closeLabel));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final message = find.text(ShorebirdUpdateDialog.restartFailedMessage);

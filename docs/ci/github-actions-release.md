@@ -117,14 +117,17 @@ each release, and a phone only ever gets patches of its own release.
 | Dart code in `lib/` only | Patch |
 | Dart code plus a pure-Dart package bump in `pubspec.lock` | Patch, with `allow_dependency_changes` after checking the package has no native code |
 | Assets (images, fonts, JSON in `assets/`) | Patch only with `allow_asset_changes`, if Shorebird can carry them; else a store release |
-| Anything in `android/`, `ios/`, `watchos/`, a plugin with native code, Info.plist, entitlements, Gradle, Pods, the Stockfish net or other native libraries | **Store release** |
+| Anything in `android/`, `ios/`, `watchos/`, the native folders of `third_party/`, a plugin with native code, Info.plist, entitlements, Gradle, Pods, the Stockfish net or other native libraries | **Store release** |
 | A `--dart-define` value (a rotated client key) | Store release: a patch must use the release's exact defines |
 
 The workflow enforces the table: it fails with "needs a store release" when
-the fix touches `android/`, `ios/`, `watchos/` or `pubspec.lock` (without the
-override) since the release's tag, and Shorebird itself refuses native,
-asset (without the override) and dart-define differences. Never pass
-`--allow-native-diffs`.
+the fix touches native code (`android/`, `ios/`, `watchos/`, or those folders
+under `third_party/` and `packages/`) or `pubspec.lock` (without the override)
+since the release's tag, and Shorebird itself refuses native, asset (without
+the override) and dart-define differences (it keeps a hash of every define with
+the release). A patch builds with the Xcode named in its release's tag when the
+runner still has it, and warns when Xcode or the build script changed since.
+Never pass `--allow-native-diffs`.
 
 **Patch silently (the default).** Land the fix on `stable` as usual (with its
 version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
@@ -135,7 +138,7 @@ version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 | `releases` | `latest` | `latest` (the newest `shorebird/*` tag) or a list, `40.6.11+4176,40.6.12+4177`: one job per release and platform |
 | `fix_commits` | empty | Fix commit SHAs on `stable`, applied in order to each release's tag. Their `pubspec.yaml` version bumps are dropped (the patch keeps its release's version). Empty: build from a `release/<version+build>` branch that starts at the tag |
 | `track` | `stable` | `staging` / `beta` reach only builds that ask for that track; `stable` reaches every phone on the release |
-| `force_update` | off | Make the new patch required (below). `stable` only |
+| `rollout` | `100` | Share of phones that get it at first; raise it later with **Mobile update control** (`rollout`). It can only go up |
 | `allow_asset_changes` | off | Let Shorebird carry asset changes |
 | `allow_dependency_changes` | off | Accept `pubspec.lock` changes you checked are Dart-only |
 | `dry_run` | off | Build and verify the patch, publish nothing |
@@ -144,56 +147,95 @@ The plan job tries the fix on every requested release first. A release whose
 source the fix does not apply to is **skipped** and listed in the run summary
 (patch it from its own `release/<version+build>` branch); a fix that needs a
 store release fails the run. Each patch job runs in the `release`
-environment (deploys from `stable` only). Phones download a silent patch in the background and run it from
-their next cold start; nothing is shown.
+environment (deploys from `stable` only). A patch is always published silently.
 
-**Force an update.** Run the same workflow with `force_update` on. After
-each platform's patch is published, `scripts/ci/set_patch_policy.sh` sets
-`public.app_patch_policy.required_patch` for that platform and release to
-the new patch number (Supabase RPC `set_app_patch_policy`, authorized by the
-`APP_PATCH_POLICY_TOKEN` secret of the `release` environment). Phones on that
-release below that patch (40.6.11 and later) pick it up within seconds
-(Realtime), at launch and on every resume: they download the patch at once,
-then show a blocking **Update Ready / Restart** dialog over whatever is open,
-retrying quietly (15 s up to 10 min) while the patch is still propagating.
-Phones that cannot read the row stay silent.
+**How a silent patch arrives.** Shorebird downloads it at launch, and an app
+that stays open asks again when it is resumed an hour or more later (40.10.0).
+The next cold start runs it; nothing is shown. A patch that crashes while
+booting is marked bad on that phone and never tried again.
 
-To force an already published patch, or by hand (Supabase SQL editor, project
-`oelbsuggrzyqwzmvidju`):
+### Update control (`mobile-update-control.yml`)
+
+> **No `gentle` or `force` for the public until one iPhone and one Android have
+> shown the whole flow**: the app ending itself off screen, the Android
+> restart, the iPhone prompt, and the return to the same place. Remove this
+> note, and the one in the workflow's `action` input, once they have.
+>
+> On Android also check: open the app from a push or link, go back to Home,
+> leave for a minute and return (the old game must not open again); lock the
+> phone for a minute (it starts afresh after unlocking); read a page in the
+> in-app browser tab for a minute and go back.
+
+Actions -> **Mobile update control** -> Run workflow on `stable`. It builds
+nothing. Phones with the app open react within about 15 seconds (Realtime),
+others at the next launch or resume.
+
+| To do this | `action` | Other inputs |
+|---|---|---|
+| See rules, patches and adoption | `status` | |
+| Force a published patch | `force` | `releases` (default `latest`), `patch` |
+| Force it, live games included | `force` | the same, and `urgent` |
+| Apply quietly when people leave the app | `gentle` | `releases`, `patch` (optional) |
+| Force the newest patch of every release | `force` | `releases`: `all`, `confirm`: `ALL` |
+| The same for some builds | `force` | `releases`: `4231-4260` or `4231-`, `confirm`: `ALL` |
+| Stop forcing | `clear` | the same `releases` and `platform` as the force |
+| Leave one release out of a wider rule | `silent` | `releases` |
+| Stop everything at once | `off` (`on` undoes it) | |
+| Take a bad patch back | `rollback` | `releases`: one version, `patch` |
+| Undo that | `rollforward` | the same |
+| Offer a staged patch to more phones | `rollout` | `releases`, `patch`, `percentage` |
+
+An urgent fix, step by step: **Mobile patch** (silent), check it on a phone,
+then `force` that patch number. `force` refuses a number that is not live on
+`stable`. `rollback` removes the force first, rolls the patch back, and leaves
+a rule that moves phones off it quietly; `clear` that rule some days later.
+
+**What people notice** (40.10.0 and later):
+
+| | Android | iPhone |
+|---|---|---|
+| `gentle` | No message. Twenty seconds after the app is left or the phone locked, it ends itself; the next open is a fresh start on the patch, in the same section for half an hour | The same, not while the phone is locked |
+| `force` | The same, or a five-second countdown while browsing, then the app restarts where it was | The same as `gentle`: iOS lets no app reopen itself |
+| `urgent` | The countdown also comes over a live game, the Feed or a Botvinnik chat | One prompt, "Close and Update"; the reader opens the app again |
+
+With a screen reader on, Android shows no countdown: the patch waits for the app
+to be left, or, when urgent, for a tap on Restart.
+
+None of it happens during a purchase, a sign-in, a system file picker, a
+download or import, picture-in-picture or typing, while a link is opening, on
+pages other than the main lists, or on a board with the reader's own moves or
+notes, urgent or not. Whatever the server says, a phone restarts itself once
+per patch and twice a day at most, and a restart that fails leaves the app
+usable.
+
+**The table.** `public.app_patch_policy` (migrations `20261218120000` and
+`20261222180000`), one row per `platform` (`android`, `ios`, `all`) and
+`release_version` (`40.10.0+4260`, a build range `4231-4260`, or `*`). `off`
+beats every row; otherwise the closest row counts: exact, range, `*`, then a
+platform over `all`, then the newest. A missing, wrong or unreadable row means
+silent, and so does a release without a patch. Every change is kept in
+`app_patch_private.audit`. Builds 40.6.11 to 40.9.1 obey only `required_patch`
+of their exact release, which none of these actions sets; force them by hand:
 
 ```sql
-insert into public.app_patch_policy (platform, release_version, required_patch, updated_by)
-values ('ios', '40.6.11+4176', 2, 'manual')
-on conflict (platform, release_version) do update
-  set required_patch = excluded.required_patch, updated_at = now(), updated_by = 'manual';
+select public.set_app_patch_policy('<token>', 'ios', '40.9.1+4232', 2, 'why');
 ```
 
-**Un-force** (back to silent; a downloaded patch still applies on the next
-cold start):
-
-```sql
-update public.app_patch_policy set required_patch = null, updated_at = now(), updated_by = 'manual'
- where platform = 'ios' and release_version = '40.6.11+4176';
-```
+**Testers.** `staging` and `beta` patches reach only accounts whose
+`auth.users.raw_app_meta_data` has `patch_track` set to that track. Only the
+server can write it; the account signs in again to pick it up.
 
 **Phones a patch cannot reach** (an older release the fix does not apply to,
-a fix that needs native code, builds before 40.6.11): raise the store
+a fix that needs native code, builds without Shorebird, which is everything
+before 40.7.0): raise the store
 minimum, Firebase Remote Config `min_app_version` (semver, e.g. `40.6.12`).
 Every build since 39.x reads it live and blocks below it with the store
 update dialog (`docs/phone_update_reminder.md`). For an urgent fix: patch and
 force the releases that can take it, then raise `min_app_version` for the
 rest once the new store version is live.
 
-**Roll back a patch.** Un-force it first if it is required, then
-`shorebird patches rollback --app-id b14b4d03-902e-48ec-96be-f138b5e7d02e
---release-version 40.6.11+4176 --patch-number 2` (`rollforward` undoes it).
-Phones drop a rolled-back patch at their next check and run the release (or
-the previous patch) after a restart. `shorebird patches list --app-id ...
---release-version ...` shows every patch, its track and state.
-
 **Checking a patch on a device.** Install the TestFlight / internal build of
-that release, open it online, wait a minute, fully quit and reopen. With
-`force_update`, the Restart dialog appears instead of the wait. Sentry tags
+that release, open it online, wait a minute, fully quit and reopen. Sentry tags
 every event with `shorebird_patch`, and Amplitude gets `App Patch Applied`
 on the first launch that runs a new patch.
 
@@ -485,7 +527,7 @@ production values before using them.
 | `APP_STORE_CONNECT_PRIVATE_KEY` | The key's `AuthKey_<id>.p8` (downloadable once; create a new App Manager key if it is gone) |
 | `IOS_DISTRIBUTION_CERTIFICATE_KEY` | PEM private key of the Apple Distribution certificate (below) |
 | `SHOREBIRD_TOKEN` | Shorebird console -> API keys (a key with release and patch rights for the ChessEver app). Required for every store build and patch |
-| `APP_PATCH_POLICY_TOKEN` | Random token for forced patches (`openssl rand -hex 32`); only its SHA-256 is stored, in `app_patch_private.writers` (below). Only `force_update` patch runs read it |
+| `APP_PATCH_POLICY_TOKEN` | Random token for patch rules (every run of Mobile update control checks that the database accepts it) (`openssl rand -hex 32`); only its SHA-256 is stored, in `app_patch_private.writers` (below). Only `force_update` patch runs read it |
 | `FLUTTERWATCH_TOKEN` (optional) | flutterwatch.dev account token for the Apple Watch app's release engines: run `flutter-watchos login` on a Mac, then copy `token` from `~/.flutter-watchos/credentials.json`. Only `watch` runs read it |
 
 **`IOS_DISTRIBUTION_CERTIFICATE_KEY`.** `fetch-signing-files` reuses the

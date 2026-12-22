@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:io' show Platform;
 
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/providers/error_logger_provider.dart';
 import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
@@ -230,7 +231,14 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     }
   }
 
-  Future<AppUser> signInWithGoogle({bool allowAnonymousUpgrade = true}) async {
+  Future<AppUser> signInWithGoogle({bool allowAnonymousUpgrade = true}) =>
+      RestartSafety.instance.during(
+        () => _signInWithGoogle(allowAnonymousUpgrade: allowAnonymousUpgrade),
+      );
+
+  Future<AppUser> _signInWithGoogle({
+    required bool allowAnonymousUpgrade,
+  }) async {
     state = const AsyncValue.data(AppAuthState.loading());
     unawaited(
       AnalyticsService.instance.trackAuthEvent(
@@ -433,7 +441,14 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     }
   }
 
-  Future<AppUser> signInWithApple({bool allowAnonymousUpgrade = true}) async {
+  Future<AppUser> signInWithApple({bool allowAnonymousUpgrade = true}) =>
+      RestartSafety.instance.during(
+        () => _signInWithApple(allowAnonymousUpgrade: allowAnonymousUpgrade),
+      );
+
+  Future<AppUser> _signInWithApple({
+    required bool allowAnonymousUpgrade,
+  }) async {
     state = const AsyncValue.data(AppAuthState.loading());
     unawaited(
       AnalyticsService.instance.trackAuthEvent(
@@ -660,10 +675,9 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
         supabaseSignOutSucceeded = true;
       } else {
         final rawMessage = _exceptionMessage(e);
-        final message =
-            rawMessage.isEmpty
-                ? 'Failed to sign out. Please try again.'
-                : rawMessage;
+        final message = rawMessage.isEmpty
+            ? 'Failed to sign out. Please try again.'
+            : rawMessage;
         // Log the error but continue with local sign-out to avoid sticky sessions.
         state = AsyncValue.data(AppAuthState.error(message));
       }
@@ -748,13 +762,12 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
 
         // Deduplicate by fide_id
         if (fideId.isNotEmpty) {
-          final existing =
-              await _supabase
-                  .from('user_favorite_players')
-                  .select('id')
-                  .eq('user_id', newUserId)
-                  .eq('fide_id', fideId)
-                  .maybeSingle();
+          final existing = await _supabase
+              .from('user_favorite_players')
+              .select('id')
+              .eq('user_id', newUserId)
+              .eq('fide_id', fideId)
+              .maybeSingle();
           if (existing != null) continue;
         }
 
@@ -1019,10 +1032,9 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       state = const AsyncValue.data(AppAuthState.unauthenticated());
 
       final rawMessage = _exceptionMessage(e);
-      final message =
-          rawMessage.isEmpty
-              ? 'Failed to delete account. Please contact support.'
-              : rawMessage;
+      final message = rawMessage.isEmpty
+          ? 'Failed to delete account. Please contact support.'
+          : rawMessage;
       throw Exception(message);
     }
   }

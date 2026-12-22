@@ -1,3 +1,4 @@
+import 'package:chessever2/services/restart_safety.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -55,9 +56,9 @@ final collectionCoverSourceProvider = Provider<Future<Uint8List?> Function()>(
       final bytes = raw is Map ? raw['bytes'] : null;
       source = bytes is Uint8List && bytes.isNotEmpty ? bytes : null;
     } else {
-      final picked = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        withData: true,
+      final picked = await RestartSafety.instance.during(
+        () =>
+            FilePicker.platform.pickFiles(type: FileType.image, withData: true),
       );
       if (picked == null) return null;
       source = picked.files.single.bytes;

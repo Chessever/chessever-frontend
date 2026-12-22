@@ -23,17 +23,42 @@ class ShorebirdUpdateDialog extends StatefulWidget {
   /// terminate_restart.
   final Future<bool> Function()? onRestart;
 
+  /// Seconds to an automatic restart, which starts at 0; null for none.
+  final ValueListenable<int?>? secondsLeft;
+
+  /// The server's own words, over [forcedBody].
+  final String? message;
+
+  /// False on iOS, where the reader opens the app again.
+  final bool reopensItself;
+
+  /// The restart did not happen: the process is still here.
+  final VoidCallback? onFailed;
+
+  /// Closes the prompt after a restart that did not happen.
+  final VoidCallback? onDismiss;
+
   const ShorebirdUpdateDialog({
     super.key,
     this.initialStatus = UpdateStatus.outdated,
     this.forced = false,
     this.onRestart,
+    this.secondsLeft,
+    this.message,
+    this.reopensItself = true,
+    this.onFailed,
+    this.onDismiss,
   });
 
   static const forcedTitle = 'Update Ready';
   static const forcedBody =
-      'A required update to ChessEver has been downloaded. '
-      'Restart the app to finish updating.';
+      'ChessEver has a small update ready. '
+      'It restarts and opens this page again.';
+  static const reopenBody =
+      'ChessEver has a small update ready. '
+      'It closes to finish: open it again and you are up to date.';
+  static const closeLabel = 'Close and Update';
+  static const continueLabel = 'Not Now';
   static const restartFailedMessage =
       'Close ChessEver and open it again to finish updating.';
 
@@ -53,6 +78,7 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
   @override
   void dispose() {
     _restartWatchdog?.cancel();
+    widget.secondsLeft?.removeListener(_onSecond);
     super.dispose();
   }
 
@@ -61,6 +87,34 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
     super.initState();
     _isDownloading = false;
     _isReadyToRestart = widget.initialStatus == UpdateStatus.restartRequired;
+    widget.secondsLeft?.addListener(_onSecond);
+  }
+
+  void _onSecond() {
+    if (!mounted || _restarting) return;
+    if (widget.secondsLeft?.value == 0) {
+      unawaited(_restartApp());
+    } else {
+      setState(() {});
+    }
+  }
+
+  bool get _canDismiss =>
+      widget.forced && widget.onDismiss != null && _errorMessage != null;
+
+  String get _forcedText =>
+      widget.message ??
+      (widget.reopensItself
+          ? ShorebirdUpdateDialog.forcedBody
+          : ShorebirdUpdateDialog.reopenBody);
+
+  String get _restartLabel {
+    if (!widget.forced) return 'Restart App';
+    if (!widget.reopensItself) return ShorebirdUpdateDialog.closeLabel;
+    final left = widget.secondsLeft?.value;
+    return left == null || left <= 0 || _restarting
+        ? 'Restart'
+        : 'Restart ($left)';
   }
 
   Future<void> _downloadUpdate() async {
@@ -106,6 +160,7 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
         _restarting = false;
         _errorMessage = ShorebirdUpdateDialog.restartFailedMessage;
       });
+      widget.onFailed?.call();
     }
 
     final watchdog = Timer(const Duration(seconds: 5), manualRecovery);
@@ -147,7 +202,11 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(canPop: !widget.forced, child: _buildCard(context));
+    // Centred, so the card keeps its own width on the route's full screen.
+    return PopScope(
+      canPop: !widget.forced,
+      child: Center(child: _buildCard(context)),
+    );
   }
 
   Widget _buildCard(BuildContext context) {
@@ -199,7 +258,7 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
           // Description
           Text(
             widget.forced
-                ? ShorebirdUpdateDialog.forcedBody
+                ? _forcedText
                 : _isReadyToRestart
                 ? 'The update has been downloaded successfully. Restart the app to apply the changes.'
                 : 'A new version of ChessEver is available. Update now to get the latest features and improvements.',
@@ -215,12 +274,15 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
           if (_errorMessage != null)
             Padding(
               padding: EdgeInsets.only(bottom: 16.h),
-              child: Text(
-                _errorMessage!,
-                style: AppTypography.textXsRegular.copyWith(
-                  color: context.colors.danger,
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  _errorMessage!,
+                  style: AppTypography.textXsRegular.copyWith(
+                    color: context.colors.danger,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
             ),
 
@@ -251,10 +313,12 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
             Row(
               children: [
                 // Later Button
-                if (!_isReadyToRestart && !widget.forced)
+                if ((!_isReadyToRestart && !widget.forced) || _canDismiss)
                   Expanded(
                     child: TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: _canDismiss
+                          ? widget.onDismiss
+                          : () => Navigator.of(context).pop(),
                       // A quiet text decline beside the one filled action,
                       // not an outlined twin of it.
                       style: TextButton.styleFrom(
@@ -265,14 +329,17 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
                         ),
                       ),
                       child: Text(
-                        'Later',
+                        _canDismiss
+                            ? ShorebirdUpdateDialog.continueLabel
+                            : 'Later',
                         style: AppTypography.textSmMedium.copyWith(
                           color: context.colors.textSecondary,
                         ),
                       ),
                     ),
                   ),
-                if (!_isReadyToRestart && !widget.forced) SizedBox(width: 12.w),
+                if ((!_isReadyToRestart && !widget.forced) || _canDismiss)
+                  SizedBox(width: 12.w),
 
                 // Action Button
                 Expanded(
@@ -295,9 +362,7 @@ class _ShorebirdUpdateDialogState extends State<ShorebirdUpdateDialog> {
                       ),
                     ),
                     child: Text(
-                      _isReadyToRestart
-                          ? (widget.forced ? 'Restart' : 'Restart App')
-                          : 'Update Now',
+                      _isReadyToRestart ? _restartLabel : 'Update Now',
                       style: AppTypography.textSmMedium.copyWith(
                         color: _actionInk(context),
                         fontWeight: FontWeight.w600,

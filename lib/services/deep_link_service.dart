@@ -482,7 +482,26 @@ class DeepLinkService {
   (String, String?, int?, bool)? _lastGameTarget;
   int? _lastGameGeneration;
   DateTime? _lastHandledTime;
-  int _destinationGeneration = 0;
+  int _destinationCount = 0;
+  int get _destinationGeneration => _destinationCount;
+  set _destinationGeneration(int value) {
+    _destinationCount = value;
+    _lastDestinationAt = DateTime.now();
+  }
+
+  DateTime? _lastDestinationAt;
+
+  /// Whether a link, a push or an in-app reference asked for a page in this
+  /// launch.
+  bool get hadDestination => _lastDestinationAt != null;
+
+  /// Whether one may still be on its way to the screen: its page opens only
+  /// once its game or event has loaded.
+  bool get mayBeOpening {
+    final at = _lastDestinationAt;
+    return at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 20);
+  }
 
   /// The link or push being routed now. Kept as [_pending] when it cannot
   /// open yet (no session, or onboarding or sign-in on screen) and routed

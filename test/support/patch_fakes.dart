@@ -13,6 +13,10 @@ class FakePatchUpdater implements ShorebirdUpdater {
   /// The newest patch the server would hand out.
   int published;
   int updateCalls = 0;
+  final tracks = <String?>[];
+
+  /// Set once the server has rolled the running patch back.
+  int? rolledBackTo;
   int reads = 0;
   bool failRead = false;
   Completer<void>? download;
@@ -42,6 +46,11 @@ class FakePatchUpdater implements ShorebirdUpdater {
   @override
   Future<void> update({UpdateTrack? track}) async {
     updateCalls++;
+    tracks.add(track?.name);
+    if (rolledBackTo case final back?) {
+      next = back;
+      return;
+    }
     if (download != null) await download!.future;
     if (published <= next) {
       throw const UpdateException(
@@ -55,7 +64,11 @@ class FakePatchUpdater implements ShorebirdUpdater {
 
 /// A policy row the test changes, with a Realtime-like change stream.
 class FakePatchPolicy implements AppPatchPolicySource {
+  /// A patch forced past its deadline: the prompt shows on both platforms.
   int? required;
+
+  /// Any other rule, over [required].
+  PatchRule? next;
   bool fail = false;
   final requests = <(String, String)>[];
   int get checks => requests.length;
@@ -66,20 +79,33 @@ class FakePatchPolicy implements AppPatchPolicySource {
   int get reads => requests.length;
   final _changes = StreamController<void>.broadcast();
 
+  static PatchRule _urgent(int? patch) => patch == null
+      ? PatchRule.silent
+      : PatchRule(
+          mode: PatchMode.forced,
+          minPatch: patch,
+          deadline: DateTime.utc(2026),
+        );
+
+  void changeRule(PatchRule? value) {
+    next = value;
+    _changes.add(null);
+  }
+
   void change(int? value) {
     required = value;
     _changes.add(null);
   }
 
   @override
-  Future<int?> requiredPatch({
+  Future<PatchRule?> rule({
     required String platform,
     required String releaseVersion,
   }) async {
     requests.add((platform, releaseVersion));
-    if (pending != null) return pending!.future;
+    if (pending != null) return _urgent(await pending!.future);
     if (fail) return null; // the real source fails open the same way
-    return required;
+    return next ?? _urgent(required);
   }
 
   @override

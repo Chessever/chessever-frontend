@@ -1,3 +1,4 @@
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/toby/toby_board_request.dart';
 import 'package:chessever2/screens/chessboard/video/game_video_submission_sheet.dart';
@@ -3510,6 +3511,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   void dispose() {
     routeObserver.unsubscribe(this);
     _resultRoute?.unbindResult(this);
+    RestartSafety.instance.setBoard(_route, null);
     WidgetsBinding.instance.removeObserver(this);
     PipService.instance.removeListener(_handlePipModeChanged);
     ForegroundTaskScheduler.cancel('chessboard_resume_$hashCode');
@@ -3624,10 +3626,43 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
   /// The board's route, from [_BoardRouteProbe]: subscribes the board to
   /// its covers and binds the result-less pop.
   void _onRoute(ModalRoute<Object?>? route) {
+    if (!identical(route, _route)) {
+      RestartSafety.instance.setBoard(_route, null);
+    }
     _route = route;
     if (route == null) return;
     routeObserver.subscribe(this, route);
     _bindResultRoute(route);
+    RestartSafety.instance.setBoard(
+      route,
+      BoardRestartInfo(
+        hasUnsavedWork: _restartLosesWork,
+        link: () => switch (_restartLink()) {
+          final link? => Uri.tryParse(link),
+          null => null,
+        },
+      ),
+    );
+  }
+
+  String? _restartLink() => widget.games.isEmpty
+      ? null
+      : buildGameShareUrl(game: _resolveGameForIndex(_currentPageIndex));
+
+  /// Whether an urgent patch must leave this board alone: only a game that a
+  /// link opens again, with nothing of the reader's on it or on the games a
+  /// swipe away (the pager keeps those alive), may go.
+  bool _restartLosesWork() {
+    if (!mounted || _restartLink() == null) return true;
+    for (var i = _currentPageIndex - 1; i <= _currentPageIndex + 1; i++) {
+      if (i < 0 || i >= widget.games.length) continue;
+      final board = chessBoardScreenProviderNew(
+        _createParams(_resolveGameForIndex(i), i),
+      );
+      if (i != _currentPageIndex && !ref.exists(board)) continue;
+      if (ref.read(board.notifier).hasReaderWork) return true;
+    }
+    return false;
   }
 
   @override

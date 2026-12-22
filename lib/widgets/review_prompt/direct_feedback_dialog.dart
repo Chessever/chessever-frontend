@@ -1,4 +1,5 @@
 import 'package:app_settings/app_settings.dart';
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -40,7 +41,9 @@ const MethodChannel feedbackMediaPickerChannel = MethodChannel(
 Future<FeedbackPicture?> pickFeedbackPicture() async {
   final Object? raw;
   try {
-    raw = await feedbackMediaPickerChannel.invokeMethod<dynamic>('pickImage');
+    raw = await RestartSafety.instance.during(
+      () => feedbackMediaPickerChannel.invokeMethod<dynamic>('pickImage'),
+    );
   } on PlatformException catch (error) {
     if (error.code == 'PERMISSION_DENIED') {
       throw const FeedbackPicturePermissionDeniedException();

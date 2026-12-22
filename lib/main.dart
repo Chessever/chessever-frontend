@@ -1,3 +1,9 @@
+import 'package:chessever2/screens/my_space/providers/space_edit_mode_provider.dart';
+import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
+import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/services/pip_service.dart';
+import 'package:chessever2/services/restart_place.dart';
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
@@ -117,6 +123,18 @@ final RouteObserver<PageRoute<dynamic>> pageRouteObserver =
     RouteObserver<PageRoute<dynamic>>();
 
 // Global navigator key for upgrader dialog
+/// The Shorebird track of our own testers, null for everyone else. Only the
+/// server can write `app_metadata`, so no reader can put themselves on it.
+String? _patchTrack() {
+  try {
+    final track =
+        Supabase.instance.client.auth.currentUser?.appMetadata['patch_track'];
+    return track == 'staging' || track == 'beta' ? track as String : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 /// Drops Sentry events that are expected, transient, or user-driven rather than
@@ -1412,6 +1430,16 @@ class MyApp extends HookConsumerWidget {
       return null;
     }, [themeMode]);
 
+    useEffect(
+      () => RestartSafety.instance.addCheck(
+        () =>
+            PipService.instance.isInPip ||
+            DeepLinkService.instance.mayBeOpening ||
+            ref.read(spaceEditModeProvider) ||
+            ref.read(forYouSearchQueryProvider).isNotEmpty,
+      ),
+      const [],
+    );
     final upgrader = useMemoized(
       () => PhoneStoreUpgrader(messages: CustomUpgraderMessages()),
       const [],
@@ -1558,10 +1586,28 @@ class MyApp extends HookConsumerWidget {
                         // The first store check waits until Home has been up
                         // a moment (M15).
                         launchDelay: kStartupWarmupDelay,
-                        // Required Shorebird patches (app_patch_policy);
-                        // every other patch stays silent.
+                        // Shorebird patches: silent unless a row of
+                        // app_patch_policy asks for more.
                         child: ShorebirdPatchGate(
                           navigatorKey: navigatorKey,
+                          routeObserver: updateRouteObserver,
+                          track: _patchTrack,
+                          capturePlace: () {
+                            final page = updateRouteObserver.currentPage;
+                            return RestartPlace(
+                              section: ref
+                                  .read(selectedBottomNavBarItemProvider)
+                                  .name,
+                              homePage: ref
+                                  .read(selectedForYouTabProvider)
+                                  .name,
+                              route: page?.settings.name,
+                              link: RestartSafety.instance
+                                  .board(page)
+                                  ?.link()
+                                  ?.toString(),
+                            );
+                          },
                           // After Today's first page, or 5 s at most.
                           startAfter: () =>
                               StartupTrace.reached('today:published').timeout(

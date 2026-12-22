@@ -39,15 +39,38 @@ class PhoneUpdateRouteObserver extends NavigatorObserver {
   PageRoute<dynamic>? get currentPage =>
       _routes.reversed.whereType<PageRoute<dynamic>>().firstOrNull;
 
-  bool get isSafe {
-    if (_routes.isEmpty || navigator?.userGestureInProgress == true) {
-      return false;
-    }
-    final top = _routes.last;
+  bool get isSafe => _settledPage(
+    (top) =>
+        safeRoutes.contains(top.settings.name) &&
+        (top.settings.name != homeRoute || homeSectionSafe.value),
+  );
+
+  /// Whether the app may restart by itself on the page underneath [prompt]
+  /// (its own countdown, when that is up). [urgent] also takes any section of
+  /// Home and a page [allows] vouches for (a board with nothing unsaved).
+  bool canRestart({
+    Route<dynamic>? prompt,
+    bool urgent = false,
+    bool Function(Route<dynamic> page)? allows,
+  }) => _settledPage((top) {
     final name = top.settings.name;
-    return top is PageRoute &&
-        safeRoutes.contains(name) &&
-        (name != homeRoute || homeSectionSafe.value) &&
+    if (!urgent) {
+      return safeRoutes.contains(name) &&
+          (name != homeRoute || homeSectionSafe.value);
+    }
+    return safeRoutes.contains(name) || (allows?.call(top) ?? false);
+  }, ignoring: prompt);
+
+  /// Whether the top route, past [ignoring], is a settled page that [accepts]
+  /// takes, with nothing on it a pop would close and no text being typed.
+  bool _settledPage(
+    bool Function(PageRoute<dynamic> top) accepts, {
+    Route<dynamic>? ignoring,
+  }) {
+    if (navigator?.userGestureInProgress == true) return false;
+    final top = _routes.where((route) => route != ignoring).lastOrNull;
+    return top is PageRoute<dynamic> &&
+        accepts(top) &&
         !top.willHandlePopInternally &&
         top.animation?.status == AnimationStatus.completed &&
         !_typing;

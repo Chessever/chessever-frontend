@@ -746,7 +746,7 @@ void main() {
           patchPolicy: row,
           patchUpdater: FakePatchUpdater(next: 2),
         );
-        expect(find.text('Restart'), findsOneWidget);
+        expect(find.text(ShorebirdUpdateDialog.closeLabel), findsOneWidget);
         final shouldRedirect = route == '/board' || route == '/home_screen';
         expect(mayRedirectAfterSignOut(observer), shouldRedirect);
         // A sign-in cancelled there must not drop the players just picked.
@@ -836,7 +836,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 2));
         await tester.pumpAndSettle();
-        expect(find.text('Restart').hitTestable(), findsOneWidget);
+        expect(find.text(ShorebirdUpdateDialog.closeLabel).hitTestable(), findsOneWidget);
         expect(patchDialog, findsOneWidget);
         expect(storeDialog, findsNothing);
         row.change(null);

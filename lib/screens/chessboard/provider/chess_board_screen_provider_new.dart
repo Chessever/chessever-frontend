@@ -4319,6 +4319,21 @@ class ChessBoardScreenNotifierNew
     }
   }
 
+  /// Whether the reader put anything on this board a restart would lose: a
+  /// line, a comment or a mark of their own, or a save on its way. A game
+  /// whose own PGN has some counts too; it is only left alone longer.
+  bool get hasReaderWork {
+    final board = state.valueOrNull;
+    if (board == null || savedAnalysisData != null) return true;
+    final tree = board.analysisState.game;
+    return (_autoSaveTimer?.isActive ?? false) ||
+        board.variationComments.isNotEmpty ||
+        board.moveNags.isNotEmpty ||
+        (tree != null &&
+            (tree.mainline.length != board.allMoves.length ||
+                tree.mainline.any((m) => m.variations?.isNotEmpty ?? false)));
+  }
+
   /// Schedule a debounced auto-save to Supabase for library games.
   /// Only activates when we have a saved analysis ID to update.
   void _scheduleAutoSave() {

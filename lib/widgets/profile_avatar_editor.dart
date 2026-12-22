@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
@@ -50,9 +51,8 @@ final profileAvatarPickerProvider = Provider<Future<Uint8List?> Function()>(
         'This photo could not be read. Choose another image.',
       );
     }
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.image,
-      withData: true,
+    final picked = await RestartSafety.instance.during(
+      () => FilePicker.platform.pickFiles(type: FileType.image, withData: true),
     );
     if (picked == null) return null;
     final file = picked.files.single;

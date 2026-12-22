@@ -53,11 +53,9 @@ void main() {
   });
 
   test('a fixed source answers its value and never changes', () async {
-    const source = FixedAppPatchPolicySource(4);
-    expect(
-      await source.requiredPatch(platform: 'ios', releaseVersion: '1.0.0+1'),
-      4,
-    );
+    const rule = PatchRule(mode: PatchMode.forced, minPatch: 4);
+    const source = FixedAppPatchPolicySource(rule);
+    expect(await source.rule(platform: 'ios', releaseVersion: '1.0.0+1'), rule);
     expect(
       await source.changes(platform: 'ios', releaseVersion: '1.0.0+1').isEmpty,
       isTrue,

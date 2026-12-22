@@ -10,6 +10,8 @@ mobile-release.yml pushes) plus the fix, never from the head of stable.
           [--allow-dependency-changes]   commits (or origin/release/V); exit
                                          3 on a conflict, 4 when the result
                                          needs a store release
+  drift --release V [--xcode X]          warn about a changed build script
+                                         or Xcode since the release
   patch-number --platform P --track T    newest live patch number, from
                                          `shorebird patches list --json` on stdin
 
@@ -29,6 +31,9 @@ VERSION = re.compile(r'^(\d+)\.(\d+)\.(\d+)\+(\d+)$')
 # watch app. pubspec.lock is checked too: a dependency can bring native code
 # (pass --allow-dependency-changes for a Dart-only package change).
 NATIVE_PATHS = ('android/', 'ios/', 'watchos/', 'macos/')
+# The same inside code this repo carries itself (third_party/file_picker).
+VENDORED_NATIVE = re.compile(
+    r'^(third_party|packages)/[^/]+/(android|ios|macos|darwin|watchos|src)/')
 LOCK_FILE = 'pubspec.lock'
 
 EXIT_CONFLICT = 3
@@ -140,7 +145,8 @@ def prepare(release, commits, allow_dependency_changes=False):
     changed = git('diff', '--name-only', tag, '--').stdout.split()
     changed += git('diff', '--name-only', '--cached', tag, '--').stdout.split()
     changed = sorted(set(changed))
-    native = [p for p in changed if p.startswith(NATIVE_PATHS)]
+    native = [p for p in changed
+              if p.startswith(NATIVE_PATHS) or VENDORED_NATIVE.match(p)]
     if LOCK_FILE in changed and not allow_dependency_changes:
         native.append(LOCK_FILE)
     if native:
@@ -165,6 +171,25 @@ def patch_number(listing, platform, track):
     return max(numbers)
 
 
+def drift(release, xcode=None):
+    """What a patch of [release] would build with that the release did not.
+    Dart-defines are not here: Shorebird keeps their hashes with the release
+    and refuses a patch whose values differ."""
+    tag = TAG_PREFIX + release
+    notes = []
+    script = 'scripts/ci/mobile_flutter_build.sh'
+    if git('diff', '--quiet', tag, 'HEAD', '--', script, check=False).returncode:
+        notes.append(f'{script} changed since {tag}')
+    if xcode:
+        message = git('tag', '-l', '--format=%(contents)', tag).stdout
+        recorded = re.search(r'^ios_xcode: *(.+)$', message, re.M)
+        if not recorded:
+            notes.append(f'{tag} does not say which Xcode built it (now {xcode})')
+        elif recorded[1].strip() != xcode:
+            notes.append(f'{tag} was built with Xcode {recorded[1].strip()}, now {xcode}')
+    return notes
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
@@ -177,6 +202,9 @@ def main(argv=None):
     number = sub.add_parser('patch-number')
     number.add_argument('--platform', required=True, choices=['android', 'ios'])
     number.add_argument('--track', required=True)
+    drifted = sub.add_parser('drift')
+    drifted.add_argument('--release', required=True)
+    drifted.add_argument('--xcode')
     args = parser.parse_args(argv)
     try:
         if args.command == 'releases':
@@ -185,6 +213,9 @@ def main(argv=None):
             changed = prepare(args.release, parse_commits(args.commits),
                               args.allow_dependency_changes)
             print(f'Release {args.release}: {len(changed)} file(s) differ from its tag.')
+        elif args.command == 'drift':
+            for line in drift(args.release, args.xcode):
+                print(f'::warning::{line}')
         else:
             print(patch_number(sys.stdin.read(), args.platform, args.track))
     except PatchSourceError as error:

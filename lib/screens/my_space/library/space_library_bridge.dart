@@ -1,3 +1,4 @@
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/repository/library/library_book_publication.dart';
@@ -461,15 +462,19 @@ Future<void> _pickPgnFile(BuildContext context) async {
   if (!await ensurePgnImportAccess(context) || !context.mounted) return;
   FilePickerResult? result;
   try {
-    result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['pgn'],
-      withData: false,
+    result = await RestartSafety.instance.during(
+      () => FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pgn'],
+        withData: false,
+      ),
     );
   } catch (_) {
     // Some platforms reject custom extensions: any file will do.
     try {
-      result = await FilePicker.platform.pickFiles(type: FileType.any);
+      result = await RestartSafety.instance.during(
+        () => FilePicker.platform.pickFiles(type: FileType.any),
+      );
     } catch (e, st) {
       talker.handle(e, st);
       if (!context.mounted) return;

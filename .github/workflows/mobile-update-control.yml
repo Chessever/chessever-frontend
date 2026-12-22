@@ -1,0 +1,122 @@
+# Remote control for Shorebird patches: see what is live, force a published
+# patch, stop forcing, or roll one back. Builds and publishes nothing (that is
+# mobile-patch.yml). Phones pick a rule up within seconds while open, else at
+# the next launch or resume. The CLI version is pinned here, so nothing depends
+# on anyone's computer. Guide: docs/ci/github-actions-release.md ("Update
+# control").
+name: Mobile update control
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "NO gentle or force for the public until one iPhone and one Android have shown the whole flow. status: show everything. force / gentle / silent / clear: set or remove a rule. off / on: global switch. rollback / rollforward / rollout: one patch"
+        type: choice
+        default: status
+        options:
+          - status
+          - force
+          - gentle
+          - silent
+          - clear
+          - "off"
+          - "on"
+          - rollback
+          - rollforward
+          - rollout
+      platform:
+        type: choice
+        default: both
+        options:
+          - both
+          - android
+          - ios
+      releases:
+        description: "latest, versions like 40.10.0+4260, a build range like 4231-4260 (or 4231-), or all"
+        type: string
+        default: latest
+      patch:
+        description: "Patch number (needed for rollback, rollforward, rollout; empty with force: the newest)"
+        type: string
+        default: ""
+      urgent:
+        description: "With force or gentle: do not wait for a live game to end (purchases, sign-in and unsaved work are still safe)"
+        type: boolean
+        default: false
+      message:
+        description: "With urgent: words for the prompt (at most 200 characters)"
+        type: string
+        default: ""
+      percentage:
+        description: "With rollout: the share of phones, 1-100. It can only go up"
+        type: string
+        default: ""
+      confirm:
+        description: "Type ALL to force a range or all releases"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-update-control
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Same CLI as mobile-patch.yml: rollback needs 1.6.120 or later.
+  SHOREBIRD_CLI_VERSION: "1.6.159"
+
+jobs:
+  control:
+    name: ${{ inputs.action }} ${{ inputs.releases }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - name: Require stable
+        env:
+          RELEASE_REF: ${{ github.ref }}
+        run: |
+          if [ "$RELEASE_REF" != refs/heads/stable ]; then
+            echo '::error::Run this from stable.'
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up Shorebird
+        uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
+        with:
+          shorebird-version: ${{ env.SHOREBIRD_CLI_VERSION }}
+          cache: "true"
+
+      - name: ${{ inputs.action }}
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          APP_PATCH_POLICY_TOKEN: ${{ secrets.APP_PATCH_POLICY_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          ACTION: ${{ inputs.action }}
+          PLATFORM: ${{ inputs.platform }}
+          RELEASES: ${{ inputs.releases }}
+          PATCH: ${{ inputs.patch }}
+          URGENT: ${{ inputs.urgent }}
+          MESSAGE: ${{ inputs.message }}
+          PERCENTAGE: ${{ inputs.percentage }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          extra=()
+          [ "$URGENT" = true ] && extra+=(--urgent)
+          python3 scripts/ci/app_update_control.py "$ACTION" --platform="$PLATFORM" \
+            --releases="$RELEASES" --patch="$PATCH" --percentage="$PERCENTAGE" \
+            --message="$MESSAGE" --confirm="$CONFIRM" ${extra[@]+"${extra[@]}"}

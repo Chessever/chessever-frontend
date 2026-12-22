@@ -97,6 +97,24 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(sps.prepare('1.0.2+3', [fix], allow_dependency_changes=True),
                          ['pubspec.lock'])
 
+    def test_vendored_native_code_needs_a_store_release(self):
+        for path in ('third_party/file_picker/ios/file_picker/F.swift',
+                     'third_party/file_picker/android/src/main/F.kt'):
+            self.write(path, '// changed\n')
+            fix = self.commit('native ' + path)
+            with self.assertRaises(sps.PatchSourceError) as caught:
+                sps.prepare('1.0.2+3', [fix])
+            self.assertEqual(caught.exception.code, sps.EXIT_NEEDS_STORE_RELEASE)
+            run('git', 'checkout', '-q', '-f', 'stable', cwd=self.repo)
+
+    def test_drift_names_a_changed_build_script_and_xcode(self):
+        run('git', 'tag', '-a', 'shorebird/1.0.3+4', '-m', 'r', '-m', 'ios_xcode: 27.1 27B1',
+            cwd=self.repo)
+        self.assertEqual(sps.drift('1.0.3+4', '27.1 27B1'), [])
+        self.write('scripts/ci/mobile_flutter_build.sh', 'changed\n')
+        self.commit('script')
+        self.assertEqual(len(sps.drift('1.0.3+4', '27.2 27C1')), 2)
+
     def test_a_release_branch_is_used_when_no_commits_are_given(self):
         run('git', 'checkout', '-q', '-b', 'release/1.0.1+2', 'shorebird/1.0.1+2', cwd=self.repo)
         self.write('lib/main.dart', 'void main() { hotfix(); }\n')

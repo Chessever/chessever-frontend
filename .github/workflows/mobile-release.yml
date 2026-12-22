@@ -335,6 +335,8 @@ jobs:
     # The Apple Watch app adds the flutter-watchos toolchain and a second build.
     timeout-minutes: ${{ inputs.watch && 60 || 30 }}
     environment: release
+    outputs:
+      xcode: ${{ steps.xcode.outputs.version }}
     concurrency:
       group: mobile-release-ios
       cancel-in-progress: false
@@ -345,6 +347,7 @@ jobs:
           persist-credentials: false
 
       - name: Select Xcode 27
+        id: xcode
         background: true
         # App Store Connect requires the iOS 27 SDK (Xcode 27 or later) from
         # April 2027: ITMS-90725 arrived for 39.1.0, built with Xcode 26.6 and
@@ -359,6 +362,8 @@ jobs:
           fi
           sudo xcode-select --switch "$xcode"
           xcodebuild -version
+          # Kept in the release's tag: its patches build with the same one.
+          echo "version=$(xcodebuild -version | awk '{print $NF}' | xargs)" >> "$GITHUB_OUTPUT"
           xcodebuild -showsdks | grep -iE "iphoneos|macosx" || true
 
       - name: Require Shorebird token
@@ -609,6 +614,7 @@ jobs:
           ANDROID_RESULT: ${{ needs.android.result }}
           IOS_RESULT: ${{ needs.ios.result }}
           BUILD_WATCH: ${{ inputs.watch }}
+          IOS_XCODE: ${{ needs.ios.outputs.xcode }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           version=$(sed -n 's/^version: *//p' pubspec.yaml | head -1)
@@ -631,7 +637,8 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git tag -a "$tag" "$GITHUB_SHA" -m "Shorebird release $version" \
-            -m "platforms: ${platforms[*]}" -m "ios_watch: $BUILD_WATCH" -m "run: $RUN_URL"
+            -m "platforms: ${platforms[*]}" -m "ios_watch: $BUILD_WATCH" \
+            -m "ios_xcode: $IOS_XCODE" -m "run: $RUN_URL"
           git push origin "refs/tags/$tag"
           echo "Tagged $tag at $GITHUB_SHA (${platforms[*]})." >> "$GITHUB_STEP_SUMMARY"
 

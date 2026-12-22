@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 
@@ -408,11 +409,13 @@ Future<void> prepImportSource(
   await showPrepImportDialog(
     context,
     pickFiles: () async {
-      final files = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pgn', 'bz2', 'zst'],
-        allowMultiple: true,
-        withData: false,
+      final files = await RestartSafety.instance.during(
+        () => FilePicker.platform.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['pgn', 'bz2', 'zst'],
+          allowMultiple: true,
+          withData: false,
+        ),
       );
       if (files == null || files.files.isEmpty) return null;
       if (mine &&

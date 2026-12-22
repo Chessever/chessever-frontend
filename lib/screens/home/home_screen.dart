@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:chessever2/main.dart' show navigatorKey;
+import 'package:chessever2/services/restart_place.dart';
 import 'package:chessever2/services/collection_purchase/collection_purchase_recovery.dart';
 import 'package:chessever2/chat/chat_api.dart';
 import 'package:chessever2/chat/chat_screen.dart';
@@ -129,6 +131,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   ScrollChromeController _chromeFor(BottomNavBarItem item) =>
       _chromes.putIfAbsent(item, () => ScrollChromeController(vsync: this));
 
+  /// Opens the page a patch restart closed (the section is already selected).
+  /// A link or push that opened something over Home wins.
+  Future<void> _returnAfterRestart() async {
+    final prefs = SharedPreferencesService.instance.prefsOrNull;
+    final place = RestartPlace.read(prefs, DateTime.now());
+    if (prefs == null || !prefs.containsKey(RestartPlace.key)) return;
+    await prefs.remove(RestartPlace.key);
+    if (place == null || !mounted) return;
+    if (ModalRoute.of(context)?.isCurrent != true ||
+        DeepLinkService.instance.hadDestination) {
+      return;
+    }
+    final link = Uri.tryParse(place.link ?? '');
+    if (link != null && link.hasScheme) {
+      DeepLinkService.instance.handleDeepLink(link, navigatorKey, ref);
+    } else if (restartRoutes.contains(place.route)) {
+      unawaited(Navigator.of(context).pushNamed(place.route!));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -144,6 +166,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // A link or push that arrived while the reader was signing in or
       // onboarding was held for Home: open it now that Home is up.
       if (mounted) DeepLinkService.instance.drainPendingDestination();
+      if (mounted) unawaited(_returnAfterRestart());
       // A start section that is not on the bar (Botvinnik saved as the start
       // screen, then switched off) opens Home instead of nothing selected.
       if (mounted &&

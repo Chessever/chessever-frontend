@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/revenue_cat_service/billing_account_queue.dart';
 
 import 'package:flutter/foundation.dart';
@@ -148,15 +149,26 @@ class RevenueCatService {
         (requirePermanentAccount && !_isPermanentAccount())) {
       return Future.error(StateError('Sign in before making a purchase.'));
     }
-    return _accountQueue.run(account, () async {
-      if (await Purchases.appUserID != account) {
-        await Purchases.logIn(account);
-      }
-      if (_currentAccount() != account) {
-        throw StateError('Account changed. Please try again.');
-      }
-      return operation();
-    });
+    if (requirePermanentAccount) {
+      // A purchase: no patch restarts the app under the store's sheet.
+      return RestartSafety.instance.during(
+        () => _accountQueue.run(account, () => _asAccount(account, operation)),
+      );
+    }
+    return _accountQueue.run(account, () => _asAccount(account, operation));
+  }
+
+  Future<T> _asAccount<T>(
+    String account,
+    Future<T> Function() operation,
+  ) async {
+    if (await Purchases.appUserID != account) {
+      await Purchases.logIn(account);
+    }
+    if (_currentAccount() != account) {
+      throw StateError('Account changed. Please try again.');
+    }
+    return operation();
   }
 
   static final RevenueCatService _instance = RevenueCatService._internal();

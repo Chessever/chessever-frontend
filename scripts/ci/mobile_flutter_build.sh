@@ -104,6 +104,8 @@ case "$target" in
     # Never --allow-native-diffs or --allow-build-flag-diffs: in CI Shorebird
     # then refuses what a patch cannot carry, and the job fails.
     [ "${PATCH_ALLOW_ASSET_DIFFS:-}" = true ] && extra+=(--allow-asset-diffs)
+    # Less than everyone at first (mobile-patch.yml's rollout).
+    if [ "${PATCH_ROLLOUT:-100}" != 100 ]; then extra+=("--rollout=$PATCH_ROLLOUT"); fi
     shorebird patch "$platform" --release-version="$release_version" \
       --track="$track" ${extra[@]+"${extra[@]}"} "${flavor_args[@]}" "$@" "${args[@]}"
     ;;
