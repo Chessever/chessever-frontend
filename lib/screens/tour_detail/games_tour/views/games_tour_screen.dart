@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'package:chessever2/screens/group_event/widget/tour_loading_widget.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_view.dart';
+import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart'
+    show combinedRoundsKey, combinedRoundsProvider;
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -115,6 +119,19 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
               return const TourLoadingWidget();
             }
             if (data.gamesTourModels.isEmpty && !hasGroupedGames) {
+              final before = data.isSearchMode
+                  ? null
+                  : ref.watch(eventBeforeStartProvider);
+              if (before != null) {
+                return RefreshIndicator(
+                  onRefresh: _handleRefresh,
+                  color: context.colors.textPrimaryMuted,
+                  backgroundColor: context.colors.surfaceRecessed,
+                  displacement: 60.h,
+                  strokeWidth: 3.w,
+                  child: EventBeforeStartView(event: before),
+                );
+              }
               return SingleChildScrollView(
                 child: data.isSearchMode
                     ? EventGamesNoMatches(query: data.searchQuery)
@@ -219,6 +236,12 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
       futures.add(ref.read(gamesTourScreenProvider.notifier).refreshGames());
       // The count of games in play comes along with the boards.
       futures.add(refreshEventGamesLiveIds(ref));
+      final before = ref.read(eventBeforeStartProvider);
+      if (before != null) {
+        ref.invalidate(
+          combinedRoundsProvider(combinedRoundsKey(before.tourIds)),
+        );
+      }
       await Future.wait(futures);
     } catch (_) {}
   }

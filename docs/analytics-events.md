@@ -82,7 +82,7 @@ cohort definitions, limitations, changed legacy properties and verification.
 | `Tournament Detail Viewed` | First visible frame with resolved tournament data per route | Group `tournament_id`, child `tour_id`, `initial_tab` in `tournament_detail_screen.dart` |
 | `Tournament Follow Changed` | Observed membership change after the save flow, excluding other kinds of stars | `is_favorited`, `from_alias`, optional canonical `tournament_id` in `favorite_events_provider.dart` |
 | `Player Profile Viewed` | Visible profile route on first frame | `profile_kind`, `initial_tab` in `player_profile_screen.dart`. No profile identifier |
-| `Star Alert Choice Resolved` | Result of the initial star dialog | `subject`, `choice` (notify, just_star, dismissed) in `star_notifications.dart`. This precedes saving and OS permission |
+| `Star Alert Choice Resolved` | Result of the initial star dialog, or of a button that answers it ("Star and remind me", `method: button`) | `subject`, `choice` (notify, just_star, dismissed), `method` in `star_notifications.dart`. This precedes saving and OS permission |
 | `Board Interaction Started` | First counted action on one board visit | `board_visit_number`, `action`, `foreground_ms`, initial `source`, `is_live`, `game_kind` in `board_session_telemetry.dart` |
 
 ## Events added in 40.3.0

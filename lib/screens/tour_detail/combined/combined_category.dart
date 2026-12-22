@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_category_ordering.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -56,7 +57,6 @@ final RegExp _endsWithSeparator = RegExp(r'[|:\-–—]\s*$');
 /// title without the event's own name ("Group Stage | B", "Blitz
 /// Tiebreak"), not just its last word. When every category shares a leading
 /// part that ends in a separator ("Open | ", "Open | "), that part goes too.
-@visibleForTesting
 List<String> combinedGroupLabels(List<String> names, {String? groupName}) {
   String label(String name) {
     final title = name.trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -87,6 +87,32 @@ List<String> combinedGroupLabels(List<String> names, {String? groupName}) {
     for (final value in labels) value.substring(shared.length).trim(),
   ];
   return trimmed.any((value) => value.isEmpty) ? labels : trimmed;
+}
+
+/// What the picker calls each category, by tour id.
+///
+/// The last part of the name is enough while every category has its own
+/// ("Open", "Women"). World Rapid & Blitz has "Women" three times and
+/// "Boards 1-30" twice, so when any two would read the same, every category
+/// takes its whole title ("Rapid | Women", "Blitz | Stage 1 | Women").
+Map<String, String> categoryPickerLabels(
+  List<TourModel> categories, {
+  String? groupName,
+}) {
+  final short = [
+    for (final model in categories)
+      tourCategoryLabel(model.tour.name, groupName: groupName),
+  ];
+  final distinct = {for (final label in short) label.toLowerCase()};
+  final labels = distinct.length == short.length
+      ? short
+      : combinedGroupLabels([
+          for (final model in categories) model.tour.name,
+        ], groupName: groupName);
+  return {
+    for (final (index, model) in categories.indexed)
+      model.tour.id: labels[index],
+  };
 }
 
 /// One real category merged into Combined.

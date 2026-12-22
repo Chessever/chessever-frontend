@@ -35,6 +35,10 @@ class GroupedGamesData {
   /// BOTTOM of the Games tab, below every played round.
   final Set<String> upcomingPairingRoundIds;
 
+  /// The next round's pairings are being asked for from Lichess for the first
+  /// time: it is not known yet that there are none.
+  final bool isFetchingPairings;
+
   /// Search mode only: each knockout round's full membership, grouped as the
   /// unfiltered list groups it, while [gamesByRound] holds the hits. Empty
   /// otherwise ([gamesByRound] is then the full membership).
@@ -57,6 +61,7 @@ class GroupedGamesData {
     required this.allGames,
     required this.providerGameCount,
     this.upcomingPairingRoundIds = const {},
+    this.isFetchingPairings = false,
     this.fullGamesByRound = const {},
     this.liveScopes = const [],
   });
@@ -389,6 +394,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
   final upcomingPairingRoundIds = grouping.upcomingPairingRoundIds;
   final representedSiblingIsLoading = grouping.representedSiblingIsLoading;
   var hasSupplementalPriorityGames = false;
+  var isFetchingPairings = false;
 
   void ensureRoundEntry(String roundId) {
     gamesByRound.putIfAbsent(roundId, () => <GamesTourModel>[]);
@@ -435,18 +441,16 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
     }
 
     if (fallbackRound != null) {
-      final fetched =
-          ref
-              .watch(
-                lichessPairingsFallbackProvider(
-                  LichessPairingsRequest(
-                    roundId: fallbackRound.id,
-                    tourId: tourId,
-                  ),
-                ),
-              )
-              .valueOrNull ??
-          const <Games>[];
+      final fetchedAsync = ref.watch(
+        lichessPairingsFallbackProvider(
+          LichessPairingsRequest(roundId: fallbackRound.id, tourId: tourId),
+        ),
+      );
+      isFetchingPairings =
+          fetchedAsync.isLoading &&
+          !fetchedAsync.hasValue &&
+          !fetchedAsync.hasError;
+      final fetched = fetchedAsync.valueOrNull ?? const <Games>[];
       final fallbackModels = <GamesTourModel>[];
       for (final game in fetched) {
         try {
@@ -588,6 +592,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
     allGames: allGamesScreenModel,
     providerGameCount: providerGameCount,
     upcomingPairingRoundIds: upcomingPairingRoundIds,
+    isFetchingPairings: isFetchingPairings,
     fullGamesByRound: fullGamesByRound,
     liveScopes: liveScopes,
   );

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/group_event/widget/appbar_icons_widget.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
+import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/category_dropdown.dart';
 import 'package:chessever2/screens/tour_detail/widgets/tournament_menu_button.dart';
@@ -12,6 +14,7 @@ import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 
 /// Where [EventHeaderRow] puts things. One geometry for every tab of the
@@ -209,11 +212,30 @@ class GamesAppBarWidget extends ConsumerWidget {
         // Bare glyphs (Trello #1420): no tile behind the view toggle or the
         // ⋮. The view toggle is every Games list's own board-view button;
         // the switcher gives the tap feedback.
+        //
+        // Before the event there are no boards to view and no category to
+        // name: the chip says which event this is.
+        final awaitsGames = ref.watch(eventAwaitsGamesProvider);
+        final namesEvent =
+            awaitsGames &&
+            (ref.watch(eventBeforeStartProvider)?.wholeEvent ?? false) &&
+            !ref.watch(combinedTabActiveProvider);
         return EventHeaderRow(
-          middle: const CategoryDropdown(),
+          middle: CategoryDropdown(
+            title: namesEvent
+                ? ref.watch(
+                        selectedBroadcastModelProvider.select(
+                          (broadcast) => broadcast?.name,
+                        ),
+                      ) ??
+                      tourData.aboutTourModel.name
+                : null,
+          ),
           tourData: tourData,
-          onToggleBoardView: () =>
-              ref.read(gamesListViewModeSwitcher).toggleViewMode(),
+          onToggleBoardView: awaitsGames
+              ? null
+              : () => ref.read(gamesListViewModeSwitcher).toggleViewMode(),
+          reserveControls: !namesEvent,
         );
       },
       loading: () => const EventHeaderRow(),

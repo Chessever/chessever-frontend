@@ -19,6 +19,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_scroll_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_stage_round_resolver.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/bracket/views/knockout_bracket_screen.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen.dart';
@@ -1122,6 +1123,8 @@ class _EventFabs extends ConsumerWidget {
           children: [if (botvinnik) chat(InkFabSize.small), search],
         );
       case TournamentDetailScreenMode.games:
+        // Nothing to search before the first pairings.
+        if (ref.watch(eventAwaitsGamesProvider)) return const SizedBox.shrink();
         final liveFirst = ref.watch(eventGamesLiveFirstProvider);
         final anyLive = ref.watch(eventGamesAnyLiveProvider);
         // Just after the search closes the list still holds its hits. Live

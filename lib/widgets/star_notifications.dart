@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:app_settings/app_settings.dart';
+import 'package:chessever2/providers/event_mute_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/notification_permission_provider.dart';
@@ -62,6 +63,9 @@ Future<bool> askStarNotifications(
   return choice == true;
 }
 
+/// [notify] answers the alerts question for a control that already asked it
+/// ("Star and remind me"): no dialog, and no snack when the phone blocks
+/// notifications, because that control shows it in place.
 Future<bool> toggleEventStarWithNotifications({
   required BuildContext context,
   required String eventId,
@@ -69,6 +73,7 @@ Future<bool> toggleEventStarWithNotifications({
   String? timeControl,
   int? maxAvgElo,
   String? dates,
+  bool? notify,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -78,12 +83,20 @@ Future<bool> toggleEventStarWithNotifications({
     await notifier.removeFavorite(eventId, eventName: eventName);
     return false;
   }
+  if (notify != null) {
+    Telemetry.log(TelemetryEvents.starAlertChoiceResolved, {
+      'subject': StarNotificationSubject.event.name,
+      'choice': notify ? 'notify' : 'just_star',
+      'method': 'button',
+    });
+  }
   final wantsAlerts =
-      context.mounted &&
-      await askStarNotifications(
-        context,
-        subject: StarNotificationSubject.event,
-      );
+      notify ??
+      (context.mounted &&
+          await askStarNotifications(
+            context,
+            subject: StarNotificationSubject.event,
+          ));
   await notifier.addFavorite(
     eventId: eventId,
     eventName: eventName,
@@ -95,10 +108,43 @@ Future<bool> toggleEventStarWithNotifications({
   if (wantsAlerts) {
     await activateEventStarNotifications(
       container: container,
-      messenger: messenger,
+      messenger: notify == null ? messenger : null,
     );
   }
   return true;
+}
+
+/// Turns the alerts of the already starred event [star] back on, whatever
+/// holds them: the star's own choice, the event's mute, the account's switch
+/// for starred events, then the phone. A phone that will not ask again opens
+/// its notification settings.
+Future<void> turnOnEventStarAlerts({
+  required ProviderContainer container,
+  required FavoriteEvent star,
+  required String groupBroadcastId,
+}) async {
+  if (!starNotificationsEnabled(star)) {
+    await container.read(favoriteEventsProvider.notifier).updateMetadata(
+      star.eventId,
+      {kFavoriteAlertChoiceKey: true},
+    );
+  }
+  if (await container.read(eventMuteProvider(groupBroadcastId).future)) {
+    await container
+        .read(eventMuteProvider(groupBroadcastId).notifier)
+        .toggleMute();
+  }
+  final prefs = await container.read(notificationPreferencesProvider.future);
+  if (!prefs.favoriteEventAlerts) {
+    await container
+        .read(notificationPreferencesProvider.notifier)
+        .setFavoriteEventAlerts(true);
+  }
+  if (container.read(notificationPermissionProvider).valueOrNull == false) {
+    await container
+        .read(notificationPermissionProvider.notifier)
+        .handleMasterToggle();
+  }
 }
 
 /// Sets whether the starred row [eventId] notifies, and when turning it on

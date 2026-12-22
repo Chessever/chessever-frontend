@@ -4,6 +4,8 @@ import 'package:chessever2/providers/event_pin_refresh_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
     show BoardNavigationListPolicy;
 import 'package:chessever2/screens/group_event/widget/tour_loading_widget.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_view.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart';
@@ -167,16 +169,21 @@ class _CombinedGamesScreenState extends ConsumerState<CombinedGamesScreen>
     final startAt = _startFor(presentation);
 
     if (presentation.layout.itemCount == 0) {
+      final before = presentation.isSearchMode || presentation.error != null
+          ? null
+          : ref.watch(eventBeforeStartProvider);
       return RefreshIndicator(
         onRefresh: _handleRefresh,
         color: context.colors.textPrimaryMuted,
         backgroundColor: context.colors.surfaceRecessed,
         displacement: 60.h,
         strokeWidth: 3.w,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: _emptyState(context, presentation),
-        ),
+        child: before != null && before.wholeEvent
+            ? EventBeforeStartView(event: before, listsPairings: false)
+            : SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                child: _emptyState(context, presentation),
+              ),
       );
     }
 
