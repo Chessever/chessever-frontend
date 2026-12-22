@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Run one shard of the Flutter tests: run_tests.py <shard> <shards> <out dir>
 
-Shards are whole files, because `flutter test --total-shards` compiles every
-file in every shard. The out dir gets report.json and exit_code.txt for
-merge_test_results.py, which decides whether the run passed. So this exits 0
-after a failing test, and with an error only when it could not start.
+Shards are whole files, so each file compiles in only one of them. The out dir
+gets report.json and exit_code.txt for merge_test_results.py, which decides
+whether the run passed. So this exits 0 after a failing test, and with an error
+only when it could not start.
 """
 import subprocess
 import sys
@@ -20,8 +20,18 @@ def test_files(root=ROOT):
     return sorted(p.relative_to(root).as_posix() for p in (root / "test").rglob("*_test.dart"))
 
 
-def shard_files(files, shard, shards):
-    return files[shard::shards]
+def shard_files(files, shard, shards, root=ROOT):
+    """Give every shard about the same amount of test code."""
+    def weight(file):
+        path = root / file
+        return 2000 + (path.stat().st_size if path.is_file() else 0)
+
+    loads = [[0, n, []] for n in range(shards)]
+    for file in sorted(files, key=lambda f: (-weight(f), f)):
+        lightest = min(loads)
+        lightest[0] += weight(file)
+        lightest[2].append(file)
+    return sorted(loads[shard][2])
 
 
 def main():
@@ -32,7 +42,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     print(f"Shard {shard}: {len(files)} test files", flush=True)
     code = subprocess.run(
-        ["flutter", "test", "--no-pub", "--concurrency=4", "--reporter=github",
+        ["flutter", "test", "--no-pub", *FAST, "--reporter=github",
          f"--file-reporter=json:{out / 'report.json'}", *files],
         cwd=ROOT,
     ).returncode
