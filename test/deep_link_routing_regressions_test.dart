@@ -30,6 +30,8 @@ import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/round/round_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show ChessboardView, chessboardViewFromProviderNew;
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/feed/news/feed_news.dart';
@@ -505,6 +507,43 @@ void main() {
       expect(find.text('board XBnzfSW7'), findsOneWidget);
     });
   }
+
+  testWidgets('a game link whose event lookup failed on the splash selects '
+      'its event after Retry', (tester) async {
+    final rounds = _OfflineRounds();
+    final ref = await pumpApp(
+      tester,
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(_Games({'XBnzfSW7'})),
+        roundRepositoryProvider.overrideWithValue(rounds),
+        tourRepositoryProvider.overrideWithValue(_Tours()),
+        groupBroadcastRepositoryProvider.overrideWithValue(_Groups()),
+        tourDetailRepoProvider.overrideWithValue(_Selection()),
+      ],
+    );
+    DeepLinkService.notifyStartupFailed();
+    DeepLinkService.instance.handleDeepLink(
+      Uri.parse('https://chessever.com/games/XBnzfSW7'),
+      navigatorKey,
+      ref,
+    );
+    await settle(tester);
+    expect(rounds.failures, 1);
+    expect(find.text('board XBnzfSW7'), findsNothing);
+
+    rounds.offline = false;
+    DeepLinkService.notifyAppReady();
+    await settle(tester);
+    expect(find.text('board XBnzfSW7'), findsOneWidget);
+    expect(
+      container().read(selectedBroadcastModelProvider)?.id,
+      'gb_mKgqPByN',
+    );
+    expect(
+      container().read(chessboardViewFromProviderNew),
+      ChessboardView.tour,
+    );
+  });
 
   testWidgets('a held link counts its lifetime from the hold, not from the '
       'time spent on the splash error', (tester) async {
@@ -3444,6 +3483,20 @@ class _OnePosition extends RepertoirePositionsNotifier {
       moves: const ['e4'],
     ),
   ];
+}
+
+class _OfflineRounds extends _Rounds {
+  bool offline = true;
+  int failures = 0;
+
+  @override
+  Future<Round> getRoundById(String id) async {
+    if (offline) {
+      failures++;
+      throw const SocketException('Failed host lookup');
+    }
+    return super.getRoundById(id);
+  }
 }
 
 class _DelayedRound extends _Rounds {

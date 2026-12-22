@@ -2094,6 +2094,7 @@ class DeepLinkService {
       // round, tour and broadcast reads start now and overlap the splash
       // (M12); they only read. Everything they select waits below for the
       // app and the caller's gate, in the same order as before.
+      final lookedUpDuringSplash = !_appReadyCompleter.isCompleted;
       final contextLookup = _lookupGameContext(ref, game.roundId);
       // A declined gate or a newer tap leaves it unawaited.
       unawaited(contextLookup.then<void>((_) {}, onError: (Object _) {}));
@@ -2112,7 +2113,16 @@ class DeepLinkService {
       }
 
       try {
-        final (:round, :tour, :broadcast) = await contextLookup;
+        final (:round, :tour, :broadcast) = await contextLookup.catchError((
+          Object e,
+        ) {
+          // It failed along with the splash. The splash has routed since (its
+          // Retry), so ask once more, as fetchGame does above.
+          if (!lookedUpDuringSplash || superseded() || _isGameNotFound(e)) {
+            throw e;
+          }
+          return _lookupGameContext(ref, game.roundId).timeout(_fetchTimeout);
+        });
         if (superseded()) return true;
 
         if (tour.isNotEmpty) {
