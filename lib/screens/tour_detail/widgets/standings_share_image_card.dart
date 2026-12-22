@@ -167,7 +167,11 @@ class StandingsShareImageCard extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                rows.length == 1 ? '1 player' : '${rows.length} players',
+                remaining > 0
+                    ? 'Top ${rows.length} of ${rows.length + remaining}'
+                    : (rows.length == 1
+                        ? '1 player'
+                        : '${rows.length} players'),
                 style: AppTypography.textXxsMedium.copyWith(
                   color: p.textLo,
                   fontSize: 11,
