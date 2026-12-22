@@ -6,6 +6,7 @@ import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart'
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
+import 'package:chessever2/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever2/utils/transient_request_retry.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:flutter/foundation.dart';
@@ -119,8 +120,8 @@ const int searchUpcomingReadLimit = searchLandingUpcomingLimit * 2;
 /// this reads it again (`SearchTabScreen`).
 const Duration searchUpcomingMaxAge = Duration(minutes: 15);
 
-/// The strongest events not started yet, as the upcoming view orders them
-/// (strongest first), named ones only. Read once and kept while the Search
+/// The strongest events not started yet, as the upcoming view is read (admin
+/// pins, then strongest first), named ones only. Read once and kept while the Search
 /// tab lives; the tab reads it again when one of them starts or the read
 /// grows old. What Coming up lists is [searchComingUpProvider].
 final searchUpcomingProvider =
@@ -163,10 +164,11 @@ bool searchEventIsLive(GroupEventCardModel event, Iterable<String> liveIds) {
 
 /// Of [events] (strongest first), the first [limit] that have a name and
 /// have not started by [now] (nor gone live early by [liveIds]), each once,
-/// then soonest first (undated last, then by name) unless [soonestFirst] is
-/// off (the rest of Coming up keeps the view's strongest-first order). Each
-/// reads as it stands at [now] ([GroupEventCardModel.withLiveIds]), the same
-/// clock that decided it has not started.
+/// then admin pins first and the others soonest first (undated last, then by
+/// name) unless [soonestFirst] is off (the rest of Coming up keeps the order
+/// it was read in). Each reads as it stands at [now]
+/// ([GroupEventCardModel.withLiveIds]), the same clock that decided it has
+/// not started.
 List<GroupEventCardModel> searchUpcomingEvents(
   Iterable<GroupEventCardModel> events, {
   List<String> liveIds = const <String>[],
@@ -185,7 +187,7 @@ List<GroupEventCardModel> searchUpcomingEvents(
     byId.putIfAbsent(event.id, () => event.withLiveIds(liveIds, now: at));
   }
   if (!soonestFirst) return byId.values.toList();
-  return byId.values.toList()..sort((a, b) {
+  final soonest = byId.values.toList()..sort((a, b) {
     final start = switch ((a.startDate, b.startDate)) {
       (final x?, final y?) => x.compareTo(y),
       (null, null) => 0,
@@ -195,6 +197,7 @@ List<GroupEventCardModel> searchUpcomingEvents(
     if (start != 0) return start;
     return a.title.toLowerCase().compareTo(b.title.toLowerCase());
   });
+  return prioritizePinnedTours(soonest, const <String>{});
 }
 
 /// A recent event as it stands now: the snapshot recorded when it was opened,

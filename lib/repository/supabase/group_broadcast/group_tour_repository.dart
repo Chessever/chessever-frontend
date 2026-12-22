@@ -286,6 +286,8 @@ class GroupBroadcastRepository extends BaseRepository {
     });
   }
 
+  /// The upcoming view, admin pins first (newest pin first), then by
+  /// [orderBy]: whatever [limit] cuts off, it is never a pinned event.
   Future<List<GroupBroadcast>> getUpcomingGroupBroadcasts({
     int? limit,
     int? offset,
@@ -296,7 +298,9 @@ class GroupBroadcastRepository extends BaseRepository {
       PostgrestTransformBuilder<PostgrestList> query =
           supabase.from('group_broadcasts_upcoming').select();
 
-      query = query.order(orderBy, ascending: ascending);
+      query = query
+          .order('pinned_at', ascending: false, nullsFirst: false)
+          .order(orderBy, ascending: ascending);
 
       if (limit != null) {
         query = query.limit(limit);
