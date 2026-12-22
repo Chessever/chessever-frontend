@@ -1,0 +1,254 @@
+stripe-checkout: refuse a second Lifetime (NOT deployed).
+
+Made against the source DEPLOYED on 2026-12-22 (function version 70), not
+against a repo: the checked-in copies differ from production. Expected
+sha256 of the deployed files this touches or relies on:
+  6ad484f1129d5d35ed23c37a092b240828be98f6820f306c6c50253d48c31be8  stripe-checkout/index.ts
+  8a65b5d537c14fc9f834989b05f0aac1d0a0fe0efd4dd203c5f50ea8bd282130  _shared/stripe.ts
+If they differ, production moved on: make the change again by hand.
+
+Before any Stripe call, a Lifetime checkout reads the member's own
+subscriptions rows and answers 409 already_subscribed when one is an active
+Lifetime, 503 when the rows cannot be read. Month and year are untouched.
+
+Use (in a new, empty directory):
+  supabase functions download stripe-checkout --project-ref oelbsuggrzyqwzmvidju --use-api --workdir .
+  shasum -a 256 supabase/functions/stripe-checkout/index.ts supabase/functions/_shared/stripe.ts
+  git init -q && git apply --verbose <this file>
+  cd supabase/functions && deno check stripe-checkout/index.ts
+  deno test --allow-env --allow-read --allow-net=none.invalid stripe-checkout/lifetime-guard_test.ts
+  cd ../.. && supabase functions deploy stripe-checkout --project-ref oelbsuggrzyqwzmvidju --use-api --no-verify-jwt --workdir .
+Rollback: deploy the untouched download the same way.
+
+diff --git a/supabase/functions/_shared/lifetime-guard.ts b/supabase/functions/_shared/lifetime-guard.ts
+new file mode 100644
+index 0000000..b7ea79c
+--- /dev/null
++++ b/supabase/functions/_shared/lifetime-guard.ts
+@@ -0,0 +1,25 @@
++import type { SupabaseClient } from "npm:@supabase/supabase-js@2.39.0";
++
++/**
++ * Whether this member already owns Lifetime, read from the purchase rows
++ * themselves. The entitlement answer names one plan per member, so it can name
++ * a dated plan that is still running next to a Lifetime; this cannot.
++ *
++ * Throws when the rows cannot be read: the caller must then refuse the sale.
++ */
++export async function ownsActiveLifetime(
++  admin: SupabaseClient,
++  userId: string,
++): Promise<boolean> {
++  const { data, error } = await admin
++    .from("subscriptions")
++    .select("id")
++    .eq("user_id", userId)
++    .eq("interval", "lifetime")
++    .eq("status", "active")
++    .limit(1);
++  if (error || !Array.isArray(data)) {
++    throw new Error("Lifetime ownership unavailable");
++  }
++  return data.length > 0;
++}
+diff --git a/supabase/functions/stripe-checkout/index.ts b/supabase/functions/stripe-checkout/index.ts
+index 3b9ba29..bf86855 100644
+--- a/supabase/functions/stripe-checkout/index.ts
++++ b/supabase/functions/stripe-checkout/index.ts
+@@ -5,6 +5,7 @@ import {
+   type CheckoutEntitlement,
+   verifyCheckoutEntitlement,
+ } from "../_shared/checkout-entitlement.ts";
++import { ownsActiveLifetime } from "../_shared/lifetime-guard.ts";
+ import {
+   AffiliateAttributionPayload,
+   type CheckoutInterval,
+@@ -189,6 +190,27 @@ Deno.serve(async (req) => {
+     }, { status: 409, req });
+   }
+ 
++  // Lifetime is sold once, whatever plan the entitlement answer names.
++  if (isLifetime) {
++    let owned: boolean;
++    try {
++      owned = await ownsActiveLifetime(admin, user.id);
++    } catch {
++      return jsonResponse({
++        error: "entitlement_unavailable",
++        message:
++          "We could not verify your current subscription. Please try again.",
++      }, { status: 503, req });
++    }
++    if (owned) {
++      return jsonResponse({
++        error: "already_subscribed",
++        message:
++          "Your ChessEver account already has Lifetime. There is nothing more to buy.",
++      }, { status: 409, req });
++    }
++  }
++
+   // Resolve the price by lookup_key (single product, 6 prices).
+   const lookupKey = priceLookupKey(body.tier, body.interval);
+   const prices = await stripe.prices.list({
+diff --git a/supabase/functions/stripe-checkout/lifetime-guard_test.ts b/supabase/functions/stripe-checkout/lifetime-guard_test.ts
+new file mode 100644
+index 0000000..98c314d
+--- /dev/null
++++ b/supabase/functions/stripe-checkout/lifetime-guard_test.ts
+@@ -0,0 +1,155 @@
++// Runs the real handler against a fake network. Nothing leaves this process.
++//   deno test --allow-env --allow-read --allow-net=none.invalid stripe-checkout/lifetime-guard_test.ts
++type Row = { interval: string; status: string };
++
++const state = {
++  rows: [] as Row[],
++  rowsFail: false,
++  plan: {} as unknown,
++  stripe: 0,
++};
++let handler: (req: Request) => Promise<Response>;
++
++Deno.env.set("SUPABASE_URL", "https://project.invalid");
++Deno.env.set("SUPABASE_ANON_KEY", "anon");
++Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "service");
++Deno.env.set("STRIPE_SECRET_KEY", "sk_test_fake");
++
++globalThis.fetch = (input: RequestInfo | URL) => {
++  const url = new URL(input instanceof Request ? input.url : String(input));
++  if (url.hostname === "api.stripe.com") {
++    state.stripe++;
++    // An empty price list ends the handler with price_not_found.
++    return Promise.resolve(
++      Response.json({ object: "list", data: [], has_more: false }),
++    );
++  }
++  if (url.pathname === "/auth/v1/user") {
++    return Promise.resolve(
++      Response.json({ id: "member-1", aud: "authenticated" }),
++    );
++  }
++  if (url.pathname === "/functions/v1/entitlement") {
++    return Promise.resolve(Response.json(state.plan));
++  }
++  if (url.pathname === "/rest/v1/subscriptions") {
++    if (state.rowsFail) {
++      return Promise.resolve(
++        Response.json({ message: "down" }, { status: 500 }),
++      );
++    }
++    const want = (key: string) =>
++      url.searchParams.get(key)?.replace(/^eq\./, "");
++    if (want("user_id") !== "member-1") throw new Error("Wrong member");
++    return Promise.resolve(Response.json(
++      state.rows
++        .filter((r) =>
++          r.interval === want("interval") && r.status === want("status")
++        )
++        .map((_, i) => ({ id: String(i) })),
++    ));
++  }
++  throw new Error(`Unexpected request: ${url}`);
++};
++Object.defineProperty(Deno, "serve", {
++  value: (h: typeof handler) => {
++    handler = h;
++  },
++});
++await import("./index.ts");
++
++async function buy(interval: string, setup: Partial<typeof state>) {
++  Object.assign(state, {
++    rows: [],
++    rowsFail: false,
++    plan: { is_premium: false },
++    stripe: 0,
++  }, setup);
++  const res = await handler(
++    new Request("https://project.invalid/functions/v1/stripe-checkout", {
++      method: "POST",
++      headers: {
++        authorization: "Bearer a.b.c",
++        "content-type": "application/json",
++      },
++      body: JSON.stringify({ tier: 1, interval, return_to: "desktop" }),
++    }),
++  );
++  return {
++    status: res.status,
++    error: (await res.json()).error,
++    stripe: state.stripe,
++  };
++}
++
++function expect(got: unknown, want: unknown) {
++  if (JSON.stringify(got) !== JSON.stringify(want)) {
++    throw new Error(`${JSON.stringify(got)} is not ${JSON.stringify(want)}`);
++  }
++}
++
++const yearEnding = {
++  is_premium: true,
++  interval: "year",
++  provider: "stripe",
++  cancel_at: "2027-06-12",
++};
++const opts = { sanitizeOps: false, sanitizeResources: false };
++
++Deno.test(
++  "Lifetime is refused when a cancelled annual plan hides an owned Lifetime",
++  opts,
++  async () => {
++    const rows = [{ interval: "year", status: "active" }, {
++      interval: "lifetime",
++      status: "active",
++    }];
++    expect(await buy("lifetime", { plan: yearEnding, rows }), {
++      status: 409,
++      error: "already_subscribed",
++      stripe: 0,
++    });
++  },
++);
++Deno.test(
++  "an annual member without Lifetime can still upgrade",
++  opts,
++  async () => {
++    const rows = [{ interval: "year", status: "active" }];
++    expect(await buy("lifetime", { plan: yearEnding, rows }), {
++      status: 500,
++      error: "price_not_found",
++      stripe: 1,
++    });
++  },
++);
++Deno.test("a refunded Lifetime can be bought again", opts, async () => {
++  const rows = [{ interval: "lifetime", status: "canceled" }];
++  expect(await buy("lifetime", { rows }), {
++    status: 500,
++    error: "price_not_found",
++    stripe: 1,
++  });
++});
++Deno.test(
++  "Lifetime is not sold when ownership cannot be read",
++  opts,
++  async () => {
++    expect(await buy("lifetime", { rowsFail: true }), {
++      status: 503,
++      error: "entitlement_unavailable",
++      stripe: 0,
++    });
++  },
++);
++Deno.test(
++  "a new member's annual checkout does not depend on the new read",
++  opts,
++  async () => {
++    expect(await buy("year", { rowsFail: true }), {
++      status: 500,
++      error: "price_not_found",
++      stripe: 1,
++    });
++  },
++);
