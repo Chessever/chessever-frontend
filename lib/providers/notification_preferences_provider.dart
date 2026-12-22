@@ -176,6 +176,13 @@ class NotificationPreferencesNotifier
       }
       _rowOwner = _knownOwner = userId;
       final response = _unsaved.over(userId, row);
+      if (_unsaved.isPending(userId)) {
+        unawaited(
+          _save(userId, const {}).catchError((Object e) {
+            debugPrint('[NotificationPreferences] Unsaved change not sent: $e');
+          }),
+        );
+      }
 
       final prefs = NotificationPreferences(
         favoriteEventAlerts:
@@ -467,12 +474,10 @@ class NotificationPreferencesNotifier
         await _write(userId, changes);
         columns.forEach(_unsaved.forget);
       } else {
-        await _unsaved.save(
-          userId,
-          {...changes, ..._legacyFilters(updated, columns, userId)},
-          isCurrent: () => _currentUserId() == userId,
-          write: (columns) => _write(userId, columns),
-        );
+        await _save(userId, {
+          ...changes,
+          ..._legacyFilters(updated, columns, userId),
+        });
       }
       if (known && _currentUserId() == userId) {
         unawaited(_cachePreferences(state.valueOrNull ?? updated, userId));
@@ -495,6 +500,14 @@ class NotificationPreferencesNotifier
       debugPrintStack(stackTrace: st);
     }
   }
+
+  Future<void> _save(String userId, Map<String, Object?> changes) =>
+      _unsaved.save(
+        userId,
+        changes,
+        isCurrent: () => _currentUserId() == userId,
+        write: (columns) => _write(userId, columns),
+      );
 
   Future<void> _write(String userId, Map<String, Object?> columns) async {
     final table = _supabase.from('user_notification_preferences');

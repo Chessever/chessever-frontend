@@ -34,7 +34,12 @@ class OnboardingRepository {
 
       // Fallback to device-level flag (pre-auth)
       final deviceSeen = await db.getBool(_baseKey);
-      return deviceSeen ?? false;
+      if (deviceSeen != null) return deviceSeen;
+
+      // A phone too full to keep this flag must not send a reader with an
+      // account through onboarding on every launch.
+      return db.isTemporary &&
+          Supabase.instance.client.auth.currentUser?.isAnonymous == false;
     } catch (e) {
       // Local storage failure - assume not seen to be safe
       return false;

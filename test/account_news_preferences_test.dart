@@ -330,7 +330,7 @@ void main() {
     });
   });
 
-  test('a change that could not be saved goes with the next one', () async {
+  test('a change that could not be saved goes after the next load', () async {
     final c = device();
     addTearDown(c.dispose);
     await c.read(notificationPreferencesProvider.future);
@@ -344,8 +344,12 @@ void main() {
       (await c.read(notificationPreferencesProvider.future)).headsUpAlerts,
       isTrue,
     );
-    await n.setDailyDigest(true);
+    await pumpEventQueue();
     expect(accounts['account-a']!['heads_up_alerts'], isTrue);
-    expect(accounts['account-a']!['daily_digest'], isTrue);
+    final sent = writes.length;
+    await n.setDailyDigest(true);
+    expect(writes.skip(sent), [
+      {'user_id': 'account-a', 'daily_digest': true},
+    ]);
   });
 }

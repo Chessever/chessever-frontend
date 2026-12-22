@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/migration/settings_migration_service.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:flutter/services.dart';
@@ -181,23 +182,68 @@ void main() {
     expect(row['pip_mode'], 1, reason: 'the table\'s own default is off');
   });
 
-  test('a change that could not be saved stays, and goes with the next '
-      'one', () async {
+  test('a change that could not be saved stays, and goes after the next '
+      'load', () async {
     failRead = false;
     await container.read(boardSettingsProviderNew.future);
     final board = container.read(boardSettingsProviderNew.notifier);
     failWrite = true;
     await board.toggleSound(true);
+    await container.read(engineSettingsProviderNew.future);
+    final engine = container.read(engineSettingsProviderNew.notifier);
+    await engine.togglePvArrows(true);
+    await pumpEventQueue();
+    // Still offline: a change to another setting takes both along.
+    await board.toggleChat(true);
+    expect(row['sound_enabled'], isFalse);
     failWrite = false;
-    await board.refresh();
+    expect(await changed(board.refresh), {
+      'sound_enabled': true,
+      'chat_enabled': true,
+    });
     expect(
       container.read(boardSettingsProviderNew).requireValue.soundEnabled,
       isTrue,
     );
-    expect(await changed(() => board.toggleChat(true)), {
-      'sound_enabled': true,
-      'chat_enabled': true,
+    expect(await changed(engine.refresh), {'show_pv_arrows': true});
+    // Sent once: nothing is left for the next load.
+    expect(await changed(board.refresh), isEmpty);
+  });
+
+  test('a phone too full for a database does not send a signed-in reader '
+      'through onboarding again', () async {
+    const db = MethodChannel('com.tekartik.sqflite');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(db, (call) async {
+      final arguments = call.arguments;
+      switch (call.method) {
+        case 'getDatabasesPath':
+          return '/LOCAL-FIXTURE-ONLY';
+        case 'openDatabase':
+          if ((arguments as Map)['path'] == inMemoryDatabasePath) return 1;
+          throw PlatformException(
+            code: 'sqlite_error',
+            message: 'database or disk is full (code 13 SQLITE_FULL)',
+          );
+        case 'query':
+          final version = '${(arguments as Map)['sql']}'.contains('version');
+          return {
+            'columns': ['user_version'],
+            'rows': [
+              if (version) [1],
+            ],
+          };
+      }
+      return null;
     });
+    addTearDown(() async {
+      await AppDatabase.instance.close();
+      messenger.setMockMethodCallHandler(db, null);
+    });
+    await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
+    expect(AppDatabase.instance.isTemporary, isTrue);
+    expect(await OnboardingRepository().hasSeenOnboarding(), isTrue);
   });
 
   test('the 2025 settings migration, run again by a phone that lost its '

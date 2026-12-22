@@ -238,6 +238,13 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
 
       _rowOwner = userId;
       final response = _unsaved.over(userId, row);
+      if (_unsaved.isPending(userId)) {
+        unawaited(
+          _save(userId, const {}).catchError((Object e) {
+            debugPrint('[BoardSettings] Unsaved change not sent: $e');
+          }),
+        );
+      }
       final model = BoardSettingsModel.fromSupabase(response);
 
       // Migration: If boardThemeIndex is 0 (default) but boardColorIndex is set,
@@ -467,9 +474,20 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
 
       // Queued before the first await: rapid ON/OFF changes must reach
       // Supabase in order. The settings page waits for the remote save.
-      final save = _unsaved.save(
+      final save = _save(userId, {column: _columns(settings)[column]});
+      await Future.wait([_cacheSettings(settings, userId), save]);
+      debugPrint('[BoardSettings] ✅ Saved to Supabase');
+    } catch (e, st) {
+      debugPrint('[BoardSettings] Error persisting settings: $e');
+      debugPrint('[BoardSettings] Stack: $st');
+      // Don't rethrow - we don't want to block UI on persistence errors
+    }
+  }
+
+  Future<void> _save(String userId, Map<String, Object?> changes) =>
+      _unsaved.save(
         userId,
-        {column: _columns(settings)[column]},
+        changes,
         // A queued write cannot use the next account's auth session.
         isCurrent: () => _supabase.auth.currentUser?.id == userId,
         write: (columns) async {
@@ -484,14 +502,6 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
           _rowOwner = userId;
         },
       );
-      await Future.wait([_cacheSettings(settings, userId), save]);
-      debugPrint('[BoardSettings] ✅ Saved to Supabase');
-    } catch (e, st) {
-      debugPrint('[BoardSettings] Error persisting settings: $e');
-      debugPrint('[BoardSettings] Stack: $st');
-      // Don't rethrow - we don't want to block UI on persistence errors
-    }
-  }
 
   /// The board's columns of the unified settings table.
   Map<String, Object?> _columns(BoardSettingsNew settings) => {

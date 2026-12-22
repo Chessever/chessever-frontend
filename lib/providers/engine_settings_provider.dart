@@ -823,6 +823,14 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
         );
       }
 
+      if (_unsaved.isPending(userId)) {
+        unawaited(
+          _save(userId, settings, const []).catchError((Object e) {
+            debugPrint('[EngineSettings] Unsaved change not sent: $e');
+          }),
+        );
+      }
+
       // Cache locally
       await _cacheSettings(settings);
 
