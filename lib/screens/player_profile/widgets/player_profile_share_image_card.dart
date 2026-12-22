@@ -93,13 +93,6 @@ class PlayerProfileShareImageCard extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: _padH),
                     child: _buildResults(p),
                   ),
-                  if (analytics!.recentForm.isNotEmpty) ...[
-                    const SizedBox(height: 18),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: _padH),
-                      child: _buildForm(p),
-                    ),
-                  ],
                   if (openings.isNotEmpty) ...[
                     const SizedBox(height: 18),
                     Padding(
@@ -433,6 +426,12 @@ class PlayerProfileShareImageCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (analytics!.recentForm.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(height: 1, color: p.hairline),
+                const SizedBox(height: 12),
+                _buildForm(p),
+              ],
             ],
           ),
         ),
@@ -473,38 +472,23 @@ class PlayerProfileShareImageCard extends StatelessWidget {
     );
   }
 
-  // ── Form: last N results as coloured dots ──────────────────────────────────
+  // ── Form: last N results as coloured dots, the Record box's last line ──────
   Widget _buildForm(ShareCardPalette p) {
     final form = analytics!.recentForm;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        _sectionLabel('Recent form', p),
-        const SizedBox(height: 8),
-        Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: p.surfaceLow,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < form.length; i++) ...[
-                if (i > 0) const SizedBox(width: 7),
-                _FormDot(result: form[i]),
-              ],
-              const Spacer(),
-              Text(
-                'last ${form.length}',
-                style: AppTypography.textXxsMedium.copyWith(
-                  color: p.textLo,
-                  fontSize: 11,
-                ),
-              ),
-            ],
+        Text(
+          'Last ${form.length}',
+          style: AppTypography.textXxsMedium.copyWith(
+            color: p.textLo,
+            fontSize: 11,
           ),
         ),
+        const Spacer(),
+        for (var i = 0; i < form.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          _FormDot(result: form[i]),
+        ],
       ],
     );
   }
