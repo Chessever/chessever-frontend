@@ -7,6 +7,8 @@
 --   idx_chess_players_country_rating = chess_players_country_rating_idx
 -- Neither was read between 2026-12-16 and 2026-12-22, December's import
 -- included. The check stops the file if that changed or a twin is missing.
+-- If only the first index is gone, the check refuses a re-run: confirm that
+-- chess_players_country_rating_idx is valid, then run the last line by hand.
 -- Undo:
 --   create index concurrently chess_players_country_idx on public.chess_players (country);
 --   create index concurrently idx_chess_players_country_rating on public.chess_players (country, rating desc);
@@ -27,7 +29,7 @@ begin
       select 1 from pg_index d join pg_index t on t.indrelid = d.indrelid
         and (t.indkey::text, t.indoption::text, t.indclass::text, t.indcollation::text) = (d.indkey::text, d.indoption::text, d.indclass::text, d.indcollation::text)
       where d.indexrelid = to_regclass('public.' || pair[1]) and t.indexrelid = to_regclass('public.' || pair[2])
-        and t.indisvalid and t.indisready and t.indpred is null and d.indpred is null and t.indexprs is null and d.indexprs is null
+        and t.indisvalid and t.indisready and t.indisunique = d.indisunique and t.indpred is null and d.indpred is null and t.indexprs is null and d.indexprs is null
         and not exists (select 1 from pg_constraint c where c.conindid = d.indexrelid)) then
       raise exception '% has no valid twin %', pair[1], pair[2]; end if;
   end loop;
