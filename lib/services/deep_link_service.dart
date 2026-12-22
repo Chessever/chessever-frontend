@@ -4212,8 +4212,10 @@ class DeepLinkService {
       try {
         Future<List<Tour>> fetchTours() =>
             ref.read(tourRepositoryProvider).getToursByIds([lookupId]);
-        // Only a link with no other way to its event is worth a second wait.
-        final tours = resolvedGroupBroadcastId == null
+        // Worth a second wait unless the caller named both the tour and its
+        // event (a push): a link's `/broadcast/<slug>/<id>` may be either.
+        final tours =
+            resolvedGroupBroadcastId == null || _asNonEmptyString(tourId) == null
             ? await _retriedOnce(fetchTours)
             : await fetchTours().timeout(_fetchTimeout);
         if (tours.isNotEmpty) {

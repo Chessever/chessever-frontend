@@ -1047,6 +1047,7 @@ void main() {
       // Only the round, or the tour, finds the event: asked once more.
       ('/events/cup/games?round=R0000001', _FlakyRounds(), _Tours()),
       ('/events/cup/games?tour=mKgqPByN&round=R0000001', _Rounds(), _FlakyTours()),
+      ('/broadcast/tt/mKgqPByN?round=R0000001', _Rounds(), _FlakyTours()),
     ]) {
       testWidgets('$address opens in the app on its round when a lookup fails '
           '(${rounds.runtimeType}, ${tours.runtimeType})', (tester) async {
