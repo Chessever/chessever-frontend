@@ -181,6 +181,9 @@ bool eventIsFavorited(
 /// Space, as [spaceDraft] (the card's own save target) or
 /// [eventSpaceDraft]; an unstar never takes it out.
 ///
+/// [notify] is the answer to the alerts question where the control already
+/// asked it ([toggleEventStarWithNotifications]).
+///
 /// True once starred, false once unstarred, null when nothing changed (the
 /// sign-in was declined, or the write failed).
 Future<bool?> toggleEventFavorite({
@@ -188,6 +191,7 @@ Future<bool?> toggleEventFavorite({
   required WidgetRef ref,
   required GroupEventCardModel model,
   SpaceShortcut? spaceDraft,
+  bool? notify,
 }) async {
   // Resolved before the first await: the card may be gone after it.
   final pinToSpace = SpaceStarPins.of(context);
@@ -208,6 +212,7 @@ Future<bool?> toggleEventFavorite({
       timeControl: model.timeControl,
       maxAvgElo: model.maxAvgElo > 0 ? model.maxAvgElo : null,
       dates: model.dates.isNotEmpty ? model.dates : null,
+      notify: notify,
     );
     // Same path for Current / For You / Calendar cards — remaps synthetic
     // cal_event_* ids to group_broadcasts.id when possible.

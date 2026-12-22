@@ -82,6 +82,10 @@ A new star on an event, smart event, collection, player or Prep profile asks
   path that reads stars must apply the same filter.
 - An event star turns on `favorite_event_alerts` only through Notify me
   (`activateEventStarNotifications`).
+- "Star and remind me" (an event's Games tab before it starts,
+  `event_star_reminder.dart`) is Notify me without the dialog. The row it
+  leaves says what still holds the alerts back: the phone, the star, a mute,
+  or a time control that is off (`se_blitz` is off by default).
 
 ## Starred smart event pushes
 

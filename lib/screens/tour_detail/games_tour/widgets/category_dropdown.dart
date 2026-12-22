@@ -11,7 +11,6 @@ import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/library/widgets/menu_preview_surface.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_scroll_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/round_space_shortcut.dart';
-import 'package:chessever2/screens/tour_detail/provider/tour_category_ordering.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -115,9 +114,14 @@ void _attemptScroll(
 /// Single vertical ListView with expandable categories containing nested rounds.
 /// Tapping a category or round immediately switches to it (no Save button).
 class CategoryDropdown extends ConsumerWidget {
-  const CategoryDropdown({super.key, this.constrainWidth = true});
+  const CategoryDropdown({super.key, this.constrainWidth = true, this.title});
 
   final bool constrainWidth;
+
+  /// Shown on the chip in place of the category, on up to two lines: the
+  /// event's name before it starts, when no category has a game to show. The
+  /// menu is the same.
+  final String? title;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -130,8 +134,10 @@ class CategoryDropdown extends ConsumerWidget {
     // naming the real category they describe, even while those are combined.
     final combinedSelected = ref.watch(combinedTabActiveProvider);
 
+    // Two lines need the same room on a short screen, where 38.h shrinks.
+    final height = title == null ? 38.h : math.max(38.h, 40.0);
     return SizedBox(
-      height: context.textExtent(38.h),
+      height: context.textExtent(height),
       child: tourDetailAsync.when(
         data: (tourData) {
           if (tourData.tours.isEmpty) {
@@ -166,7 +172,11 @@ class CategoryDropdown extends ConsumerWidget {
             // rows. On a single-category event this chip is the only title in
             // the app bar, so stripping the parent would delete the event name
             // from the screen entirely.
-            groupName: tourData.tours.length > 1 ? groupName : null,
+            labels: categoryPickerLabels(
+              categories,
+              groupName: tourData.tours.length > 1 ? groupName : null,
+            ),
+            title: title,
             constrainWidth: constrainWidth,
             combinedSelected: combinedSelected,
             onCombinedSelected: () {
@@ -246,7 +256,10 @@ class _CategoryDropdownContent extends HookConsumerWidget {
   final TourModel selectedCategory;
   final List<GamesAppBarModel> rounds;
   final GamesAppBarModel? selectedRound;
-  final String? groupName;
+
+  /// Each category's name in the menu, by tour id.
+  final Map<String, String> labels;
+  final String? title;
   final bool constrainWidth;
 
   /// The Games tab is showing every category at once.
@@ -260,7 +273,8 @@ class _CategoryDropdownContent extends HookConsumerWidget {
     required this.selectedCategory,
     required this.rounds,
     required this.selectedRound,
-    required this.groupName,
+    required this.labels,
+    required this.title,
     required this.constrainWidth,
     required this.combinedSelected,
     required this.onCombinedSelected,
@@ -350,9 +364,12 @@ class _CategoryDropdownContent extends HookConsumerWidget {
     }
 
     return _StadiumChipButton(
-      label: combinedSelected
-          ? kCombinedCategoryLabel
-          : tourCategoryLabel(selectedCategory.tour.name, groupName: groupName),
+      label:
+          title ??
+          (combinedSelected
+              ? kCombinedCategoryLabel
+              : labels[selectedCategory.tour.id] ?? selectedCategory.tour.name),
+      twoLines: title != null,
       // Combined is live while any of its categories is.
       status: combinedSelected
           ? (categories.any(
@@ -477,7 +494,7 @@ class _CategoryDropdownContent extends HookConsumerWidget {
           screenWidth: screenSize.width,
           availableHeight: availableHeight,
           categories: categories,
-          groupName: groupName,
+          labels: labels,
           openedAt: openedAt,
           onCategorySelect: (category) {
             HapticFeedbackService.selection();
@@ -558,6 +575,9 @@ class _StadiumChipButton extends HookWidget {
   final bool isOpen;
   final bool showChevron;
   final bool constrainWidth;
+
+  /// The label wraps onto a second line instead of scrolling past.
+  final bool twoLines;
   final VoidCallback onTap;
 
   const _StadiumChipButton({
@@ -567,6 +587,7 @@ class _StadiumChipButton extends HookWidget {
     required this.onTap,
     this.showChevron = true,
     this.constrainWidth = true,
+    this.twoLines = false,
   });
 
   @override
@@ -583,6 +604,11 @@ class _StadiumChipButton extends HookWidget {
       }
       return null;
     }, [isOpen]);
+
+    final labelStyle = AppTypography.textXsMedium.copyWith(
+      color: isOpen ? context.colors.accentText : context.colors.textPrimary,
+      letterSpacing: 0.3,
+    );
 
     // The shimmer never rests while the menu is closed, so it must cost a
     // repaint and nothing else: the painter listens to the controller itself
@@ -601,7 +627,10 @@ class _StadiumChipButton extends HookWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
-          padding: EdgeInsets.symmetric(horizontal: 12.sp, vertical: 8.sp),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12.sp,
+            vertical: twoLines ? 2.sp : 8.sp,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12.br),
             color: isOpen
@@ -622,16 +651,19 @@ class _StadiumChipButton extends HookWidget {
                 SizedBox(width: 8.sp),
               ],
               Flexible(
-                child: _MarqueeText(
-                  text: label,
-                  style: AppTypography.textXsMedium.copyWith(
-                    color: isOpen
-                        ? context.colors.accentText
-                        : context.colors.textPrimary,
-                    letterSpacing: 0.3,
-                  ),
-                  continuous: false, // Single cycle for chip button
-                ),
+                child: twoLines
+                    ? Text(
+                        label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: labelStyle.copyWith(height: 1.25),
+                      )
+                    : _MarqueeText(
+                        text: label,
+                        style: labelStyle,
+                        continuous: false, // Single cycle for chip button
+                      ),
               ),
               if (showChevron) ...[
                 SizedBox(width: 6.sp),
@@ -946,7 +978,7 @@ class _DropdownOverlay extends ConsumerWidget {
   final double screenWidth;
   final double availableHeight;
   final List<TourModel> categories;
-  final String? groupName;
+  final Map<String, String> labels;
   final DateTime openedAt;
   final ValueChanged<TourModel> onCategorySelect;
   final ValueChanged<TourModel> onCategoryChange; // Select without closing
@@ -963,7 +995,7 @@ class _DropdownOverlay extends ConsumerWidget {
     required this.screenWidth,
     required this.availableHeight,
     required this.categories,
-    required this.groupName,
+    required this.labels,
     required this.openedAt,
     required this.onCategorySelect,
     required this.onCategoryChange,
@@ -1051,7 +1083,7 @@ class _DropdownOverlay extends ConsumerWidget {
           borderRadius: BorderRadius.circular(16.br),
           child: _DropdownContent(
             categories: categories,
-            groupName: groupName,
+            labels: labels,
             selectedCategory: selectedCategory,
             rounds: rounds,
             selectedRound: selectedRound,
@@ -1075,7 +1107,7 @@ class _DropdownOverlay extends ConsumerWidget {
 /// Dropdown content with expandable categories and draggable droplet selector
 class _DropdownContent extends StatefulWidget {
   final List<TourModel> categories;
-  final String? groupName;
+  final Map<String, String> labels;
   final TourModel selectedCategory;
   final List<GamesAppBarModel> rounds;
   final GamesAppBarModel? selectedRound;
@@ -1095,7 +1127,7 @@ class _DropdownContent extends StatefulWidget {
 
   const _DropdownContent({
     required this.categories,
-    required this.groupName,
+    required this.labels,
     required this.selectedCategory,
     required this.rounds,
     required this.selectedRound,
@@ -1635,7 +1667,8 @@ class _DropdownContentState extends State<_DropdownContent> {
                     key: _itemKeys[index],
                     child: _CategoryRow(
                       category: category,
-                      groupName: widget.groupName,
+                      label:
+                          widget.labels[category.tour.id] ?? category.tour.name,
                       isSelected: isSelected,
                       isExpanded: isExpanded,
                       hasRounds: hasRounds,
@@ -1910,7 +1943,7 @@ class _ConfluencePainter extends CustomPainter {
 /// Category row with expand/collapse arrow
 class _CategoryRow extends StatelessWidget {
   final TourModel category;
-  final String? groupName;
+  final String label;
   final bool isSelected;
   final bool isExpanded;
   final bool hasRounds;
@@ -1920,7 +1953,7 @@ class _CategoryRow extends StatelessWidget {
 
   const _CategoryRow({
     required this.category,
-    required this.groupName,
+    required this.label,
     required this.isSelected,
     required this.isExpanded,
     required this.hasRounds,
@@ -1951,10 +1984,7 @@ class _CategoryRow extends StatelessWidget {
                   // Category name
                   Expanded(
                     child: _MarqueeText(
-                      text: tourCategoryLabel(
-                        category.tour.name,
-                        groupName: groupName,
-                      ),
+                      text: label,
                       style: AppTypography.textSmMedium.copyWith(
                         color: isSelected
                             ? context.colors.accentText
