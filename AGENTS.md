@@ -17,6 +17,7 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 
 ## Branches, versions, commits
 
+- This repo is public and the app binary is readable: never commit or compile in a credential, private key or local environment file (dart-defines included); keys with write, send or admin rights live only server-side.
 - `stable` is the only working branch, and "main" in the owner's words means `stable`; the git `main` branch is abandoned (its build number is below the stores') and `dev` is only GitHub's stale default PR base.
 - Commit finished work directly on `stable` (no branches, PRs or worktrees unless asked; a PR targets `stable` explicitly), and push only when asked to push, merge or ship.
 - Every commit that changes shipped code bumps `version:` in `pubspec.yaml` by one patch and one build (`40.8.5+4191` to `40.8.6+4192`) in the same commit, with the version at the end of the subject, e.g. `fix(share): ... (40.8.6).`; docs, tests, CI and tooling commits are exempt.

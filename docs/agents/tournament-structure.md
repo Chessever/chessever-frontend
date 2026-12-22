@@ -44,8 +44,13 @@ Dart), read first by `resolveLogicalKnockoutStage`.
 - Game order in a match (`[Round "A.B"]`): when A varies across the match's
   games, A is the game; only when A is constant is B the game.
 - Corpus `test/fixtures/knockout_round_names_corpus.json` is byte-identical
-  in all three repos and the hub. Change it everywhere at once;
-  `test/knockout_round_names_corpus_test.dart` runs it.
+  with the hub's `contracts/` copy only; change both at once.
+  `test/knockout_round_names_corpus_test.dart` runs it. Desktop's corpus has
+  another layout and chessever_web_frontend has none.
+- Desktop's `knockout_round_name.dart`, `knockout_stage_parser.dart` and
+  `library_game_event.dart` have drifted from the files of the same name
+  here (desktop has no `reset` leg). Port a change by hand; copying a file
+  either way breaks the other repo's build.
 
 ## Match-play knockouts
 
