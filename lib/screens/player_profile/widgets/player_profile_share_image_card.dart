@@ -4,6 +4,7 @@ import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/utils/share_player_name.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:flutter/material.dart';
@@ -513,7 +514,15 @@ class PlayerProfileShareImageCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionLabel('Most played openings', p),
+        Row(
+          children: [
+            Expanded(child: _sectionLabel('Most played openings', p)),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: _sectionLabel('Score', p),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         ClipRRect(
           borderRadius: BorderRadius.circular(14),
@@ -793,8 +802,13 @@ class _OpeningRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ShareCardPalette.of(context);
     final name = (stat.openingName ?? '').trim();
+    // "Sicilian Defense: Najdorf Variation" reads as two ranks of one name,
+    // so neither half has to be cut to make room for the other.
+    final colon = name.indexOf(':');
+    final family = colon > 0 ? name.substring(0, colon).trim() : name;
+    final line = colon > 0 ? name.substring(colon + 1).trim() : '';
     return Container(
-      height: 44,
+      height: 54,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         border:
@@ -828,37 +842,60 @@ class _OpeningRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              name.isNotEmpty ? name : 'Opening',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.textSmBold.copyWith(
-                color: p.textHi,
-                fontSize: 13.5,
-              ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SharePlayerName(
+                  name: family.isNotEmpty ? family : 'Opening',
+                  shorten: false,
+                  style: AppTypography.textSmBold.copyWith(
+                    color: p.textHi,
+                    fontSize: 14,
+                    height: 1.2,
+                  ),
+                ),
+                if (line.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.textXxsMedium.copyWith(
+                      color: p.textMid,
+                      fontSize: 11.5,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           const SizedBox(width: 10),
-          Text(
-            stat.count == 1 ? '1 game' : '${stat.count} games',
-            style: AppTypography.textXxsMedium.copyWith(
-              color: p.textLo,
-              fontSize: 11,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 38,
-            child: Text(
-              '${(stat.score * 100).toStringAsFixed(0)}%',
-              textAlign: TextAlign.right,
-              style: AppTypography.textSmBold.copyWith(
-                color: p.textMid,
-                fontSize: 13,
-                fontFeatures: const [FontFeature.tabularFigures()],
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${(stat.score * 100).toStringAsFixed(0)}%',
+                style: AppTypography.textSmBold.copyWith(
+                  color: p.textHi,
+                  fontSize: 15,
+                  height: 1.2,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
+              const SizedBox(height: 2),
+              Text(
+                stat.count == 1 ? '1 game' : '${stat.count} games',
+                style: AppTypography.textXxsMedium.copyWith(
+                  color: p.textLo,
+                  fontSize: 11,
+                  height: 1.2,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
           ),
         ],
       ),
