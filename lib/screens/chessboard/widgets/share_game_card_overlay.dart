@@ -1525,18 +1525,35 @@ class _ShareCard extends ConsumerWidget {
       height: 1.0,
     );
 
+    final won = switch (gameStatus) {
+      GameStatus.whiteWins => isWhitePlayer,
+      GameStatus.blackWins => !isWhitePlayer,
+      _ => null,
+    };
     switch (gameStatus) {
       case GameStatus.whiteWins:
-        return Text(
-          isWhitePlayer ? '1' : '0',
-          style: scoreStyle,
-          textAlign: TextAlign.center,
-        );
       case GameStatus.blackWins:
-        return Text(
-          isWhitePlayer ? '0' : '1',
-          style: scoreStyle,
-          textAlign: TextAlign.center,
+        if (won != true) {
+          return Text(
+            '0',
+            style: scoreStyle.copyWith(color: context.colors.textPrimaryMuted),
+            textAlign: TextAlign.center,
+          );
+        }
+        // The winner's point is the one thing a passer-by should catch.
+        return Container(
+          width: 20.w,
+          height: 20.w,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: context.colors.successStrong,
+            borderRadius: BorderRadius.circular(5.br),
+          ),
+          child: Text(
+            '1',
+            style: scoreStyle.copyWith(color: Colors.white),
+            textAlign: TextAlign.center,
+          ),
         );
       case GameStatus.draw:
         return Text('½', style: scoreStyle, textAlign: TextAlign.center);
