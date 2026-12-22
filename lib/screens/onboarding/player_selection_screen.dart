@@ -377,7 +377,9 @@ class PlayerSelectionContent extends HookConsumerWidget {
                   Padding(
                     padding: EdgeInsets.fromLTRB(20.sp, 4.sp, 20.sp, 4.sp),
                     child: Text(
-                      'Popular players',
+                      recommendedResult.hasCountryMatches
+                          ? 'Your country first, then the world'
+                          : 'Popular players',
                       style: AppTypography.textXsMedium.copyWith(
                         color: context.textInk(0.6),
                       ),
@@ -545,7 +547,8 @@ RecommendedPlayersResult _recommendedPlayers(
     return RecommendedPlayersResult(players: [], hasCountryMatches: false);
   }
 
-  final normalizedCode = countryCode.toUpperCase();
+  // Rows carry FIDE's three letters (USA), the picker ISO's two (US).
+  final normalizedCode = CountryUtils.toFideCode(countryCode);
   final fromCountry = players
       .where(
         (player) =>

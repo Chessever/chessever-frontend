@@ -1,11 +1,9 @@
+import 'package:chessever2/screens/onboarding/widgets/onboarding_player_photo.dart';
 import 'package:chessever2/screens/onboarding/widgets/onboarding_ui.dart';
-import 'package:chessever2/services/fide_photo_service.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/screens/onboarding/widgets/picture_step.dart';
+import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 
 /// One favourite, reduced to what this step needs to draw it.
 @immutable
@@ -25,12 +23,23 @@ class NotificationStepPlayer {
   /// Surname only — full names overrun the line once three are joined, and the
   /// surname is how these players are actually referred to.
   String get shortName {
-    final parts = name.trim().split(RegExp(r'[\s,]+'))
-      ..removeWhere((part) => part.isEmpty);
-    if (parts.isEmpty) return name.trim();
-    // Gamebase rows arrive "Carlsen, Magnus"; plain rows arrive "Magnus
-    // Carlsen". Comma means the surname already leads.
-    return name.contains(',') ? parts.first : parts.last;
+    // "Carlsen, Magnus" and "Van Foreest, Jorden": the surname leads.
+    final comma = name.indexOf(',');
+    if (comma > 0) return name.substring(0, comma).trim();
+    // "Magnus Carlsen", but "Praggnanandhaa R" ends in an initial.
+    final parts = name.trim().split(RegExp(r'\s+'));
+    return parts.lastWhere(
+      (part) => part.replaceAll('.', '').length > 1,
+      orElse: () => name.trim(),
+    );
+  }
+
+  /// "Magnus Carlsen", as an alert writes it.
+  String get fullName {
+    final parts = name.split(',');
+    return parts.length < 2
+        ? name.trim()
+        : '${parts[1].trim()} ${parts[0].trim()}'.trim();
   }
 
   /// Delegates to the app-wide helper so "Carlsen, Magnus" reads `MC` here
@@ -104,199 +113,184 @@ class _NotificationPermissionStepState
 
   @override
   Widget build(BuildContext context) {
-    final horizontalPadding = ResponsiveHelper.adaptive(
-      phone: 24.w,
-      tablet: 32.w,
-    );
-    final maxWidth = ResponsiveHelper.isTablet ? 500.0 : double.infinity;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: OnboardingScrollBody(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              widget.topPadding + 60.h,
-              horizontalPadding,
-              widget.bottomPadding + 16.h,
-            ),
-            child: Column(
-              children: [
-                const Spacer(flex: 1),
-
-                if (widget.players.isNotEmpty) ...[
-                  _FavoritesCluster(players: widget.players).animate().scale(
-                    begin: const Offset(0.85, 0.85),
-                    end: const Offset(1, 1),
-                    duration: 700.ms,
-                    curve: onboardingSmoothSpring,
-                  ),
-                  SizedBox(height: 40.h),
-                ],
-
-                Text(
-                      'Never miss a game from your favorites',
-                      textAlign: TextAlign.center,
-                      style: AppTypography.displayXsBold.copyWith(
-                        color: context.colors.textPrimary,
-                      ),
-                    )
-                    .animate(delay: 200.ms)
-                    .move(
-                      begin: const Offset(0, 16),
-                      curve: onboardingSmoothSpring,
-                    ),
-
-                SizedBox(height: 8.h),
-
-                Text(
-                  _subtitle(),
-                  textAlign: TextAlign.center,
-                  style: AppTypography.textSmRegular.copyWith(
-                    color: context.textInk(0.6),
-                  ),
-                ).animate(delay: 300.ms),
-
-                const Spacer(flex: 2),
-
-                OnboardingPrimaryButton(
-                      label: 'Continue',
-                      onTap: _isContinuing ? null : _continue,
-                      isLoading: _isContinuing,
-                    )
-                    .animate(delay: 450.ms)
-                    .move(
-                      begin: const Offset(0, 30),
-                      curve: onboardingSmoothSpring,
-                    ),
-
-                SizedBox(height: 8.h),
-              ],
+    final players = widget.players;
+    return OnboardingPictureStep(
+      topPadding: widget.topPadding,
+      bottomPadding: widget.bottomPadding,
+      picture: const PremiumArtBackdrop(
+        PremiumArt.board,
+        fadeFrom: .3,
+        fadeTo: .66,
+      ),
+      children: [
+        ExcludeSemantics(child: _SampleAlerts(players: players)),
+        const SizedBox(height: 40),
+        const PremiumHeadline('Never miss', 'their games.', size: 54),
+        const SizedBox(height: 12),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Text(
+            _subtitle(),
+            textAlign: TextAlign.center,
+            style: PremiumInk.text(
+              16.5,
+              height: 1.44,
+              color: const Color(0xFFE3EEF4),
             ),
           ),
         ),
-      ),
+        const SizedBox(height: 26),
+        OnboardingPrimaryButton(
+          label: 'Continue',
+          onTap: _isContinuing ? null : _continue,
+          isLoading: _isContinuing,
+        ),
+        const SizedBox(height: 10),
+      ],
     );
   }
 }
 
-/// The favourites the user just picked, overlapped into one group.
-///
-/// Overlapping reads as "these belong together" in a way a spaced row does not,
-/// and it keeps three avatars comfortably inside the phone width. Each circle
-/// carries a ring in the page's own background colour so the one behind it is
-/// separated by the gap rather than by a drawn outline.
-class _FavoritesCluster extends StatelessWidget {
-  const _FavoritesCluster({required this.players});
+/// What the alerts look like, with the players just picked. A drawing only.
+class _SampleAlerts extends StatelessWidget {
+  const _SampleAlerts({required this.players});
 
   final List<NotificationStepPlayer> players;
 
   @override
   Widget build(BuildContext context) {
-    // Beyond three the cluster gets wider than the copy above it.
-    final shown = players.take(3).toList(growable: false);
-    final diameter = 92.w;
-    final ring = 3.w;
-    final overlap = 24.w;
-    final step = diameter - overlap;
-    final totalWidth = diameter + step * (shown.length - 1);
+    final first = players.firstOrNull;
+    final pair = players.length < 3 ? null : players.sublist(1, 3);
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: 26,
+          right: 26,
+          bottom: -9,
+          child: Container(
+            height: 40,
+            decoration: BoxDecoration(
+              color: const Color(0x8A2B4654),
+              borderRadius: BorderRadius.circular(20),
+            ),
+          ),
+        ),
+        Column(
+          spacing: 9,
+          children: [
+            _SampleAlert(
+              title: first == null
+                  ? 'Your favorite is live'
+                  : '${first.fullName} is live',
+              body: 'World Rapid - Round 5',
+              time: 'now',
+              player: first,
+            ),
+            _SampleAlert(
+              title: 'World Rapid - Round 6',
+              body: pair == null
+                  ? 'Starting in 15 minutes'
+                  : '${pair[0].shortName} & ${pair[1].shortName} in 15 min.',
+              time: '1h ago',
+              player: pair?[1],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
 
-    return SizedBox(
-      width: totalWidth,
-      height: diameter,
-      child: Stack(
-        children: <Widget>[
-          for (var i = 0; i < shown.length; i++)
-            Positioned(
-              // Later avatars sit to the right and, via the Stack order below,
-              // in front — so the ring always cuts the one behind it.
-              left: i * step,
-              top: 0,
-              child: Container(
-                width: diameter,
-                height: diameter,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: context.colors.background,
-                  border: Border.all(
-                    color: context.colors.background,
-                    width: ring,
+class _SampleAlert extends StatelessWidget {
+  const _SampleAlert({
+    required this.title,
+    required this.body,
+    required this.time,
+    this.player,
+  });
+
+  final String title;
+  final String body;
+  final String time;
+  final NotificationStepPlayer? player;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+    decoration: BoxDecoration(
+      color: const Color(0xF0233944),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: const Color(0x1FFFFFFF)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x59000000),
+          blurRadius: 24,
+          offset: Offset(0, 10),
+        ),
+      ],
+    ),
+    child: Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(9.5),
+          child: Image.asset('assets/app_icon.png', width: 40, height: 40),
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PremiumInk.text(
+                        15,
+                        weight: FontWeight.w700,
+                        height: 1.3,
+                      ),
+                    ),
                   ),
-                ),
-                child: ClipOval(
-                  // Keyed by player: the selection upstream can still change,
-                  // and without this the resolved photo state would be matched
-                  // by slot index and stick to whoever lands in that slot.
-                  child: _FidePhotoAvatar(
-                    key: ValueKey<String>(shown[i].fideId),
-                    player: shown[i],
-                    size: diameter - ring * 2,
+                  const SizedBox(width: 6),
+                  Text(
+                    time,
+                    style: PremiumInk.text(
+                      12.5,
+                      height: 1.3,
+                      color: const Color(0xFF9FB2BD),
+                    ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 1),
+              Text(
+                body,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: PremiumInk.text(
+                  14.5,
+                  height: 1.35,
+                  color: const Color(0xFFDCE8EE),
                 ),
               ),
-            ),
+            ],
+          ),
+        ),
+        if (player case final player?) ...[
+          const SizedBox(width: 10),
+          OnboardingPlayerPhoto(
+            player,
+            key: ValueKey(player.fideId),
+            size: 40,
+            radius: 8,
+          ),
         ],
-      ),
-    );
-  }
-}
-
-/// An avatar that resolves the player's FIDE headshot after first paint.
-///
-/// The selection list resolves photos the same way. The initials render
-/// immediately and the photo crossfades in if one exists, so the cluster is
-/// never blank while the lookup is in flight and never gaps when it fails.
-class _FidePhotoAvatar extends StatefulWidget {
-  const _FidePhotoAvatar({required this.player, required this.size, super.key});
-
-  final NotificationStepPlayer player;
-  final double size;
-
-  @override
-  State<_FidePhotoAvatar> createState() => _FidePhotoAvatarState();
-}
-
-class _FidePhotoAvatarState extends State<_FidePhotoAvatar> {
-  String? _photoUrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _resolvePhoto();
-  }
-
-  @override
-  void didUpdateWidget(_FidePhotoAvatar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Belt and braces alongside the ValueKey: if this element is ever reused
-    // for a different player, drop the stale photo before resolving the new
-    // one rather than showing the previous player's face.
-    if (oldWidget.player.fideId != widget.player.fideId) {
-      _photoUrl = null;
-      _resolvePhoto();
-    }
-  }
-
-  void _resolvePhoto() {
-    final fideId = widget.player.fideId;
-    if (fideId.isEmpty) return;
-    FidePhotoService.getPhotoUrlOrNull(fideId).then((url) {
-      // Guard the id too: a slow response for the previous player must not
-      // land on the current one.
-      if (!mounted || url == null || widget.player.fideId != fideId) return;
-      setState(() => _photoUrl = url);
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return PlayerInitialsAvatar(
-      photoUrl: _photoUrl,
-      initials: widget.player.initials,
-      title: widget.player.title,
-      size: widget.size,
-      isCircular: true,
-    );
-  }
+      ],
+    ),
+  );
 }

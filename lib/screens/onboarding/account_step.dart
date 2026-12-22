@@ -4,6 +4,7 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/onboarding/notification_permission_step.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/screens/onboarding/widgets/onboarding_player_photo.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:flutter/material.dart';
@@ -22,7 +23,6 @@ class OnboardingAccountStep extends StatefulWidget {
     required this.bottomPadding,
     required this.onGoogle,
     required this.onApple,
-    required this.onHaveAccount,
     required this.onNotNow,
     this.showApple,
   });
@@ -37,7 +37,6 @@ class OnboardingAccountStep extends StatefulWidget {
   /// Sign in here. They complete when the attempt is over, however it went.
   final Future<void> Function() onGoogle;
   final Future<void> Function() onApple;
-  final VoidCallback onHaveAccount;
 
   /// Enters the app as a guest. Guests get the same free account as everyone
   /// else; we ask again on day 7 and require an account on day 28.
@@ -175,36 +174,14 @@ class _OnboardingAccountStepState extends State<OnboardingAccountStep> {
           const SizedBox(height: 10),
           provider(SvgAsset.appleIcon, 'Continue with Apple', widget.onApple),
         ],
-        const SizedBox(height: 12),
-        Text(
-          'Free. No card needed.',
-          textAlign: TextAlign.center,
-          style: PremiumInk.text(
-            13.5,
-            height: 1.4,
-            color: PremiumInk.secondary,
-          ),
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: PremiumTextLink(
-                'I have an account',
-                size: 15,
-                onTap: widget.onHaveAccount,
-              ),
-            ),
-            Expanded(
-              child: PremiumTextLink(
-                key: e2eKey(E2eIds.onboardingNotNowButton),
-                'Not now',
-                size: 15,
-                weight: FontWeight.w500,
-                color: PremiumInk.secondary,
-                onTap: widget.onNotNow,
-              ),
-            ),
-          ],
+        const SizedBox(height: 8),
+        PremiumTextLink(
+          key: e2eKey(E2eIds.onboardingNotNowButton),
+          'Not now',
+          size: 15,
+          weight: FontWeight.w500,
+          color: PremiumInk.secondary,
+          onTap: widget.onNotNow,
         ),
       ],
     );
@@ -312,22 +289,7 @@ class _NameTag extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 7,
       children: [
-        ExcludeSemantics(
-          child: CircleAvatar(
-            radius: 12,
-            backgroundColor: first
-                ? PremiumInk.accent
-                : const Color(0xFF2A3A5C),
-            child: Text(
-              player.initials,
-              style: PremiumInk.text(
-                10,
-                weight: FontWeight.w700,
-                color: first ? PremiumInk.onAccent : PremiumInk.primary,
-              ),
-            ),
-          ),
-        ),
+        ExcludeSemantics(child: OnboardingPlayerPhoto(player, size: 26)),
         Flexible(
           child: Text(
             player.shortName,

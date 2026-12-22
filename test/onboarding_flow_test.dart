@@ -42,7 +42,10 @@ class _Country extends StateNotifier<AsyncValue<Country>>
 
 class _Players extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>>
     implements PlayerPaginationNotifier {
-  _Players({this.failFirstPage = false}) : super(const AsyncData([]));
+  _Players({
+    this.failFirstPage = false,
+    List<Map<String, dynamic>> rows = const [],
+  }) : super(AsyncData(rows));
   final bool failFirstPage;
   int loads = 0;
   final queries = <String>[];
@@ -287,6 +290,50 @@ void main() {
     });
   }
 
+  testWidgets("the reader's country leads the list, above higher ratings", (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countryDropdownProvider.overrideWith((ref) => _Country()),
+          onboardingPlayerProvider.overrideWith(
+            (ref) => _Players(
+              rows: [
+                {
+                  'fideId': '1503014',
+                  'name': 'Carlsen, Magnus',
+                  'fed': 'NOR',
+                  'rating': 2804,
+                },
+                {
+                  'fideId': '2016192',
+                  'name': 'Nakamura, Hikaru',
+                  'fed': 'USA',
+                  'rating': 2792,
+                },
+              ],
+            ),
+          ),
+          favoritePlayersProviderNew.overrideWith(_Favorites.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          builder: (_, child) => AdaptiveWindowScope(child: child!),
+          home: const PlayerSelectionScreen(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    double top(String name) => tester.getTopLeft(find.textContaining(name)).dy;
+    expect(top('Nakamura'), lessThan(top('Carlsen')));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('one initial load, safe retry and clear keep player progress', (
     tester,
   ) async {
@@ -435,7 +482,7 @@ void main() {
                 expect(container.read(playerSearchQueryProvider), 'Carlsen');
               }
               final action = find.text(switch (page) {
-                0 => 'Get Started',
+                0 => 'Get started',
                 4 => 'Continue with Google',
                 _ => 'Continue',
               });
