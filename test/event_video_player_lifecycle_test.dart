@@ -830,4 +830,46 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
   });
+  testWidgets(
+    'iOS: returning by the app icon resumes the stream while PiP stays open',
+    (tester) async {
+      Future<void> pip(bool on) async {
+        await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'com.chessever/pip',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall('onPipModeChanged', {'isInPip': on}),
+          ),
+          (_) {},
+        );
+        await _flushPlayer(tester);
+      }
+
+      final h = _Harness();
+      await tester.pumpWidget(h.widget);
+      await _flushPlayer(tester);
+      h.session.select('english-main');
+      await _flushPlayer(tester);
+      final controller = platform.controllers.single;
+      h.session.reportPlayback(true, h.session.playerRevision);
+      // Home: iOS backgrounds the app and opens the chess PiP window.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await pip(true);
+      addTearDown(() => pip(false));
+      expect(h.session.foreground, isFalse);
+      expect(controller.documents.last, isNot(contains('ChessVideo')));
+      // The app icon, not the PiP restore button: no "PiP closed" signal.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _flushPlayer(tester);
+      expect(h.session.foreground, isTrue);
+      expect(h.session.playRequested, isTrue);
+      expect(controller.documents.last, contains('ChessVideo'));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
 }

@@ -272,9 +272,12 @@ class EventVideoHostState extends State<EventVideoHost>
   ///
   /// Android picture-in-picture is the exception: the activity stays paused
   /// (`inactive`) for the whole PiP session while the native PiP board covers
-  /// the player, so a hidden stream would keep playing its sound.
+  /// the player, so a hidden stream would keep playing its sound. On iOS the
+  /// PiP board is a separate window that can stay open over the resumed app,
+  /// and leaving the app reports `hidden`/`paused`, so PiP says nothing there.
   bool _appOnScreen(AppLifecycleState? state) =>
-      !PipService.instance.isInPip &&
+      !(defaultTargetPlatform == TargetPlatform.android &&
+          PipService.instance.isInPip) &&
       (state == null ||
           state == AppLifecycleState.resumed ||
           state == AppLifecycleState.inactive);
