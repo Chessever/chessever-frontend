@@ -1,5 +1,6 @@
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_event_title.dart';
@@ -227,6 +228,7 @@ class PlayerEventShareImageCard extends StatelessWidget {
   Widget _buildPlayerIdentity(ShareCardPalette p) {
     final titleText = (player.title ?? '').trim();
     final countryCode = player.countryCode.trim();
+    final countryName = CountryUtils.getCountryName(countryCode);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -292,9 +294,13 @@ class PlayerEventShareImageCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                   ],
-                  if (standardRating != null)
+                  // The strip below carries the ratings, so this line names
+                  // the country; a code with no name keeps the rating.
+                  if (countryName.isNotEmpty || standardRating != null)
                     Text(
-                      formatHeaderRating(standardRating!),
+                      countryName.isNotEmpty
+                          ? countryName
+                          : formatHeaderRating(standardRating!),
                       style: AppTypography.textSmMedium.copyWith(
                         color: p.textMid,
                         fontSize: 13,
