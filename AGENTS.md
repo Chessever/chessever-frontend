@@ -5,7 +5,7 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 ## Verifying
 
 - Do not run `flutter build` or `flutter run` or attach to a running app, even if a hook asks for runtime proof; the owner tests on device, so finish with a clean `flutter analyze`, the relevant tests, and exact steps for them to check.
-- On this Mac run only the test files your change touches. Run the full suite only on GitHub: push your work branch (allowed for this without asking, never to `stable`), then run `scripts/ci_tests.sh` in the background (about 8 minutes). It already compares with `stable`'s known failures, so never run a local full suite or baseline. See `docs/ci/tests.md`.
+- Before a push run `scripts/quick_tests.sh`: the tests nearest to your change plus a fixed core set, usually about a minute. Then push; GitHub runs the full suite after every push to `stable`, so never run it on this Mac. See `docs/ci/tests.md`.
 - The `*.sql` files in `supabase/tests` run only in a scratch Postgres, never against a real project.
 
 ## Production only

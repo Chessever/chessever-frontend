@@ -7,69 +7,15 @@ Passes only when every shard finished, every test file ran at least one test,
 and each failure is listed in test/ci/known_failures.txt, both here and where
 the branch left stable: a branch cannot excuse its own failures.
 """
-import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
 from run_tests import ROOT, shard_files, test_files
+from test_report import read_run
 
 KNOWN = ROOT / "test/ci/known_failures.txt"
-
-
-def relative(path):
-    """The runner reports absolute paths; keep the part from `test/` on."""
-    path = path.replace("\\", "/")
-    return path if path.startswith("test/") else "test/" + path.split("/test/", 1)[-1]
-
-
-def one_line(name):
-    return " ".join(name.split())
-
-
-def read_report(path):
-    """Return (failures, files that ran a test, tests, skipped tests, finished)."""
-    suites, tests, running, failures, ran = {}, {}, set(), {}, set()
-    count, skipped, finished = 0, 0, False
-    for line in path.read_text(errors="replace").split("\n"):
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue  # A crash can cut the last line short; `finished` catches it.
-        if not isinstance(event, dict):
-            continue
-        kind = event.get("type")
-        if kind == "suite":
-            suites[event["suite"]["id"]] = relative(event["suite"]["path"])
-        elif kind == "testStart":
-            test = event["test"]
-            file, name = suites[test["suiteID"]], one_line(test["name"])
-            # A file that does not compile fails as a test called "loading <path>".
-            if name.startswith("loading ") and name.endswith(file):
-                name = "(the file did not load)"
-            tests[test["id"]] = (file, f"{file} :: {name}")
-            running.add(test["id"])
-        elif kind == "testDone":
-            running.discard(event["testID"])
-            file, name = tests[event["testID"]]
-            if event["result"] != "success":
-                failures[name] = "failed"
-            elif event.get("hidden"):
-                continue
-            ran.add(file)
-            count += 1
-            skipped += bool(event.get("skipped"))
-        elif kind == "error" and event["testID"] not in running:
-            # Work the test left behind threw after `testDone` said success.
-            failures.setdefault(tests[event["testID"]][1], "failed after it had finished")
-        elif kind == "done":
-            # `success` is null when the run was interrupted.
-            finished = event.get("success") is not None
-    for file, name in (tests[test] for test in running):
-        failures[name] = "never finished"
-        ran.add(file)
-    return failures, ran, count, skipped, finished
 
 
 def read_known(text):
@@ -100,20 +46,11 @@ def merge(reports, shards, files, known):
     """Return (problems, new failures, known failures seen, known ones that passed, tests, skipped)."""
     problems, failures, count, skipped = [], {}, 0, 0
     for shard in range(shards):
-        folder = reports / f"shard-{shard}"
-        report, code_file = folder / "report.json", folder / "exit_code.txt"
-        if not report.is_file():
-            problems.append(f"Shard {shard} sent no report: it crashed or never started.")
-            continue
-        failed, ran, tests, skips, finished = read_report(report)
+        failed, ran, tests, skips, wrong = read_run(reports / f"shard-{shard}")
+        problems += [f"Shard {shard} {p}" for p in wrong]
         failures.update(failed)
         count += tests
         skipped += skips
-        if not finished:
-            problems.append(f"Shard {shard} stopped before the end: its report has no total.")
-        code = code_file.read_text().strip() if code_file.is_file() else "none"
-        if code != ("1" if failed else "0"):
-            problems.append(f"Shard {shard} has {len(failed)} failures but exit code {code}.")
         missing = [f for f in shard_files(files, shard, shards) if f not in ran]
         if missing:
             shown = ", ".join(missing[:10]) + (" ..." if len(missing) > 10 else "")

@@ -41,8 +41,11 @@ class MergeTest(unittest.TestCase):
         folder = self.reports / f"shard-{shard}"
         folder.mkdir()
         mine = results.shard_files(self.files, shard, 2)
-        (folder / "report.json").write_text(report(mine, **options) if text is None else text)
-        (folder / "exit_code.txt").write_text(str(code if code is not None else int(bool(options.get("fail")))))
+        code = str(code if code is not None else int(bool(options.get("fail"))))
+        # A failed file runs again alone; here it fails the same way.
+        for name in ("report", "alone"):
+            (folder / f"{name}.json").write_text(report(mine, **options) if text is None else text)
+            (folder / f"{name}.exit").write_text(code)
 
     def merge(self, known=()):
         return results.merge(self.reports, 2, self.files, dict.fromkeys(known, "fail"))
@@ -62,6 +65,24 @@ class MergeTest(unittest.TestCase):
         problems, new = self.merge()[:2]
         self.assertEqual((problems, new), ([], {"test/a_test.dart :: works": "failed"}))
 
+    def test_the_run_alone_decides(self):
+        self.shard(0, fail=["test/a_test.dart"])
+        self.shard(1)
+        alone = self.reports / "shard-0/alone.json"
+        (self.reports / "shard-0/alone.exit").write_text("0")
+        alone.write_text(report(["test/a_test.dart"]))
+        self.assertEqual(self.merge()[:2], ([], {}))
+        alone.write_text(report(["test/c_test.dart"]))
+        self.assertIn("did not run again alone: test/a_test.dart", self.merge()[0][0])
+        alone.unlink()
+        self.assertIn("sent no alone.json", self.merge()[0][0])
+
+    def test_code_that_does_not_compile(self):
+        self.shard(0)
+        self.shard(1)
+        (self.reports / "shard-0/compile_error.txt").write_text("lib/a.dart:1:1: Error: no")
+        self.assertIn("Shard 0 does not compile: lib/a.dart", self.merge()[0][0])
+
     def test_known_failure_is_not_new(self):
         self.shard(0, fail=["test/a_test.dart"])
         self.shard(1)
@@ -71,7 +92,7 @@ class MergeTest(unittest.TestCase):
 
     def test_shard_without_report(self):
         self.shard(0)
-        self.assertIn("Shard 1 sent no report", self.merge()[0][0])
+        self.assertIn("Shard 1 sent no report.json", self.merge()[0][0])
 
     def test_empty_report(self):
         self.shard(0)

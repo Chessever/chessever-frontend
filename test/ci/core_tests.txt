@@ -1,0 +1,63 @@
+# Always run by scripts/quick_tests.sh, whatever changed. Fast files that guard
+# what users would lose money, access or data over. Keep it under 50 files.
+
+# Payments, Premium and paid books
+test/billing_account_queue_test.dart
+test/collection_gate_test.dart
+test/collection_purchase_client_test.dart
+test/collection_purchase_flow_test.dart
+test/offline_premium_cache_test.dart
+test/offline_premium_subscription_test.dart
+test/premium_current_plan_test.dart
+test/premium_handoff_test.dart
+test/premium_paywall_open_entitlement_test.dart
+test/repertoire_premium_gate_test.dart
+test/revenuecat_offerings_entitlement_hang_test.dart
+test/revenuecat_offerings_initialization_test.dart
+test/revenuecat_sync_offline_test.dart
+test/rewarded_premium_session_test.dart
+test/subscription_products_state_test.dart
+
+# Sign-in and account switching
+test/guest_session_gate_test.dart
+test/player_profile_accounts_test.dart
+test/premium_guest_auth_gate_test.dart
+test/race_stats_per_account_test.dart
+test/splash_revoked_session_test.dart
+
+# Local database, settings, saved and liked games, sync
+test/app_database_recovery_test.dart
+test/confirmed_saved_row_edit_test.dart
+test/liked_games_provider_test.dart
+test/library_cloud_changes_test.dart
+test/prep_cloud_sync_test.dart
+test/prep_space_sync_test.dart
+test/repertoire_sync_test.dart
+test/settings_partial_save_test.dart
+test/space_pending_deletes_test.dart
+test/starred_events_kept_on_server_test.dart
+
+# Links and pushes
+test/android_app_links_manifest_test.dart
+test/deep_link_event_page_target_test.dart
+test/deep_link_notification_router_test.dart
+test/direct_push_startup_test.dart
+test/services/deep_link_startup_hold_test.dart
+test/star_push_landing_test.dart
+
+# Opening the app and forced updates
+test/forced_update_policy_test.dart
+test/shorebird_patch_policy_test.dart
+test/splash_offline_events_start_test.dart
+test/splash_startup_decisions_test.dart
+test/startup_gate_test.dart
+test/startup_storage_test.dart
+
+# Live games and clocks
+test/chess_game_navigator_live_merge_test.dart
+test/feed_clock_test.dart
+test/for_you_live_match_repick_test.dart
+test/live_game_card_provider_test.dart
+test/live_game_ids_provider_test.dart
+test/live_game_position_resolver_test.dart
+test/pgn_clock_parsing_test.dart
