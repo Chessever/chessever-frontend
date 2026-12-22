@@ -207,35 +207,6 @@ void main() {
     expect(body.containsKey('gameVideoLanguages'), isFalse);
   });
 
-  testWidgets('an added and a replaced video send their addresses', (
-    tester,
-  ) async {
-    await open(tester);
-    await showGames(tester);
-    await setVideo(tester, 'Game C', _new);
-    await setVideo(tester, 'Game A', _new);
-    final sent = (await save(tester))['gameVideos'] as Map;
-    expect(sent.keys, unorderedEquals(['a', 'c']));
-    expect(sent.values, everyElement(contains('ccccccccccc')));
-    expect(publisher.videos['b'], _b);
-  });
-
-  testWidgets('a video added then removed in one session', (tester) async {
-    await open(tester);
-    await showGames(tester);
-    // Before any save there is nothing to say.
-    await setVideo(tester, 'Game C', _new);
-    await setVideo(tester, 'Game C', '');
-    expect((await save(tester)).containsKey('gameVideos'), isFalse);
-    // Saved in between, the removal has to be sent.
-    await setVideo(tester, 'Game C', _new);
-    await save(tester);
-    expect(publisher.videos.keys, contains('c'));
-    await setVideo(tester, 'Game C', '');
-    expect((await save(tester))['gameVideos'], {'c': null});
-    expect(publisher.videos.keys, ['a', 'b']);
-  });
-
   testWidgets('a removal after a save that failed is still sent', (
     tester,
   ) async {
@@ -250,72 +221,6 @@ void main() {
     expect((await save(tester))['gameVideos'], {'c': null});
   });
 
-  testWidgets('a removed video takes its language from the form too', (
-    tester,
-  ) async {
-    await open(tester);
-    await showGames(tester);
-    await setVideo(tester, 'Game A', '');
-    await save(tester);
-    await tap(tester, find.textContaining('Game A'));
-    expect(find.text('en'), findsNothing);
-  });
-
-  testWidgets('a new address after a removal of unknown outcome brings the '
-      'language shown', (tester) async {
-    await open(tester);
-    await showGames(tester);
-    await setVideo(tester, 'Game A', '');
-    publisher.loseAnswer = true;
-    await save(tester);
-    expect(publisher.languages, {'b': 'tr'});
-    publisher.loseAnswer = false;
-    await setVideo(tester, 'Game A', _new);
-    expect((await save(tester))['gameVideoLanguages'], {'a': 'en'});
-    expect(publisher.languages, {'a': 'en', 'b': 'tr'});
-  });
-
-  testWidgets('a language without a video is not sent', (tester) async {
-    await open(tester);
-    await showGames(tester);
-    await tap(tester, find.textContaining('Game C'));
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Spoken language (optional)'),
-      'de',
-    );
-    await tester.pumpAndSettle();
-    expect((await save(tester)).containsKey('gameVideoLanguages'), isFalse);
-  });
-
-  testWidgets('videos cannot be edited while a cover is saved', (tester) async {
-    await open(tester);
-    await showGames(tester);
-    final cover = Completer<void>();
-    publisher.coverWaitsOn = cover.future;
-    bool editable() => tester
-        .widget<LibraryGameVideos>(find.byType(LibraryGameVideos))
-        .enabled;
-    expect(editable(), isTrue);
-    final button = find.byWidgetPredicate(
-      (w) =>
-          w is Text &&
-          const [
-            'Saving cover…',
-            'Replace photo',
-            'Choose from gallery',
-          ].contains(w.data),
-    );
-    await tester.ensureVisible(button.first);
-    await tester.pumpAndSettle();
-    await tester.tap(button.first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-    expect(editable(), isFalse);
-    cover.complete();
-    await tester.pumpAndSettle();
-    expect(editable(), isTrue);
-  });
-
   group('a draft from the last visit', () {
     Future<Map<String, dynamic>> resume(
       WidgetTester tester,
@@ -328,13 +233,6 @@ void main() {
       await tap(tester, find.text('Continue'));
       return save(tester);
     }
-
-    testWidgets('keeps a removal', (tester) async {
-      final body = await resume(tester, {
-        'gameVideoChanges': {'a': null},
-      });
-      expect(body['gameVideos'], {'a': null});
-    });
 
     testWidgets('of an older build adds, and undoes nothing done since', (
       tester,

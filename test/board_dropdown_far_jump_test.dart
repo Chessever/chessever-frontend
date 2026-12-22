@@ -42,114 +42,123 @@ void main() {
 
   tearDownAll(GameAnalysisReportStore.debugResetInstance);
 
-  testWidgets('dropdown jump past the adjacent window lands on the picked game', (
-    tester,
-  ) async {
-    final raws = List<Games>.generate(
-      6,
-      (i) => _rawGame(id: 'game-$i', tourId: 'tour-1', board: i + 1),
-    );
-    final games = raws.map(GamesTourModel.fromGame).toList();
+  testWidgets(
+    'dropdown jump past the adjacent window lands on the picked game',
+    (tester) async {
+      final raws = List<Games>.generate(
+        6,
+        (i) => _rawGame(id: 'game-$i', tourId: 'tour-1', board: i + 1),
+      );
+      final games = raws.map(GamesTourModel.fromGame).toList();
 
-    final container = ProviderContainer(
-      overrides: [
-        boardFeatureTeachingTrackerProvider.overrideWith(
-          (_) => BoardFeatureTeachingTracker(QuietBoardTeachingStore()),
-        ),
-          effectiveCountryProvider.overrideWithValue(const AsyncValue.loading()),
-        gamesLocalStorage.overrideWith(
-          (ref) => _FullCacheGamesLocalStorage(ref, {'tour-1': raws}),
-        ),
-        gameRepositoryProvider.overrideWithValue(
-          _ImmediateGameRepository({for (final g in raws) g.id: g}),
-        ),
-        gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
-        gameStreamRepositoryProvider.overrideWithValue(
-          _FakeGameStreamRepository(),
-        ),
-        localEvalCacheProvider.overrideWith(_FakeLocalEvalCache.new),
-        engineSettingsProviderNew.overrideWith(_FakeEngineSettingsNotifier.new),
-        boardEngineLinesVisibleProvider.overrideWith(_VisibleBoardLines.new),
-        gamebaseOverlayEnabledProvider.overrideWith(
-          _FakeGamebaseOverlayNotifier.new,
-        ),
-        eventNoSpoilersProvider.overrideWith(
-          (ref, tourId) =>
-              _FakeEventNoSpoilersController(ref: ref, tourId: tourId),
-        ),
-        chessBoardPersistenceEnabledProvider.overrideWithValue(false),
-      ],
-    );
-    addTearDown(container.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          boardFeatureTeachingTrackerProvider.overrideWith(
+            (_) => BoardFeatureTeachingTracker(QuietBoardTeachingStore()),
+          ),
+          effectiveCountryProvider.overrideWithValue(
+            const AsyncValue.loading(),
+          ),
+          gamesLocalStorage.overrideWith(
+            (ref) => _FullCacheGamesLocalStorage(ref, {'tour-1': raws}),
+          ),
+          gameRepositoryProvider.overrideWithValue(
+            _ImmediateGameRepository({for (final g in raws) g.id: g}),
+          ),
+          gamebaseRepositoryProvider.overrideWithValue(
+            _FakeGamebaseRepository(),
+          ),
+          gameStreamRepositoryProvider.overrideWithValue(
+            _FakeGameStreamRepository(),
+          ),
+          localEvalCacheProvider.overrideWith(_FakeLocalEvalCache.new),
+          engineSettingsProviderNew.overrideWith(
+            _FakeEngineSettingsNotifier.new,
+          ),
+          boardEngineLinesVisibleProvider.overrideWith(_VisibleBoardLines.new),
+          gamebaseOverlayEnabledProvider.overrideWith(
+            _FakeGamebaseOverlayNotifier.new,
+          ),
+          eventNoSpoilersProvider.overrideWith(
+            (ref, tourId) =>
+                _FakeEventNoSpoilersController(ref: ref, tourId: tourId),
+          ),
+          chessBoardPersistenceEnabledProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          theme: ThemeData.dark().copyWith(extensions: const [AppColors.dark]),
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return ChessBoardScreenNew(
-                currentIndex: 0,
-                games: games,
-                viewSource: ChessboardView.tour,
-              );
-            },
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData.dark().copyWith(
+              extensions: const [AppColors.dark],
+            ),
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return ChessBoardScreenNew(
+                  currentIndex: 0,
+                  games: games,
+                  viewSource: ChessboardView.tour,
+                );
+              },
+            ),
           ),
         ),
-      ),
-    );
-    for (var i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+      );
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
 
-    final pages = find.byKey(boardGamesPageViewTestKey);
-    expect(pages, findsOneWidget);
-    expect(tester.widget<PageView>(pages).controller!.page, 0);
+      final pages = find.byKey(boardGamesPageViewTestKey);
+      expect(pages, findsOneWidget);
+      expect(tester.widget<PageView>(pages).controller!.page, 0);
 
-    final selector = find.byKey(e2eKey(E2eIds.boardGameSelector)).first;
-    final selectorTap = find.descendant(
-      of: selector,
-      matching: find.byType(GestureDetector),
-    );
-    tester.widget<GestureDetector>(selectorTap.first).onTap!();
-    await tester.pump(const Duration(milliseconds: 400));
+      final selector = find.byKey(e2eKey(E2eIds.boardGameSelector)).first;
+      final selectorTap = find.descendant(
+        of: selector,
+        matching: find.byType(GestureDetector),
+      );
+      tester.widget<GestureDetector>(selectorTap.first).onTap!();
+      await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.byKey(boardGameDropdownContentTestKey), findsOneWidget);
+      expect(find.byKey(boardGameDropdownContentTestKey), findsOneWidget);
 
-    // Pick a game four pages away — outside the ±1 window the PageView builds.
-    boardGameDropdownSelectForTesting(
-      tester.widget(find.byKey(boardGameDropdownContentTestKey)),
-      4,
-    );
-    for (var i = 0; i < 12; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
+      // Pick a game four pages away — outside the ±1 window the PageView builds.
+      boardGameDropdownSelectForTesting(
+        tester.widget(find.byKey(boardGameDropdownContentTestKey)),
+        4,
+      );
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
 
-    expect(
-      tester.takeException(),
-      isNull,
-      reason: 'jumping to a far game must not throw',
-    );
-    expect(
-      tester.widget<PageView>(pages).controller!.page,
-      4,
-      reason: 'the PageView must land on the picked game',
-    );
-    expect(container.read(currentlyVisiblePageIndexProvider), 4);
-    expect(
-      find.textContaining('game-4'),
-      findsWidgets,
-      reason:
-          'the picked game must actually be on screen — a blank page here is '
-          'the "screen went dark" report',
-    );
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: 'jumping to a far game must not throw',
+      );
+      expect(
+        tester.widget<PageView>(pages).controller!.page,
+        4,
+        reason: 'the PageView must land on the picked game',
+      );
+      expect(container.read(currentlyVisiblePageIndexProvider), 4);
+      expect(
+        find.textContaining('game-4'),
+        findsWidgets,
+        reason:
+            'the picked game must actually be on screen — a blank page here is '
+            'the "screen went dark" report',
+      );
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-    container.dispose();
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      container.dispose();
+    },
+  );
 }
 
 Games _rawGame({
@@ -170,7 +179,8 @@ Games _rawGame({
     boardNr: board,
     status: '1-0',
     lastMove: 'e7e5',
-    pgn: '''
+    pgn:
+        '''
 [Event "Dropdown jump"]
 [White "White $id"]
 [Black "Black $id"]
@@ -248,8 +258,10 @@ class _FakeGamebaseRepository extends GamebaseRepository {
     int? yearFrom,
     int? yearTo,
     bool? isOnline,
-  }) async =>
-      const GamebaseResponse(status: 'success', data: GamebaseData(moves: []));
+  }) async => const GamebaseResponse(
+    status: 'success',
+    data: GamebaseData(moves: []),
+  );
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;

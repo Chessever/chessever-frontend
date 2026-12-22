@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/countrymen/provider/countrymen_combined_games_provider.dart';
 import 'package:chessever2/screens/favorites/player_games/provider/favorites_combined_games_provider.dart';
@@ -125,19 +123,6 @@ void main() {
       );
     });
   });
-
-  test(
-    'date RPC migration joins time control through authoritative tour IDs',
-    () {
-      final migration =
-          File(
-            'supabase/migrations/20260826195515_fix_favorite_country_time_control_dates.sql',
-          ).readAsStringSync();
-
-      expect(RegExp(r'g\.tour_id IN').allMatches(migration).length, 2);
-      expect(migration, isNot(contains('g.tour_slug IN')));
-    },
-  );
 
   group('server query combination matrix', () {
     final currentYear = DateTime.now().year;

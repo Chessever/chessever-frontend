@@ -19,8 +19,7 @@ Audited 2026-11-22 against:
   including the follow-up that closed O7, O14 and O17 and added the real
   HomeScreen tests (`test/home_screen_link_landing_test.dart`), and the
   second follow-up that closed O20, O21, O22 and the phone side of O6 and
-  put the Nudge markers back on Home's and the Collections tab's page tabs
-  (`test/nudge_marker_anchors_test.dart`), and the third that stops Android
+  put the Nudge markers back on Home's and the Collections tab's page tabs, and the third that stops Android
   drawing a OneSignal mirror's copy once the install has registered directly
   (O6) and covers O20's `/app` and Inbox path and O22's in-place links;
 - web: `chessever_web_frontend` origin/main 173a9e17. The fixes for O1 and O4
@@ -728,10 +727,9 @@ Change these together, in the same commit or PR pair:
    removed names (`search`, `collections`);
    keep discovery dot ids stable. A tab row, dock slot or menu row that is
    rebuilt keeps its Nudge anchor (`DiscoveryDotAnchor`, `dotScope`, the
-   same ids); `test/nudge_marker_anchors_test.dart` fails when a placement
-   the admin catalog offers has no surface in the shell. Change the admin
-   catalog (`shared/nudges.ts`) and the pinned copy
-   (`test/fixtures/nudge_surfaces_pinned.ts`) in the same PR pair.
+   same ids). No test checks this any more: when you change either side, check
+   that every placement in the admin catalog (`shared/nudges.ts`) still has a
+   surface in the shell.
 5. **Navigation from the router:** use `_ensureHomeRoot`, `_linkFailed`,
    `_readyToOpen` (or `_awaitDestinationSession`) and the generation check;
    every destination, WebView included, waits while `_authUnderWay`, and a

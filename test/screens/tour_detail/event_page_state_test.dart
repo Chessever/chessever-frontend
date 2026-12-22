@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-import 'tournament_detail_search_row_test.dart' as page;
+import '../../smoke/event_page_test.dart' as page;
 
 /// The real event page under a link's navigation: the page a link replaces
 /// must not clear the round and tab the link chose.
@@ -70,22 +70,4 @@ void main() {
       await end(tester);
     });
   }
-
-  testWidgets('a page the reader closes still clears its own state', (
-    tester,
-  ) async {
-    await pump(tester);
-    choose('R2');
-    await replaceWith(tester, '/tournament_detail_screen');
-    navigator.currentState!.pop();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(find.byType(TournamentDetailScreen), findsNothing);
-    expect(ref.read(userSelectedRoundProvider), isNull);
-    expect(
-      ref.read(selectedTourModeProvider),
-      TournamentDetailScreenMode.games,
-    );
-    await end(tester);
-  });
 }

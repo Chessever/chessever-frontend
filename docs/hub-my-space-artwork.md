@@ -104,9 +104,5 @@ under the words at 1x text.
 The saved-layout My Games and Repertoire cards (`SmartEventCard` with
 `RepertoireProfilePhoto`) are a different card and keep their photo plate.
 
-`test/hub_my_space_cards_test.dart` checks the eight assets (size, the tile's
-own ground at the label's corner), and the tiles at widths 160, 173, 358 and
-720, in both themes, at 1x and 2x text. With
-`--dart-define=HUB_PREVIEW_DIR=<dir>` it writes PNG previews of each tile;
-`test/hub_light_art_test.dart` takes the same define and writes every hub
-scene, Discovery's included, for a side-by-side.
+No test covers this artwork any more. Check a change by eye at widths 160, 173,
+358 and 720, in both themes, at 1x and 2x text.

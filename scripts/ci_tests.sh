@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Runs the full test suite on GitHub for the current branch, waits, and prints
-# the new failures. It pushes nothing: push the branch first.
+# the failures. It pushes nothing: push the branch first.
 #
 #   scripts/ci_tests.sh              start a run for the pushed branch
 #   scripts/ci_tests.sh --run <id>   wait for a run that already exists
 #
-# Exit code: 0 no new failures, 1 new failures or an incomplete run,
+# Exit code: 0 passed, 1 failed, incomplete or over budget,
 # 2 no answer (not pushed, cancelled, GitHub unreachable).
 set -uo pipefail
 
@@ -92,12 +92,12 @@ echo
 if gh run download "$run" --repo "$repo" --name result --dir "$folder" 2>/dev/null; then
   cat "$folder/summary.txt"
   # Someone else's failure on stable is still a failure, but not this branch's.
-  if [ -s "$folder/new_failures.txt" ]; then
+  if [ -s "$folder/failures.txt" ]; then
     stable=$(gh run list --repo "$repo" --workflow "$workflow" --branch stable --event push --status completed --limit 20 \
       --json databaseId,conclusion --jq '[.[] | select(.conclusion != "cancelled")][0].databaseId // empty' 2>/dev/null)
     if [ -n "$stable" ] && [ "$stable" != "$run" ] &&
       gh run download "$stable" --repo "$repo" --name result --dir "$folder/stable" 2>/dev/null; then
-      shared=$(grep -Fxf "$folder/new_failures.txt" "$folder/stable/new_failures.txt")
+      shared=$(grep -Fxf "$folder/failures.txt" "$folder/stable/failures.txt")
       [ -z "$shared" ] || printf '\nAlready failing on stable (run %s), so not caused by this branch alone:\n%s\n' "$stable" "$shared"
     fi
   fi

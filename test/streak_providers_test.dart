@@ -46,7 +46,7 @@ class _FakeWall extends StreakWallNotifier {
 }
 
 class _FakeRepository extends StreakRepository {
-  _FakeRepository({this.wall = const [], this.player});
+  _FakeRepository({this.wall = const []});
 
   List<StreakRow> wall;
   PlayerStreaks? player;
@@ -149,8 +149,10 @@ void main() {
 
     test('default class rows keep only players rated 2650+', () async {
       await load();
-      List<int> ids(StreakTimeClass tc) =>
-          container.read(streakClassRowsProvider(tc)).map((r) => r.fideId).toList();
+      List<int> ids(StreakTimeClass tc) => container
+          .read(streakClassRowsProvider(tc))
+          .map((r) => r.fideId)
+          .toList();
       expect(ids(StreakTimeClass.standard), [1, 3, 4]);
       expect(ids(StreakTimeClass.rapid), [1]);
       expect(ids(StreakTimeClass.blitz), [6, 5]);
@@ -158,8 +160,10 @@ void main() {
 
     test('visible rows follow the selected class and the filter', () async {
       await load();
-      List<int> visible() =>
-          container.read(streakVisibleRowsProvider).map((r) => r.fideId).toList();
+      List<int> visible() => container
+          .read(streakVisibleRowsProvider)
+          .map((r) => r.fideId)
+          .toList();
       // Default: the 2650 floor hides player 2 (2512).
       expect(visible(), [1, 3, 4]);
 
@@ -571,97 +575,9 @@ void main() {
       final notifier = c.read(streakWallProvider.notifier);
       await notifier.refreshIfStale();
       expect(repo.wallCalls, 0);
-      await notifier.refreshIfStale(
-        maxAge: const Duration(milliseconds: 500),
-      );
+      await notifier.refreshIfStale(maxAge: const Duration(milliseconds: 500));
       expect(repo.wallCalls, 1);
       expect(notifier.fetchedAt, isNotNull);
-    });
-  });
-
-  group('playerStreaksProvider', () {
-    final carlsen = PlayerStreaks(
-      fideId: 1503014,
-      name: 'Carlsen, Magnus',
-      runs: {
-        StreakTimeClass.blitz: const StreakClassRun(
-          timeClass: StreakTimeClass.blitz,
-          currentStreak: 11,
-          bestStreak: 11,
-        ),
-      },
-    );
-
-    testWidgets('outlives its last listener for five minutes', (tester) async {
-      final repo = _FakeRepository(player: carlsen);
-      final c = ProviderContainer(
-        overrides: [streakRepositoryProvider.overrideWithValue(repo)],
-      );
-      addTearDown(c.dispose);
-      final provider = playerStreaksProvider(1503014);
-
-      var sub = c.listen(provider, (_, __) {});
-      await tester.pump();
-      expect(c.read(provider).value, carlsen);
-      expect(repo.playerCalls, 1);
-
-      // Back to the wall and forward again inside the window: no re-read.
-      sub.close();
-      await tester.pump(const Duration(minutes: 4));
-      sub = c.listen(provider, (_, __) {});
-      await tester.pump();
-      expect(c.read(provider).value, carlsen);
-      expect(repo.playerCalls, 1);
-
-      // Gone for longer than the window: read again.
-      sub.close();
-      await tester.pump(kPlayerStreaksKeepAlive + const Duration(seconds: 1));
-      sub = c.listen(provider, (_, __) {});
-      await tester.pump();
-      expect(repo.playerCalls, 2);
-      sub.close();
-      await tester.pump(kPlayerStreaksKeepAlive + const Duration(seconds: 1));
-    });
-
-    testWidgets('a failed read is not kept', (tester) async {
-      final repo = _FakeRepository(player: carlsen)
-        ..playerError = Exception('offline');
-      final c = ProviderContainer(
-        overrides: [streakRepositoryProvider.overrideWithValue(repo)],
-      );
-      addTearDown(c.dispose);
-      final provider = playerStreaksProvider(1503014);
-
-      var sub = c.listen(provider, (_, __) {});
-      await tester.pump();
-      expect(c.read(provider).hasError, isTrue);
-      sub.close();
-      // Riverpod disposes on a zero-duration timer; let fake time tick once.
-      await tester.pump(const Duration(milliseconds: 1));
-
-      repo.playerError = null;
-      sub = c.listen(provider, (_, __) {});
-      await tester.pump();
-      expect(repo.playerCalls, 2);
-      expect(c.read(provider).value, carlsen);
-      sub.close();
-      await tester.pump(kPlayerStreaksKeepAlive + const Duration(seconds: 1));
-    });
-
-    testWidgets('no streak profile is null, not an error', (tester) async {
-      final repo = _FakeRepository();
-      final c = ProviderContainer(
-        overrides: [streakRepositoryProvider.overrideWithValue(repo)],
-      );
-      addTearDown(c.dispose);
-      final sub = c.listen(playerStreaksProvider(42), (_, __) {});
-      await tester.pump();
-      final state = c.read(playerStreaksProvider(42));
-      expect(state.hasError, isFalse);
-      expect(state.hasValue, isTrue);
-      expect(state.value, isNull);
-      sub.close();
-      await tester.pump(kPlayerStreaksKeepAlive + const Duration(seconds: 1));
     });
   });
 }

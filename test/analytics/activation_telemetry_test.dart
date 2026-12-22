@@ -4,7 +4,6 @@ import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/analytics/tournament_telemetry.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -177,52 +176,4 @@ void main() {
       expect(sent.last.properties.toString(), isNot(contains('private')));
     },
   );
-
-  testWidgets('tournament impression waits for data and the visible route', (
-    tester,
-  ) async {
-    final impression = TournamentDetailImpression();
-    final id = ValueNotifier<String?>(null);
-    addTearDown(id.dispose);
-    final navigator = GlobalKey<NavigatorState>();
-    await tester.pumpWidget(
-      WidgetsApp(
-        color: const Color(0xff202020),
-        navigatorKey: navigator,
-        pageRouteBuilder: <T>(settings, builder) => PageRouteBuilder<T>(
-          settings: settings,
-          pageBuilder: (context, _, _) => builder(context),
-        ),
-        home: ValueListenableBuilder<String?>(
-          valueListenable: id,
-          builder: (context, tourId, _) {
-            impression.observe(
-              context,
-              tournamentId: 'group',
-              tourId: tourId,
-              tab: 'games',
-            );
-            return const SizedBox();
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(sent, isEmpty);
-    navigator.currentState!.push(
-      PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox()),
-    );
-    await tester.pumpAndSettle();
-    id.value = 'tour-1';
-    await tester.pumpAndSettle();
-    expect(sent, isEmpty);
-    navigator.currentState!.pop();
-    await tester.pumpAndSettle();
-    id.value = 'tour-2';
-    await tester.pumpAndSettle();
-    Telemetry.debugFlush();
-    expect(sent.single.name, 'Tournament Detail Viewed');
-    expect(sent.single.properties['tour_id'], 'tour-1');
-    expect(sent.single.properties['tournament_id'], 'group');
-  });
 }

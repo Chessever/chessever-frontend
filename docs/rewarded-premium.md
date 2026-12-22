@@ -245,7 +245,7 @@ Two 56 pt plates follow, Upgrade first (Trello #1416): a deep brand teal plate
 wearing the mark's squares, then a neutral plate wearing a play triangle
 (`ChoiceGlyph`). The two marks are one family, 16 pt tall, drawn to their own
 ink boxes, each 9 pt of air from its label, and each pair centred on its plate
-by ink (`test/rewarded_access_popup_preview_test.dart` measures the pixels).
+by ink.
 Under a finger Upgrade's squares close in 2.4 pt; as the tap lands they burst a
 point past rest and settle back together. A running choice keeps its mark and
 label for 600 ms; only if it is still running then, with nothing opened over

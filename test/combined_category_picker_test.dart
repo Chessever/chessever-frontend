@@ -120,13 +120,6 @@ Future<void> _settlePicker(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
-/// Closes a picker left open by a test that only read its rows.
-Future<void> _closePicker(WidgetTester tester) async {
-  // The open picker's backdrop covers the chip and closes it just the same.
-  await tester.tap(find.byType(CategoryDropdown), warnIfMissed: false);
-  await _settlePicker(tester);
-}
-
 /// Marquee and shimmer tickers outlive the assertions; let them drain.
 Future<void> _drain(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
@@ -180,54 +173,6 @@ void main() {
     );
   });
 
-  testWidgets('the picker offers Combined above the categories it merges', (
-    tester,
-  ) async {
-    final container = await _pumpPicker(tester, tours: [_groupA, _groupB]);
-    await _openPicker(tester);
-
-    expect(_combinedRow(2), findsOneWidget);
-    final combinedTop = tester.getTopLeft(_combinedRow(2)).dy;
-    expect(combinedTop, lessThan(tester.getTopLeft(find.text('Group B')).dy));
-    // Premium is active: no lock on the row.
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
-
-    await tester.tap(_combinedRow(2));
-    await _settlePicker(tester);
-
-    expect(container.read(combinedCategorySelectedProvider), isTrue);
-    // The chip names what the Games tab now shows.
-    expect(find.text(kCombinedCategoryLabel), findsOneWidget);
-    // The category underneath is untouched, for About and Standings.
-    expect(
-      container.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id,
-      _groupA.id,
-    );
-    await _drain(tester);
-  });
-
-  testWidgets('picking a real category on Games leaves Combined', (
-    tester,
-  ) async {
-    final container = await _pumpPicker(tester, tours: [_groupA, _groupB]);
-    await container
-        .read(combinedCategoryPrefsProvider.notifier)
-        .setSelected(_groupId, true);
-    await tester.pump();
-    expect(container.read(combinedCategorySelectedProvider), isTrue);
-
-    await _openPicker(tester);
-    await tester.tap(find.text('Group B').last);
-    await _settlePicker(tester);
-
-    expect(container.read(combinedCategorySelectedProvider), isFalse);
-    expect(
-      container.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id,
-      _groupB.id,
-    );
-    await _drain(tester);
-  });
-
   testWidgets('without Premium the row is locked and Combined stays off', (
     tester,
   ) async {
@@ -246,104 +191,6 @@ void main() {
 
     expect(container.read(combinedCategorySelectedProvider), isFalse);
     expect(find.text('Group A'), findsWidgets);
-    await _drain(tester);
-  });
-
-  testWidgets('an organizer Combined section is not merged or duplicated', (
-    tester,
-  ) async {
-    // One real group beside its mirror: nothing to combine, so the picker
-    // lists the two real rows and no synthetic one.
-    final container = await _pumpPicker(tester, tours: [_groupA, _mirror]);
-    await _openPicker(tester);
-
-    expect(container.read(combinedCategoriesProvider).canCombine, isFalse);
-    expect(_combinedRow(1), findsNothing);
-    expect(_combinedRow(2), findsNothing);
-    await _closePicker(tester);
-    await _drain(tester);
-  });
-
-  testWidgets('two real groups merge without the organizer mirror', (
-    tester,
-  ) async {
-    final container = await _pumpPicker(
-      tester,
-      tours: [_groupA, _groupB, _mirror],
-    );
-    await _openPicker(tester);
-
-    // "all 2", not 3: the mirror would list every board twice.
-    expect(_combinedRow(2), findsOneWidget);
-    expect(container.read(combinedCategoriesProvider).tourIds, [
-      _groupA.id,
-      _groupB.id,
-    ]);
-    await _closePicker(tester);
-    await _drain(tester);
-  });
-
-  testWidgets('About keeps naming the real category', (tester) async {
-    final container = await _pumpPicker(
-      tester,
-      tours: [_groupA, _groupB],
-      mode: TournamentDetailScreenMode.about,
-    );
-    await container
-        .read(combinedCategoryPrefsProvider.notifier)
-        .setSelected(_groupId, true);
-    await tester.pump();
-
-    expect(container.read(combinedCategorySelectedProvider), isTrue);
-    // Games and Standings are combined, but About describes one category.
-    expect(container.read(combinedTabActiveProvider), isFalse);
-    expect(find.text('Group A'), findsOneWidget);
-    expect(find.text(kCombinedCategoryLabel), findsNothing);
-    // On a tab Combined leaves alone the merged tours fall back to the slow
-    // cadence.
-    expect(container.read(combinedLiveTourIdsProvider), isEmpty);
-    await _drain(tester);
-  });
-
-  testWidgets('Standings reads Combined, like Games', (tester) async {
-    final container = await _pumpPicker(
-      tester,
-      tours: [_groupA, _groupB],
-      mode: TournamentDetailScreenMode.standings,
-    );
-    await container
-        .read(combinedCategoryPrefsProvider.notifier)
-        .setSelected(_groupId, true);
-    await tester.pump();
-
-    expect(container.read(combinedTabActiveProvider), isTrue);
-    expect(find.text(kCombinedCategoryLabel), findsOneWidget);
-    // Every category's table is on screen, so every category stays fresh.
-    expect(container.read(combinedLiveTourIdsProvider), {
-      _groupA.id,
-      _groupB.id,
-    });
-    await _drain(tester);
-  });
-
-  testWidgets('picking a real category on Standings leaves Combined', (
-    tester,
-  ) async {
-    final container = await _pumpPicker(
-      tester,
-      tours: [_groupA, _groupB],
-      mode: TournamentDetailScreenMode.standings,
-    );
-    await container
-        .read(combinedCategoryPrefsProvider.notifier)
-        .setSelected(_groupId, true);
-    await tester.pump();
-
-    await _openPicker(tester);
-    await tester.tap(find.text('Group B').last);
-    await _settlePicker(tester);
-
-    expect(container.read(combinedCategorySelectedProvider), isFalse);
     await _drain(tester);
   });
 

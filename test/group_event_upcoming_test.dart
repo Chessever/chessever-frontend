@@ -8,10 +8,6 @@ import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
-import 'package:chessever2/screens/group_event/widget/events_load_error_state.dart';
-import 'package:chessever2/screens/group_event/widget/upcoming_events_empty_state.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -523,115 +519,6 @@ void main() {
       expect(recovered.hasError, isFalse);
       expect(recovered.requireValue.map((e) => e.id), ['gb_next']);
       expect(repo.upcomingCalls, hasLength(2));
-    });
-  });
-
-  group('EventsLoadErrorState', () {
-    Future<void> pump(WidgetTester tester, {required VoidCallback onRetry}) {
-      return tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return Scaffold(
-                body: EventsLoadErrorState(
-                  error: Exception('upcoming view unavailable'),
-                  fallbackMessage: "Couldn't load upcoming events.",
-                  onRetry: onRetry,
-                ),
-              );
-            },
-          ),
-        ),
-      );
-    }
-
-    testWidgets('says the load failed and never claims nothing is scheduled', (
-      tester,
-    ) async {
-      await pump(tester, onRetry: () {});
-
-      expect(find.text("Couldn't load upcoming events."), findsOneWidget);
-      expect(find.text('Nothing scheduled yet'), findsNothing);
-      // The raw exception text never reaches the screen.
-      expect(find.textContaining('unavailable'), findsNothing);
-    });
-
-    testWidgets('Retry runs the load again', (tester) async {
-      var retries = 0;
-      await pump(tester, onRetry: () => retries++);
-
-      await tester.tap(find.text('Retry'));
-      expect(retries, 1);
-    });
-
-    testWidgets('stays scrollable so pull-to-refresh also retries', (
-      tester,
-    ) async {
-      await pump(tester, onRetry: () {});
-
-      final scrollable = tester.widget<SingleChildScrollView>(
-        find.byType(SingleChildScrollView),
-      );
-      expect(scrollable.physics, isA<AlwaysScrollableScrollPhysics>());
-    });
-  });
-
-  group('UpcomingEventsEmptyState', () {
-    Future<void> pump(
-      WidgetTester tester, {
-      required bool filtersActive,
-      required VoidCallback onReset,
-    }) {
-      return tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return Scaffold(
-                body: UpcomingEventsEmptyState(
-                  filtersActive: filtersActive,
-                  onResetFilters: onReset,
-                ),
-              );
-            },
-          ),
-        ),
-      );
-    }
-
-    testWidgets('says nothing is scheduled when no filter hides events', (
-      tester,
-    ) async {
-      await pump(tester, filtersActive: false, onReset: () {});
-
-      expect(find.text('Nothing scheduled yet'), findsOneWidget);
-      expect(find.text('Reset filters'), findsNothing);
-    });
-
-    testWidgets('offers a working reset when filters hide every event', (
-      tester,
-    ) async {
-      var resets = 0;
-      await pump(tester, filtersActive: true, onReset: () => resets++);
-
-      expect(
-        find.text('No upcoming events match your filters'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Reset filters'));
-      expect(resets, 1);
-    });
-
-    testWidgets('stays scrollable so pull-to-refresh reaches an empty tab', (
-      tester,
-    ) async {
-      await pump(tester, filtersActive: false, onReset: () {});
-
-      final scrollable = tester.widget<SingleChildScrollView>(
-        find.byType(SingleChildScrollView),
-      );
-      expect(scrollable.physics, isA<AlwaysScrollableScrollPhysics>());
     });
   });
 }

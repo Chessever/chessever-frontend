@@ -1,0 +1,313 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:chessever2/chat/botvinnik_provider.dart';
+import 'package:chessever2/providers/auto_pin_preferences_provider.dart';
+import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
+import 'package:chessever2/providers/notification_permission_provider.dart';
+import 'package:chessever2/providers/notification_preferences_provider.dart';
+import 'package:chessever2/repository/local_storage/auto_pin_preferences/auto_pin_preferences_repository.dart';
+import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/settings/settings_page.dart';
+import 'package:chessever2/screens/settings/widgets/board_settings_body.dart';
+import 'package:chessever2/screens/settings/widgets/botvinnik_settings_body.dart';
+import 'package:chessever2/screens/stories/story_row_prefs.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/adaptive_window.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../fixtures/screen_sizes.dart';
+
+class _Board extends BoardSettingsNotifierNew {
+  @override
+  Future<BoardSettingsNew> build() async => const BoardSettingsNew();
+}
+
+class _Engine extends EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async => const EngineSettings();
+}
+
+class _BoardLinesVisibility extends BoardEngineLinesVisibleNotifier {
+  @override
+  Future<bool> build() async => true;
+}
+
+class _Notifications extends NotificationPreferencesNotifier {
+  @override
+  Future<NotificationPreferences> build() async =>
+      NotificationPreferences.defaults;
+}
+
+class _Permission extends StateNotifier<AsyncValue<bool>>
+    implements NotificationPermissionNotifier {
+  _Permission() : super(const AsyncData(false));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _Subscription extends StateNotifier<SubscriptionState>
+    implements SubscriptionNotifier {
+  _Subscription(bool subscribed)
+    : super(SubscriptionState(isSubscribed: subscribed));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _AutoPin extends AutoPinPreferencesNotifier {
+  final calls = <String>[];
+  Completer<void>? pending;
+
+  @override
+  Future<AutoPinPreferences> build() async => AutoPinPreferences.defaults;
+
+  @override
+  Future<void> setFavoritePlayersAutoPin(bool enabled) async {
+    calls.add('favorite:$enabled');
+    state = AsyncData(
+      state.requireValue.copyWith(favoritePlayersAutoPinEnabled: enabled),
+    );
+    await pending?.future;
+  }
+
+  @override
+  Future<void> setCountrymenAutoPin(bool enabled) async {
+    calls.add('countrymen:$enabled');
+    state = AsyncData(
+      state.requireValue.copyWith(countrymenAutoPinEnabled: enabled),
+    );
+  }
+}
+
+class _Botvinnik extends BotvinnikEnabledNotifier {
+  _Botvinnik();
+
+  final bool initial = true;
+  final calls = <bool>[];
+
+  @override
+  Future<bool> build() async => initial;
+
+  @override
+  Future<void> setEnabled(bool enabled) async {
+    calls.add(enabled);
+    state = AsyncData(enabled);
+  }
+}
+
+Future<ProviderContainer> _pumpSettings(
+  WidgetTester tester, {
+  SettingsSection? initiallyExpanded,
+  bool light = false,
+  _AutoPin? autoPin,
+  _Botvinnik? botvinnik,
+  bool viaRoute = false,
+  bool subscribed = true,
+  Size size = const Size(393, 852),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final container = ProviderContainer(
+    overrides: [
+      boardSettingsProviderNew.overrideWith(_Board.new),
+      engineSettingsProviderNew.overrideWith(_Engine.new),
+      boardEngineLinesVisibleProvider.overrideWith(_BoardLinesVisibility.new),
+      notificationPreferencesProvider.overrideWith(_Notifications.new),
+      notificationPermissionProvider.overrideWith((_) => _Permission()),
+      subscriptionProvider.overrideWith((_) => _Subscription(subscribed)),
+      autoPinPreferencesProvider.overrideWith(() => autoPin ?? _AutoPin()),
+      botvinnikEnabledProvider.overrideWith(() => botvinnik ?? _Botvinnik()),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
+        builder: (_, child) => AdaptiveWindowScope(child: child!),
+        home: Builder(
+          builder: (context) {
+            if (!viaRoute) {
+              return SettingsPage(initiallyExpanded: initiallyExpanded);
+            }
+            return Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  SettingsPage.route(initiallyExpanded: initiallyExpanded),
+                ),
+                child: const Text('Open settings'),
+              ),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+  if (viaRoute) {
+    await tester.tap(find.text('Open settings'));
+  }
+  await tester.pumpAndSettle();
+  return container;
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Finder _switchIn(Type body, int index) => find
+    .descendant(of: find.byType(body), matching: find.byType(Switch))
+    .at(index);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    // Measure the existing board controls in the app font, not square Ahem.
+    final fonts = FontLoader('InterDisplay');
+    for (final weight in ['Regular', 'Medium', 'Bold']) {
+      fonts.addFont(
+        File(
+          'assets/fonts/Inter-$weight.otf',
+        ).readAsBytes().then(ByteData.sublistView),
+      );
+    }
+    await fonts.load();
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await SharedPreferencesService.instance.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('com.llfbandit.app_links/events'),
+          (_) async => null,
+        );
+    await Supabase.initialize(
+      url: 'https://fixture.invalid',
+      publishableKey: 'fixture-publishable-key',
+    );
+  });
+
+  setUp(() async {
+    final prefs = SharedPreferencesService.instance.prefsOrNull!;
+    await prefs.clear();
+  });
+
+  for (final light in [false]) {
+    for (final section in SettingsSection.values) {
+      testWidgets(
+        'Duo ${section.name} settings retains its expanded state in every window (${light ? 'light' : 'dark'})',
+        (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 1.0;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          for (final start in duoWindowCases) {
+            tester.view.devicePixelRatio = 1;
+            applyDuoWindow(tester, start);
+            await _pumpSettings(
+              tester,
+              initiallyExpanded: section,
+              light: light,
+              size: start.size,
+            );
+            final state = tester.state(find.byType(SettingsPage));
+            final route = ModalRoute.of(
+              tester.element(find.byType(SettingsPage)),
+            );
+            for (final end in duoWindowCases) {
+              applyDuoWindow(tester, start);
+              await tester.pump();
+              applyDuoWindow(tester, end, mirrorInsets: true);
+              await tester.pumpAndSettle();
+              expect(
+                tester.takeException(),
+                isNull,
+                reason: '${section.name}: ${start.name} to ${end.name}',
+              );
+              expect(tester.state(find.byType(SettingsPage)), same(state));
+              expect(
+                ModalRoute.of(tester.element(find.byType(SettingsPage))),
+                same(route),
+              );
+            }
+            await tester.pumpWidget(const SizedBox.shrink());
+            await tester.pump();
+          }
+        },
+      );
+    }
+  }
+
+  testWidgets('back navigation still awaits moved auto-pin persistence', (
+    tester,
+  ) async {
+    final autoPin = _AutoPin()..pending = Completer<void>();
+    await _pumpSettings(
+      tester,
+      initiallyExpanded: SettingsSection.customization,
+      autoPin: autoPin,
+      viaRoute: true,
+    );
+    await _tap(tester, _switchIn(AutoPinSettingsBody, 0));
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget);
+    autoPin.pending!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsNothing);
+    expect(find.text('Open settings'), findsOneWidget);
+  });
+
+  testWidgets('free readers cannot switch Botvinnik off', (tester) async {
+    final botvinnik = _Botvinnik();
+    await _pumpSettings(
+      tester,
+      initiallyExpanded: SettingsSection.botvinnik,
+      botvinnik: botvinnik,
+      subscribed: false,
+    );
+    final control = _switchIn(BotvinnikSettingsBody, 0);
+    await tester.ensureVisible(control);
+    await tester.pumpAndSettle();
+    await tester.tap(control);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final upgrade = find.text('Sign in to get Premium');
+    expect(upgrade, findsOneWidget);
+    Navigator.of(tester.element(upgrade)).pop();
+    await tester.pumpAndSettle();
+    expect(botvinnik.calls, isEmpty);
+  });
+
+  test('a choice saved by 39.1.0 and older reads as On: "When there\'s '
+      'something new" and "Always" alike; Off stays Off', () {
+    for (final (wire, mode) in [
+      ('new', StoryRowMode.on),
+      ('always', StoryRowMode.on),
+      ('on', StoryRowMode.on),
+      ('off', StoryRowMode.off),
+    ]) {
+      expect(
+        StoryRowPrefs.decodeLocal('{"m":"$wire","u":5}').mode,
+        mode,
+        reason: wire,
+      );
+      expect(StoryRowPrefs.fromAccountJson({'m': wire}).mode, mode);
+    }
+    // Written as "on", which builds before the change read as their own
+    // default (When new), never as Off.
+    expect(
+      const StoryRowPrefs(mode: StoryRowMode.on).toAccountJson()['m'],
+      'on',
+    );
+  });
+}

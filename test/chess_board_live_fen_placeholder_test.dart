@@ -640,6 +640,8 @@ void main() {
           fireImmediately: true,
         );
         addTearDown(() async {
+          // Work the notifier started without awaiting must end before it goes.
+          await Future<void>.delayed(const Duration(milliseconds: 300));
           subscription.close();
           await Future<void>.delayed(Duration.zero);
           container.dispose();
@@ -728,6 +730,8 @@ void main() {
           fireImmediately: true,
         );
         addTearDown(() async {
+          // Work the notifier started without awaiting must end before it goes.
+          await Future<void>.delayed(const Duration(milliseconds: 300));
           subscription.close();
           await Future<void>.delayed(Duration.zero);
           container.dispose();
@@ -817,6 +821,8 @@ void main() {
           fireImmediately: true,
         );
         addTearDown(() async {
+          // Work the notifier started without awaiting must end before it goes.
+          await Future<void>.delayed(const Duration(milliseconds: 300));
           subscription.close();
           await Future<void>.delayed(Duration.zero);
           container.dispose();
@@ -920,6 +926,8 @@ void main() {
           fireImmediately: true,
         );
         addTearDown(() async {
+          // Work the notifier started without awaiting must end before it goes.
+          await Future<void>.delayed(const Duration(milliseconds: 300));
           subscription.close();
           await Future<void>.delayed(Duration.zero);
           container.dispose();

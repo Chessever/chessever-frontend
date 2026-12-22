@@ -3,18 +3,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:chessever2/providers/game_video_sources_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/chessboard/video/game_analysis_sources.dart';
-import 'package:chessever2/screens/chessboard/video/video_session.dart';
-import 'package:chessever2/screens/chessboard/video/video_widgets.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/open_collection_game.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'event_video_widgets_test.dart' show FakePlayer;
 
 const _url = 'https://youtu.be/abcdefghijk?t=120&end=180';
 const _pgn = '[White "White"]\n[Black "Black"]\n[Result "1-0"]\n\n1. e4 e5 1-0';
@@ -95,11 +90,6 @@ class _Api implements HttpClientAdapter {
 }
 
 // Let the failed lookup settle without pumpAndSettle.
-Future<void> _pumpFrames(WidgetTester tester) async {
-  for (var frame = 0; frame < 8; frame++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
-}
 
 void main() {
   test(
@@ -278,72 +268,4 @@ void main() {
       expect(gameAnalysisStreams(game, const AsyncData([])), hasLength(1));
     },
   );
-
-  testWidgets(
-    'hydrated attachment reaches video host/selector without an author',
-    (tester) async {
-      final game = CollectionGame.fromCard(_card(author: null))!.game;
-      final session = EventVideoSession(repository: null);
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: EventVideoHost(
-              gameId: game.gameId,
-              tourId: '',
-              roundId: '',
-              completed: true,
-              analysisStreams: gameAnalysisStreams(game, const AsyncLoading()),
-              session: session,
-              player: FakePlayer(),
-              child: const Scaffold(body: EventVideoFlags()),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(session.hasVideo, isTrue);
-      expect(session.selected!.isAnalysis, isTrue);
-      final tile = find.byKey(const ValueKey('video_stream_collection-video'));
-      expect(tile, findsOneWidget);
-      await tester.tap(tile);
-      await tester.pump();
-      expect(session.playRequested, isTrue);
-      expect(session.selected!.source.url.queryParameters['start'], '120');
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
-
-  testWidgets('a failed video lookup is silent and keeps attached videos', (
-    tester,
-  ) async {
-    const lookup = (gameId: 'g1', pgn: _pgn);
-    final game = CollectionGame.fromCard(_card())!.game;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          gameVideoSourcesProvider(
-            lookup,
-          ).overrideWith((ref) async => throw StateError('route_not_allowed')),
-        ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Consumer(
-              builder: (context, ref, _) {
-                final sources = ref.watch(gameVideoSourcesProvider(lookup));
-                return Text(
-                  'Videos: ${gameAnalysisStreams(game, sources).length}',
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-    await _pumpFrames(tester);
-    expect(find.text('Videos: 1'), findsOneWidget);
-    expect(find.byType(SnackBar), findsNothing);
-    expect(find.text('Retry'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 }

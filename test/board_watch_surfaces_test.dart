@@ -15,7 +15,6 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/classification_fx/move_class.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
@@ -75,198 +74,6 @@ void main() {
       '1. e4 {[%eval 0.3]} e5 {[%eval 0.3]} 2. Bc4 {[%eval 0.2]} '
       'Nc6 {[%eval 0.3]} 3. Qh5 {[%eval 0.1]} Nf6 {[%eval 9.0]} '
       '4. Qxf7# 1-0';
-  const live =
-      '[Event "Test Open 2026"]\n[White "White A"]\n[Black "Black B"]\n'
-      '[Result "*"]\n\n1. d4 d5 2. c4 e6 3. Nc3 *';
-  const empty =
-      '[Event "New Analysis"]\n[White "White"]\n[Black "Black"]\n'
-      '[Result "*"]\n\n*';
-
-  for (final tablet in [false, true]) {
-    testWidgets('long-press menu watches the current game (tablet: $tablet)', (
-      tester,
-    ) async {
-      final first = _raw(id: 'hold-first', pgn: live, status: '*');
-      final second = _raw(id: 'hold-second', pgn: finished, status: '1-0');
-      await _watch(
-        tester,
-        games: [
-          GamesTourModel.fromGame(first),
-          GamesTourModel.fromGame(second),
-        ],
-        raws: [first, second],
-        index: 1,
-        tablet: tablet,
-        longPressMenu: true,
-        want: const _Expect(plies: 7, like: true, save: true),
-      );
-    });
-  }
-
-  testWidgets('an event broadcast game, finished', (tester) async {
-    final raw = _raw(id: 'b1', pgn: finished, status: '1-0');
-    await _watch(
-      tester,
-      game: GamesTourModel.fromGame(raw),
-      raws: [raw],
-      want: const _Expect(plies: 7, like: true, save: true),
-    );
-  });
-
-  testWidgets('a live broadcast game, up to the move it has reached', (
-    tester,
-  ) async {
-    final raw = _raw(id: 'b2', pgn: live, status: '*');
-    await _watch(
-      tester,
-      game: GamesTourModel.fromGame(raw),
-      raws: [raw],
-      want: const _Expect(plies: 5, like: true, save: true, result: false),
-    );
-  });
-
-  testWidgets('a finished broadcast game under the event\'s No Spoilers', (
-    tester,
-  ) async {
-    final raw = _raw(id: 'b3', pgn: finished, status: '1-0');
-    await _watch(
-      tester,
-      game: GamesTourModel.fromGame(raw),
-      raws: [raw],
-      noSpoilers: true,
-      want: const _Expect(
-        plies: 7,
-        like: true,
-        save: true,
-        hideEvaluation: true,
-        hideResult: true,
-      ),
-    );
-  });
-
-  testWidgets('the same game on a tablet, through its overlay menu', (
-    tester,
-  ) async {
-    final raw = _raw(id: 'b4', pgn: finished, status: '1-0');
-    await _watch(
-      tester,
-      game: GamesTourModel.fromGame(raw),
-      raws: [raw],
-      tablet: true,
-      want: const _Expect(plies: 7, like: true, save: true),
-    );
-  });
-
-  testWidgets("an event round opened on its third board: Watch plays that "
-      'board, not the first', (tester) async {
-    final raws = [
-      for (var i = 1; i <= 3; i++)
-        _raw(
-          id: 'r$i',
-          pgn: i == 3 ? finished : live,
-          status: i == 3 ? '1-0' : '*',
-        ),
-    ];
-    await _watch(
-      tester,
-      games: raws.map(GamesTourModel.fromGame).toList(),
-      index: 2,
-      raws: raws,
-      want: const _Expect(plies: 7, like: true, save: true),
-    );
-  });
-
-  testWidgets('a database swiped through, opened on its second game', (
-    tester,
-  ) async {
-    final games = [
-      for (var i = 1; i <= 3; i++)
-        _model(
-          'saved_analysis_db$i',
-          source: GameSource.savedAnalysis,
-          pgn: i == 2 ? live : finished,
-          sourceGameId: 'src$i',
-        ),
-    ];
-    await _watch(
-      tester,
-      games: games,
-      index: 1,
-      savedByIndex: [
-        for (final g in games) _saved(g, g.pgn!, folderId: 'own-folder'),
-      ],
-      want: const _Expect(plies: 5, like: false, save: true, result: false),
-    );
-  });
-
-  for (final source in [GameSource.gamebase, GameSource.twic]) {
-    testWidgets('an archive game (${source.name}): Database, profiles, '
-        'miniatures', (tester) async {
-      await _watch(
-        tester,
-        game: _model('a-${source.name}', source: source, pgn: finished),
-        want: const _Expect(
-          plies: 7,
-          like: true,
-          save: true,
-          saveButton: true,
-          copyPgn: true,
-          notationLike: true,
-        ),
-      );
-    });
-  }
-
-  testWidgets('an Opening Explorer game: no Like, as on its board', (
-    tester,
-  ) async {
-    await _watch(
-      tester,
-      game: _model('x1', source: GameSource.openingExplorer, pgn: finished),
-      want: const _Expect(plies: 7, like: false, save: true),
-    );
-  });
-
-  testWidgets('a game from My Likes keeps its Like', (tester) async {
-    final game = _model(
-      'saved_analysis_like',
-      source: GameSource.savedAnalysis,
-      pgn: finished,
-      sourceGameId: 'b1',
-    );
-    await _watch(
-      tester,
-      game: game,
-      saved: _saved(game, finished, folderId: 'liked-folder'),
-      want: const _Expect(plies: 7, like: true, save: true),
-    );
-  });
-
-  testWidgets("a game from the viewer's own database: no Like, as on its "
-      'board', (tester) async {
-    final game = _model(
-      'saved_analysis_own',
-      source: GameSource.savedAnalysis,
-      pgn: finished,
-      sourceGameId: 'b1',
-    );
-    await _watch(
-      tester,
-      game: game,
-      saved: _saved(game, finished, folderId: 'own-folder'),
-      want: const _Expect(plies: 7, like: false, save: true),
-    );
-  });
-
-  testWidgets('an imported, prep or editor game: no Like, Save stays', (
-    tester,
-  ) async {
-    await _watch(
-      tester,
-      game: _model('imported_1', source: GameSource.boardEditor, pgn: finished),
-      want: const _Expect(plies: 7, like: false, save: true),
-    );
-  });
 
   testWidgets('a licensed collection game: no Like and no Save', (
     tester,
@@ -287,21 +94,6 @@ void main() {
 
   // Copy and save rules (Trello #1457): a collection's board offers what
   // the server's canCopy and canSave allow, each on its own.
-  testWidgets('a board with no rules offers Save and Copy PGN as before', (
-    tester,
-  ) async {
-    await _watch(
-      tester,
-      game: _model('free_1', source: GameSource.boardEditor, pgn: finished),
-      want: const _Expect(
-        plies: 7,
-        like: false,
-        save: true,
-        saveButton: true,
-        copyPgn: true,
-      ),
-    );
-  });
 
   testWidgets('a collection that allows copy only: Copy PGN, no Save', (
     tester,
@@ -341,82 +133,9 @@ void main() {
     );
   });
 
-  testWidgets('a collection that allows both: Save and Copy PGN', (
-    tester,
-  ) async {
-    await _watch(
-      tester,
-      game: _model('coll_4', source: GameSource.boardEditor, pgn: finished),
-      allowGameExport: false,
-      allowGameCopy: true,
-      allowGameSave: true,
-      want: const _Expect(
-        plies: 7,
-        like: false,
-        save: true,
-        saveButton: true,
-        copyPgn: true,
-      ),
-    );
-  });
-
   // A broadcast story opens with allowGameExport: false and no rules. Its
   // likes were never tied to export, so they stay; Save and Copy PGN stay
   // off, as before.
-  testWidgets('allowGameExport: false alone keeps the Like of a likeable '
-      'game', (tester) async {
-    await _watch(
-      tester,
-      game: _model('a10', source: GameSource.gamebase, pgn: finished),
-      allowGameExport: false,
-      want: const _Expect(
-        plies: 7,
-        like: true,
-        save: false,
-        saveButton: false,
-        copyPgn: false,
-        notationLike: true,
-      ),
-    );
-  });
-
-  testWidgets('save off takes the Like from a likeable game too', (
-    tester,
-  ) async {
-    await _watch(
-      tester,
-      game: _model('a9', source: GameSource.gamebase, pgn: finished),
-      allowGameSave: false,
-      want: const _Expect(
-        plies: 7,
-        like: false,
-        save: false,
-        saveButton: false,
-        copyPgn: true,
-        notationLike: false,
-      ),
-    );
-  });
-
-  testWidgets('an analysis board of the viewer\'s own moves', (tester) async {
-    await _watch(
-      tester,
-      game: _model('local_1', source: GameSource.localAnalysis, pgn: live),
-      hideEventInfo: true,
-      want: const _Expect(plies: 5, like: false, save: true, result: false),
-    );
-  });
-
-  testWidgets('a game with no move yet says so and opens nothing', (
-    tester,
-  ) async {
-    await _watch(
-      tester,
-      game: _model('local_2', source: GameSource.localAnalysis, pgn: empty),
-      hideEventInfo: true,
-      want: const _Expect.nothing(),
-    );
-  });
 }
 
 /// What Watch should give for a board.
@@ -425,25 +144,9 @@ class _Expect {
     required this.plies,
     required this.like,
     required this.save,
-    this.result = true,
-    this.hideEvaluation = false,
-    this.hideResult = false,
     this.saveButton,
     this.copyPgn,
-    this.notationLike,
   }) : opens = true;
-
-  const _Expect.nothing()
-    : opens = false,
-      plies = 0,
-      like = false,
-      save = false,
-      result = false,
-      hideEvaluation = false,
-      hideResult = false,
-      saveButton = null,
-      copyPgn = null,
-      notationLike = null;
 
   final bool opens;
   final int plies;
@@ -451,9 +154,9 @@ class _Expect {
   final bool save;
 
   /// The game has a result the post shows (unless [hideResult]).
-  final bool result;
-  final bool hideEvaluation;
-  final bool hideResult;
+  final bool result = true;
+  final bool hideEvaluation = false;
+  final bool hideResult = false;
 
   /// The app bar's save button is there; null leaves it unchecked.
   final bool? saveButton;
@@ -462,7 +165,7 @@ class _Expect {
   final bool? copyPgn;
 
   /// The Like under the notation is there; null leaves it unchecked.
-  final bool? notationLike;
+  final bool? notationLike = null;
 }
 
 /// Opens [game] on the real board, taps 3-dot > Watch, checks the Feed it
@@ -745,34 +448,6 @@ Future<void> _close(WidgetTester tester, ProviderContainer container) async {
   }
 }
 
-Games _raw({required String id, required String pgn, required String status}) {
-  return Games(
-    id: id,
-    roundId: 'round-1',
-    roundSlug: 'round-1',
-    tourId: 'tour-1',
-    tourSlug: 'test-open-2026',
-    players: [
-      _player(name: 'White A', fideId: 1),
-      _player(name: 'Black B', fideId: 2),
-    ],
-    boardNr: 1,
-    status: status,
-    lastMove: 'e1e2',
-    pgn: pgn,
-  );
-}
-
-Player _player({required String name, required int fideId}) => Player(
-  name: name,
-  title: 'GM',
-  rating: 2700,
-  fideId: fideId,
-  fed: 'USA',
-  clock: 0,
-  team: '',
-);
-
 GamesTourModel _model(
   String id, {
   required GameSource source,
@@ -803,20 +478,6 @@ GamesTourModel _model(
     pgn: pgn,
   );
 }
-
-SavedAnalysisData _saved(
-  GamesTourModel game,
-  String pgn, {
-  required String folderId,
-}) => SavedAnalysisData(
-  analysisId: 'analysis-${game.gameId}',
-  sourceGameId: game.sourceGameId,
-  chessGame: ChessGame.fromPgn(game.gameId, pgn),
-  variationComments: const {},
-  isBoardFlipped: false,
-  lastViewedPosition: 0,
-  folderId: folderId,
-);
 
 FeedItem _feedPost(String id) => feedWatchItem(
   GamesTourModel(

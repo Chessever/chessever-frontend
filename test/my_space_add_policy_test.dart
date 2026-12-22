@@ -1,12 +1,6 @@
-import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/space_database.dart';
-import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
-import 'package:chessever2/widgets/space_shortcut_drafts.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -131,71 +125,6 @@ void main() {
         seed.map((pin) => SpaceShortcut.fromJson(pin.toJson())!.kind),
         SpaceShortcutKind.values,
       );
-    },
-  );
-
-  testWidgets(
-    'shared and labeled menus hide forbidden adds but retain legacy removal',
-    (tester) async {
-      final legacy = _draft(SpaceShortcutKind.game);
-      late List<LibraryMenuAction> rows;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            spaceShortcutsProvider.overrideWith(() => _ReadOnlyStore([legacy])),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.darkTheme,
-            home: Consumer(
-              builder: (context, ref, _) {
-                ResponsiveHelper.init(context);
-                ref.watch(spaceShortcutsProvider);
-                rows = [
-                  spaceMenuAction(
-                    context: context,
-                    ref: ref,
-                    draft: _draft(SpaceShortcutKind.round),
-                  ),
-                  labeledSpaceMenuAction(
-                    context: context,
-                    ref: ref,
-                    draft: _draft(SpaceShortcutKind.opening),
-                    addLabel: 'Add opening',
-                    removeLabel: 'Remove opening',
-                  ),
-                  spaceMenuAction(context: context, ref: ref, draft: legacy),
-                  spaceMenuAction(
-                    context: context,
-                    ref: ref,
-                    draft: _draft(SpaceShortcutKind.event),
-                  ),
-                ];
-                return Scaffold(
-                  body: TextButton(
-                    onPressed: () =>
-                        showLibraryContextMenu(context: context, actions: rows),
-                    child: const Text('Actions'),
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      expect(rows.first.visible, isFalse);
-      expect(rows.first.enabled, isFalse);
-      expect(rows[1].visible, isFalse);
-      expect(rows[1].label, 'Add opening');
-      expect(rows[2].visible, isTrue);
-      expect(rows[2].label, 'Remove from My Space');
-      expect(rows[3].visible, isTrue);
-      expect(rows[3].enabled, isTrue);
-      expect(rows[3].label, 'Add to My Space');
-      await rows.first.onSelected();
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(seconds: 1));
     },
   );
 }

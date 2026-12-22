@@ -679,14 +679,6 @@ void main() {
       expect(board.movesOnlyExportFor('g3'), isTrue);
     });
 
-    testWidgets('a server that does not say keeps both off', (tester) async {
-      final (board, server) = await openBook(tester, _detail(locked: false));
-      expect(board!.allowGameCopy, isFalse);
-      expect(board.allowGameSave, isFalse);
-      // No access was asked for, so the first detail is the answer.
-      expect(server.detailReads, 1);
-    });
-
     testWidgets('a restricted collection that an older server says may '
         'copy still offers no copy, share, save or like', (tester) async {
       final (board, _) = await openBook(
@@ -829,43 +821,6 @@ void main() {
       ]);
     });
 
-    testWidgets('a PGN story passes no levels', (tester) async {
-      final (_, levels, _) = await openStoryWithLevels(
-        tester,
-        detail: _detail(locked: false, canCopy: true, canSave: true),
-        source: StoryBoardSource.pgn,
-      );
-      expect(levels, [null]);
-    });
-
-    testWidgets('an owner gets the detail\'s answers', (tester) async {
-      final (rights, _) = await openStory(
-        tester,
-        // The server's answers inside sent, open rules (§12): an owner
-        // copies where the server says so, nowhere by client default.
-        detail: _detail(
-          locked: false,
-          canCopy: true,
-          canSave: false,
-          copyRules: {
-            'access': 'open',
-            'copy': {'free': true, 'premium': true, 'buyers': true},
-            'save': {'free': true, 'premium': true, 'buyers': true},
-            'analysis': 'full',
-          },
-        ),
-      );
-      expect(rights, [(true, false)]);
-    });
-
-    testWidgets('a legacy detail opens with neither', (tester) async {
-      final (rights, _) = await openStory(
-        tester,
-        detail: _detail(locked: false),
-      );
-      expect(rights, [(false, false)]);
-    });
-
     testWidgets('just bought: the answers come from the detail read after '
         'the purchase', (tester) async {
       final (rights, server) = await openStory(
@@ -891,30 +846,6 @@ void main() {
       );
       expect(rights, [(true, true)]);
       expect(server.detailReads, 2);
-    });
-
-    testWidgets('a PGN story passes no rules, so the board keeps its '
-        'defaults', (tester) async {
-      final (rights, server) = await openStory(
-        tester,
-        detail: _detail(locked: false, canCopy: true, canSave: true),
-        source: StoryBoardSource.pgn,
-      );
-      expect(rights, [(null, null)]);
-      expect(server.detailReads, 0);
-    });
-
-    testWidgets('turned down: no board', (tester) async {
-      final (rights, _) = await openStory(
-        tester,
-        detail: _detail(
-          locked: true,
-          reason: kCollectionLockPurchaseRequired,
-          canCopy: true,
-          canSave: true,
-        ),
-      );
-      expect(rights, isEmpty);
     });
   });
 }

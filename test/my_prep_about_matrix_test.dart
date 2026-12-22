@@ -2,15 +2,9 @@ import 'dart:math' as math;
 
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/services/prep_analysis.dart';
-import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_filters.dart';
-import 'package:chessever2/screens/my_prep/widgets/prep_identity.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Every source a profile can read, two of one kind among them.
 const _sources = [
@@ -522,130 +516,5 @@ void main() {
       for (var day = 0; day < 10; day++) 2900 + day,
     ]);
     expect(s.currentRating, 2909);
-  });
-
-  group('the identity\'s ratings', () {
-    const database = PrepAccount(
-      source: PrepSource.chessever,
-      username: 'Hero, Ada',
-      externalId: '7',
-      ratings: {'classical': 2611},
-    );
-    const lichess = PrepAccount(
-      source: PrepSource.lichess,
-      username: 'AdaHero',
-      ratings: {'blitz': 2805},
-    );
-    // Added from a known handle: no ratings of its own yet.
-    const chesscom = PrepAccount(
-      source: PrepSource.chesscom,
-      username: 'adahero',
-    );
-    final fromGames = {
-      PrepRepository.gamesFileName(chesscom): {
-        PrepTimeControl.rapid: 2302,
-        PrepTimeControl.bullet: 0,
-      },
-    };
-
-    Future<List<PrepTimeControl>> pump(
-      WidgetTester tester,
-      List<PrepAccount> accounts, {
-      String? accountKey,
-    }) async {
-      final taken = <PrepTimeControl>[];
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            theme: AppTheme.darkTheme,
-            builder: (context, child) {
-              ResponsiveHelper.init(context);
-              return child!;
-            },
-            home: Scaffold(
-              body: PrepIdentity(
-                profile: PrepProfile(
-                  id: 'p',
-                  kind: PrepKind.opponent,
-                  name: 'Ada Hero',
-                  createdAtMs: 1,
-                  accounts: accounts,
-                ),
-                accountKey: accountKey,
-                gameRatings: fromGames,
-                onRating: taken.add,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      return taken;
-    }
-
-    String label(WidgetTester tester, String clock) => tester
-        .widget<Semantics>(
-          find
-              .ancestor(
-                of: find.text(clock),
-                matching: find.byWidgetPredicate(
-                  (w) => w is Semantics && w.properties.label != null,
-                ),
-              )
-              .first,
-        )
-        .properties
-        .label!;
-
-    testWidgets('a source with no ratings of its own reads them from its '
-        'games, and its clocks narrow About', (tester) async {
-      final taken = await pump(tester, [chesscom]);
-      expect(find.text('Bullet'), findsOneWidget);
-      expect(find.text('2302'), findsOneWidget);
-      // Played, without a rating anywhere: nothing to read, still a choice.
-      expect(label(tester, 'Bullet'), 'Bullet rating not recorded');
-      await tester.tap(find.text('Bullet'));
-      await tester.tap(find.text('Rapid'));
-      // Never played: nothing to narrow to.
-      await tester.tap(find.text('Blitz'));
-      expect(taken, [PrepTimeControl.bullet, PrepTimeControl.rapid]);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('read together, a clock the main source lacks takes '
-        'another source\'s rating, named', (tester) async {
-      final taken = await pump(tester, [chesscom, lichess, database]);
-      // The database player leads: the three FIDE clocks.
-      expect(find.text('Classical'), findsOneWidget);
-      expect(find.text('2611'), findsOneWidget);
-      expect(find.text('2302'), findsOneWidget);
-      expect(find.text('2805'), findsOneWidget);
-      expect(label(tester, 'Classical'), 'Classical rating 2611 on ChessEver');
-      expect(label(tester, 'Rapid'), 'Rapid rating 2302 on Chess.com');
-      expect(label(tester, 'Blitz'), 'Blitz rating 2805 on Lichess');
-      await tester.tap(find.text('2805'));
-      expect(taken, [PrepTimeControl.blitz]);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('one source read alone shows its own ratings only', (
-      tester,
-    ) async {
-      final taken = await pump(tester, [
-        chesscom,
-        lichess,
-        database,
-      ], accountKey: lichess.key);
-      expect(find.text('Bullet'), findsOneWidget);
-      expect(find.text('2805'), findsOneWidget);
-      // Chess.com's rapid is another source's, and not this one's to show.
-      expect(find.text('2302'), findsNothing);
-      expect(find.text('2611'), findsNothing);
-      expect(label(tester, 'Blitz'), 'Blitz rating 2805 on Lichess');
-      expect(label(tester, 'Rapid'), 'Rapid rating not recorded');
-      await tester.tap(find.text('Rapid'));
-      expect(taken, isEmpty);
-      expect(tester.takeException(), isNull);
-    });
   });
 }

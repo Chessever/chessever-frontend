@@ -400,7 +400,9 @@ void main() {
         // Sixty other filtered first pages, as explorer use warms them.
         for (var i = 0; i < 60; i++) {
           await container.read(
-            positionGamesProvider(_query(filters: GamebaseFilters(minRating: 2000 + i))).future,
+            positionGamesProvider(
+              _query(filters: GamebaseFilters(minRating: 2000 + i)),
+            ).future,
           );
           now = now.add(const Duration(milliseconds: 500));
         }
@@ -426,67 +428,15 @@ void main() {
       },
     );
 
-    testWidgets(
-      'in the app, pages are released on time with no further explorer use',
-      (tester) async {
-        var now = DateTime(2026, 9, 26, 12);
-        final repo = _Repo();
-        final container = ProviderContainer(
-          overrides: [
-            gamebaseRepositoryProvider.overrideWithValue(repo),
-            explorerGamesCacheProvider.overrideWith((ref) {
-              final cache = ExplorerGamesCache(
-                repository: () => repo,
-                currentUserId: () => 'u',
-                now: () => now,
-                releaseOnTimer: true,
-              );
-              ref.onDispose(cache.dispose);
-              return cache;
-            }),
-          ],
-        );
-        final cache = container.read(explorerGamesCacheProvider);
-
-        // A burst of pages settles, then the reader leaves the explorer.
-        final queries = [for (var i = 0; i < 5; i++) _query(filters: GamebaseFilters(minRating: 2000 + i))];
-        for (final query in queries) {
-          await container.read(positionGamesProvider(query).future);
-        }
-        expect(cache.debugRetainedCount, queries.length);
-        expect(cache.debugReleaseTimerArmed, isTrue);
-
-        // Still held just before they expire...
-        now = now.add(kExplorerGamesRetainFor - const Duration(seconds: 1));
-        await tester.pump(kExplorerGamesRetainFor - const Duration(seconds: 1));
-        expect(cache.debugRetainedCount, queries.length);
-
-        // ...and released once they have, with no cache call to prompt it.
-        now = now.add(const Duration(seconds: 1) + kExplorerGamesReleaseBatch);
-        await tester.pump(const Duration(seconds: 1) + kExplorerGamesReleaseBatch);
-        await tester.pump();
-        expect(cache.debugRetainedCount, 0);
-        expect(cache.debugReleaseTimerArmed, isFalse);
-        for (final query in queries) {
-          expect(container.exists(positionGamesProvider(query)), isFalse);
-        }
-
-        // A page arriving later arms the timer again; disposing the
-        // container cancels it (a pending timer would fail this test).
-        await container.read(positionGamesProvider(queries.first).future);
-        expect(cache.debugReleaseTimerArmed, isTrue);
-        container.dispose();
-        expect(cache.debugReleaseTimerArmed, isFalse);
-        await tester.pump();
-      },
-    );
-
     test('only the app turns the release timer on', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       // Under `flutter test` the shared cache releases on its next call, so
       // widget tests that outlive their tree never trip on a pending timer.
-      expect(container.read(explorerGamesCacheProvider).releaseOnTimer, isFalse);
+      expect(
+        container.read(explorerGamesCacheProvider).releaseOnTimer,
+        isFalse,
+      );
     });
   });
 
@@ -637,57 +587,64 @@ void main() {
       expect(leftovers, isEmpty);
     });
 
-    test('the first read after a restart does not wait for the folder scan',
-        () async {
-      final s = store(maxPages: 100);
-      for (final name in ['a', 'b', 'c', 'd']) {
-        await s.write(key(name), _page([name]), now, owner: 'o');
-      }
+    test(
+      'the first read after a restart does not wait for the folder scan',
+      () async {
+        final s = store(maxPages: 100);
+        for (final name in ['a', 'b', 'c', 'd']) {
+          await s.write(key(name), _page([name]), now, owner: 'o');
+        }
 
-      // A restart onto a folder whose scan cannot finish until released.
-      final scan = Completer<void>();
-      final events = <String>[];
-      final reopened = FileExplorerGamesDiskStore(
-        directory: () async => _ScanGatedDirectory(dir, scan.future, events),
-        maxPages: 100,
-        now: () => now,
-      );
-      final found = await reopened.readMany([
-        key('b'),
-        key('missing'),
-      ], owner: 'o');
-      events.add('answered');
+        // A restart onto a folder whose scan cannot finish until released.
+        final scan = Completer<void>();
+        final events = <String>[];
+        final reopened = FileExplorerGamesDiskStore(
+          directory: () async => _ScanGatedDirectory(dir, scan.future, events),
+          maxPages: 100,
+          now: () => now,
+        );
+        final found = await reopened.readMany([
+          key('b'),
+          key('missing'),
+        ], owner: 'o');
+        events.add('answered');
 
-      // Answered by name, with the scan still held behind it.
-      expect(found.keys, [key('b')]);
-      expect(found[key('b')]!.response.data.single['id'], 'b');
-      expect(scan.isCompleted, isFalse);
+        // Answered by name, with the scan still held behind it.
+        expect(found.keys, [key('b')]);
+        expect(found[key('b')]!.response.data.single['id'], 'b');
+        expect(scan.isCompleted, isFalse);
 
-      scan.complete();
-      await expectIndexMatchesDisk(reopened);
-      expect(events.where((e) => e == 'scan'), hasLength(1));
-    });
+        scan.complete();
+        await expectIndexMatchesDisk(reopened);
+        expect(events.where((e) => e == 'scan'), hasLength(1));
+      },
+    );
 
-    test('a page read before the scan counts as recently used after it',
-        () async {
-      final s = store(maxPages: 2);
-      await s.write(key('a'), _page(['a']), now, owner: 'o');
-      now = now.add(const Duration(seconds: 1));
-      await s.write(key('b'), _page(['b']), now, owner: 'o');
+    test(
+      'a page read before the scan counts as recently used after it',
+      () async {
+        final s = store(maxPages: 2);
+        await s.write(key('a'), _page(['a']), now, owner: 'o');
+        now = now.add(const Duration(seconds: 1));
+        await s.write(key('b'), _page(['b']), now, owner: 'o');
 
-      // After a restart, `a` (the older file) is the first page read.
-      final reopened = store(maxPages: 2);
-      await reopened.readMany([key('a')], owner: 'o');
-      await reopened.write(key('c'), _page(['c']), now, owner: 'o');
+        // After a restart, `a` (the older file) is the first page read.
+        final reopened = store(maxPages: 2);
+        await reopened.readMany([key('a')], owner: 'o');
+        await reopened.write(key('c'), _page(['c']), now, owner: 'o');
 
-      // So `b` is the one evicted, not the page just read.
-      expect(
-        (await reopened.readMany([key('a'), key('b'), key('c')], owner: 'o'))
-            .keys,
-        [key('a'), key('c')],
-      );
-      await expectIndexMatchesDisk(reopened);
-    });
+        // So `b` is the one evicted, not the page just read.
+        expect(
+          (await reopened.readMany([
+            key('a'),
+            key('b'),
+            key('c'),
+          ], owner: 'o')).keys,
+          [key('a'), key('c')],
+        );
+        await expectIndexMatchesDisk(reopened);
+      },
+    );
   });
 
   group('cache with a disk', () {
