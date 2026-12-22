@@ -184,9 +184,17 @@ class _SplashScreenProvider {
       case StartupDestination.home:
         // Home's first boards paint with pieces: the preload main() started.
         await ChessgroundPieceImageCache.awaitStartupPreload();
+        // The session was read before the waits above. Supabase refreshes a
+        // stored one in the background and drops it when it was revoked, and
+        // AuthStateListener leaves a sign-out during the splash to us.
+        final stillLoggedIn = await _readIsLoggedIn();
         if (!context.mounted) {
           DeepLinkService.notifyAppReady();
           return;
+        }
+        if (!stillLoggedIn) {
+          _openAuth(context);
+          break;
         }
         FlutterNativeSplash.remove();
         ref.read(countryDropdownProvider);
@@ -194,12 +202,16 @@ class _SplashScreenProvider {
         StartupTrace.mark('route:home');
         openStartupRoute(context, '/home_screen');
       case StartupDestination.auth:
-        FlutterNativeSplash.remove();
-        StartupTrace.mark('route:auth');
-        openStartupRoute(context, '/auth_screen');
+        _openAuth(context);
     }
 
     DeepLinkService.notifyAppReady();
+  }
+
+  void _openAuth(BuildContext context) {
+    FlutterNativeSplash.remove();
+    StartupTrace.mark('route:auth');
+    openStartupRoute(context, '/auth_screen');
   }
 
   /// Fills the Current list before the splash lets go, for a reader whose
