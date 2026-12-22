@@ -82,8 +82,8 @@ Future<bool> openStoreSubscriptions(
   return false;
 }
 
-/// Closes the sheet [context] is on, unless it is already closing: a second
-/// tap's launch also ends here, and would close the page underneath.
+/// Closes the sheet [context] is on, unless it is already closing (Done tapped
+/// while the store was opening): that would close the page underneath.
 void _closeIfOnTop(BuildContext context) {
   if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
 }
@@ -283,7 +283,7 @@ class _StripeBody extends StatelessWidget {
           onTap: () async {
             HapticFeedbackService.buttonPress();
             await openOwnWebPage(_kAccountUrl);
-            if (context.mounted) Navigator.of(context).pop();
+            if (context.mounted) _closeIfOnTop(context);
           },
         ),
       ],
@@ -350,7 +350,7 @@ class _StoreBody extends ConsumerWidget {
               final uri = Uri.tryParse(url);
               if (uri != null && await canLaunchUrl(uri)) {
                 await launchUrl(uri, mode: LaunchMode.externalApplication);
-                if (context.mounted) Navigator.of(context).pop();
+                if (context.mounted) _closeIfOnTop(context);
                 return;
               }
             }
@@ -364,7 +364,7 @@ class _StoreBody extends ConsumerWidget {
                 type: AppSettingsType.subscriptions,
               );
             }
-            if (context.mounted) Navigator.of(context).pop();
+            if (context.mounted) _closeIfOnTop(context);
           },
         ),
       ],
@@ -422,6 +422,36 @@ class _UnbilledBody extends ConsumerWidget {
   }
 }
 
+/// A button that opens another page. Until that page is up (the store can
+/// take a second) more taps do nothing: each would open it again.
+class _TapOnce extends StatefulWidget {
+  const _TapOnce({required this.onTap, required this.child});
+
+  final Future<void> Function() onTap;
+  final Widget child;
+
+  @override
+  State<_TapOnce> createState() => _TapOnceState();
+}
+
+class _TapOnceState extends State<_TapOnce> {
+  bool _opening = false;
+
+  Future<void> _tap() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await widget.onTap();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      GestureDetector(onTap: _tap, child: widget.child);
+}
+
 /// The outlined button under the primary one ("Switch to annual").
 class _SecondaryAction extends StatelessWidget {
   const _SecondaryAction({required this.label, required this.onTap});
@@ -433,7 +463,7 @@ class _SecondaryAction extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      child: GestureDetector(
+      child: _TapOnce(
         onTap: onTap,
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 20.sp, vertical: 13.sp),
@@ -468,7 +498,7 @@ class _PrimaryAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return _TapOnce(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 20.sp, vertical: 14.sp),

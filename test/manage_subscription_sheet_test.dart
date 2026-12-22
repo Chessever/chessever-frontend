@@ -69,12 +69,14 @@ class _PlayBilling extends OfflineRevenueCat {
 void main() {
   late List<String> opened;
   Completer<void>? launching;
+  var launches = true;
   late _Subscription subscription;
 
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
     opened = [];
     launching = null;
+    launches = true;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('plugins.flutter.io/url_launcher'),
@@ -82,6 +84,7 @@ void main() {
             if (call.method == 'launch') {
               opened.add((call.arguments as Map)['url'] as String);
               await launching?.future;
+              return launches;
             }
             return true;
           },
@@ -124,15 +127,15 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Two taps while the store page is still opening: both launches end on the
-  /// sheet, which must close once and leave the page under it alone.
+  /// Two taps while the store page is still opening open it once, and the
+  /// sheet closes once, leaving the page under it alone.
   Future<void> doubleTap(WidgetTester tester, String label) async {
     launching = Completer<void>();
     await tester.tap(find.text(label));
     await tester.pump(const Duration(milliseconds: 80));
-    await tester.tap(find.text(label));
+    await tester.tap(find.text(label), warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 80));
-    expect(opened, hasLength(2));
+    expect(opened, hasLength(1));
     launching!.complete();
     await tester.pumpAndSettle();
     expect(find.text(label), findsNothing);
@@ -296,10 +299,33 @@ void main() {
         open: (context) =>
             showPremiumPlansSheet(context, select: PlanType.annual),
       );
-      await tester.tap(find.text('Switch to annual'));
+      // Two quick taps, the store still opening: the button is busy.
+      final button = tester.getCenter(find.text('Switch to annual'));
+      launching = Completer<void>();
+      await tester.tapAt(button);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(button);
+      await tester.pump(const Duration(milliseconds: 80));
+      launching!.complete();
       await tester.pumpAndSettle();
       expect(subscription.changes, isEmpty);
       expect(opened, [_apple]);
+      expect(find.text('open'), findsOneWidget);
+    });
+
+    testWidgets('a store page that did not open can be asked again', (
+      tester,
+    ) async {
+      launches = false;
+      await openSheet(tester, state: monthly(PlanStore.appStore));
+      await tester.tap(find.text('Switch to annual'));
+      await tester.pumpAndSettle();
+      final failed = opened.length;
+      launches = true;
+      await tester.tap(find.text('Switch to annual'));
+      await tester.pumpAndSettle();
+      expect(opened, hasLength(failed + 1));
+      expect(find.text('Switch to annual'), findsNothing);
     });
 
     testWidgets('on Android still changes the plan in the app', (tester) async {

@@ -516,11 +516,12 @@ class _PaywallContent extends HookConsumerWidget {
         // other only where their store can (CurrentPlan.canSwitch).
         if (!currentPlan.canSwitch || currentPlan.isPackage(package)) return;
         if (currentPlan.switchesInStore) {
+          // Busy until the store's page is up: a second tap opened it twice.
+          isLoading.value = true;
           final opened = await openStoreSubscriptions(currentPlan.store);
-          // Not when a double tap's first launch is already closing it.
-          if (opened &&
-              context.mounted &&
-              (ModalRoute.of(context)?.isCurrent ?? false)) {
+          if (!context.mounted) return;
+          isLoading.value = false;
+          if (opened && (ModalRoute.of(context)?.isCurrent ?? false)) {
             closePaywall();
           }
           return;
