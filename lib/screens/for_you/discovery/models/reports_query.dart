@@ -24,6 +24,13 @@ const List<ReportGameType> kReportsTypePriority = [
   ReportGameType.marathon,
 ];
 
+/// The time controls the filter dialog offers.
+const List<String> _kDialogTimeControls = ['standard', 'rapid', 'blitz'];
+
+/// Every time control the server knows, in the order they are sent.
+/// `unknown` (an event with no time control) only comes from a link.
+const List<String> _kTimeControls = [..._kDialogTimeControls, 'unknown'];
+
 const Object _reportsKeep = Object();
 
 /// Everything that narrows the Reports list: the multi-select report types,
@@ -79,7 +86,8 @@ class ReportsQuery {
   /// Player-relative result values: 'win', 'draw', 'loss'.
   final Set<String> playerResults;
 
-  /// 'standard', 'rapid', 'blitz'. All three (or none) means off.
+  /// 'standard', 'rapid', 'blitz', or 'unknown' from a link. The first three
+  /// together (or none) means off.
   final Set<String> timeControls;
 
   /// ECO tokens: 'B90', 'B9', 'B', 'B20-B99', '?'.
@@ -114,9 +122,11 @@ class ReportsQuery {
       hasPlayer ? playerResults : const <String>{};
 
   /// All three FIDE lists selected is the same as none selected (off), as the
-  /// Events filter and the URL codec do.
+  /// Events filter and the URL codec do, with or without `unknown`.
   Set<String> get effectiveTimeControls =>
-      timeControls.length >= 3 ? const <String>{} : timeControls;
+      timeControls.containsAll(_kDialogTimeControls)
+      ? const <String>{}
+      : timeControls;
 
   bool get hasRatingRange =>
       (ratingMin != null && ratingMin! > kReportsMinRating) ||
@@ -191,12 +201,13 @@ class ReportsQuery {
     }
     if (effectiveTimeControls.isNotEmpty) {
       final values = [
-        for (final v in const ['standard', 'rapid', 'blitz'])
+        for (final v in _kTimeControls)
           if (effectiveTimeControls.contains(v))
             switch (v) {
               'standard' => 'Classical',
               'rapid' => 'Rapid',
-              _ => 'Blitz',
+              'blitz' => 'Blitz',
+              _ => 'Unknown',
             },
       ];
       labels.add('Time control: ${values.join(', ')}');
@@ -332,7 +343,7 @@ class ReportsQuery {
     }
     if (effectiveTimeControls.isNotEmpty) {
       params['p_time_controls'] = [
-        for (final v in const ['standard', 'rapid', 'blitz'])
+        for (final v in _kTimeControls)
           if (effectiveTimeControls.contains(v)) v,
       ];
     }

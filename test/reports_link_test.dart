@@ -162,6 +162,35 @@ void main() {
     );
   });
 
+  test('a link for unknown time controls keeps its filter', () {
+    ReportsQuery open(String tc) =>
+        reportsQueryFromLink(Uri.parse('/app/reports/all?tc=$tc'));
+
+    final unknown = open('unknown');
+    expect(unknown.toRpcParams()['p_time_controls'], ['unknown']);
+    expect(unknown.activeFilterCount, 1);
+    expect(unknown.activeFilterLabels, ['Time control: Unknown']);
+    expect(reportsLinkUri(unknown).queryParameters['tc'], 'unknown');
+
+    // Three values, but Blitz is not one of them: still a filter.
+    final noBlitz = open('standard,rapid,unknown');
+    expect(noBlitz.toRpcParams()['p_time_controls'], [
+      'standard',
+      'rapid',
+      'unknown',
+    ]);
+    expect(noBlitz.activeFilterLabels, [
+      'Time control: Classical, Rapid, Unknown',
+    ]);
+
+    // The dialog's three together are off, with or without unknown.
+    expect(open('standard,rapid,blitz,unknown').activeFilterCount, 0);
+    const all = ReportsQuery(
+      timeControls: {'standard', 'rapid', 'blitz', 'unknown'},
+    );
+    expect(all.toRpcParams().containsKey('p_time_controls'), isFalse);
+  });
+
   test(
     'old links keep their meaning, and retired or unknown types open All',
     () {
