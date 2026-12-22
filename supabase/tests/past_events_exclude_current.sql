@@ -41,7 +41,9 @@ insert into public.settings(id, live_group_broadcast_ids) values (1, '{}');
 \ir ../migrations/20261217160000_live_between_match_games.sql
 \ir ../migrations/20261222100000_current_events_match_schedule.sql
 \ir ../rollbacks/20261222130000_past_events_exclude_current_rollback.sql
-grant usage on schema public, admin_portal to anon, authenticated;
+-- As on production: anon may read the pins table through the view, but has no
+-- USAGE on its schema.
+grant usage on schema public to anon, authenticated;
 grant select on all tables in schema public, admin_portal to anon, authenticated;
 
 create temp table shape as
