@@ -142,6 +142,7 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
   int _revision = -1, _generation = 0, _requestedRevision = -1;
   int _documentRevision = -1;
   int _playNudge = 0;
+  bool _held = false;
   bool _failed = false, _disposed = false;
 
   bool get _acceptsDocumentEvents =>
@@ -271,6 +272,10 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
   void synchronize(EventVideoSession session) {
     _session = session;
     if (_revision == session.playerRevision) {
+      if (_held != session.held) {
+        _held = session.held;
+        unawaited(_syncHold(session));
+      }
       // A same-event game change keeps the document; the page swap may have
       // paused the HTML5 element when the native view reattached, so re-assert
       // playback once without reloading.
@@ -281,6 +286,7 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
       return;
     }
     _playNudge = session.playNudge;
+    _held = session.held;
     // A new revision replaces the document; leaving the platform's custom view
     // up would strand it over the next stream.
     closeFullscreen();
@@ -288,6 +294,37 @@ class NativeEventVideoPlayer extends EventVideoPlayer {
     _documentRevision = -1;
     _requestedRevision = -1;
     _scheduleUpdate();
+  }
+
+  /// Another page covers the board, or left it: pause and mute the document
+  /// where it is, or wake it as it was. Only a player that is up and says yes
+  /// is trusted. Any other (still loading, Kick, a web process the system
+  /// ended) has its document replaced: by the stop page under a cover, by the
+  /// stream on return.
+  Future<void> _syncHold(EventVideoSession session) async {
+    final hold = _held, revision = _revision;
+    if (hold) closeFullscreen();
+    final controller = _controller;
+    var done = false;
+    if (controller != null && _documentRevision == revision) {
+      try {
+        final result = await controller
+            .runJavaScriptReturningResult(
+              hold
+                  ? 'window.chessVideoHold ? window.chessVideoHold($revision) : false'
+                  : 'window.chessVideoRelease ? window.chessVideoRelease($revision,${session.playRequested}) : false',
+            )
+            .timeout(_muteReadTimeout);
+        done = result == true || result == 1 || result == 'true';
+      } catch (_) {
+        // No answer is a no.
+      }
+    } else {
+      // Never replace the document from inside the session's notification.
+      await Future<void>.value();
+    }
+    if (done || _disposed || _revision != revision || _held != hold) return;
+    session.replaceDocument(revision);
   }
 
   void _scheduleUpdate() {
@@ -634,7 +671,7 @@ function onYouTubeIframeAPIReady() {
   ${retryMuted ? 'let retriedMuted=false;' : ''}
   const ytPlayer=new YT.Player('player', {width:'100%', height:'100%', videoId:$id,
     playerVars:{autoplay:${youtubeAutoplay ? 1 : 0}, playsinline:1, fs:${nativeFullscreen ? 1 : 0}, origin:${jsonEncode(origin.toString())}, mute:${muted ? 1 : 0}, controls:1, rel:0, ...$youtubeVars},
-    events:{$youtubeMutedRetry onReady:()=>{try{$youtubeSound}catch(e){}$youtubeStart$youtubePlayHook watchMuted(()=>ytPlayer.isMuted());},onStateChange:e=>{$youtubePauseHidden send('playback',{playing:e.data===1});${reportTiming ? 'publishTiming();' : ''}$youtubeRepeat}, onError:()=>send('error',{})}});
+    events:{$youtubeMutedRetry onReady:()=>{try{$youtubeSound}catch(e){}$youtubeStart$youtubePlayHook watchMuted(()=>ytPlayer.isMuted());holdable(ytPlayer,'playVideo','pauseVideo',()=>ytPlayer.isMuted(),on=>on?ytPlayer.mute():ytPlayer.unMute());},onStateChange:e=>{$youtubePauseHidden if(e.data===1&&chessHeld)ytPlayer.pauseVideo();send('playback',{playing:e.data===1});${reportTiming ? 'publishTiming();' : ''}$youtubeRepeat}, onError:()=>send('error',{})}});
   $timing
 }
 </script><script src="https://www.youtube.com/iframe_api" onerror="send('error',{})"></script>''',
@@ -644,7 +681,8 @@ function onYouTubeIframeAPIReady() {
 <script>
 try {
   const p=new Twitch.Player('player',{width:'100%',height:'100%',channel:$id,parent:[$host],autoplay:$autoplay,muted:$mutedFlag,controls:true});
-  p.addEventListener(Twitch.Player.PLAYING,()=>send('playback',{playing:true}));
+  p.addEventListener(Twitch.Player.READY,()=>holdable(p,'play','pause',()=>p.getMuted(),on=>p.setMuted(on)));
+  p.addEventListener(Twitch.Player.PLAYING,()=>{if(chessHeld)p.pause();send('playback',{playing:true});});
   p.addEventListener(Twitch.Player.PAUSE,()=>send('playback',{playing:false}));
   p.addEventListener(Twitch.Player.ENDED,()=>send('playback',{playing:false}));
   p.addEventListener(Twitch.Player.OFFLINE,()=>send('playback',{playing:false}));
@@ -674,7 +712,26 @@ document.getElementById('player').replaceWith(frame);
 <style>html,body,#player,iframe{margin:0;width:100%;height:100%;border:0;background:#000;overflow:hidden;}</style>
 </head><body><div id="player"></div><script>
 function send(type,data){ChessVideo.postMessage(JSON.stringify({type,revision:$revision,...data}));}
-function watchMuted(read){window.chessVideoMuted=read;let last=null;setInterval(()=>{try{Promise.resolve(read()).then(m=>{if(m===null||m===undefined)return;m=!!m;if(m!==last){last=m;send('muted',{muted:m});}}).catch(()=>{});}catch(e){}},1000);}
+function watchMuted(read){window.chessVideoMuted=read;let last=null;setInterval(()=>{if(chessHeld)return;try{Promise.resolve(read()).then(m=>{if(m===null||m===undefined)return;m=!!m;if(m!==last){last=m;send('muted',{muted:m});}}).catch(()=>{});}catch(e){}},1000);}
 window.chessVideoPlay=()=>{};
+// Under a page that covers the board: paused, and muted too, since an ad may
+// not take a pause. Release puts both back, and asks for play once more after
+// the native view is attached again, which can pause it.
+let chessHeld=false;
+function holdable(player,play,pause,muted,mute){
+  let wasMuted=false,again=0;
+  window.chessVideoHold=(revision)=>{
+    if(revision!==$revision)return false;
+    clearTimeout(again);
+    if(!chessHeld){wasMuted=!!muted();chessHeld=true;}
+    mute(true);player[pause]();return true;
+  };
+  window.chessVideoRelease=(revision,resume)=>{
+    if(revision!==$revision||!chessHeld)return false;
+    chessHeld=false;mute(wasMuted);
+    if(resume){player[play]();again=setTimeout(()=>{if(!chessHeld)try{player[play]();}catch(e){}},400);}
+    return true;
+  };
+}
 </script>$provider</body></html>''';
 }

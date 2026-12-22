@@ -208,7 +208,7 @@ import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:showcaseview/showcaseview.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/services/lichess_move_annotations_service.dart';
-import 'package:chessever2/main.dart' show routeObserver, pageRouteObserver;
+import 'package:chessever2/main.dart' show routeObserver, pageCoverObserver;
 import 'package:chessever2/screens/chessboard/utils/legible_ink.dart';
 import 'package:chessever2/widgets/paywall/pgn_copy_access.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
@@ -3943,7 +3943,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
           .watch(effectiveCountryProvider)
           .valueOrNull
           ?.countryCode,
-      pageObserver: pageRouteObserver,
+      pageObserver: pageCoverObserver,
       key: _eventVideoHostKey,
       gameId: currentGame.gameId,
       tourId: currentGame.source == GameSource.supabase
