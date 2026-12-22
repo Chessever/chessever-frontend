@@ -19,9 +19,9 @@ chessever.com console:
 
 - **Prices** come only from the ladder: tier *n* (1-40) costs `999 + (n-1)*1000` US
   cents, which runs from 9.99 to 399.99.
-- **Platforms:** the phone pays through RevenueCat (App Store, Play). Desktop and
-  app.chessever.com pay through Stripe Checkout. chessever.com sells nothing; it
-  only shows share pages.
+- **Platforms:** the phone pays through RevenueCat (App Store, Play). Desktop and the
+  website (chessever.com, which replaced app.chessever.com) pay through Stripe
+  Checkout.
 - **Purchases** are bound to the account and open the collection on every
   platform. A buyer keeps a collection through any later change of mode or
   price, and after unpublishing.
@@ -75,7 +75,7 @@ Every collections read from a new client carries the query parameter
 |---|---|
 | `app_store` | iOS app |
 | `play_store` | Android app |
-| `stripe` | desktop (Windows, Linux, direct macOS) and app.chessever.com |
+| `stripe` | desktop (Windows, Linux, direct macOS) and the chessever.com web app |
 | `mac_app_store` | Mac App Store edition |
 | `share` | chessever.com share pages and sitemap (read-only storefront, never sells) |
 
@@ -265,8 +265,8 @@ Update `API_CHANGELOG.md` and `openapi.yaml`.
 - `verify_jwt=false`, with a block in `supabase/config.toml`.
 - **Auth:** the body itself authenticates `Authorization: Bearer <user jwt>` and
   refuses anonymous accounts with `401 {code:"sign_in_required"}`.
-- **CORS:** `https://app.chessever.com`, `http://localhost:*` and
-  `https://*.chessever.com`, plus the OPTIONS preflight.
+- **CORS:** exactly `https://chessever.com`, any `https://*.chessever.com` and
+  `http://localhost:*`, plus the OPTIONS preflight.
 - **Requests:** every request is `POST` JSON `{action, ...}`.
 
 | action | body | answer |

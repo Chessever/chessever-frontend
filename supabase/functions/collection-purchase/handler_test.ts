@@ -989,6 +989,40 @@ Deno.test("checkout: return URLs are built on the server", () => {
   });
 });
 
+Deno.test("checkout: chessever.com may read the answer, and Origin never picks the return address", async () => {
+  for (
+    const [origin, readable] of [
+      ["https://chessever.com", true],
+      ["https://chessever.com.evil.test", false],
+    ] as const
+  ) {
+    const h = harness();
+    // Sets the signed-in reader; the call itself changes nothing.
+    await h.call({ action: "nope" });
+    const res = await h.handler(
+      new Request("https://fn.test/collection-purchase", {
+        method: "POST",
+        headers: { "content-type": "application/json", Origin: origin },
+        body: JSON.stringify({
+          action: "checkout",
+          collection: "najdorf-files",
+          return_to: "web",
+        }),
+      }),
+    );
+    assertEquals(res.status, 200, origin);
+    assertEquals(
+      res.headers.get("Access-Control-Allow-Origin"),
+      readable ? origin : null,
+    );
+    await res.body?.cancel();
+    assertEquals(
+      [h.stripe.created[0].success_url, h.stripe.created[0].cancel_url],
+      Object.values(checkoutReturnUrls("web", "najdorf-files")),
+    );
+  }
+});
+
 Deno.test("checkout: client URLs and unknown return_to are refused", async () => {
   const h = harness();
   const res = await h.call({

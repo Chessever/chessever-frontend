@@ -1,14 +1,16 @@
-// CORS for functions app.chessever.com calls from the browser (CONTRACT §3.2).
-// Allowed: https://app.chessever.com, any https://*.chessever.com, and
-// http://localhost on any port for local web builds. The phone and the desktop
-// app send no Origin and never read these headers.
+// CORS for functions chessever.com calls from the browser (CONTRACT §3.2).
+// Allowed: https://chessever.com exactly (the website), any
+// https://*.chessever.com, and http://localhost on any port for local web
+// builds. The phone and the desktop app send no Origin and never read these
+// headers.
 
+const WEBSITE = "https://chessever.com";
 const SUBDOMAIN = /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.chessever\.com$/;
 const LOCALHOST = /^http:\/\/localhost(:\d{1,5})?$/;
 
 export function isAllowedOrigin(origin: string | null | undefined): boolean {
   if (!origin) return false;
-  return origin === "https://app.chessever.com" || SUBDOMAIN.test(origin) ||
+  return origin === WEBSITE || SUBDOMAIN.test(origin) ||
     LOCALHOST.test(origin);
 }
 
