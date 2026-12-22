@@ -382,6 +382,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
     final fontOverride = fontSizeOverride;
     final rankStyleBase = playerView == PlayerView.listView
         ? TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 8.5.f,
             fontWeight: FontWeight.w600,
             color: context.colors.titleAccent,
@@ -390,6 +391,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
           )
         : playerView == PlayerView.gridView
         ? TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 8.f,
             fontWeight: FontWeight.w600,
             color: context.colors.titleAccent,
@@ -405,6 +407,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
 
     final nameStyleBase = playerView == PlayerView.listView
         ? TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 8.5.f,
             fontWeight: FontWeight.w500,
             color: context.colors.textPrimary,
@@ -413,7 +416,10 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
           )
         : playerView == PlayerView.gridView
         ? TextStyle(
-            fontSize: 8.f,
+            fontFamily: AppTypography.fontFamily,
+            // A step over the title and rating on a phone. A tablet's scale
+            // already sets it larger, over boards as narrow as a phone's.
+            fontSize: ResponsiveHelper.isTablet ? 8.f : 10.5.f,
             fontWeight: FontWeight.w600,
             color: context.colors.textPrimary,
             height: 1.15,
@@ -428,6 +434,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
 
     final ratingStyleBase = playerView == PlayerView.listView
         ? TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 8.5.f,
             fontWeight: FontWeight.w500,
             color: context.colors.textPrimaryMuted,
@@ -436,6 +443,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
           )
         : playerView == PlayerView.gridView
         ? TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 7.5.f,
             fontWeight: FontWeight.w500,
             color: context.colors.textPrimaryMuted,
@@ -467,6 +475,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
 
     final timeStyleBase = playerView == PlayerView.listView
         ? TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 8.5.f,
             fontWeight: FontWeight.w500,
             color: visibleIsCurrentPlayer
@@ -478,6 +487,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
           )
         : playerView == PlayerView.gridView
         ? TextStyle(
+            fontFamily: AppTypography.fontFamily,
             fontSize: 8.f,
             fontWeight: FontWeight.w600,
             color: visibleIsCurrentPlayer
@@ -960,7 +970,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                     : ''; // Part after comma
 
                 // Build static parts
-                final rating = effectivePlayerCard.rating > 0
+                final fullRating = effectivePlayerCard.rating > 0
                     ? ' ${effectivePlayerCard.rating}'
                     : '';
 
@@ -974,10 +984,15 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                 // Which name parts fit is measured once per distinct
                 // (name, width, style) and remembered: rows rebuild far more
                 // often than any of those change.
-                final fit = _fitPlayerName(
+                // On a small board the title and the surname come first: the
+                // rating gives way before a letter of the surname.
+                final small =
+                    playerView == PlayerView.gridView && fontOverride == null;
+                final title = effectivePlayerCard.title;
+                _PlayerNameFit fitWith(String rating) => _fitPlayerName(
                   surname: surname,
                   firstName: firstName,
-                  title: effectivePlayerCard.title,
+                  title: title,
                   rating: rating,
                   compactName: compactName,
                   availableWidth: availableWidth,
@@ -989,6 +1004,11 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                 final maxNameTapWidth = availableWidth < 0
                     ? 0.0
                     : availableWidth;
+                final withRating = fitWith(fullRating);
+                final rating = small && withRating.width > maxNameTapWidth
+                    ? ''
+                    : fullRating;
+                final fit = rating == fullRating ? withRating : fitWith(rating);
                 // Names keep the row's one fixed size everywhere (never scaled
                 // to fit). The fit above already fell back to initials and then
                 // to the surname alone; a surname still too wide fades out at
@@ -1018,7 +1038,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                         semanticsSuffix: rating,
                       )
                     : playerNameLabel(
-                        titlePrefix: '${effectivePlayerCard.title} ',
+                        titlePrefix: title.isEmpty && small ? '' : '$title ',
                         surname: fit.surname,
                         firstName: fit.firstName,
                         rating: rating,
@@ -1398,8 +1418,7 @@ class _PlayerClock extends StatelessWidget {
               '${effectiveGameModel.lastMoveTime?.millisecondsSinceEpoch ?? 0}:${liveClockSeconds ?? -1}',
             ),
       showSubSecond: showSubSecondClock,
-      moveTime:
-          moveTime, // Primary for past moves: PGN-parsed move times (more accurate for historical display)
+      moveTime: moveTime, // Primary for past moves: PGN-parsed move times (more accurate for historical display)
       clockSeconds:
           // Prefer streamed clock snapshots whenever the board is on the live
           // position. PGN clock tags are only used for historical navigation.

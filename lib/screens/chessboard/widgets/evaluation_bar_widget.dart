@@ -385,6 +385,9 @@ final _checkmateCacheProvider = Provider.autoDispose.family<bool?, String>((
 /// Evaluation widget used on game cards.
 /// Uses depth-aware local/Gamebase reuse first, then low-priority Stockfish.
 /// Auto-disposes when card scrolls out of view (only evaluates visible boards).
+/// The corners of a small board and its gauge, together one picture.
+const double kSmallBoardRadius = 5;
+
 class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
   final double width;
   final double height;
@@ -458,9 +461,8 @@ class _EvaluationBarWidgetForGamesState
     }
 
     if (widget.fen.isEmpty) {
-      return _EvalBarDisplay.neutral(
-        hasEvaluationData: false,
-      ).build(widget, whiteRatioTarget: _whiteRatioTarget);
+      return _EvalBarDisplay.neutral(hasEvaluationData: false)
+          .build(widget, whiteRatioTarget: _whiteRatioTarget);
     }
 
     // Uses depth-aware cache/server reuse first, then low-priority Stockfish.
@@ -623,17 +625,15 @@ class _Bars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final small = playerView == PlayerView.gridView;
     final whitePieceColor = context.colors.evalWhite;
     final blackPieceColor = context.colors.evalBlack;
 
-    final labelInset = playerView == PlayerView.gridView ? 6.h : 10.h;
+    final labelInset = small ? 6.h : 10.h;
     // A bar shorter than its label (a card mid-collapse, a 0-height first
     // layout) would make the upper bound negative, and `clamp` throws when
     // upper < lower: once per animation frame (Sentry CHESSEVER-27D).
-    final labelClampMax = math.max(
-      0.0,
-      height - (playerView == PlayerView.gridView ? 12.h : 20.h),
-    );
+    final labelClampMax = math.max(0.0, height - (small ? 12.h : 20.h));
 
     final displayText = isEvaluating && !hasEvaluationData
         ? '...'
@@ -662,33 +662,56 @@ class _Bars extends StatelessWidget {
           width: width,
           height: height,
           child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              Align(
-                alignment: Alignment.topCenter,
-                child: Container(
-                  width: width,
-                  height: topHeight,
-                  color: topColor,
-                ),
-              ),
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: Container(
-                  width: width,
-                  height: bottomHeight,
-                  color: bottomColor,
+              Positioned.fill(
+                child: ClipRRect(
+                  borderRadius: small
+                      ? BorderRadius.horizontal(
+                          left: Radius.circular(kSmallBoardRadius.br),
+                        )
+                      : BorderRadius.zero,
+                  child: Stack(
+                    children: [
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: Container(
+                          width: width,
+                          height: topHeight,
+                          color: topColor,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Container(
+                          width: width,
+                          height: bottomHeight,
+                          color: bottomColor,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               // Evaluation text positioned at the meeting point of black/white.
               // Skip the chip when there is nothing to say.
               if (displayText.isNotEmpty)
                 Positioned(
-                  left: 0,
-                  right: 0,
+                  // A small board's number hangs into the margin beside the
+                  // card, so it is readable and never covers a piece.
+                  left: small ? -8.5.w : 0,
+                  right: small ? -2.w : 0,
                   top: (topHeight - labelInset).clamp(0.0, labelClampMax),
                   child: Container(
                     width: width,
-                    color: kPrimaryColor,
+                    height: small ? 12.h : null,
+                    padding: small
+                        ? EdgeInsets.symmetric(horizontal: 1.5.w)
+                        : null,
+                    decoration: BoxDecoration(
+                      color: kPrimaryColor,
+                      borderRadius: small ? BorderRadius.circular(3.br) : null,
+                    ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
@@ -701,12 +724,9 @@ class _Bars extends StatelessWidget {
                           color: context.isLightTheme
                               ? context.colors.inkOnAccent
                               : Colors.white,
-                          fontSize: playerView == PlayerView.gridView
-                              ? 0.2.f
-                              : 1.5.f,
-                          fontWeight: playerView == PlayerView.gridView
-                              ? FontWeight.w300
-                              : FontWeight.w600,
+                          fontSize: small ? 9.f : 1.5.f,
+                          height: small ? 1.1 : null,
+                          fontWeight: small ? FontWeight.w700 : FontWeight.w600,
                           letterSpacing: -0.5,
                         ),
                       ),

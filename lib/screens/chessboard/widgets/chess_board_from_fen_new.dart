@@ -133,6 +133,18 @@ bool _shouldShowEvalBarForGame(WidgetRef ref, GamesTourModel game) {
 double gameCardGaugeLane(PlayerView view) =>
     view == PlayerView.gridView ? 10.w : 20.w;
 
+/// A small board's corners; beside its gauge, which rounds its own side, only
+/// the far ones.
+Widget _softCorners(Widget board, {required bool besideGauge}) {
+  final radius = Radius.circular(kSmallBoardRadius.br);
+  return ClipRRect(
+    borderRadius: besideGauge
+        ? BorderRadius.horizontal(right: radius)
+        : BorderRadius.all(radius),
+    child: board,
+  );
+}
+
 /// The full board card's inset in a list: its side margins and the gap
 /// under it.
 EdgeInsets get gameBoardCardPadding =>
@@ -175,17 +187,22 @@ class PositionCardBoard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lane = laneOf(ref, view);
     final boardSize = width - lane;
-    final board = GameCardChessboard(
+    final plain = GameCardChessboard(
       fen: fen,
       lastMove: lastMove,
       boardSize: boardSize,
       orientation: Side.white,
       showCoordinates: false,
     );
+    final board = view == PlayerView.gridView
+        ? _softCorners(plain, besideGauge: lane != 0)
+        : plain;
     if (lane == 0) return board;
     return Row(
       mainAxisSize: MainAxisSize.min,
+      textDirection: TextDirection.rtl,
       children: [
+        board,
         EvaluationBarWidgetForGames(
           width: lane,
           height: boardSize,
@@ -193,7 +210,6 @@ class PositionCardBoard extends ConsumerWidget {
           playerView: view,
           allowStockfishFallback: false,
         ),
-        board,
       ],
     );
   }
@@ -1065,10 +1081,18 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
       animateEnding: animateEnding,
     );
 
-    if (!showEvalBar) return board;
+    // A small board and its gauge are one picture with soft corners.
+    Widget framed(Widget child) => playerView == PlayerView.gridView
+        ? _softCorners(child, besideGauge: showEvalBar)
+        : child;
+
+    if (!showEvalBar) return framed(board);
 
     return Row(
+      // The gauge paints after the board, which its number touches.
+      textDirection: TextDirection.rtl,
       children: [
+        framed(board),
         EvaluationBarWidgetForGames(
           width: sideBarWidth,
           height: boardSize,
@@ -1085,7 +1109,6 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
             fen: resolvedFen,
           ),
         ),
-        board,
       ],
     );
   }
