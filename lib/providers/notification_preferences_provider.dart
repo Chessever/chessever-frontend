@@ -109,6 +109,10 @@ final notificationPreferencesClientProvider = Provider<SupabaseClient>(
   (ref) => Supabase.instance.client,
 );
 
+final notificationPreferencesCacheProvider = Provider<AppDatabase>(
+  (ref) => AppDatabase.instance,
+);
+
 final notificationPreferencesProvider =
     AsyncNotifierProvider<
       NotificationPreferencesNotifier,
@@ -123,7 +127,10 @@ class NotificationPreferencesNotifier
   SupabaseClient get _supabase =>
       ref.read(notificationPreferencesClientProvider);
   Future<void> _newsWrites = Future.value();
-  final _unsaved = UnsavedColumns();
+  late final _unsaved = UnsavedColumns(
+    'notifications',
+    () => ref.read(notificationPreferencesCacheProvider),
+  );
 
   /// The account whose row is known to exist. Without it a save first makes
   /// sure of one with the app's defaults: the table's own differ.
@@ -157,30 +164,17 @@ class NotificationPreferencesNotifier
     }
 
     try {
-      final row = await _supabase
-          .from('user_notification_preferences')
-          .select(
-            'favorite_event_alerts,favorite_player_alerts,favorite_player_news_alerts,heads_up_alerts,'
-            'daily_digest,call_to_action_alerts,'
-            'book_update_alerts,repertoire_alerts,'
-            'fp_classical,fp_rapid,fp_blitz,'
-            'se_classical,se_rapid,se_blitz,'
-            'heads_up_lead_minutes',
-          )
-          .eq('user_id', userId)
-          .maybeSingle();
+      final row = await _read(userId);
 
       _knownOwner = userId;
       if (row != null) _rowOwner = userId;
       // With no row every choice is a default, but for one not sent yet.
-      final response = _unsaved.over(userId, row ?? const {});
-      if (_unsaved.isPending(userId)) {
-        unawaited(
-          _save(userId, const {}).catchError((Object e) {
-            debugPrint('[NotificationPreferences] Unsaved change not sent: $e');
-          }),
-        );
-      }
+      final response = await _unsaved.over(userId, row ?? const {});
+      unawaited(
+        _save(userId, const {}).catchError((Object e) {
+          debugPrint('[NotificationPreferences] Unsaved change not sent: $e');
+        }),
+      );
 
       final prefs = NotificationPreferences(
         favoriteEventAlerts:
@@ -470,7 +464,7 @@ class NotificationPreferencesNotifier
     try {
       if (confirmed) {
         await _write(userId, changes);
-        columns.forEach(_unsaved.forget);
+        await _unsaved.saved(userId, changes);
       } else {
         await _save(userId, {
           ...changes,
@@ -504,8 +498,25 @@ class NotificationPreferencesNotifier
         userId,
         changes,
         isCurrent: () => _currentUserId() == userId,
+        read: () => _read(userId).retry(enabled: false),
         write: (columns) => _write(userId, columns),
+        onReplaced: ref.invalidateSelf,
       );
+
+  PostgrestTransformBuilder<Map<String, dynamic>?> _read(String userId) =>
+      _supabase
+      .from('user_notification_preferences')
+      .select(
+        'favorite_event_alerts,favorite_player_alerts,favorite_player_news_alerts,heads_up_alerts,'
+        'daily_digest,call_to_action_alerts,'
+        'book_update_alerts,repertoire_alerts,'
+        'fp_classical,fp_rapid,fp_blitz,'
+        'se_classical,se_rapid,se_blitz,'
+        'notify_classical,notify_rapid,notify_blitz,'
+        'heads_up_lead_minutes,updated_at',
+      )
+      .eq('user_id', userId)
+      .maybeSingle();
 
   Future<void> _write(String userId, Map<String, Object?> columns) async {
     final table = _supabase.from('user_notification_preferences');
@@ -574,7 +585,7 @@ class NotificationPreferencesNotifier
     String userId,
   ) async {
     try {
-      final db = AppDatabase.instance;
+      final db = ref.read(notificationPreferencesCacheProvider);
       final json = jsonEncode({
         'favoriteEventAlerts': prefs.favoriteEventAlerts,
         'favoritePlayerAlerts': prefs.favoritePlayerAlerts,
@@ -600,7 +611,7 @@ class NotificationPreferencesNotifier
 
   Future<NotificationPreferences> _getCachedPreferences(String userId) async {
     try {
-      final db = AppDatabase.instance;
+      final db = ref.read(notificationPreferencesCacheProvider);
       final json = await db.getString('${_cacheKey}_$userId');
       if (json == null) {
         return NotificationPreferences.defaults;
