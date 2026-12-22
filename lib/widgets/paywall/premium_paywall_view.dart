@@ -175,7 +175,8 @@ class PremiumPaywallView extends StatelessWidget {
     final current = this.current;
     if (current != null) {
       if (current.isLifetime) {
-        return 'Lifetime Premium. Nothing renews.';
+        return 'Lifetime never renews. An earlier monthly or annual '
+            'subscription has to be cancelled in its own store.';
       }
       if (!current.canSwitch) {
         final where = switch (current.store) {

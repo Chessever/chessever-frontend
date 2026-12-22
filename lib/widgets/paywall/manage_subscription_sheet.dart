@@ -57,6 +57,35 @@ final Uri _kPlaySubscriptionsUrl = Uri.https(
   '/store/account/subscriptions',
 );
 
+/// Opens the subscriptions page of the store that bills one: [managementUrl]
+/// when RevenueCat names it, else [store]'s own page. False when nothing
+/// opened.
+Future<bool> openStoreSubscriptions(
+  PlanStore? store, {
+  String? managementUrl,
+}) async {
+  final named = managementUrl == null ? null : Uri.tryParse(managementUrl);
+  final fallback = store == PlanStore.playStore
+      ? _kPlaySubscriptionsUrl
+      : _kAppStoreSubscriptionsUrl;
+  for (final url in [if (named != null && named.hasScheme) named, fallback]) {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint('Could not open the store subscriptions page: $e');
+    }
+  }
+  return false;
+}
+
+/// Closes the sheet [context] is on, unless it is already closing: a second
+/// tap's launch also ends here, and would close the page underneath.
+void _closeIfOnTop(BuildContext context) {
+  if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
+}
+
 /// The plan Manage subscription offers to switch to, or null when the store
 /// cannot change it here or the offering has no other plan.
 @visibleForTesting
@@ -126,7 +155,7 @@ class _ManageSubscriptionSheet extends ConsumerWidget {
             _StatusLine(state: state, plan: plan),
             SizedBox(height: 20.h),
             if (plan?.isLifetime ?? false)
-              const _LifetimeBody()
+              _LifetimeBody(plan: plan!)
             else if (isStripe)
               const _StripeBody()
             else
@@ -322,19 +351,49 @@ class _StoreBody extends ConsumerWidget {
   }
 }
 
-/// Lifetime: nothing renews and nothing needs cancelling.
-class _LifetimeBody extends StatelessWidget {
-  const _LifetimeBody();
+/// Lifetime itself never renews, but buying it does not cancel an App Store or
+/// Google Play subscription, and the app cannot tell whether one still bills:
+/// say so, and always lead to the store's subscriptions.
+class _LifetimeBody extends ConsumerWidget {
+  const _LifetimeBody({required this.plan});
+
+  final CurrentPlan plan;
 
   @override
-  Widget build(BuildContext context) {
-    return Text(
-      'Your Lifetime plan includes every Premium plan. Nothing renews, so '
-      "there's nothing to manage or cancel.",
-      style: AppTypography.textSmRegular.copyWith(
-        color: context.colors.textPrimaryMuted,
-        height: 1.45,
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Your Lifetime plan includes every Premium plan and never renews.',
+          style: AppTypography.textSmMedium.copyWith(
+            color: context.colors.textPrimary,
+          ),
+        ),
+        SizedBox(height: 8.h),
+        Text(
+          'It does not cancel a monthly or annual subscription you started '
+          'earlier in an app store. If you still have one, cancel it in the '
+          'store where you bought it, or it keeps renewing.',
+          style: AppTypography.textSmRegular.copyWith(
+            color: context.colors.textPrimaryMuted,
+            height: 1.45,
+          ),
+        ),
+        SizedBox(height: 16.h),
+        _PrimaryAction(
+          icon: Icons.open_in_new_rounded,
+          label: 'Check store subscriptions',
+          onTap: () async {
+            HapticFeedbackService.buttonPress();
+            final opened = await openStoreSubscriptions(
+              plan.deviceStore,
+              managementUrl: ref.read(subscriptionProvider).managementUrl,
+            );
+            if (opened && context.mounted) _closeIfOnTop(context);
+          },
+        ),
+      ],
     );
   }
 }

@@ -638,6 +638,11 @@ void main() {
       );
       // Both rows and the button.
       expect(find.text('Included in Lifetime'), findsNWidgets(3));
+      expect(find.textContaining('Nothing renews'), findsNothing);
+      expect(
+        find.textContaining('has to be cancelled in its own store'),
+        findsOneWidget,
+      );
       expect(find.text('Get Premium'), findsNothing);
       expect(find.textContaining('Switch to'), findsNothing);
       await tapAll(tester, find.text('Included in Lifetime'));
