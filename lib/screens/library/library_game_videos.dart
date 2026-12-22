@@ -3,6 +3,43 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../repository/library/library_repository.dart';
 import '../../widgets/youtube_video_fields.dart';
 
+/// One per-game list of a collection (its videos, or their languages) as the
+/// server has it, and what the author changed since. Changes are kept as they
+/// are made, never worked out by comparing two lists: a video someone else
+/// attached meanwhile would read as one the author removed.
+class LibraryGameEdits {
+  LibraryGameEdits([Map<String, String?>? loaded])
+    : _loaded = {
+        for (final MapEntry(:key, :value) in {...?loaded}.entries) key: ?value,
+      };
+
+  final Map<String, String> _loaded;
+  final _changes = <String, String?>{};
+
+  /// Games a save named without a confirmed answer: the server may hold them.
+  final _uncertain = <String>{};
+
+  /// The list as the form shows it.
+  Map<String, String> get current => {
+    for (final MapEntry(:key, :value) in {..._loaded, ..._changes}.entries)
+      key: ?value,
+  };
+
+  /// What a save sends: the new value of a game, or null for one removed.
+  Map<String, String?> get changes => Map.unmodifiable(_changes);
+
+  void set(String game, String? value) {
+    final next = value == null || value.isEmpty ? null : value;
+    if (next == _loaded[game] && !_uncertain.contains(game)) {
+      _changes.remove(game);
+    } else {
+      _changes[game] = next;
+    }
+  }
+
+  void sending() => _uncertain.addAll(_changes.keys);
+}
+
 /// Edits publication metadata only; a private source game is never rewritten.
 class LibraryGameVideos extends ConsumerStatefulWidget {
   const LibraryGameVideos({
@@ -11,14 +48,16 @@ class LibraryGameVideos extends ConsumerStatefulWidget {
     required this.value,
     required this.onChanged,
     this.languages = const {},
-    required this.onLanguagesChanged,
+    required this.onLanguageChanged,
     this.enabled = true,
   });
   final String folderId;
   final Map<String, String> value;
   final Map<String, String> languages;
-  final ValueChanged<Map<String, String>> onLanguagesChanged;
-  final ValueChanged<Map<String, String>> onChanged;
+
+  /// One game's new language or address; empty when it was cleared.
+  final void Function(String game, String language) onLanguageChanged;
+  final void Function(String game, String url) onChanged;
   final bool enabled;
   @override
   ConsumerState<LibraryGameVideos> createState() => _LibraryGameVideosState();
@@ -29,11 +68,12 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
   String? _editing;
   final _opened = <String>{};
   int _limit = 20;
-  void _load() => setState(
-    () => _games = ref
+  // A block: setState asserts when its callback returns a Future.
+  void _load() => setState(() {
+    _games = ref
         .read(libraryRepositoryProvider)
-        .getPublicationGameLabels(widget.folderId),
-  );
+        .getPublicationGameLabels(widget.folderId);
+  });
   Widget _button(String label, VoidCallback onPress) => Align(
     alignment: Alignment.centerLeft,
     child: TextButton(
@@ -103,33 +143,17 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
                                           ).hasMatch(v.trim())
                                       ? null
                                       : 'Use a language code such as en.',
-                                  onChanged: (v) {
-                                    final next = Map<String, String>.of(
-                                      widget.languages,
-                                    );
-                                    if (v.trim().isEmpty) {
-                                      next.remove(game.id);
-                                    } else {
-                                      next[game.id] = v.trim();
-                                    }
-                                    widget.onLanguagesChanged(next);
-                                  },
+                                  onChanged: (v) => widget.onLanguageChanged(
+                                    game.id,
+                                    v.trim(),
+                                  ),
                                 ),
                                 YoutubeVideoFields(
                                   key: ValueKey(game.id),
                                   value: widget.value[game.id] ?? '',
                                   enabled: widget.enabled,
-                                  onChanged: (url) {
-                                    final next = Map<String, String>.of(
-                                      widget.value,
-                                    );
-                                    if (url.isEmpty) {
-                                      next.remove(game.id);
-                                    } else {
-                                      next[game.id] = url;
-                                    }
-                                    widget.onChanged(next);
-                                  },
+                                  onChanged: (url) =>
+                                      widget.onChanged(game.id, url),
                                 ),
                               ],
                             ),

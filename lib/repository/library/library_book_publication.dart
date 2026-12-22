@@ -110,8 +110,11 @@ String bookAuthorCredit(Iterable<String> names) {
 const libraryBookMaxAuthors = 6;
 
 class LibraryBookMetadata {
-  final Map<String, String>? gameVideos;
-  final Map<String, String>? gameVideoLanguages;
+  /// Each game's video address, and its spoken language. As loaded, the whole
+  /// lists. In a save, only what the author changed: the server keeps a game
+  /// that is left out, and null removes it (a video goes with its language).
+  final Map<String, String?>? gameVideos;
+  final Map<String, String?>? gameVideoLanguages;
   const LibraryBookMetadata({
     required this.title,
     this.gameVideos,
@@ -227,10 +230,10 @@ class LibraryBookMetadata {
     final listed = _authorsOf(json['authors']);
     return LibraryBookMetadata(
       gameVideos: json['gameVideos'] is Map
-          ? Map<String, String>.from(json['gameVideos'] as Map)
+          ? Map<String, String?>.from(json['gameVideos'] as Map)
           : null,
       gameVideoLanguages: json['gameVideoLanguages'] is Map
-          ? Map<String, String>.from(json['gameVideoLanguages'] as Map)
+          ? Map<String, String?>.from(json['gameVideoLanguages'] as Map)
           : null,
       title: json['title'] as String? ?? '',
       subtitle: json['subtitle'] as String? ?? '',
@@ -304,8 +307,9 @@ class LibraryBookMetadata {
   );
 
   Map<String, dynamic> toJson() => {
-    if (gameVideos != null) 'gameVideos': gameVideos,
-    if (gameVideoLanguages != null) 'gameVideoLanguages': gameVideoLanguages,
+    if (gameVideos?.isNotEmpty ?? false) 'gameVideos': gameVideos,
+    if (gameVideoLanguages?.isNotEmpty ?? false)
+      'gameVideoLanguages': gameVideoLanguages,
     'title': title.trim(),
     'subtitle': _nullable(subtitle),
     if (slug != null && slug!.trim().isNotEmpty) 'slug': slug!.trim(),

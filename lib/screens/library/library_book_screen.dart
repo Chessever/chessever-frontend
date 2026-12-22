@@ -104,8 +104,8 @@ class LibraryBookScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
-  Map<String, String>? _gameVideos;
-  Map<String, String>? _gameVideoLanguages;
+  var _videos = LibraryGameEdits();
+  var _videoLanguages = LibraryGameEdits();
   final _form = GlobalKey<FormState>();
   final _fields = {for (final f in _Field.values) f: TextEditingController()};
   final _focus = {for (final f in _Field.values) f: FocusNode()};
@@ -205,10 +205,8 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
 
   void _accept(LibraryBookPublication publication) {
     final m = publication.metadata;
-    _gameVideos = m.gameVideos == null ? null : Map.of(m.gameVideos!);
-    _gameVideoLanguages = m.gameVideoLanguages == null
-        ? null
-        : Map.of(m.gameVideoLanguages!);
+    _videos = LibraryGameEdits(m.gameVideos);
+    _videoLanguages = LibraryGameEdits(m.gameVideoLanguages);
     final values = {
       _Field.title: m.title,
       _Field.subtitle: m.subtitle,
@@ -286,9 +284,8 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
   Future<void> _stashDraft() async {
     // Read synchronously: this also runs from dispose().
     final values = <String, Object?>{
-      if (_gameVideos != null) 'gameVideos': _gameVideos!,
-      if (_gameVideoLanguages != null)
-        'gameVideoLanguages': _gameVideoLanguages!,
+      'gameVideoChanges': _videos.changes,
+      'gameVideoLanguageChanges': _videoLanguages.changes,
       for (final f in _Field.values) f.name: _text(f),
       'authorCredit': _credit.name,
       'authorUserId': _authorUserId,
@@ -318,6 +315,27 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
     } catch (_) {}
   }
 
+  /// A draft's changes to one per-game list, that still change it. An older
+  /// build kept the whole list under [legacyKey]: a game missing there may
+  /// have been attached since, so it is never read as removed.
+  Map<String, String?> _draftChanges(
+    Map<String, dynamic> draft,
+    String key,
+    String legacyKey,
+    LibraryGameEdits list,
+  ) {
+    final raw = draft[key] ?? draft[legacyKey];
+    final current = list.current;
+    return {
+      if (raw is Map)
+        for (final MapEntry(key: game, :value) in raw.entries)
+          if (game is String &&
+              (value is String || value == null) &&
+              current[game] != value)
+            game: value as String?,
+    };
+  }
+
   Future<void> _offerDraft() async {
     Map<String, dynamic>? draft;
     try {
@@ -344,12 +362,21 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
             ],
           }).coAuthors
         : null;
+    final videoChanges = _draftChanges(
+      draft,
+      'gameVideoChanges',
+      'gameVideos',
+      _videos,
+    );
+    final languageChanges = _draftChanges(
+      draft,
+      'gameVideoLanguageChanges',
+      'gameVideoLanguages',
+      _videoLanguages,
+    );
     final differs =
-        (draft['gameVideoLanguages'] is Map &&
-            jsonEncode(draft['gameVideoLanguages']) !=
-                jsonEncode(_gameVideoLanguages)) ||
-        (draft['gameVideos'] is Map &&
-            jsonEncode(draft['gameVideos']) != jsonEncode(_gameVideos)) ||
+        videoChanges.isNotEmpty ||
+        languageChanges.isNotEmpty ||
         (draftAuthors != null &&
             jsonEncode(draft['coAuthors']) !=
                 jsonEncode(
@@ -386,14 +413,8 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
         for (final e in values.entries) {
           _fields[e.key]!.text = e.value;
         }
-        if (draft?['gameVideoLanguages'] is Map) {
-          _gameVideoLanguages = Map<String, String>.from(
-            draft?['gameVideoLanguages'] as Map,
-          );
-        }
-        if (draft?['gameVideos'] is Map) {
-          _gameVideos = Map<String, String>.from(draft?['gameVideos'] as Map);
-        }
+        videoChanges.forEach(_videos.set);
+        languageChanges.forEach(_videoLanguages.set);
         _credit = draftCredit;
         _authorUserId = draft!['authorUserId'] as String?;
         _authorAuthProject = draft['authorAuthProject'] as String?;
@@ -448,11 +469,25 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
     } catch (_) {}
   }
 
+  /// [_metadata] for a save, which may reach the server even when it seems to
+  /// fail here.
+  LibraryBookMetadata _toSave() {
+    final metadata = _metadata;
+    _videos.sending();
+    _videoLanguages.sending();
+    return metadata;
+  }
+
   LibraryBookMetadata get _metadata {
     return LibraryBookMetadata(
       title: _text(_Field.title).trim(),
-      gameVideos: _gameVideos,
-      gameVideoLanguages: _gameVideoLanguages,
+      gameVideos: _videos.changes,
+      // The server removes a video's language along with it.
+      gameVideoLanguages: {
+        for (final MapEntry(:key, :value) in _videoLanguages.changes.entries)
+          if (!_videos.changes.containsKey(key) || _videos.changes[key] != null)
+            key: value,
+      },
       subtitle: _text(_Field.subtitle).trim(),
       author: _text(_Field.author).trim(),
       about: _text(_Field.about).trim(),
@@ -527,7 +562,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
           .read(libraryBookPublisherProvider)
           .save(
             widget.folder,
-            _metadata,
+            _toSave(),
             publish: publish,
             // Explicit publishing includes the current folder, including when
             // restoring a previously withdrawn edition. Metadata saves do not.
@@ -585,7 +620,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
             'Add a title first. The cover is saved with the collection.',
           );
         }
-        final saved = await publisher.save(widget.folder, _metadata);
+        final saved = await publisher.save(widget.folder, _toSave());
         if (!mounted) return;
         _accept(saved);
         unawaited(_clearDraft());
@@ -803,7 +838,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
             'Add a title first. The author photo is saved with the collection.',
           );
         }
-        final saved = await publisher.save(widget.folder, _metadata);
+        final saved = await publisher.save(widget.folder, _toSave());
         if (!mounted) return;
         _accept(saved);
         unawaited(_clearDraft());
@@ -1040,7 +1075,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
       if (_dirty ||
           _publication?.bookId == null ||
           !_publication!.metadata.authors.any((a) => a.name == row.text)) {
-        final saved = await publisher.save(widget.folder, _metadata);
+        final saved = await publisher.save(widget.folder, _toSave());
         if (!mounted) return;
         _accept(saved);
         unawaited(_clearDraft());
@@ -1760,18 +1795,19 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
                             ),
                             LibraryGameVideos(
                               folderId: widget.folder.id,
-                              value: _gameVideos ?? const {},
-                              languages: _gameVideoLanguages ?? const {},
-                              onLanguagesChanged: (value) {
+                              value: _videos.current,
+                              languages: _videoLanguages.current,
+                              onLanguageChanged: (game, language) {
                                 setState(() {
-                                  _gameVideoLanguages = value;
+                                  _videoLanguages.set(game, language);
                                   _dirty = true;
                                 });
+                                _scheduleStash();
                               },
                               enabled: !_busy,
-                              onChanged: (value) {
+                              onChanged: (game, url) {
                                 setState(() {
-                                  _gameVideos = value;
+                                  _videos.set(game, url);
                                   _dirty = true;
                                 });
                                 _scheduleStash();
