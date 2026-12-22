@@ -109,6 +109,7 @@ import 'theme/theme_provider.dart';
 
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
+import 'package:chessever2/screens/chessboard/video/page_cover_observer.dart';
 
 final RouteObserver<ModalRoute<void>> routeObserver =
     RouteObserver<ModalRoute<void>>();
@@ -121,6 +122,11 @@ final RouteObserver<ModalRoute<void>> routeObserver =
 /// would blank the page underneath it.
 final RouteObserver<PageRoute<dynamic>> pageRouteObserver =
     RouteObserver<PageRoute<dynamic>>();
+
+/// [pageRouteObserver] for the board's stream: it also hears of a page opened
+/// from a sheet or menu over the board ([PageCoverObserver]). Separate because
+/// Today counts on not hearing of pages opened over its stories.
+final PageCoverObserver pageCoverObserver = PageCoverObserver();
 
 // Global navigator key for upgrader dialog
 /// The Shorebird track of our own testers, null for everyone else. Only the
@@ -1559,6 +1565,7 @@ class MyApp extends HookConsumerWidget {
             routeObserver,
             contextualSwipeCoaching,
             pageRouteObserver,
+            pageCoverObserver,
             HeroineController(),
             AnalyticsService.instance.routeObserver,
             inAppMessageRoutes,

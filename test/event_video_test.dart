@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'package:chessever2/config/app_environment.dart';
 import 'dart:io';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:chessever2/screens/chessboard/video/page_cover_observer.dart';
 import 'package:chessever2/screens/chessboard/video/video_country_preference.dart';
 import 'package:chessever2/screens/chessboard/video/video_player.dart';
 import 'package:chessever2/screens/chessboard/video/video_repository.dart';
@@ -33,6 +35,14 @@ class FakeVideoRepository implements EventVideoRepository {
 
   @override
   void close() {}
+}
+
+class _CoverLog extends RouteAware {
+  final log = <String>[];
+  @override
+  void didPushNext() => log.add('covered');
+  @override
+  void didPopNext() => log.add('back');
 }
 
 void main() {
@@ -946,12 +956,45 @@ void main() {
     session.setForeground(false);
     session.setForeground(true, resumeAfterBackground: true);
     expect(session.playRequested, isFalse);
-    // Covering the board with another route still returns paused.
+    // Under another page the document is held, not replaced, and carries on.
     session.select('english-main');
     session.reportPlayback(true, session.playerRevision);
-    session.setForeground(false);
-    session.setForeground(true);
+    final revision = session.playerRevision;
+    session.setForeground(false, hold: true);
+    expect((session.held, session.playing), (true, false));
+    session.setForeground(true, resumeAfterBackground: true, hold: true);
+    expect((session.held, session.playRequested), (false, true));
+    expect(session.playerRevision, revision);
+    // A player that cannot be held is replaced, and still carries on.
+    session.setForeground(false, hold: true);
+    session.replaceDocument(revision);
+    expect(session.held, isFalse);
     expect(session.playRequested, isFalse);
+    session.setForeground(true, resumeAfterBackground: true, hold: true);
+    expect(session.playRequested, isTrue);
+  });
+  test('a page opened from a sheet over the board covers the board', () {
+    PageRoute<void> page() =>
+        MaterialPageRoute<void>(builder: (_) => const SizedBox());
+    final observer = PageCoverObserver();
+    final board = page(), profile = page(), event = page();
+    final sheet = RawDialogRoute<void>(
+      pageBuilder: (_, _, _) => const SizedBox(),
+    );
+    final heard = _CoverLog();
+    observer.didPush(board, null);
+    observer.subscribe(heard, board);
+    observer.didPush(sheet, board);
+    expect(heard.log, isEmpty, reason: 'a sheet leaves the stream playing');
+    observer.didPush(profile, sheet);
+    expect(heard.log, ['covered']);
+    observer.didPush(event, profile);
+    observer.didRemove(profile, sheet);
+    expect(heard.log, ['covered'], reason: 'the event page still covers it');
+    observer.didPop(event, sheet);
+    expect(heard.log, ['covered', 'back']);
+    observer.didPop(sheet, board);
+    expect(heard.log, ['covered', 'back']);
   });
   test(
     'a running stream survives every game change inside the same event',

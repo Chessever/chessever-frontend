@@ -284,8 +284,7 @@ class EventVideoHostState extends State<EventVideoHost>
 
   void _syncForeground(AppLifecycleState? state) => session.setForeground(
     _routeVisible && _appOnScreen(state),
-    // App background/return continues a stream that was live; covering the
-    // board with another route still returns paused. A return passes
+    // App background/return continues a stream that was live. A return passes
     // through `inactive` before `resumed`, so the flag must hold there too.
     resumeAfterBackground: true,
   );
@@ -295,10 +294,14 @@ class EventVideoHostState extends State<EventVideoHost>
     _syncForeground(WidgetsBinding.instance.lifecycleState);
   }
 
+  /// Another page covers the board, or left it: the stream goes silent in
+  /// place and carries on as the reader left it.
   void setRouteVisible(bool value) {
     _routeVisible = value;
     session.setForeground(
       value && _appOnScreen(WidgetsBinding.instance.lifecycleState),
+      resumeAfterBackground: true,
+      hold: true,
     );
   }
 

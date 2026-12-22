@@ -513,33 +513,67 @@ class EventVideoSession extends ChangeNotifier {
     playRequested = false;
     playerRevision++;
     expanded = false;
+    _held = false;
+    _resumeOnReturn = false;
     if (notify && !_disposed) notifyListeners();
   }
 
-  /// True when the stream was actually playing at the moment the app was
-  /// backgrounded. Returning then reloads it at the live edge and keeps going
-  /// instead of dropping the viewer back to paused.
-  bool _wasStreamingOnBackground = false;
+  /// True when the stream was playing at the moment the board left the
+  /// screen, so returning keeps it going instead of dropping the viewer back
+  /// to paused.
+  bool _resumeOnReturn = false;
 
-  void setForeground(bool value, {bool resumeAfterBackground = false}) {
+  /// The document stays loaded, paused and muted in place, while another page
+  /// covers the board. False again as soon as anything replaces the document.
+  bool get held => _held;
+  bool _held = false;
+
+  /// [hold] leaves the document loaded while the board is out of sight, so
+  /// coming back needs no reload. Without it the document is cleared, and a
+  /// return loads it again at the provider's live edge.
+  void setForeground(
+    bool value, {
+    bool resumeAfterBackground = false,
+    bool hold = false,
+  }) {
     if (_disposed || foreground == value) return;
     foreground = value;
     if (!value) {
-      // Capture the live state before the document is cleared.
-      _wasStreamingOnBackground = playing;
-    }
-    // Suspending clears the native document. Returning must issue a fresh
-    // revision even when the same stream and player widget stayed mounted.
-    stopPlayback(notify: false);
-    if (value) {
-      if (resumeAfterBackground && _wasStreamingOnBackground && showVideo) {
-        // App background return continues a stream that was live; the reload
-        // starts it at the provider's live edge.
-        playRequested = true;
+      // Capture the live state before the document is held or cleared. A
+      // stream still starting up counts as playing for the page that covers it.
+      final resume = playing || (hold && playRequested);
+      if (hold) {
+        playing = false;
+        playRequested = false;
+        _held = true;
+      } else {
+        stopPlayback(notify: false);
       }
-      _wasStreamingOnBackground = false;
+      _resumeOnReturn = resume;
+    } else {
+      final resume = resumeAfterBackground && _resumeOnReturn && showVideo;
+      _resumeOnReturn = false;
+      if (_held) {
+        _held = false;
+      } else {
+        // Suspending cleared the native document. Returning must issue a fresh
+        // revision even when the same stream and player widget stayed mounted.
+        stopPlayback(notify: false);
+      }
+      playRequested = resume;
       unawaited(refresh());
     }
+    notifyListeners();
+  }
+
+  /// The player could not hold the document of [revision], or could not wake
+  /// it: replace it, still knowing whether the stream was playing.
+  void replaceDocument(int revision) {
+    if (_disposed || revision != playerRevision) return;
+    final request = playRequested, resume = _resumeOnReturn;
+    stopPlayback(notify: false);
+    playRequested = request;
+    _resumeOnReturn = resume;
     notifyListeners();
   }
 
