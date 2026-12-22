@@ -60,7 +60,8 @@ class EventScheduleDay {
     }
     if (numbers.isEmpty) {
       if (named.length < 2) return named.firstOrNull ?? '';
-      return '${named.first}, ${_midSentence(named.last)}';
+      final between = named.length == 2 ? ', ' : ' – ';
+      return '${named.first}$between${_midSentence(named.last)}';
     }
     numbers.sort();
     final numbered = numbers.length == 1
@@ -141,11 +142,20 @@ String _whoPlays(String label) => [
 /// for the World Rapid Championship.
 TimeControlBucket? _kindOf(Tour tour) {
   final clock = timeControlBucketFor(fidePoolFromTimeControlText(tour.info.tc));
-  return clock ??
-      timeControlBucketFor(
-        _timeControlWord.allMatches(tour.name).lastOrNull?.group(1),
-      );
+  if (clock != null) return clock;
+  // The last part that names one, and only one: "Rapid & Blitz" is neither.
+  final named = [
+    for (final part in tour.name.split('|'))
+      {
+        for (final word in _timeControlWord.allMatches(part))
+          word.group(1)!.toLowerCase(),
+      },
+  ].where((words) => words.isNotEmpty).lastOrNull;
+  return named?.length == 1 ? timeControlBucketFor(named!.single) : null;
 }
+
+bool _playsInADay(TimeControlBucket? kind) =>
+    kind == TimeControlBucket.rapid || kind == TimeControlBucket.blitz;
 
 /// "Finals" for "Finals | Game 1".
 String _nameOf(Round round) => round.name.split('|').first.trim();
@@ -169,9 +179,11 @@ List<EventScheduleDay> _daysOf(
     };
     for (final round in rounds) {
       final startsAt = round.startsAt?.toLocal();
-      // An untimed round belongs to a day only when there is just one.
+      // An untimed round belongs to a day only when there is just one, and
+      // only in fast chess: a classical event is not played in a day, its
+      // other rounds have no time yet.
       final date = startsAt == null
-          ? (dates.length == 1 ? dates.single : null)
+          ? (dates.length == 1 && _playsInADay(kind) ? dates.single : null)
           : _dayOf(startsAt);
       if (date == null) continue;
       final name = _nameOf(round);
