@@ -1,3 +1,8 @@
+-- DO NOT APPLY: superseded. Production already has the same rule, applied on
+-- 2026-12-22 as 20261222024501_exclude_current_broadcasts_from_past: same
+-- columns, conditions, owner and grants, and 0 events in both views (checked
+-- read-only the same day). Kept for its notes and test only.
+--
 -- An event in group_broadcasts_current is never in group_broadcasts_past.
 --
 -- 20261222100000 (Trello #1561) keeps a multi-day match event current for a
