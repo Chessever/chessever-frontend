@@ -123,8 +123,11 @@ class _NotificationPermissionStepState
         fadeTo: .66,
       ),
       children: [
-        ExcludeSemantics(child: _SampleAlerts(players: players)),
-        const SizedBox(height: 40),
+        // A short window keeps its room for the words and the button.
+        if (MediaQuery.sizeOf(context).height >= 640) ...[
+          ExcludeSemantics(child: _SampleAlerts(players: players)),
+          const SizedBox(height: 40),
+        ],
         const PremiumHeadline('Never miss', 'their games.', size: 54),
         const SizedBox(height: 12),
         ConstrainedBox(
