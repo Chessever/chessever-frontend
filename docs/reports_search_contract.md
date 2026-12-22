@@ -616,9 +616,13 @@ Planning takes under 1 ms; the old `games` read planned for 13–25 ms.
   - An event change only queues the event's tours. pg_cron
     (`call report_search_process_dirty()`, every minute) rewrites them through
     `report_search_refresh`, 200 rows per transaction, so it never holds
-    games rows for more than about 100 ms. Its `FOR SHARE` read waits for any
-    games write still in flight. A games write that read the old event name is
-    therefore corrected by the queued refresh.
+    games rows for more than about 100 ms.
+  - Since `20261222140000_report_search_queue_races.sql` (applied to
+    production 2026-12-22) the refresh never waits for a busy games row
+    (`FOR SHARE NOWAIT`). The tour stays queued and is tried again the next
+    minute. A tour leaves the queue only after a pass that started over two
+    minutes after it was queued, so a games write that read the old event
+    name is corrected even when its report is new.
   - Nothing takes an advisory lock, and no trigger path waits on another
     table's writers, so the triggers cannot deadlock with ingest.
   - Four races were reproduced in two sessions. Each ended with zero drift.
