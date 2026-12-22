@@ -1081,7 +1081,6 @@ void main() {
       DeepLinkService.instance.ingestNotificationData({
         'type': 'round_started',
         'group_broadcast_id': 'gb_mKgqPByN',
-        'tour_id': 'mKgqPByN',
         'round_id': 'R0000001',
       });
       await tester.pump();

@@ -1340,6 +1340,7 @@ class DeepLinkService {
           ref,
           roundId: roundId,
           webFallback: roundId != null && isOwnWebHost(uri) ? uri : null,
+          idMayBeTour: true,
           tab: eventTab,
           preserveCurrentRoute: inPlace,
           gatePastEvent: false,
@@ -3389,6 +3390,9 @@ class DeepLinkService {
   /// sign-in). A call a newer tap superseded returns true: that tap owns the
   /// screen. [gatePastEvent] defaults to [preserveCurrentRoute].
   ///
+  /// [idMayBeTour] marks a link's `/broadcast/<slug>/<id>`, whose id can be a
+  /// tour's; a push names the event itself.
+  ///
   /// [tourSlug] is tried last, as a tour's slug. With [webFallback], an
   /// event that cannot be found or loaded opens that page on the web
   /// instead of failing (website event links).
@@ -3403,6 +3407,7 @@ class DeepLinkService {
     bool preserveCurrentRoute = false,
     bool? gatePastEvent,
     Uri? webFallback,
+    bool idMayBeTour = false,
   }) async {
     final generation = ++_destinationGeneration;
     bool superseded() => generation != _destinationGeneration;
@@ -3429,6 +3434,7 @@ class DeepLinkService {
         tourId: tourId,
         tourSlug: tourSlug,
         verifyRound: webFallback != null,
+        idMayBeTour: idMayBeTour,
       );
       if (superseded()) return true;
       if (routeContext == null && webFallback != null) {
@@ -4162,6 +4168,7 @@ class DeepLinkService {
     String? tourId,
     String? tourSlug,
     bool verifyRound = false,
+    bool idMayBeTour = false,
   }) async {
     var resolvedGroupBroadcastId = _asNonEmptyString(groupBroadcastId);
     var resolvedRoundId = _asNonEmptyString(roundId);
@@ -4212,10 +4219,8 @@ class DeepLinkService {
       try {
         Future<List<Tour>> fetchTours() =>
             ref.read(tourRepositoryProvider).getToursByIds([lookupId]);
-        // Worth a second wait unless the caller named both the tour and its
-        // event (a push): a link's `/broadcast/<slug>/<id>` may be either.
-        final tours =
-            resolvedGroupBroadcastId == null || _asNonEmptyString(tourId) == null
+        // Worth a second wait only with no event id to fall back on.
+        final tours = resolvedGroupBroadcastId == null || idMayBeTour
             ? await _retriedOnce(fetchTours)
             : await fetchTours().timeout(_fetchTimeout);
         if (tours.isNotEmpty) {
