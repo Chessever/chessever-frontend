@@ -59,7 +59,16 @@ class _ReportsFilterDialogState extends State<ReportsFilterDialog> {
 
   static const _resultValues = ['white', 'black', 'draw'];
   static const _playerResultValues = ['win', 'draw', 'loss'];
-  static const _timeControlValues = ['standard', 'rapid', 'blitz'];
+
+  /// `unknown` (an event with no time control) only comes from a link. It is
+  /// offered while the window shows such a link's filters, so it can be seen
+  /// and switched off.
+  late final List<String> _timeControlValues = [
+    'standard',
+    'rapid',
+    'blitz',
+    if (widget.initialQuery.timeControls.contains('unknown')) 'unknown',
+  ];
   static const _titleValues = ['GM', 'IM', 'WGM', 'FM', 'WFM', 'CM', 'WCM', 'NM'];
 
   @override
@@ -293,7 +302,8 @@ class _ReportsFilterDialogState extends State<ReportsFilterDialog> {
                     label: (v) => switch (v) {
                       'standard' => 'Classical',
                       'rapid' => 'Rapid',
-                      _ => 'Blitz',
+                      'blitz' => 'Blitz',
+                      _ => 'Unknown',
                     },
                     isSelected: _timeControls.contains,
                     onTap: (v) => _toggleIn(_timeControls, v),
