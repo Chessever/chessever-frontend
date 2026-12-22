@@ -99,11 +99,14 @@ void main() {
               textScale: scale,
             );
             expect(tester.takeException(), isNull);
+            // Beside each other, or stacked once larger text needs the width.
+            final annual = tester.getTopLeft(find.text('Annual'));
+            final monthly = tester.getTopLeft(find.text('Monthly'));
             expect(
-              tester.getTopLeft(find.text('Annual')).dy,
-              lessThan(tester.getTopLeft(find.text('Monthly')).dy),
+              scale > 1 ? annual.dy < monthly.dy : annual.dx < monthly.dx,
+              isTrue,
             );
-            expect(find.text('SAVE 33%'), findsOneWidget);
+            expect(find.text('Save 33%'), findsOneWidget);
             expect(find.text(r'$39.99'), findsOneWidget);
             await tester.tap(find.text('Monthly'));
             await tester.pumpAndSettle();

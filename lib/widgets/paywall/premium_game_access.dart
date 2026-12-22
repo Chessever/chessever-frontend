@@ -30,6 +30,7 @@ Future<bool> ensurePremiumGameAccess(
   BuildContext context, {
   required String featureId,
   required String returnTo,
+  PaywallTrigger trigger = PaywallTrigger.settings,
 }) async {
   if (!context.mounted) return false;
   if (ProviderScope.containerOf(
@@ -42,6 +43,7 @@ Future<bool> ensurePremiumGameAccess(
     context: context,
     featureId: featureId,
     returnTo: returnTo,
+    trigger: trigger,
   );
 }
 

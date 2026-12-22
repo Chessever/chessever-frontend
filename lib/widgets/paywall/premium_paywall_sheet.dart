@@ -16,6 +16,8 @@ import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
+import 'package:chessever2/widgets/paywall/subscription_notice.dart'
+    show openStoreSubscriptions;
 import 'package:chessever2/services/appsflyer_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -75,18 +77,17 @@ String? _fixedIdentifier(String? value, RegExp pattern) {
 /// [onEntitled] and returns `true`.
 ///
 /// [after] is what still covers the originating screen, the purchase
-/// celebration. The action waits for it to close, so a resumed navigation
-/// lands where the viewer is looking instead of under the celebration. With
-/// no [onEntitled] nothing waits and `true` comes back at once, exactly as
-/// before the hand-off existed. When [context] is gone there is no feature
-/// left to return to, so the action is skipped.
+/// celebration. It stays until the reader closes it, so both the action and
+/// the answer wait: most gates pass no [onEntitled] and open their page on
+/// `true`, which would land over the celebration and leave it for Back to
+/// find. When [context] is gone there is no feature left to return to, so the
+/// action is skipped.
 @visibleForTesting
 Future<bool> resumePremiumAction(
   BuildContext context, {
   PremiumResume? onEntitled,
   Future<void>? after,
 }) async {
-  if (onEntitled == null) return true;
   if (after != null) {
     try {
       await after;
@@ -94,7 +95,7 @@ Future<bool> resumePremiumAction(
       // A celebration that failed to show must not strand the action.
     }
   }
-  if (!context.mounted) return true;
+  if (onEntitled == null || !context.mounted) return true;
   await onEntitled();
   return true;
 }
@@ -102,7 +103,8 @@ Future<bool> resumePremiumAction(
 /// Show the premium paywall sheet, upgrading guests to a full account first.
 /// Returns `true` if the user already has Premium or successfully subscribes.
 ///
-/// [trigger] selects the reference headline; other entry points use settings.
+/// [trigger] selects the scene and the headline; other entry points use
+/// settings.
 ///
 /// [featureId] names the feature or CTA that asked for Premium
 /// ('most_liked_rankings') and [returnTo] the surface the caller resumes on
@@ -243,7 +245,7 @@ Future<bool> showPremiumPaywallSheet({
     // sheet's bounds. Route via the root navigator so it spans the screen.
     useRootNavigator: true,
     isScrollControlled: true,
-    useSafeArea: true,
+    // The art runs under the status bar; the view keeps its controls clear.
     constraints: ResponsiveHelper.bottomSheetConstraints,
     builder: (_) => _PremiumPaywallSheet(
       hostContext: context,
@@ -296,7 +298,7 @@ Future<void> showPremiumPlansSheet(
     context: context,
     useRootNavigator: true,
     isScrollControlled: true,
-    useSafeArea: true,
+    // The art runs under the status bar; the view keeps its controls clear.
     constraints: ResponsiveHelper.bottomSheetConstraints,
     builder: (_) => _PremiumPaywallSheet(
       hostContext: context,
@@ -484,7 +486,14 @@ class _PaywallContent extends HookConsumerWidget {
     ref.listen<SubscriptionState>(subscriptionProvider, (prev, next) {
       final wasSubscribed = prev?.isSubscribed ?? false;
       if (!wasSubscribed && next.isSubscribed && hostContext.mounted) {
-        Navigator.maybeOf(hostContext, rootNavigator: true)?.pop(true);
+        // The code sheet can still be over the paywall: close it first, or the
+        // pop would take it and leave the paywall open under the celebration.
+        final paywall = ModalRoute.of(context);
+        if (paywall?.isActive ?? false) {
+          Navigator.maybeOf(hostContext, rootNavigator: true)
+            ?..popUntil((route) => identical(route, paywall))
+            ..pop(true);
+        }
         final celebration = showPremiumCelebration(hostContext);
         // The gate that opened this sheet resumes its action once the
         // celebration closes (see resumePremiumAction).
@@ -635,7 +644,10 @@ class _PaywallContent extends HookConsumerWidget {
       );
     }
 
+    final window = View.of(context);
     return PremiumPaywallView(
+      // The sheet route takes the top padding away, so ask the window.
+      topInset: window.padding.top / window.devicePixelRatio,
       trigger: trigger,
       plan: selectedPlan.value,
       annual: annualPackage,
@@ -857,9 +869,12 @@ class _AndroidCodeRedeemSheet extends HookConsumerWidget {
             .purchaseSubscriptionOption(match.package, match.option);
 
         if (result.success) {
-          // Subscription state listener on the paywall closes the sheet and
-          // shows the celebration overlay; we just dismiss our own sheet.
-          if (context.mounted) Navigator.of(context).pop();
+          // Subscription state listener on the paywall closes both sheets and
+          // shows the celebration. Only a sheet it left open is closed here,
+          // never the celebration.
+          if (context.mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+            Navigator.of(context).pop();
+          }
         } else if (result.wasCancelled) {
           // User backed out of the Play sheet — leave them on our sheet so
           // they can retry without re-typing the code.

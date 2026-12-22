@@ -7,6 +7,8 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provi
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
+import 'package:chessever2/widgets/paywall/premium_paywall_view.dart'
+    show PaywallTrigger;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -157,5 +159,6 @@ Future<bool> ensurePastGameAccess(
     context,
     featureId: 'past_event_games',
     returnTo: 'events/past/games',
+    trigger: PaywallTrigger.pastEvent,
   );
 }

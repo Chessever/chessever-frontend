@@ -135,6 +135,29 @@ void main() {
       expect(resumed, 1);
     });
 
+    testWidgets('a gate that opens its page on true waits as well', (
+      tester,
+    ) async {
+      // Most gates pass no action and push on `true`: answered early, their
+      // page opened over the celebration and Back went to it.
+      final context = await _pumpHost(tester, (_, __) async {});
+      final celebration = Completer<void>();
+      bool? answer;
+
+      unawaited(
+        resumePremiumAction(
+          context,
+          after: celebration.future,
+        ).then((value) => answer = value),
+      );
+      await tester.pump();
+      expect(answer, isNull, reason: 'the celebration is still on screen');
+
+      celebration.complete();
+      await tester.pump();
+      expect(answer, isTrue);
+    });
+
     testWidgets('a failed celebration never strands the action', (
       tester,
     ) async {

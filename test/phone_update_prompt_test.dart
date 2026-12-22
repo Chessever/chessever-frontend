@@ -6,7 +6,7 @@ import 'package:chessever2/services/phone_update_reminder.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/auth_state_listener.dart'
-    show mayRedirectAfterSignOut;
+    show keepsOnboardingPicks, mayRedirectAfterSignOut;
 import 'package:chessever2/widgets/custom_upgrade_alert.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:chessever2/widgets/shorebird_patch_gate.dart';
@@ -749,6 +749,8 @@ void main() {
         expect(find.text('Restart'), findsOneWidget);
         final shouldRedirect = route == '/board' || route == '/home_screen';
         expect(mayRedirectAfterSignOut(observer), shouldRedirect);
+        // A sign-in cancelled there must not drop the players just picked.
+        expect(keepsOnboardingPicks(observer), route == '/onboarding');
         row.change(null);
         await tester.pumpAndSettle();
         expect(mayRedirectAfterSignOut(observer), shouldRedirect);

@@ -1,6 +1,8 @@
+import 'package:chessever2/services/store_ratings.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 import 'fixtures/duo_window_matrix.dart';
@@ -39,15 +41,25 @@ void main() {
           addTearDown(tester.view.reset);
           applyDuoWindow(tester, window);
           await tester.pumpWidget(
-            MaterialApp(
-              home: MediaQuery.withClampedTextScaling(
-                minScaleFactor: scale,
-                maxScaleFactor: scale,
-                child: _paywall(
-                  error: errors ? 'Purchase failed. Try again.' : null,
-                  productsError: errors
-                      ? 'Could not load plans. Check your connection.'
-                      : null,
+            ProviderScope(
+              overrides: [
+                storeRatingsProvider.overrideWith(
+                  (_) async => (
+                    appStore: (score: 5.0, count: 56),
+                    googlePlay: (score: 4.8, count: 261),
+                  ),
+                ),
+              ],
+              child: MaterialApp(
+                home: MediaQuery.withClampedTextScaling(
+                  minScaleFactor: scale,
+                  maxScaleFactor: scale,
+                  child: _paywall(
+                    error: errors ? 'Purchase failed. Try again.' : null,
+                    productsError: errors
+                        ? 'Could not load plans. Check your connection.'
+                        : null,
+                  ),
                 ),
               ),
             ),

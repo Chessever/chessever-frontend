@@ -9,6 +9,7 @@ import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/paywall/billing_issue_sheet.dart';
 import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
@@ -26,6 +27,8 @@ const _play = 'https://play.google.com/store/account/subscriptions';
 class _Subscription extends StateNotifier<SubscriptionState>
     implements SubscriptionNotifier {
   _Subscription(super.state);
+
+  void show(SubscriptionState next) => state = next;
 
   /// The plan changes asked of the store: (package, from product).
   final changes = <(String, String?)>[];
@@ -220,10 +223,8 @@ void main() {
           ),
         );
         expect(tester.takeException(), isNull);
-        expect(
-          find.text('Premium · Annual · Gift · Ends Jan 12, 2027'),
-          findsOneWidget,
-        );
+        expect(find.text('Premium · Annual'), findsOneWidget);
+        expect(find.text('Gift · Ends Jan 12, 2027'), findsOneWidget);
         expect(find.textContaining('It is not billed'), findsOneWidget);
         for (final wrong in ['Renews', 'App Store', 'billed on the web']) {
           expect(find.textContaining(wrong), findsNothing);
@@ -241,7 +242,8 @@ void main() {
         state: SubscriptionState(isSubscribed: true, expirationDate: ends),
       );
       expect(find.textContaining('where you bought it'), findsOneWidget);
-      expect(find.textContaining("You're subscribed via"), findsNothing);
+      expect(find.textContaining('manages this plan'), findsNothing);
+      expect(find.textContaining('No more charges'), findsNothing);
     });
 
     testWidgets('a store plan under a gift shows its own renewal date', (
@@ -261,9 +263,111 @@ void main() {
           ),
         ),
       );
+      expect(find.text('Premium · Monthly'), findsOneWidget);
+      expect(find.text('Renews Jan 12, 2027'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a code redeemed over the paywall closes both, then welcomes', (
+    tester,
+  ) async {
+    // The code sheet used to take the paywall's pop: the paywall stayed open.
+    final free = SubscriptionState(
+      products: [
+        _package(PackageType.monthly, 'rc_chessever_monthly', r'$11.99'),
+        _package(PackageType.annual, 'rc_chessever_annual', r'$119.99'),
+      ],
+    );
+    await openSheet(
+      tester,
+      state: free,
+      deviceStore: PlanStore.playStore,
+      open: showPremiumPlansSheet,
+    );
+    await tester.tap(find.text('Have a code?'));
+    await tester.pumpAndSettle();
+    expect(find.text('Redeem a code'), findsOneWidget);
+    subscription.show(free.copyWith(isSubscribed: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Redeem a code'), findsNothing);
+    expect(find.byType(PremiumPaywallView), findsNothing);
+    expect(find.text('Start exploring'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a declined web card is fixed on the web, not in the store', (
+    tester,
+  ) async {
+    await openSheet(
+      tester,
+      state: SubscriptionState(
+        isSubscribed: true,
+        provider: 'stripe',
+        inBillingGracePeriod: true,
+        plan: const SubscribedPlanInfo(
+          store: PlanStore.appStore,
+          productId: 'rc_chessever_monthly',
+          willRenew: true,
+        ),
+      ),
+      open: (context) => showBillingIssueSheet(context: context),
+    );
+    expect(find.text('Manage on chessever.com'), findsOneWidget);
+    expect(find.textContaining('App Store'), findsNothing);
+  });
+
+  group('a store plan', () {
+    final ends = DateTime(2027, 1, 12, 12);
+    SubscriptionState billed({required bool willRenew}) => SubscriptionState(
+      isSubscribed: true,
+      provider: 'apple',
+      managementUrl: _apple,
+      expirationDate: ends,
+      // The account's flag, which a failed payment turns off as well.
+      willRenew: false,
+      plan: SubscribedPlanInfo(
+        store: PlanStore.appStore,
+        productId: 'rc_chessever_monthly',
+        expiresAt: ends,
+        willRenew: willRenew,
+      ),
+    );
+
+    testWidgets('with a failed payment is not called cancelled', (
+      tester,
+    ) async {
+      await openSheet(tester, state: billed(willRenew: true));
+      expect(find.text('Renews Jan 12, 2027'), findsOneWidget);
+      expect(find.textContaining('No more charges'), findsNothing);
+      expect(find.textContaining('turn renewal back on'), findsNothing);
+      await doubleTap(tester, 'Open App Store subscriptions');
+      expect(opened, [_apple]);
+    });
+
+    testWidgets('that was cancelled says how to keep it', (tester) async {
+      await openSheet(tester, state: billed(willRenew: false));
+      expect(find.text('Premium until Jan 12, 2027'), findsOneWidget);
+      expect(find.text('Renewal is off. No more charges.'), findsOneWidget);
+      expect(find.textContaining('turn renewal back on'), findsOneWidget);
+    });
+
+    test('that ends before a gift does names both dates', () {
       expect(
-        find.text('Premium · Monthly · Renews Jan 12, 2027'),
-        findsOneWidget,
+        planStatus(
+          CurrentPlan(
+            store: PlanStore.appStore,
+            period: PlanPeriod.monthly,
+            deviceStore: PlanStore.appStore,
+            expiresAt: ends,
+            willRenew: false,
+            accessUntil: DateTime(2028, 1, 12, 12),
+          ),
+        ),
+        (
+          'Premium · Monthly',
+          'Ends Jan 12, 2027, Premium continues until Jan 12, 2028. '
+              'Renewal is off.',
+        ),
       );
     });
   });
