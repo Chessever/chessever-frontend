@@ -1,0 +1,117 @@
+# The full Flutter test suite on free standard runners, so nobody has to run it
+# on a laptop. Start it with scripts/ci_tests.sh; it also runs on every push to
+# stable. See docs/ci/tests.md.
+name: Tests
+
+run-name: "Tests: ${{ github.ref_name }} ${{ inputs.request_id }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Set by scripts/ci_tests.sh to find its own run
+        type: string
+        default: ""
+  push:
+    branches: [stable]
+
+# Read-only and no secrets: this runs whatever code a branch contains.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Must match the matrix below. More shards save little and fill the queue:
+  # all repositories of the organization share 20 parallel jobs.
+  SHARDS: 4
+
+jobs:
+  shard:
+    name: Shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the release Flutter version
+        id: flutter
+        run: |
+          version=$(sed -n 's/^  SHOREBIRD_FLUTTER_VERSION: "\([0-9.]*\)"$/\1/p' .github/workflows/mobile-release.yml)
+          if [ -z "$version" ]; then
+            echo '::error::SHOREBIRD_FLUTTER_VERSION not found in mobile-release.yml'
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: ./.github/actions/setup-flutter
+        with:
+          channel: stable
+          flutter-version: ${{ steps.flutter.outputs.version }}
+
+      - name: Install packages
+        # Not --enforce-lockfile: the lockfile comes from another Flutter
+        # version, whose SDK pins (test_api) differ. The release build resolves
+        # them the same way.
+        run: flutter pub get
+
+      - name: Run this shard's tests
+        # A failing test does not fail this step: the Result job decides, from
+        # the report. A shard that cannot run or report does fail it.
+        run: python3 scripts/ci/run_tests.py "${{ matrix.shard }}" "$SHARDS" results
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shard-${{ matrix.shard }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 7
+
+  result:
+    name: Result
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the result checker
+        run: python3 -m unittest discover -s test/ci -p 'test_*.py'
+
+      - name: Download reports
+        # With no report at all this fails, and so does the run.
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: shard-*
+          path: reports
+
+      - name: Compare with the known failures
+        run: python3 scripts/ci/merge_test_results.py reports "$SHARDS" result
+
+      - name: Upload result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result
+          path: result/
+          retention-days: 30

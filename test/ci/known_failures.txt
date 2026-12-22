@@ -1,0 +1,41 @@
+# Tests that fail on `stable` on GitHub's Linux runners. See docs/ci/tests.md.
+#
+#   fail <file> :: <test name>    always fails; delete the line when it is fixed
+#   flaky <file> :: <test name>   sometimes fails with no change to the code
+#
+# Recorded on 2026-12-22 from 752c4c1d7. The same tests fail on macOS.
+# Do not add a line to get a branch through: fix the test, or the code.
+
+fail test/board_hold_notation_navigation_test.dart :: TargetPlatform.android: touch tap/hold/release and branch-tail hold use existing game only
+fail test/chess_board_live_fen_placeholder_test.dart :: Live FEN placeholder initialization streamed move does not advance board while viewing an older move
+fail test/chess_board_live_fen_placeholder_test.dart :: Live FEN placeholder initialization unchanged PGN FEN update advances navigator on first live ply
+fail test/chessboard_surfaces_open_perf_test.dart :: opening every board popup
+fail test/chessboard_surfaces_preview_test.dart :: notation preview veil, dark
+fail test/chessboard_surfaces_preview_test.dart :: notation preview veil, light
+fail test/duo_board_audit_test.dart :: game review sheet fits folded landscape at 1.0x
+fail test/duo_board_audit_test.dart :: game review sheet fits folded landscape at 1.3x
+fail test/duo_board_audit_test.dart :: game review sheet fits folded portrait at 1.0x
+fail test/duo_board_audit_test.dart :: game review sheet fits folded portrait at 1.3x
+fail test/duo_board_audit_test.dart :: game review sheet fits unfolded landscape at 1.0x
+fail test/duo_board_audit_test.dart :: game review sheet fits unfolded landscape at 1.3x
+fail test/duo_board_audit_test.dart :: game review sheet fits unfolded portrait at 1.0x
+fail test/duo_board_audit_test.dart :: game review sheet fits unfolded portrait at 1.3x
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from folded landscape to unfolded landscape
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from folded landscape to unfolded portrait
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from folded portrait to unfolded landscape
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from folded portrait to unfolded portrait
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from unfolded landscape to folded landscape
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from unfolded landscape to folded portrait
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from unfolded portrait to folded landscape
+fail test/duo_board_audit_test.dart :: game review sheet keeps its state from unfolded portrait to folded portrait
+fail test/favorite_player_news_test.dart :: actual settings render at 320.0; News opt-out preserves game and event settings
+fail test/favorite_player_news_test.dart :: actual settings render at 390.0; News opt-out preserves game and event settings
+fail test/knockout_round_slug_stage_test.dart :: roundSlugStageRoundId uses the segment before "--" as the stage part
+fail test/learn/learn_screen_test.dart :: every lesson demo runs its whole loop without overflow
+fail test/learn/scenes/board_controls_scenes_test.dart :: board-hold-engine runs its loop at every size
+fail test/learn/scenes/board_controls_scenes_test.dart :: board-hold-engine the hold brings up Engine Experience
+fail test/light_mode_board_surfaces_test.dart :: game review sheet completed review reads on paper, graph caption included
+fail test/nudge_marker_anchors_test.dart :: every placement of the pinned catalog is a surface of the current app
+fail test/player_profile_events_scope_test.dart :: a known account can open download options directly from Events
+fail test/prep_sources_v6_test.dart :: Sources header ends in ellipsis; the add row ends the list
+fail test/selected_stream_hide_test.dart :: selected chip hides, persists visibility and camera restores exact ID
