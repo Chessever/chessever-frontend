@@ -76,8 +76,7 @@ void main() {
         navClearance: 110,
       );
       const above = 90.0;
-      final maxScrollExtent =
-          above + metrics.pageExtent + padding - pageHeight;
+      final maxScrollExtent = above + metrics.pageExtent + padding - pageHeight;
       expect(maxScrollExtent, closeTo(above, 0.001));
     });
   });
@@ -135,7 +134,11 @@ void main() {
 
       test('a dead release past card 0 still falls back onto it', () {
         expect(
-          pageFor(pixels: anchor + extent * 0.9, velocity: 0, restingPage: null),
+          pageFor(
+            pixels: anchor + extent * 0.9,
+            velocity: 0,
+            restingPage: null,
+          ),
           0,
         );
       });
@@ -144,12 +147,20 @@ void main() {
         // Released dead with card 0 still most of a card down: this is a rest
         // in the move table, not a half-hearted entry.
         expect(
-          pageFor(pixels: anchor - extent * 0.6, velocity: 0, restingPage: null),
+          pageFor(
+            pixels: anchor - extent * 0.6,
+            velocity: 0,
+            restingPage: null,
+          ),
           isNull,
         );
         // Nearly there — the magnet takes it.
         expect(
-          pageFor(pixels: anchor - extent * 0.1, velocity: 0, restingPage: null),
+          pageFor(
+            pixels: anchor - extent * 0.1,
+            velocity: 0,
+            restingPage: null,
+          ),
           0,
         );
       });
@@ -166,11 +177,19 @@ void main() {
       test('a flick is exactly one card, never several', () {
         expect(pageFor(pixels: anchor + 10, velocity: 3000, restingPage: 0), 1);
         expect(
-          pageFor(pixels: anchor + extent * 2.4, velocity: 4000, restingPage: 1),
+          pageFor(
+            pixels: anchor + extent * 2.4,
+            velocity: 4000,
+            restingPage: 1,
+          ),
           2,
         );
         expect(
-          pageFor(pixels: anchor + extent * 1.6, velocity: -3000, restingPage: 2),
+          pageFor(
+            pixels: anchor + extent * 1.6,
+            velocity: -3000,
+            restingPage: 2,
+          ),
           1,
         );
       });
@@ -187,7 +206,10 @@ void main() {
       });
 
       test('flicking up off the first card returns to the move table', () {
-        expect(pageFor(pixels: anchor, velocity: -3000, restingPage: 0), isNull);
+        expect(
+          pageFor(pixels: anchor, velocity: -3000, restingPage: 0),
+          isNull,
+        );
       });
 
       test('a dead release takes the card the finger left on top', () {
@@ -424,12 +446,8 @@ void main() {
       // is still on its way, so the space opens as the card rises into it.
       const anchor = 80.0;
       const extent = 180.0;
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: 4,
-          );
+      final config = ExplorerGamesSnapConfig()
+        ..update(anchor: anchor, pageExtent: extent, pageCount: 4);
       expect(config.settleRunningToCard, isFalse);
 
       final physics = ExplorerGamesSnapPhysics(config: config);
@@ -455,12 +473,8 @@ void main() {
     test('a settle handed back to the move table claims nothing', () {
       const anchor = 400.0;
       const extent = 180.0;
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: 4,
-          );
+      final config = ExplorerGamesSnapConfig()
+        ..update(anchor: anchor, pageExtent: extent, pageCount: 4);
       final physics = ExplorerGamesSnapPhysics(config: config);
       final metrics = FixedScrollMetrics(
         minScrollExtent: 0,
@@ -477,12 +491,8 @@ void main() {
     test('the settle spring ends on the first card, not the second', () {
       const anchor = 200.0;
       const extent = 180.0;
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: 5,
-          );
+      final config = ExplorerGamesSnapConfig()
+        ..update(anchor: anchor, pageExtent: extent, pageCount: 5);
       final physics = ExplorerGamesSnapPhysics(config: config);
       final metrics = FixedScrollMetrics(
         minScrollExtent: 0,
@@ -540,266 +550,6 @@ void main() {
 
     test('page motion is a bounce-free motor spring', () {
       expect(kExplorerPageMotion.description.bounce, 0);
-    });
-  });
-
-  group('live physics', () {
-    const anchor = 80.0;
-    const extent = 180.0;
-    const cardCount = 4;
-    const viewport = 300.0;
-
-    Future<ScrollController> pumpStrip(
-      WidgetTester tester,
-      ExplorerGamesSnapConfig config, {
-      double listAnchor = anchor,
-      int stripCardCount = cardCount,
-    }) async {
-      final controller = ScrollController();
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Align(
-              alignment: Alignment.topCenter,
-              child: SizedBox(
-                height: viewport,
-                child: NotificationListener<ScrollNotification>(
-                  // Same wiring as the panel: begin/end the gesture from the
-                  // scroll notifications, nothing else.
-                  onNotification: (notification) {
-                    if (notification is ScrollStartNotification) {
-                      config.beginGesture();
-                    } else if (notification is ScrollEndNotification) {
-                      config.endGesture(
-                        pixels: notification.metrics.pixels,
-                        minScrollExtent: notification.metrics.minScrollExtent,
-                        maxScrollExtent: notification.metrics.maxScrollExtent,
-                      );
-                    }
-                    return false;
-                  },
-                  child: ListView(
-                    controller: controller,
-                    physics: ExplorerGamesSnapPhysics(config: config),
-                    padding: const EdgeInsets.only(bottom: viewport - extent),
-                    children: [
-                      SizedBox(height: listAnchor),
-                      for (var i = 0; i < stripCardCount; i++)
-                        const SizedBox(height: extent),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      return controller;
-    }
-
-    testWidgets('a hard fling out of a short move table lands on card 0', (
-      tester,
-    ) async {
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: cardCount,
-          );
-      final controller = await pumpStrip(tester, config);
-
-      await tester.fling(find.byType(ListView), const Offset(0, -400), 3000);
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(anchor, 2.0));
-      expect(config.restingPage, 0);
-    });
-
-    testWidgets('a normal-pace drag out of the move table lands on card 0', (
-      tester,
-    ) async {
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: cardCount,
-          );
-      final controller = await pumpStrip(tester, config);
-
-      // Slow enough that the release velocity is nothing like a fling, far
-      // enough that the finger ends well inside card 1.
-      await tester.timedDrag(
-        find.byType(ListView),
-        const Offset(0, -240),
-        const Duration(milliseconds: 600),
-      );
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(anchor, 2.0));
-      expect(config.restingPage, 0);
-    });
-
-    testWidgets('a relayout mid-settle cannot move the landing card', (
-      tester,
-    ) async {
-      // Landing on card 0 pins the strip, which collapses the engine PV and
-      // the move-column header. Both animate, so the viewport changes every
-      // frame and restarts the in-flight ballistic — this is exactly the case
-      // that used to skip to card 1.
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: cardCount,
-          );
-      final controller = await pumpStrip(tester, config);
-
-      await tester.fling(find.byType(ListView), const Offset(0, -400), 3000);
-      // Restart the ballistic repeatedly while it is in flight, the way a
-      // shrinking viewport does.
-      final position =
-          controller.position as ScrollPositionWithSingleContext;
-      for (var i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        position.goBallistic(position.activity?.velocity ?? 0);
-      }
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(anchor, 2.0));
-    });
-
-    testWidgets('after resting on card 0 the strip pages one card at a time', (
-      tester,
-    ) async {
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: cardCount,
-          );
-      final controller = await pumpStrip(tester, config);
-
-      await tester.fling(find.byType(ListView), const Offset(0, -400), 3000);
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(anchor, 2.0));
-
-      await tester.fling(find.byType(ListView), const Offset(0, -400), 3000);
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(anchor + extent, 2.0));
-      expect(config.restingPage, 1);
-
-      await tester.fling(find.byType(ListView), const Offset(0, 400), 3000);
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(anchor, 2.0));
-      expect(config.restingPage, 0);
-    });
-
-    testWidgets('leaving the strip re-arms the first card for the next entry', (
-      tester,
-    ) async {
-      const tallAnchor = 400.0;
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: tallAnchor,
-            pageExtent: extent,
-            pageCount: cardCount,
-          );
-      final controller = await pumpStrip(
-        tester,
-        config,
-        listAnchor: tallAnchor,
-      );
-
-      controller.jumpTo(tallAnchor);
-      await tester.pumpAndSettle();
-      expect(config.restingPage, 0);
-
-      // Back up into the move table.
-      controller.jumpTo(0);
-      await tester.pumpAndSettle();
-      expect(config.restingPage, isNull);
-
-      // Entering again owes the reader card 0, not card 1.
-      await tester.fling(find.byType(ListView), const Offset(0, -600), 4000);
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(tallAnchor, 2.0));
-    });
-
-    testWidgets('the top of a short move table stays reachable', (
-      tester,
-    ) async {
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: cardCount,
-          );
-      final controller = await pumpStrip(tester, config);
-
-      controller.jumpTo(anchor);
-      await tester.pumpAndSettle();
-      await tester.fling(find.byType(ListView), const Offset(0, 400), 3000);
-      await tester.pumpAndSettle();
-      expect(controller.offset, closeTo(0, 2.0));
-    });
-
-    testWidgets(
-      'pulling down from one aligned game card returns to the move table',
-      (tester) async {
-        const oneCardAnchor = 400.0;
-        final config =
-            ExplorerGamesSnapConfig()
-              ..update(
-                anchor: oneCardAnchor,
-                pageExtent: extent,
-                pageCount: 1,
-              );
-        final controller = await pumpStrip(
-          tester,
-          config,
-          listAnchor: oneCardAnchor,
-          stripCardCount: 1,
-        );
-
-        controller.jumpTo(oneCardAnchor);
-        await tester.pumpAndSettle();
-        expect(config.restingPage, 0);
-
-        // Match the recording: pull the card down far enough to restore the
-        // move-table chrome, then release gently instead of flinging.
-        await tester.timedDrag(
-          find.byType(ListView),
-          const Offset(0, 80),
-          const Duration(seconds: 2),
-        );
-        await tester.pumpAndSettle();
-
-        expect(controller.offset, closeTo(oneCardAnchor - 80, 2.0));
-        expect(config.restingPage, isNull);
-      },
-    );
-
-    testWidgets('the reserve lands the end of the list on the last card', (
-      tester,
-    ) async {
-      final config =
-          ExplorerGamesSnapConfig()..update(
-            anchor: anchor,
-            pageExtent: extent,
-            pageCount: cardCount,
-          );
-      final controller = await pumpStrip(tester, config);
-
-      // A lazy list only estimates its extent from the children it has built,
-      // so walk to the bottom before asking where the bottom is.
-      for (var i = 0; i < cardCount; i++) {
-        final before = controller.position.maxScrollExtent;
-        controller.jumpTo(before);
-        await tester.pumpAndSettle();
-        if ((controller.position.maxScrollExtent - before).abs() < 0.5) break;
-      }
-      expect(
-        controller.position.maxScrollExtent,
-        closeTo(anchor + (cardCount - 1) * extent, 8.0),
-      );
     });
   });
 

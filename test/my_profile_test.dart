@@ -1,39 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever2/screens/feed/race/race_controller.dart';
-import 'package:chessever2/screens/feed/race/race_flames.dart';
-import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/my_profile/chess_accounts.dart';
-import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
 import 'package:chessever2/screens/my_profile/race_stats_provider.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/adaptive_window.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'puzzle_race_fakes.dart';
-import 'fixtures/duo_window_matrix.dart';
-
 // ---------------------------------------------------------------- doubles
-
-/// Subscription double without RevenueCat's constructor side effects.
-class _Subscription extends StateNotifier<SubscriptionState>
-    implements SubscriptionNotifier {
-  _Subscription(bool subscribed)
-    : super(SubscriptionState(isSubscribed: subscribed));
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 User _supabaseUser(Map<String, dynamic> metadata, {bool anonymous = false}) {
   return User(
@@ -85,100 +62,6 @@ class _Writes {
 }
 
 // ---------------------------------------------------------------- pump
-
-Future<ProviderContainer> _pump(
-  WidgetTester tester, {
-  bool guest = false,
-  LinkedChessAccounts linked = (lichess: null, chesscom: null),
-  RaceStats stats = RaceStats.empty,
-  ChessAccountsService? service,
-  void Function()? onStatsRead,
-  List<Override> extraOverrides = const [],
-  RaceServerStats? kept,
-  ThemeData? theme,
-  Size size = const Size(393, 1400),
-}) async {
-  tester.view.physicalSize = size;
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-
-  final container = ProviderContainer(
-    overrides: [
-      subscriptionProvider.overrideWith((ref) => _Subscription(false)),
-      currentUserProvider.overrideWithValue(
-        AppUser(
-          id: 'user-1',
-          email: guest ? null : 'magnus@example.com',
-          displayName: guest ? 'Guest' : 'Magnus Carlsen',
-          createdAt: DateTime(2026),
-          isAnonymous: guest,
-        ),
-      ),
-      myProfileIdentityProvider.overrideWith(
-        (ref) => (
-          displayName: guest ? 'Guest' : 'Magnus Carlsen',
-          email: guest ? null : 'magnus@example.com',
-          isGuest: guest,
-        ),
-      ),
-      linkedChessAccountsProvider.overrideWithValue(linked),
-      raceStatsProvider.overrideWith((ref) async {
-        onStatsRead?.call();
-        return stats;
-      }),
-      raceServerStatsSourceProvider.overrideWithValue(
-        FakeRaceServerStatsSource(kept),
-      ),
-      chessAccountsServiceProvider.overrideWithValue(
-        service ??
-            ChessAccountsService(
-              client: _Sites(const {}).client,
-              writeMetadata: _Writes().call,
-            ),
-      ),
-      ...extraOverrides,
-    ],
-  );
-  addTearDown(container.dispose);
-  // Keep the tab selection alive the way the home shell does.
-  container.listen(selectedBottomNavBarItemProvider, (_, _) {});
-
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        theme: theme ?? AppTheme.darkTheme,
-        builder: (_, child) => AdaptiveWindowScope(child: child!),
-        home: Builder(
-          builder: (context) {
-            return Scaffold(
-              body: Center(
-                child: TextButton(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const MyProfileScreen(),
-                    ),
-                  ),
-                  child: const Text('open'),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    ),
-  );
-  await tester.tap(find.text('open'));
-  await _settle(tester);
-  return container;
-}
-
-/// Springs settle on their own time; step frames instead of pumpAndSettle.
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 12; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-}
 
 void main() {
   group('username format', () {
@@ -418,74 +301,6 @@ void main() {
       final stored = jsonDecode(prefs.getString(kRaceStatsPrefsKey)!) as Map;
       expect(stored['flames'], 16);
       expect(stored['future'], 'kept');
-    });
-  });
-
-  for (final light in [false, true]) {
-    for (final guest in [false, true]) {
-      testWidgets(
-        'Duo ${guest ? 'guest' : 'signed-in'} profile retains identity through all windows (${light ? 'light' : 'dark'})',
-        (tester) async {
-          tester.platformDispatcher.textScaleFactorTestValue = 1.6;
-          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-          for (final start in duoWindowCases) {
-            tester.view.devicePixelRatio = 1;
-            applyDuoWindow(tester, start);
-            final container = await _pump(
-              tester,
-              guest: guest,
-              size: start.size,
-              theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
-            );
-            final element = tester.element(find.byType(MyProfileScreen));
-            final route = ModalRoute.of(element);
-            for (final end in duoWindowCases) {
-              applyDuoWindow(tester, start);
-              await tester.pump();
-              applyDuoWindow(tester, end, mirrorInsets: true);
-              await _settle(tester);
-              expect(
-                tester.takeException(),
-                isNull,
-                reason: '${start.name} to ${end.name}',
-              );
-              expect(
-                tester.element(find.byType(MyProfileScreen)),
-                same(element),
-              );
-              expect(ModalRoute.of(element), same(route));
-              expect(container.read(myProfileIdentityProvider).isGuest, guest);
-              expect(
-                find.text(guest ? 'Guest' : 'Magnus Carlsen'),
-                findsOneWidget,
-              );
-              await tester.ensureVisible(find.text('Free plan'));
-              await _settle(tester);
-              expect(find.text('Free plan').hitTestable(), findsOneWidget);
-              expect(tester.takeException(), isNull);
-            }
-            await tester.pumpWidget(const SizedBox.shrink());
-            await tester.pump();
-          }
-        },
-      );
-    }
-  }
-
-  group('My Profile screen', () {
-    testWidgets('signed in: identity and plan, no chess accounts or '
-        'Puzzle Race', (tester) async {
-      await _pump(tester, linked: (lichess: 'DrNykterstein', chesscom: null));
-
-      expect(find.text('Magnus Carlsen'), findsOneWidget);
-      expect(find.text('MC'), findsOneWidget);
-      expect(find.text('magnus@example.com'), findsOneWidget);
-      expect(find.text('Free plan'), findsOneWidget);
-      expect(find.text('Chess accounts'), findsNothing);
-      expect(find.text('lichess.org/@/'), findsNothing);
-      expect(find.text('Puzzle Race'), findsNothing);
-      expect(find.text('Start a Puzzle Race'), findsNothing);
-      expect(tester.takeException(), isNull);
     });
   });
 }

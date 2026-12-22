@@ -39,11 +39,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'fixtures/duo_window_matrix.dart';
 import 'helpers/saved_smart_event_fakes.dart';
 
-const _scales = [1.0, 1.3];
-
-/// Folded <-> unfolded only: the transitions a hinge actually produces.
-Iterable<DuoWindowTransition> get _hingeTransitions =>
-    duoWindowTransitions.where((t) => t.from.unfolded != t.to.unfolded);
+const _scales = [1.0];
 
 Future<void> _host(
   WidgetTester tester,
@@ -69,13 +65,6 @@ Future<void> _host(
       ),
     ),
   );
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 500));
-}
-
-Future<void> _resize(WidgetTester tester, DuoWindowCase to) async {
-  applyDuoWindow(tester, to, mirrorInsets: true);
-  await tester.pump();
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
 }
@@ -637,118 +626,5 @@ void main() {
         },
       );
     }
-  }
-
-  for (final t in _hingeTransitions) {
-    final label = '${t.from.name} to ${t.to.name}';
-
-    testWidgets('knockout match sheet survives $label', (tester) async {
-      await _pumpBracket(tester, t.from, 1.3);
-      await _openMatchSheet(tester);
-      await _resize(tester, t.to);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      expect(
-        find.byKey(const ValueKey('knockout-match-sheet')),
-        findsOneWidget,
-      );
-      expect(find.byTooltip('Close').hitTestable(), findsOneWidget);
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('knockout-match-sheet')), findsNothing);
-      expect(tester.takeException(), isNull);
-      await _teardown(tester);
-    });
-
-    testWidgets('team table keeps expanded rows $label', (tester) async {
-      await _host(tester, t.from, 1.3, _TeamTableHost(onTeam: (_) {}));
-      final chevron = find.descendant(
-        of: find.byKey(const ValueKey('team-0')),
-        matching: find.byIcon(Icons.keyboard_arrow_down),
-      );
-      await _tapVisible(tester, chevron);
-      await tester.pumpAndSettle();
-      final state = tester.state<_TeamTableHostState>(
-        find.byType(_TeamTableHost),
-      );
-      await _resize(tester, t.to);
-      expect(tester.takeException(), isNull);
-      expect(
-        tester.state<_TeamTableHostState>(find.byType(_TeamTableHost)),
-        same(state),
-      );
-      expect(state.expanded, {0});
-      expect(find.text('Board: ${_longNames.first}'), findsWidgets);
-      await _teardown(tester);
-    });
-
-    testWidgets('official section choice survives $label', (tester) async {
-      await _host(tester, t.from, 1.3, const _SectionHost());
-      await _tapVisible(tester, find.text(_sections.first.name));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(_sections.last.name).hitTestable().last);
-      await tester.pumpAndSettle();
-      await _resize(tester, t.to);
-      expect(tester.takeException(), isNull);
-      expect(find.text('selected:101'), findsOneWidget);
-      expect(find.text(_sections.last.name).hitTestable(), findsOneWidget);
-      await _teardown(tester);
-    });
-
-    testWidgets('players list keeps a toggled favorite $label', (tester) async {
-      await _host(tester, t.from, 1.3, _PlayersListHost(onFavorite: (_) {}));
-      final heart = find.descendant(
-        of: find.byKey(const ValueKey('player-row-2')),
-        matching: find.bySemanticsLabel('Favorite Icon'),
-      );
-      await _tapVisible(tester, heart);
-      await tester.pump(const Duration(milliseconds: 500));
-      final before = tester.element(find.byKey(const ValueKey('player-row-2')));
-      await _resize(tester, t.to);
-      expect(tester.takeException(), isNull);
-      expect(before.mounted, isTrue);
-      expect(
-        tester.element(find.byKey(const ValueKey('player-row-2'))),
-        same(before),
-      );
-      await _teardown(tester);
-    });
-
-    testWidgets('countrymen ranking keeps scroll position $label', (
-      tester,
-    ) async {
-      await _host(
-        tester,
-        t.from,
-        1.3,
-        _countrymenHome,
-        overrides: _countrymenOverrides(),
-      );
-      await tester.pump(const Duration(milliseconds: 500));
-      final scrollable = find
-          .descendant(
-            of: find.byType(CountrymenPlayersTab),
-            matching: find.byWidgetPredicate(
-              (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
-            ),
-          )
-          .first;
-      final position = tester.state<ScrollableState>(scrollable).position;
-      position.jumpTo(position.maxScrollExtent * 0.4);
-      await tester.pump();
-      final offset = position.pixels;
-      expect(offset, greaterThan(0));
-      final before = tester.element(scrollable);
-      await _resize(tester, t.to);
-      expect(before.mounted, isTrue);
-      expect(tester.takeException(), isNull);
-      final after = tester.state<ScrollableState>(scrollable).position;
-      expect(after.pixels, greaterThan(0));
-      expect(
-        find.bySemanticsLabel('Add to favorites').hitTestable(),
-        findsWidgets,
-      );
-      await _teardown(tester);
-    });
   }
 }

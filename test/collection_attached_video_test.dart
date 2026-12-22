@@ -14,7 +14,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'event_video_widgets_test.dart' show FakePlayer;
+import 'support/event_video_player.dart' show FakePlayer;
 
 const _url = 'https://youtu.be/abcdefghijk?t=120&end=180';
 const _pgn = '[White "White"]\n[Black "Black"]\n[Result "1-0"]\n\n1. e4 e5 1-0';

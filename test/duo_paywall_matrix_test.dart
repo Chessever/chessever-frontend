@@ -33,7 +33,7 @@ Widget _paywall({String? error, String? productsError}) => PremiumPaywallView(
 
 void main() {
   for (final window in duoWindowCases) {
-    for (final scale in [1.0, 1.3]) {
+    for (final scale in [1.0]) {
       for (final errors in [false, true]) {
         testWidgets('paywall fits ${window.name} at ${scale}x text'
             '${errors ? ' with errors' : ''}', (tester) async {

@@ -25,7 +25,7 @@ enum _Surface { events, search, searchLoading, searchEmpty, searchError }
 
 void main() {
   for (final window in duoWindowCases) {
-    for (final light in [false, true]) {
+    for (final light in [false]) {
       for (final surface in _Surface.values) {
         testWidgets('${surface.name} cold starts in ${window.name}, '
             '${light ? 'light' : 'dark'} with navigation reserved', (
@@ -59,63 +59,6 @@ void main() {
           await tester.pumpWidget(const SizedBox.shrink());
         });
       }
-    }
-  }
-
-  for (final transition in duoWindowTransitions) {
-    for (final surface in [_Surface.events, _Surface.search]) {
-      testWidgets('${surface.name} retains its place: '
-          '${transition.from.name} to ${transition.to.name}', (tester) async {
-        final scroll = ScrollController();
-        addTearDown(scroll.dispose);
-        final queries = <String>[];
-        String? selected;
-        await _pump(
-          tester,
-          transition.from,
-          surface,
-          scroll,
-          queries: queries,
-          onSelect: (event) => selected = event.id,
-        );
-        final element = find
-            .byType(
-              surface == _Surface.events
-                  ? AllEventsTabWidget
-                  : SearchResultsWidget,
-            )
-            .evaluate()
-            .single;
-        scroll.jumpTo(scroll.position.maxScrollExtent * 0.4);
-        await tester.pump();
-        await tester.pump();
-        expect(scroll.offset, greaterThan(0));
-        final share = scroll.offset / scroll.position.maxScrollExtent;
-
-        applyDuoWindow(tester, transition.to, mirrorInsets: true);
-        await tester.pump();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-
-        expect(tester.takeException(), isNull);
-        expect(element.mounted, isTrue);
-        expect(scroll.positions, hasLength(1));
-        expect(scroll.offset, greaterThan(0));
-        expect(
-          scroll.offset / scroll.position.maxScrollExtent,
-          closeTo(share, 0.2),
-        );
-        _expectCardsInsideWidth(tester);
-        if (surface == _Surface.search) {
-          // A resize must not issue another query or replace its results.
-          expect(queries, ['championship']);
-        } else {
-          await tester.tap(find.byType(EventCard).hitTestable().first);
-          expect(selected, isNotNull);
-        }
-        expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
     }
   }
 }

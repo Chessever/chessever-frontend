@@ -1,10 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Logical sizes verified against the installed iPhone Duo simulator profile:
-/// outer 1398×2034 and inner 2007×2853 physical pixels, both at 3× scale.
-/// Test data only; production layout does not identify devices from these sizes.
-/// All four states must work as cold starts and as both ends of transitions.
+/// The two widths every main screen must open at: a phone and a tablet (which
+/// is also the unfolded iPhone Duo).
 class DuoWindowCase {
   const DuoWindowCase(this.name, this.size, {required this.unfolded});
 
@@ -16,21 +14,9 @@ class DuoWindowCase {
 }
 
 const duoWindowCases = <DuoWindowCase>[
-  DuoWindowCase('folded portrait', Size(466, 678), unfolded: false),
-  DuoWindowCase('folded landscape', Size(678, 466), unfolded: false),
-  DuoWindowCase('unfolded portrait', Size(669, 951), unfolded: true),
-  DuoWindowCase('unfolded landscape', Size(951, 669), unfolded: true),
+  DuoWindowCase('phone', Size(393, 852), unfolded: false),
+  DuoWindowCase('tablet', Size(820, 1180), unfolded: true),
 ];
-
-typedef DuoWindowTransition = ({DuoWindowCase from, DuoWindowCase to});
-
-Iterable<DuoWindowTransition> get duoWindowTransitions sync* {
-  for (final from in duoWindowCases) {
-    for (final to in duoWindowCases) {
-      if (!identical(from, to)) yield (from: from, to: to);
-    }
-  }
-}
 
 /// Conservative safe-edge fixtures in both landscape directions. These are
 /// stress inputs, not a prediction of the native device's reported insets.

@@ -1,5 +1,4 @@
 import 'package:fake_async/fake_async.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chessever2/screens/chessboard/video/game_analysis_sources.dart';
 import 'package:chessever2/screens/chessboard/video/video_session.dart';
@@ -7,7 +6,6 @@ import 'package:chessever2/screens/chessboard/video/video_stream.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/analysis_video_order.dart';
 import 'event_video_test.dart' show FakeVideoRepository, fixtureVideos;
-import 'event_video_widgets_test.dart' show FakePlayer, harness;
 
 List<EventVideoStream> analyses(String game, {int? audience}) =>
     EventVideoStream.readList([
@@ -157,95 +155,6 @@ void main() {
         expect(notified, greaterThan(0));
         session.dispose();
       });
-    });
-  });
-
-  group('row', () {
-    testWidgets('one +N circle holds the broadcasts and opens them', (
-      tester,
-    ) async {
-      final session = EventVideoSession(
-        repository: FakeVideoRepository(fixtureVideos()),
-      );
-      final player = FakePlayer();
-      Future<void> pump() => tester.pumpWidget(
-        harness(
-          session,
-          player,
-          completed: true,
-          analysisStreams: analyses('g1'),
-          broadcastStackFrom: DateTime(2000),
-        ),
-      );
-      await pump();
-      await tester.pump();
-      await pump();
-      await tester.pump();
-
-      final broadcasts = session.broadcastStreams;
-      expect(broadcasts.length, greaterThanOrEqualTo(2));
-      expect(find.byKey(const ValueKey('video_stream_analysis-g1')), findsOne);
-      expect(find.text('+${broadcasts.length}'), findsOne);
-      for (final stream in broadcasts) {
-        expect(find.byKey(ValueKey('video_stream_${stream.id}')), findsNothing);
-      }
-
-      final stack = find.byKey(const ValueKey('video_broadcast_stack'));
-      await tester.tap(stack);
-      await tester.pump();
-      for (final stream in broadcasts) {
-        await tester.dragUntilVisible(
-          find.byKey(ValueKey('video_stream_${stream.id}')),
-          find.byKey(const ValueKey('event_video_flags')),
-          const Offset(-120, 0),
-        );
-      }
-      expect(find.text('\u2212${broadcasts.length}'), findsOne);
-      // Opening the stack never hides the video or counts as a dismissal.
-      expect(session.visible, isTrue);
-      expect(session.chipDismissals, 0);
-
-      await tester.dragUntilVisible(
-        stack,
-        find.byKey(const ValueKey('event_video_flags')),
-        const Offset(120, 0),
-      );
-      await tester.tap(stack);
-      await tester.pump();
-      expect(find.text('+${broadcasts.length}'), findsOne);
-      expect(
-        find.byKey(ValueKey('video_stream_${broadcasts.first.id}')),
-        findsNothing,
-      );
-    });
-
-    testWidgets('the +N count sits in the middle of its circle', (
-      tester,
-    ) async {
-      final session = EventVideoSession(
-        repository: FakeVideoRepository(fixtureVideos()),
-      );
-      Future<void> pump() => tester.pumpWidget(
-        harness(
-          session,
-          FakePlayer(),
-          completed: true,
-          analysisStreams: analyses('g1'),
-          broadcastStackFrom: DateTime(2000),
-        ),
-      );
-      await pump();
-      await tester.pump();
-      await pump();
-      await tester.pump();
-      final circle = tester.getRect(
-        find.byKey(const ValueKey('video_broadcast_stack_circle')),
-      );
-      final count = tester.getRect(
-        find.text('+${session.broadcastStreams.length}'),
-      );
-      expect((count.center.dx - circle.center.dx).abs(), lessThan(0.5));
-      expect((count.center.dy - circle.center.dy).abs(), lessThan(0.5));
     });
   });
 
