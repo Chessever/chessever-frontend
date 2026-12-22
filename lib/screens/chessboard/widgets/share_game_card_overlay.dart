@@ -47,6 +47,33 @@ const shareGameQuickActionLabels = <String>[
 
 String sharePositionFenForClipboard(String positionFen) => positionFen.trim();
 
+/// "40…Nb6": the move that led to the position on a share card, numbered from
+/// that position's own FEN so a game from a custom start stays right. Null
+/// when there is no such move, or when [lastMove] shows that the move list and
+/// the position have drifted apart (a live game whose PGN lags its board).
+String? shareMoveLabel({
+  required String positionFen,
+  required List<String> moveSans,
+  required int currentMoveIndex,
+  Move? lastMove,
+}) {
+  if (currentMoveIndex < 0 || currentMoveIndex >= moveSans.length) return null;
+  final san = moveSans[currentMoveIndex];
+  if (lastMove != null &&
+      !san.startsWith('O-O') &&
+      !san.contains(lastMove.to.name)) {
+    return null;
+  }
+  final fields = positionFen.trim().split(' ');
+  if (fields.length < 6) return null;
+  final fullMove = int.tryParse(fields[5]);
+  if (fullMove == null) return null;
+  final blackMoved = fields[1] == 'w';
+  final number = blackMoved ? fullMove - 1 : fullMove;
+  if (number < 1) return null;
+  return blackMoved ? '$number…$san' : '$number. $san';
+}
+
 class ShareGameCardOverlay extends StatefulWidget {
   final ChessboardSettings boardSettings;
   final String positionFen;
@@ -1738,6 +1765,15 @@ class _ShareCard extends ConsumerWidget {
     const sideBarWidth = 20.0;
 
     final isLight = context.isLightTheme;
+    final moment = [
+      if (roundInfo?.trim().isNotEmpty == true) roundInfo!.trim(),
+      ?shareMoveLabel(
+        positionFen: positionFen,
+        moveSans: moveSans,
+        currentMoveIndex: currentMoveIndex,
+        lastMove: lastMove,
+      ),
+    ].join('  ·  ');
     final cardContent = Container(
       width: 370.w,
       // Paper: a surface card with a hairline edge and one tight, ink-tinted
@@ -1767,16 +1803,34 @@ class _ShareCard extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(height: 12.h),
+          // What is being looked at: the event, then the round and the move.
           if (tournamentName != null) ...[
-            SizedBox(height: 6.h),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 16.w),
               child: Text(
                 tournamentName!,
                 style: TextStyle(
                   color: context.colors.textPrimary,
-                  fontSize: 11.sp,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 14.sp,
+                  fontWeight: FontWeight.w700,
+                  height: 1.2,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+          if (moment.isNotEmpty) ...[
+            SizedBox(height: 3.h),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16.w),
+              child: Text(
+                moment,
+                style: TextStyle(
+                  color: context.colors.textPrimaryMuted,
+                  fontSize: 11.5.sp,
+                  fontWeight: FontWeight.w500,
                 ),
                 textAlign: TextAlign.center,
                 maxLines: 1,
@@ -1784,15 +1838,7 @@ class _ShareCard extends ConsumerWidget {
               ),
             ),
           ],
-          if (roundInfo != null)
-            Text(
-              roundInfo!,
-              style: TextStyle(
-                color: context.colors.textPrimaryMuted,
-                fontSize: 9.sp,
-              ),
-            ),
-          SizedBox(height: 12.h),
+          SizedBox(height: 10.h),
           // Top player row - matching PlayerFirstRowDetailWidget exactly
           _buildPlayerRow(
             context: context,
@@ -1804,7 +1850,7 @@ class _ShareCard extends ConsumerWidget {
             isWhitePlayer: topIsWhitePlayer,
             sideBarWidth: sideBarWidth,
           ),
-          SizedBox(height: 12.h),
+          SizedBox(height: 8.h),
           // Board with optional evaluation bar and game ending overlays
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 16.sp),
@@ -1992,7 +2038,7 @@ class _ShareCard extends ConsumerWidget {
               },
             ),
           ),
-          SizedBox(height: 12.h),
+          SizedBox(height: 8.h),
           // Bottom player row - matching PlayerFirstRowDetailWidget exactly
           _buildPlayerRow(
             context: context,
@@ -2004,9 +2050,7 @@ class _ShareCard extends ConsumerWidget {
             isWhitePlayer: bottomIsWhitePlayer,
             sideBarWidth: sideBarWidth,
           ),
-          SizedBox(
-            height: 20.h,
-          ), // Extra padding to prevent bottom border cutoff in GIF
+          SizedBox(height: 14.h),
         ],
       ),
     );
