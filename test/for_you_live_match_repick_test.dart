@@ -282,13 +282,21 @@ void main() {
       feedRepository
         ..failing = true
         ..extra = true;
+      // Only the small live-board query still answers: it names a match the
+      // rows cannot show, so it must not vouch for them.
+      games
+        ..failing = true
+        ..inPlay = [_live('caruana-sindarov-2')];
       final before = feedRepository.reads;
       async.elapse(const Duration(minutes: 12));
       expect(feedRepository.reads - before, inInclusiveRange(4, 14));
       expect(shown().events.map((event) => event.id), [_eventId]);
+      expect(shown().savedAt, isNotNull);
       feedRepository.failing = false;
+      games.failing = false;
       async.elapse(const Duration(minutes: 3));
       expect(shown().events, hasLength(2));
+      expect(shown().savedAt, isNull);
       expect(loading, isNot(contains(true)));
 
       // Hidden: nothing is asked. Back: one read of the list.

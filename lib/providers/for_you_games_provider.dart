@@ -292,7 +292,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   final LiveRetryGate _boardGate = LiveRetryGate();
   Timer? _listRetryTimer;
   Timer? _slowAnswerTimer;
-  bool _newLiveEvent = false;
+  // Events gone live that the list did not hold, with the list reads each may
+  // still hurry: one, and one more when that answer came too early for it.
+  final Map<String, int> _newLiveIds = <String, int>{};
   DateTime? _nextRoundsAt;
   // Events whose boards are to be read again, together, once
   // [_kForYouTopGamesGap] since the last such read is over.
@@ -418,7 +420,6 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       next.whenData((liveIds) {
         if (_refreshLiveCategories(liveIds)) _requestLiveTopGames();
         if (_hasUnknownLiveEvents(liveIds)) {
-          _newLiveEvent = true;
           if (_surfaceVisible) unawaited(refreshIfStale());
         }
         // Live first lists an event that just went live wherever the feed
@@ -501,6 +502,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     for (final id in liveIds) {
       if (knownIds.contains(id)) continue;
       if (_handledUnknownLiveEventIds.add(id)) {
+        _newLiveIds[id] = 2;
         hasNewUnknownId = true;
       }
     }
@@ -715,7 +717,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           now: now,
           maxFeedAge: readerAway
               ? _kForYouAwayStaleThreshold
-              : _newLiveEvent
+              : _newLiveIds.isNotEmpty
               ? _kForYouNewLiveEventThreshold
               : _kForYouStaleThreshold,
         ) ==
@@ -742,8 +744,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }
     _invalidateNextRoundLines(olderThan: _kForYouNextRoundsAge);
     _loadMoreRequested = false;
+    final before = _lastRefreshAt;
     await (_inPlaceFetch = _fetchPage(isInitial: true, inPlace: true));
-    if (mounted && _loadMoreRequested) unawaited(loadMore());
+    // Only after a list that landed: a failed read has its own wait.
+    final landed = !identical(before, _lastRefreshAt);
+    if (mounted && landed && _loadMoreRequested) unawaited(loadMore());
   }
 
   /// Tries the list again when the wait after its last failure is over, if
@@ -963,7 +968,6 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           )
           .timeout(_kForYouLiveBoardCheckTimeout);
       if (!mounted) return;
-      _boardsConfirmedAt = _now();
 
       final liveByEvent = <String, Set<String>>{
         for (final event in events) event.id: <String>{},
@@ -982,6 +986,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         maxGames: kGamesPerEvent,
       );
       if (needed.isEmpty) {
+        _boardsConfirmedAt = _now();
         // This light read says nothing about a boards read that failed and
         // still waits its turn.
         if (_queuedTopGameIds.isEmpty) _boardGate.reset();
@@ -1010,6 +1015,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
           retry: false,
         );
         _boardGate.reset();
+        _boardsConfirmedAt = _now();
       } catch (_) {
         // The rows still show the old boards, so the same boards in play must
         // be asked for again: otherwise a finished round stayed on screen
@@ -1235,7 +1241,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         if (hasBoards || models.isEmpty) {
           _lastRefreshAt = readAt;
           _boardsConfirmedAt = readAt;
-          _newLiveEvent = false;
+          _newLiveIds
+            ..updateAll((_, reads) => reads - 1)
+            ..removeWhere((id, reads) => reads <= 0 || read.contains(id));
           _listGate.reset();
           _boardGate.reset();
         } else {
