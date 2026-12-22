@@ -435,6 +435,50 @@ void main() {
     expect(container.read(forYouTopGamesSnapshotCacheProvider), isEmpty);
   });
 
+  for (final serverFirst in [false, true]) {
+    testWidgets('a saved page whose decode outlasts the disk budget '
+        '${serverFirst ? 'never replaces the server page' : 'is still shown'}', (
+      tester,
+    ) async {
+      final database = _Database();
+      await ForYouFeedLocalStorage(database).write(cachedPage());
+      final decoded = Completer<void>();
+      final server = Completer<List<GroupBroadcast>>();
+      final container = _container(
+        broadcasts: _BroadcastRepository()..result = server.future,
+        games: _GameRepository(),
+        storage: ForYouFeedLocalStorage(
+          database,
+          decode: (value) async {
+            await decoded.future;
+            return decodeForYouFeedCache(value);
+          },
+        ),
+      );
+      addTearDown(container.dispose);
+      container.read(forYouEventsProvider);
+      await _flush(tester);
+      // A slow phone: past the 250 ms launch budget.
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(container.read(forYouEventsProvider).events, isEmpty);
+
+      List<String> shown() => [
+        for (final event in container.read(forYouEventsProvider).events)
+          event.id,
+      ];
+      if (serverFirst) {
+        server.complete([]);
+        await _flush(tester);
+      }
+      decoded.complete();
+      await _flush(tester);
+      expect(shown(), serverFirst ? isEmpty : ['cached-event']);
+      if (!serverFirst) server.complete([]);
+      await _flush(tester);
+      expect(shown(), isEmpty);
+    });
+  }
+
   testWidgets(
     'a late disk read cannot revive events after a fresh empty response',
     (tester) async {

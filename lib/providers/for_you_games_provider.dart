@@ -482,7 +482,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
   /// Shows the saved feed for the current filter while Today has no events
   /// and is loading or failed. A newer server page always wins. A [fallback]
-  /// read, after a failed fetch, also accepts an older page.
+  /// read, after a failed fetch, also accepts an older page. [budget] bounds
+  /// the disk; a page whose decode ends late is still shown, unless the
+  /// server answered first.
   Future<void> _showCachedFeed({
     required Duration budget,
     bool fallback = false,
@@ -490,9 +492,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     final storage = ref.read(forYouFeedLocalStorageProvider);
     final filterKey = forYouFeedCacheFilterKey(todayFeedFilters);
     try {
-      final cached = await storage
-          .read(filterKey: filterKey, fallback: fallback)
-          .timeout(budget);
+      final cached = await storage.read(
+        filterKey: filterKey,
+        fallback: fallback,
+        budget: budget,
+      );
       if (mounted &&
           cached != null &&
           cached.broadcasts.isNotEmpty &&

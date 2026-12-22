@@ -102,9 +102,10 @@ final forYouFeedLocalStorageProvider = Provider<ForYouFeedLocalStorage>(
 /// filters (most cold starts) is never read or decoded (M7a). A large page is
 /// decoded and encoded on a background isolate, off the frames Home draws.
 class ForYouFeedLocalStorage {
-  ForYouFeedLocalStorage(this.database);
+  ForYouFeedLocalStorage(this.database, {this.decode = decodeForYouFeedCache});
 
   final AppDatabase database;
+  final Future<ForYouFeedCacheEntry> Function(String value) decode;
   static const _pageKey = 'for_you_first_page_v2';
   static const _metaKey = 'for_you_first_page_meta_v2';
 
@@ -119,9 +120,14 @@ class ForYouFeedLocalStorage {
 
   /// The saved first page for [filterKey]. With [fallback], an older page is
   /// accepted too (see [ForYouFeedCacheEntry.isFallbackFor]).
+  ///
+  /// [budget] bounds the disk reads only. A page that came off the disk in
+  /// time is always decoded and returned: the decode runs on an isolate, and
+  /// a slow phone would otherwise lose the page it already has.
   Future<ForYouFeedCacheEntry?> read({
     required String filterKey,
     bool fallback = false,
+    Duration? budget,
   }) async {
     try {
       bool usable(String storedFilterKey, DateTime cachedAt) {
@@ -138,27 +144,29 @@ class ForYouFeedLocalStorage {
             : probe.isFreshFor(filterKey, now);
       }
 
-      final meta = await database.getCache(key: _metaKey);
-      if (meta == null) {
-        // The first launch after an update from before 40.8.14: until a feed
-        // is saved, the old build's page is the only one there is.
-        if (!fallback) return null;
-        final legacy = await database.getCache(key: _legacyKey);
-        if (legacy == null) return null;
-        final entry = await decodeForYouFeedCache(legacy.value);
-        return usable(entry.filterKey, entry.cachedAt) ? entry : null;
-      }
-      final metaJson = jsonDecode(meta.value) as Map<String, dynamic>;
-      if (!usable(
-        metaJson['filterKey'] as String,
-        DateTime.parse(metaJson['cachedAt'] as String),
-      )) {
-        return null;
+      Future<String?> readPage() async {
+        final meta = await database.getCache(key: _metaKey);
+        if (meta == null) {
+          // The first launch after an update from before 40.8.14: until a
+          // feed is saved, the old build's page is the only one there is.
+          if (!fallback) return null;
+          return (await database.getCache(key: _legacyKey))?.value;
+        }
+        final metaJson = jsonDecode(meta.value) as Map<String, dynamic>;
+        if (!usable(
+          metaJson['filterKey'] as String,
+          DateTime.parse(metaJson['cachedAt'] as String),
+        )) {
+          return null;
+        }
+        return (await database.getCache(key: _pageKey))?.value;
       }
 
-      final stored = await database.getCache(key: _pageKey);
-      if (stored == null) return null;
-      final entry = await decodeForYouFeedCache(stored.value);
+      final page = budget == null
+          ? await readPage()
+          : await readPage().timeout(budget);
+      if (page == null) return null;
+      final entry = await decode(page);
       return usable(entry.filterKey, entry.cachedAt) ? entry : null;
     } catch (_) {
       return null;
