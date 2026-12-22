@@ -388,8 +388,8 @@ class _LifetimeBody extends ConsumerWidget {
         SizedBox(height: 8.h),
         Text(
           'It does not cancel a monthly or annual subscription you started '
-          'earlier in an app store. If you still have one, cancel it in the '
-          'store where you bought it, or it keeps renewing.',
+          'earlier. If you still have one, cancel it where you bought it, or '
+          'it keeps renewing.',
           style: AppTypography.textSmRegular.copyWith(
             color: context.colors.textPrimaryMuted,
             height: 1.45,

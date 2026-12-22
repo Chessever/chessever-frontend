@@ -162,7 +162,7 @@ void main() {
         expect(find.textContaining('nothing to manage'), findsNothing);
         expect(find.textContaining('Nothing renews'), findsNothing);
         expect(
-          find.textContaining('cancel it in the store where you bought it'),
+          find.textContaining('cancel it where you bought it'),
           findsOneWidget,
         );
         // App Review: no other store's name on an iPhone, and the reverse.
