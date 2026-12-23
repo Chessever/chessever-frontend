@@ -1,28 +1,17 @@
 import 'package:chessever2/screens/standings/team_standing_model.dart';
-import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/png_asset.dart';
-import 'package:chessever2/utils/share_card.dart';
-import 'package:chessever2/utils/share_event_title.dart';
+import 'package:chessever2/screens/tour_detail/widgets/standings_share_image_card.dart';
+import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
-import 'package:chessever2/utils/share_player_name.dart';
+import 'package:chessever2/utils/share_poster.dart';
+import 'package:chessever2/widgets/team_country_code.dart';
 import 'package:chessever2/widgets/team_crest_avatar.dart';
+import 'package:country_flags/country_flags.dart'
+    show CountryFlag, FlagCode, ImageTheme, RoundedRectangle;
 import 'package:flutter/material.dart';
 
-/// Maximum team rows rendered on the shareable card. Mirrors
-/// [kStandingsShareRowLimit] for the individual standings card — a leaderboard
-/// image stays legible and X/Twitter-sized when capped, with a "+N more" line
-/// pointing back to the app for the tail.
-const int kTeamStandingsShareRowLimit = 12;
-
-/// A self-contained, brand-forward leaderboard image of a team event's team
-/// standings, built to be captured off-screen (see `captureCardPng`) and shared
-/// to social. Colours come from the capture's [ShareCardPalette]: the dark
-/// brand identity, or its paper edition when the app is in light mode. Height
-/// is intrinsic (grows with the row count up to [kTeamStandingsShareRowLimit]).
-///
-/// This is the team-event sibling of [StandingsShareImageCard]: same header /
-/// footer chrome, but each row is a team (crest, name, W-D-L record) with match
-/// points (MP) as the headline score and board points (BP) as the tiebreak.
+/// The picture of a team event's standings, the team sibling of
+/// [StandingsShareImageCard]: flags on the podium, match points as the score
+/// and board points beside them.
 class TeamStandingsShareImageCard extends StatelessWidget {
   const TeamStandingsShareImageCard({
     super.key,
@@ -35,341 +24,180 @@ class TeamStandingsShareImageCard extends StatelessWidget {
   final String? eventName;
   final List<TeamStandingModel> standings;
 
-  static const _padH = 22.0;
-
   @override
   Widget build(BuildContext context) {
-    final rows =
-        standings.length > kTeamStandingsShareRowLimit
-            ? standings.sublist(0, kTeamStandingsShareRowLimit)
-            : standings;
-    final remaining = standings.length - rows.length;
     final p = ShareCardPalette.of(context);
-
-    return MediaQuery(
-      data: const MediaQueryData(devicePixelRatio: 3.0),
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Material(
-          color: p.bg,
-          child: SizedBox(
-            width: width,
-            child: ShareCardColumn(
-              children: [
-                _buildHeader(p),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(_padH, 6, _padH, 18),
-                  child: _buildTable(rows, remaining, p),
-                ),
-                _buildFooter(p),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(ShareCardPalette p) {
-    final title = eventName?.trim();
-    final hasEvent = title != null && title.isNotEmpty;
-
-    return DecoratedBox(
-      // Paper keeps a flat header; dark washes it with cyan.
-      decoration:
-          p.heroTint > 0
-              ? BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color.alphaBlend(
-                      p.accentFill.withValues(alpha: p.heroTint),
-                      p.bg,
-                    ),
-                    p.bg,
-                  ],
-                ),
-              )
-              : const BoxDecoration(),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(_padH, 22, _padH, 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _logoBadge(26, p),
-                const SizedBox(width: 9),
-                Text(
-                  'ChessEver',
-                  style: AppTypography.textSmBold.copyWith(
-                    color: p.textHi,
-                    fontSize: 15,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  'TEAM STANDINGS',
-                  style: AppTypography.textXxsBold.copyWith(
-                    color: p.textLo,
-                    fontSize: 10,
-                    letterSpacing: 1.4,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            ShareEventTitle(hasEvent ? title : 'Team Tournament'),
-            const SizedBox(height: 8),
-            Container(
-              width: 38,
-              height: 3,
-              decoration: BoxDecoration(
-                color: p.accentFill,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTable(
-    List<TeamStandingModel> rows,
-    int remaining,
-    ShareCardPalette p,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final shown = standings.length <= kStandingsShareWhole
+        ? standings
+        : standings.sublist(0, kStandingsShareTop);
+    final podium = shown.length >= 3 ? 3 : 0;
+    final title = eventName?.trim() ?? '';
+    return SharePoster(
+      width: width,
+      kicker: 'Team standings',
+      footnote: shown.length < standings.length
+          ? 'Top ${shown.length} of ${standings.length}'
+          : null,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
-          child: Row(
-            children: [
-              Text(
-                'RANK',
-                style: AppTypography.textXxsBold.copyWith(
-                  color: p.textLo,
-                  fontSize: 10.5,
-                  letterSpacing: 1.4,
-                ),
-              ),
-              const Spacer(),
-              // Column legend, in row order: board points (muted), then the
-              // headline match points.
-              Text(
-                'BP  ·  MP',
-                style: AppTypography.textXxsBold.copyWith(
-                  color: p.textLo,
-                  fontSize: 10.5,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ],
+        if (title.isNotEmpty)
+          SharePosterHeadline(title, size: 34, minSize: 27, maxLines: 3),
+        if (podium == 3) ...[
+          const SizedBox(height: 22),
+          SharePosterPodium(
+            places: [for (var i = 0; i < 3; i++) _place(p, i, shown[i])],
           ),
-        ),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            color: p.surfaceLow,
-            child: Column(
-              children: [
-                for (var i = 0; i < rows.length; i++)
-                  _TeamStandingRow(
-                    rank: rows[i].rank > 0 ? rows[i].rank : (i + 1),
-                    team: rows[i],
-                    isLast: i == rows.length - 1 && remaining <= 0,
-                  ),
-              ],
-            ),
-          ),
-        ),
-        if (remaining > 0)
+        ],
+        const SizedBox(height: 12),
+        if (shown.length > podium)
           Padding(
-            padding: const EdgeInsets.only(top: 10, left: 4),
+            padding: const EdgeInsets.only(bottom: 2),
             child: Text(
-              '+$remaining more on ChessEver',
-              style: AppTypography.textXxsMedium.copyWith(
-                color: p.textLo,
-                fontSize: 11.5,
-              ),
+              'Match points, then board points',
+              textAlign: TextAlign.right,
+              style: sharePosterText(p.textLo, size: 11),
             ),
+          ),
+        for (var i = podium; i < shown.length; i++)
+          _TeamLine(
+            rank: shown[i].rank > 0 ? shown[i].rank : i + 1,
+            team: shown[i],
           ),
       ],
     );
   }
 
-  Widget _buildFooter(ShareCardPalette p) {
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: p.hairline, width: 1)),
-      ),
-      padding: const EdgeInsets.fromLTRB(_padH, 15, _padH, 16),
-      child: Row(
-        children: [
-          _logoBadge(30, p),
-          const SizedBox(width: 11),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'ChessEver',
-                style: AppTypography.textSmBold.copyWith(
-                  color: p.textHi,
-                  fontSize: 14.5,
-                ),
-              ),
-              const SizedBox(height: 1),
-              Text(
-                kShareFooterSlogan,
-                style: AppTypography.textXxsMedium.copyWith(
-                  color: p.textLo,
-                  fontSize: 11,
-                ),
-              ),
-            ],
+  SharePosterPlace _place(
+    ShareCardPalette p,
+    int index,
+    TeamStandingModel team,
+  ) => SharePosterPlace(
+    rank: team.rank > 0 ? team.rank : index + 1,
+    name: SizedBox(
+      height: 20,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          _shortName(team.teamName),
+          maxLines: 1,
+          style: sharePosterText(
+            p.textHi,
+            size: index == 0 ? 15 : 13.5,
+            weight: FontWeight.w700,
           ),
-          const Spacer(),
-          Text(
-            'chessever.com',
-            style: AppTypography.textXsBold.copyWith(
-              color: p.accentInk,
-              fontSize: 12.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _logoBadge(double size, ShareCardPalette p) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.28),
-        boxShadow:
-            p.logoGlow
-                ? [
-                  BoxShadow(
-                    color: p.accentFill.withValues(alpha: 0.35),
-                    blurRadius: 14,
-                    spreadRadius: -4,
-                  ),
-                ]
-                : null,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.28),
-        child: Image.asset(
-          PngAsset.newAppLogo,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
         ),
       ),
+    ),
+    score: '${team.matchPoints}',
+    picture: (width) => SharePosterTeamFlag(team.teamName, width: width),
+  );
+
+  /// "United States" for "United States of America"; anything the country
+  /// table does not make shorter stays as the event wrote it.
+  static String _shortName(String teamName) {
+    final iso2 = resolveTeamCountryCode(teamName);
+    if (iso2 == null) return teamName;
+    final country = CountryUtils.getCountryName(CountryUtils.toFideCode(iso2));
+    return country.isNotEmpty && country.length < teamName.length
+        ? country
+        : teamName;
+  }
+}
+
+/// A national team's whole flag, or a club's crest, [width] wide.
+///
+/// The flag is the vector one: the app's small raster flags blur at a
+/// poster's size.
+class SharePosterTeamFlag extends StatelessWidget {
+  const SharePosterTeamFlag(
+    this.teamName, {
+    super.key,
+    required this.width,
+    this.radius,
+  });
+
+  final String teamName;
+  final double width;
+  final double? radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = width * 0.7;
+    final corner = radius ?? width * 0.13;
+    final iso2 = resolveTeamCountryCode(teamName);
+    if (iso2 != null && FlagCode.fromCountryCode(iso2) != null) {
+      return CountryFlag.fromCountryCode(
+        iso2,
+        theme: ImageTheme(
+          width: width,
+          height: height,
+          shape: RoundedRectangle(corner),
+        ),
+      );
+    }
+    return TeamCrestAvatar(
+      teamName: teamName,
+      size: height,
+      borderRadius: corner,
     );
   }
 }
 
-class _TeamStandingRow extends StatelessWidget {
-  const _TeamStandingRow({
-    required this.rank,
-    required this.team,
-    required this.isLast,
-  });
+class _TeamLine extends StatelessWidget {
+  const _TeamLine({required this.rank, required this.team});
 
   final int rank;
   final TeamStandingModel team;
-  final bool isLast;
 
   @override
   Widget build(BuildContext context) {
-    final isTopThree = rank <= 3;
     final p = ShareCardPalette.of(context);
-
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        border:
-            isLast
-                ? null
-                : Border(bottom: BorderSide(color: p.hairline, width: 0.7)),
-      ),
+    return SizedBox(
+      height: 28,
       child: Row(
         children: [
           SizedBox(
-            width: 26,
+            width: 24,
             child: Text(
               '$rank',
               maxLines: 1,
-              style: AppTypography.textSmBold.copyWith(
-                color: isTopThree ? p.gold : p.textMid,
-                fontSize: 15,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+              softWrap: false,
+              style: sharePosterText(p.textLo, size: 13),
             ),
           ),
-          const SizedBox(width: 8),
-          TeamCrestAvatar(teamName: team.teamName, size: 26, borderRadius: 7),
-          const SizedBox(width: 10),
+          SharePosterTeamFlag(team.teamName, width: 21, radius: 2.5),
+          const SizedBox(width: 9),
           Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SharePlayerName(
-                  name: team.teamName,
-                  shorten: false,
-                  style: AppTypography.textSmBold.copyWith(
-                    color: p.textHi,
-                    fontSize: 14.5,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  '${team.matchesWon}W  ${team.matchesDrawn}D  ${team.matchesLost}L',
-                  maxLines: 1,
-                  style: AppTypography.textXxsMedium.copyWith(
-                    color: p.textLo,
-                    fontSize: 10.5,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          // Board points (tiebreak) — muted.
-          SizedBox(
-            width: 34,
-            child: Text(
-              team.gamePointsLabel,
-              textAlign: TextAlign.right,
-              style: AppTypography.textSmMedium.copyWith(
-                color: p.textMid,
-                fontSize: 13,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                team.teamName,
+                maxLines: 1,
+                style: sharePosterText(p.textHi, size: 14.5),
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          // Match points (headline score).
+          const SizedBox(width: 10),
           SizedBox(
             width: 26,
             child: Text(
               '${team.matchPoints}',
               textAlign: TextAlign.right,
-              style: AppTypography.textMdBold.copyWith(
-                color: p.textHi,
-                fontSize: 16,
-                fontFeatures: const [FontFeature.tabularFigures()],
+              style: sharePosterText(
+                p.textHi,
+                size: 15.5,
+                weight: FontWeight.w700,
               ),
+            ),
+          ),
+          SizedBox(
+            width: 42,
+            child: Text(
+              team.gamePointsLabel,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              softWrap: false,
+              style: sharePosterText(p.textMid, size: 13),
             ),
           ),
         ],
