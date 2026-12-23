@@ -192,3 +192,8 @@ Each can also change the running count on that player's later games.
   the 100 ms rule: "ma mo" at 12 results, 83 to 195 ms. No search takes over
   0.22 s, where 63 of 273 take over 0.5 s today. Not applied; the live function
   is unchanged.
+- **2026-12-23 21:39Z to 22:10Z**: #476 at 12b75b7f rehearsed in full, rolled
+  back, and passes: 91 searches at 12, 25 and 40 results, every answer identical
+  to 69e8171a. "ma mo" at 12 is now 87 to 118 ms, the largest slowdown is 88 ms
+  ("anton" at 40) and no search takes over 0.17 s. Not applied; waiting for the
+  owner's yes.
