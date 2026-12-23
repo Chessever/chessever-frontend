@@ -78,17 +78,20 @@ class EventCard extends ConsumerWidget {
     super.key,
   });
 
-  /// Image cards keep enough room for their two-line title, metadata and
-  /// countdown at the reader's text size. Orientation alone is not a height
-  /// budget: a near-square foldable can be landscape with narrow columns.
+  /// A tablet card's height: the picture whole (2:1, as covers are drawn),
+  /// then room for a two-line title, the metadata and the countdown at the
+  /// reader's text size.
   static double gridMainAxisExtent(BuildContext context, double cardWidth) {
     final scaler = MediaQuery.textScalerOf(context);
     final titleHeight = scaler.scale(15.sp) * 1.3 * 2;
     final metadataHeight = math.max(44.0, scaler.scale(12.f) * 1.3);
-    final countdownHeight = scaler.scale(11.sp) * 1.4 + 3.h;
-    final contentHeight =
-        24.sp + titleHeight + 6.h + metadataHeight + countdownHeight + 16.sp;
-    return math.max(cardWidth / 1.4, contentHeight);
+    final countdownHeight = scaler.scale(11.sp) * 1.4 + 9.sp;
+    return cardWidth / 2 +
+        20.sp +
+        titleHeight +
+        2.h +
+        metadataHeight +
+        countdownHeight;
   }
 
   @override
@@ -105,7 +108,7 @@ class EventCard extends ConsumerWidget {
         HapticFeedbackService.cardTap();
         onTap!();
       },
-      child: _EventCardMenuTrigger(
+      child: EventMenuTrigger(
         model: tourEventCardModel,
         spaceDraft: spaceDraft,
         onOpen: onTap!,
@@ -165,100 +168,86 @@ class EventCard extends ConsumerWidget {
     );
   }
 
-  /// Tablet grid layout: Image as background with text overlay
+  /// Tablet grid layout: the picture whole on top, the words under it.
+  /// Covers carry the event's name themselves, so words laid over one could
+  /// not be read against it.
   Widget _buildTabletGridCard(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
         color: context.colors.surface,
         borderRadius: BorderRadius.circular(12.br),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Background image
-          _TabletEventBackground(
-            event: tourEventCardModel,
-            heroTagSuffix: heroTagSuffix,
-          ),
-          // Gradient overlay for text readability
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.3),
-                    Colors.black.withValues(alpha: 0.85),
-                  ],
-                  stops: const [0.0, 0.4, 1.0],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
+      foregroundDecoration: context.isLightTheme
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(12.br),
+              border: Border.all(
+                color: context.colors.divider.withValues(alpha: 0.4),
               ),
+            )
+          : null,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 2,
+            child: _TabletEventBackground(
+              event: tourEventCardModel,
+              heroTagSuffix: heroTagSuffix,
             ),
           ),
-          // Content overlay
-          Positioned(
-            left: 12.sp,
-            right: 12.sp,
-            bottom: 12.sp,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  tourEventCardModel.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.textSmMedium.copyWith(
-                    color: Colors.white,
-                    fontSize: 15.sp,
-                    height: 1.3,
-                    shadows: [
-                      Shadow(
-                        color: Colors.black.withValues(alpha: 0.5),
-                        blurRadius: 4,
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12.sp, 10.sp, 12.sp, 10.sp),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tourEventCardModel.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: context.colors.textPrimary,
+                      fontSize: 15.sp,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
+                      height: 1.3,
+                    ),
+                  ),
+                  SizedBox(height: 2.h),
+                  // Event details row
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _MetaLine(
+                          dates: _compactDates(tourEventCardModel),
+                          timeControlSpan: _timeControlSpan(
+                            AppTypography.textXsMedium.copyWith(
+                              color: context.colors.textPrimaryMuted,
+                            ),
+                          ),
+                          showLocation: false,
+                          location: null,
+                          showElo: tourEventCardModel.maxAvgElo > 0,
+                          elo: tourEventCardModel.maxAvgElo,
+                        ),
                       ),
+                      // Right-side action (favorite star by default).
+                      trailingWidget ??
+                          _StarWidget(
+                            tourEventCardModel: tourEventCardModel,
+                            showHeartIndicator: showHeartIndicator,
+                            favoritePlayersSource: favoritePlayersSource,
+                            spaceDraft: spaceDraft,
+                          ),
                     ],
                   ),
-                ),
-                SizedBox(height: 6.h),
-                // Event details row
-                Row(
-                  children: [
-                    Expanded(
-                      child: _MetaLine(
-                        dates: _compactDates(tourEventCardModel),
-                        timeControlSpan: _timeControlSpan(
-                          AppTypography.textXsMedium.copyWith(
-                            color: Colors.white.withValues(alpha: 0.9),
-                          ),
-                          overImage: true,
-                        ),
-                        showLocation: false,
-                        location: null,
-                        showElo: tourEventCardModel.maxAvgElo > 0,
-                        elo: tourEventCardModel.maxAvgElo,
-                        onLight: true,
-                      ),
-                    ),
-                    // Right-side action (favorite star by default).
-                    trailingWidget ??
-                        _StarWidget(
-                          tourEventCardModel: tourEventCardModel,
-                          showHeartIndicator: showHeartIndicator,
-                          favoritePlayersSource: favoritePlayersSource,
-                          spaceDraft: spaceDraft,
-                        ),
-                  ],
-                ),
-                _NextRoundLine(
-                  eventId: tourEventCardModel.id,
-                  category: tourEventCardModel.tourEventCategory,
-                  onLight: true,
-                ),
-              ],
+                  _NextRoundLine(
+                    eventId: tourEventCardModel.id,
+                    category: tourEventCardModel.tourEventCategory,
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -379,12 +368,7 @@ class EventCard extends ConsumerWidget {
 
   /// Inline time-control glyph for the [_MetaLine] [Text.rich] — lets the
   /// icon participate in ellipsizing so meta always fits one line.
-  /// [overImage] marks the tablet card, whose meta sits on a black photo
-  /// scrim in both themes and so keeps the original (dark-stage) art.
-  InlineSpan _timeControlSpan(
-    TextStyle fallbackStyle, {
-    bool overImage = false,
-  }) {
+  InlineSpan _timeControlSpan(TextStyle fallbackStyle) {
     final assetPath = TimeControlGlyph.assetForLabel(
       tourEventCardModel.timeControl,
     );
@@ -398,11 +382,7 @@ class EventCard extends ConsumerWidget {
 
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
-      child: TimeControlGlyph(
-        assetPath,
-        size: 14.sp,
-        onDark: overImage ? true : null,
-      ),
+      child: TimeControlGlyph(assetPath, size: 14.sp),
     );
   }
 }
@@ -423,8 +403,9 @@ class EventCard extends ConsumerWidget {
 /// never rests, so scrolling a list costs no lookups. Tour ids are kept for
 /// the life of this card; No Spoilers states are read live at every open, so
 /// the label is never stale.
-class _EventCardMenuTrigger extends ConsumerStatefulWidget {
-  const _EventCardMenuTrigger({
+class EventMenuTrigger extends ConsumerStatefulWidget {
+  const EventMenuTrigger({
+    super.key,
     required this.model,
     this.spaceDraft,
     required this.onOpen,
@@ -441,8 +422,8 @@ class _EventCardMenuTrigger extends ConsumerStatefulWidget {
   final Widget child;
 
   @override
-  ConsumerState<_EventCardMenuTrigger> createState() =>
-      _EventCardMenuTriggerState();
+  ConsumerState<EventMenuTrigger> createState() =>
+      EventMenuTriggerState();
 }
 
 /// How long a finger must rest before the tour lookup starts: past any
@@ -451,7 +432,7 @@ class _EventCardMenuTrigger extends ConsumerStatefulWidget {
 /// menu opens.
 const Duration _kWarmAfter = Duration(milliseconds: 280);
 
-class _EventCardMenuTriggerState extends ConsumerState<_EventCardMenuTrigger> {
+class EventMenuTriggerState extends ConsumerState<EventMenuTrigger> {
   Timer? _warmTimer;
 
   /// The menu's copy of the card is lifted: the card itself steps out of
@@ -472,7 +453,7 @@ class _EventCardMenuTriggerState extends ConsumerState<_EventCardMenuTrigger> {
   List<String>? _knownTourIds;
 
   @override
-  void didUpdateWidget(covariant _EventCardMenuTrigger oldWidget) {
+  void didUpdateWidget(covariant EventMenuTrigger oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A recycled list slot can now hold a different event. An answer still in
     // flight for the old one is ignored when it lands (see [_loadTourIds]).
@@ -583,7 +564,6 @@ class _MetaLine extends StatelessWidget {
     required this.location,
     required this.showElo,
     required this.elo,
-    this.onLight = false,
   });
 
   final String dates;
@@ -592,22 +572,11 @@ class _MetaLine extends StatelessWidget {
   final String? location;
   final bool showElo;
   final int elo;
-  final bool onLight;
 
   @override
   Widget build(BuildContext context) {
-    // `onLight` is misnamed — it really means "rendered over the dark image
-    // gradient on the tablet card," so the text always needs to be a light
-    // ink with a soft shadow regardless of theme.
-    final baseColor = onLight
-        ? Colors.white.withValues(alpha: 0.9)
-        : context.colors.textPrimaryMuted;
-    final style = AppTypography.textXsMedium.copyWith(
-      color: baseColor,
-      shadows: onLight
-          ? [Shadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 3)]
-          : null,
-    );
+    final baseColor = context.colors.textPrimaryMuted;
+    final style = AppTypography.textXsMedium.copyWith(color: baseColor);
 
     // When Elo is shown, pin it outside the flexible/ellipsizing prefix so
     // long multi-month date strings cannot eat the trailing digits.
@@ -1163,8 +1132,6 @@ class _TabletEventBackground extends ConsumerWidget {
       eventLocationCountryCode(ref.read(locationServiceProvider), location);
 }
 
-/// "LIVE" label shown on the third line of the card while an event is
-/// actively running — replaces the next-round countdown for live events.
 class _StarWidget extends ConsumerWidget {
   const _StarWidget({
     required this.tourEventCardModel,
@@ -1341,15 +1308,10 @@ class _NextRoundLine extends ConsumerWidget {
   const _NextRoundLine({
     required this.eventId,
     required this.category,
-    this.onLight = false,
   });
 
   final String eventId;
   final TourEventCategory category;
-
-  /// True when rendering over the tablet image background (bumps contrast
-  /// with a soft shadow and higher-alpha text).
-  final bool onLight;
 
   static const Duration _countdownThreshold = Duration(hours: 24);
 
@@ -1376,7 +1338,7 @@ class _NextRoundLine extends ConsumerWidget {
     if (isLiveNow) {
       return Padding(
         padding: EdgeInsets.only(top: 5.h),
-        child: LiveTag(overImage: onLight),
+        child: const LiveTag(),
       );
     }
 
@@ -1418,19 +1380,10 @@ class _NextRoundLine extends ConsumerWidget {
     final roundName = (nextRound?.name ?? 'Round 1').trim();
     final showName = roundName.isNotEmpty;
 
-    // Tablet image background path always needs light ink; the rest of the
-    // card uses theme-aware muted text.
-    final baseColor = onLight
-        ? Colors.white.withValues(alpha: 0.9)
-        : context.colors.textPrimaryMuted;
-
     final textStyle = AppTypography.textXxsMedium.copyWith(
-      color: baseColor,
-      fontSize: onLight ? 11.sp : 11.f,
+      color: context.colors.textPrimaryMuted,
+      fontSize: 11.f,
       letterSpacing: 0.1,
-      shadows: onLight
-          ? [Shadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 3)]
-          : null,
     );
 
     return Padding(

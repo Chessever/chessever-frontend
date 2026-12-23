@@ -121,7 +121,9 @@ WindowFold? resolveWindowFold({
 ///   below is marked for rebuild, so those statics are read again, while
 ///   every [State] (scroll positions, tabs, text fields, the board) is kept.
 ///
-/// It also publishes the window's hinge, if any, through [AdaptiveWindow].
+/// It also publishes the window's hinge, if any, through [AdaptiveWindow],
+/// and paints a page's own scene behind the side columns when one asks for
+/// it ([WindowScene]).
 class AdaptiveWindowScope extends StatefulWidget {
   const AdaptiveWindowScope({super.key, required this.child});
 
@@ -134,6 +136,10 @@ class AdaptiveWindowScope extends StatefulWidget {
 class _AdaptiveWindowScopeState extends State<AdaptiveWindowScope> {
   /// [ResponsiveHelper.revision] the tree below was last built for.
   int? _laidOutFor;
+
+  /// The scene of the [WindowScene] on screen, if any. Not disposed: a page
+  /// leaving with this scope still clears its scene after the frame.
+  final _scene = ValueNotifier<Widget?>(null);
 
   /// Marks everything below for rebuild. Marking descendants while this
   /// element builds is allowed: the framework builds parents before their
@@ -227,18 +233,121 @@ class _AdaptiveWindowScopeState extends State<AdaptiveWindowScope> {
     // The background shows only in the inset columns, behind the system UI
     // that sits there. The widget structure stays the same whether or not
     // there are insets, so nothing below is remounted when they appear.
+    final below = windowMedia.size.height - viewport.bottom;
     return ColoredBox(
       color: Theme.of(context).scaffoldBackgroundColor,
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: left,
-          right: right,
-          bottom: windowMedia.size.height - viewport.bottom,
-        ),
-        child: MediaQuery(
-          data: content,
-          child: AdaptiveWindow(fold: fold, child: widget.child),
-        ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            bottom: below,
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: ValueListenableBuilder<Widget?>(
+                  valueListenable: _scene,
+                  builder: (context, scene, _) =>
+                      scene == null || left + right <= 0
+                      ? const SizedBox.shrink()
+                      : scene,
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.only(left: left, right: right, bottom: below),
+            child: MediaQuery(
+              data: content,
+              child: AdaptiveWindow(
+                fold: fold,
+                sides: EdgeInsets.only(left: left, right: right),
+                scene: _scene,
+                child: widget.child,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Paints [scene] over the whole window, side columns included, while the
+/// page it is mounted in is on screen. The page draws the same scene for
+/// itself through [WindowSceneFill], so the two meet without a seam.
+class WindowScene extends StatefulWidget {
+  const WindowScene({super.key, required this.scene, required this.child});
+
+  /// Null leaves the columns in the page's plain background.
+  final Widget? scene;
+  final Widget child;
+
+  @override
+  State<WindowScene> createState() => _WindowSceneState();
+}
+
+class _WindowSceneState extends State<WindowScene> {
+  ValueNotifier<Widget?>? _host;
+  Widget? _shown;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _host = AdaptiveWindow._sceneOf(context);
+    _show(widget.scene);
+  }
+
+  @override
+  void didUpdateWidget(covariant WindowScene oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _show(widget.scene);
+  }
+
+  @override
+  void dispose() {
+    _show(null);
+    super.dispose();
+  }
+
+  /// After the frame: the host stands above this page and has been built.
+  void _show(Widget? scene) {
+    final host = _host;
+    final before = _shown;
+    _shown = scene;
+    if (host == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // Another page may have put its own there since.
+      if (scene == null && !identical(host.value, before)) return;
+      if (scene != null && !identical(_shown, scene)) return;
+      host.value = scene;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// A page's background, laid out as wide as the window although the page is
+/// kept out of the side columns: its part of a [WindowScene].
+class WindowSceneFill extends StatelessWidget {
+  const WindowSceneFill({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final sides = AdaptiveWindow.sidesOf(context);
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            left: -sides.left,
+            right: -sides.right,
+            top: 0,
+            bottom: 0,
+            child: child,
+          ),
+        ],
       ),
     );
   }
@@ -259,9 +368,26 @@ Size? displaySizeOf(BuildContext context) {
 /// The hinge that crosses the app's window, published by
 /// [AdaptiveWindowScope].
 class AdaptiveWindow extends InheritedWidget {
-  const AdaptiveWindow({super.key, required this.fold, required super.child});
+  const AdaptiveWindow({
+    super.key,
+    required this.fold,
+    this.sides = EdgeInsets.zero,
+    ValueNotifier<Widget?>? scene,
+    required super.child,
+  }) : _scene = scene;
 
   final WindowFold? fold;
+
+  /// The side columns the content is kept out of.
+  final EdgeInsets sides;
+  final ValueNotifier<Widget?>? _scene;
+
+  static EdgeInsets sidesOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AdaptiveWindow>()?.sides ??
+      EdgeInsets.zero;
+
+  static ValueNotifier<Widget?>? _sceneOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AdaptiveWindow>()?._scene;
 
   /// The hinge crossing the window, or null on a single screen (and outside
   /// an [AdaptiveWindowScope], as in widget tests).
@@ -275,5 +401,8 @@ class AdaptiveWindow extends InheritedWidget {
   }
 
   @override
-  bool updateShouldNotify(AdaptiveWindow oldWidget) => fold != oldWidget.fold;
+  bool updateShouldNotify(AdaptiveWindow oldWidget) =>
+      fold != oldWidget.fold ||
+      sides != oldWidget.sides ||
+      _scene != oldWidget._scene;
 }

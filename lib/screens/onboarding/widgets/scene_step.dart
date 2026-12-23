@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
+import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -37,7 +38,7 @@ class OnboardingSceneStep extends StatelessWidget {
     child: Stack(
       children: [
         Positioned.fill(
-          child: PremiumArtBackdrop(art, fadeFrom: .3, fadeTo: .56),
+          child: WindowSceneFill(child: OnboardingSceneArt(art)),
         ),
         Positioned.fill(
           child: LayoutBuilder(
@@ -77,6 +78,17 @@ class OnboardingSceneStep extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// A scene step's art, also painted behind the window's side columns.
+class OnboardingSceneArt extends StatelessWidget {
+  const OnboardingSceneArt(this.art, {super.key});
+
+  final PremiumArt art;
+
+  @override
+  Widget build(BuildContext context) =>
+      PremiumArtBackdrop(art, fadeFrom: .3, fadeTo: .56);
 }
 
 /// Two children: the words, as high as they like and at the end of [height],

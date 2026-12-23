@@ -80,6 +80,7 @@ import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -2860,11 +2861,11 @@ class _GamesTabState extends ConsumerState<_GamesTab>
         if (row.header != null) {
           final header = row.header!;
           return Padding(
-            padding: EdgeInsets.only(bottom: 12.h),
-            child: _DateHeader(
-              dateLabel: header.dateKey == 'live'
+            padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
+            child: GamesSectionHeader(
+              title: header.dateKey == 'live'
                   ? 'Live'
-                  : _formatDateHeader(header.dateKey),
+                  : TimeUtils.gameDayOfKey(header.dateKey),
               gameCount: header.gameCount,
               isExpanded: hitsOpen || !_collapsedDates.contains(header.dateKey),
               // A search's hits keep every day open (and its own
@@ -3356,22 +3357,6 @@ class _GamesTabState extends ConsumerState<_GamesTab>
     return DateTime(raw.year, raw.month, raw.day);
   }
 
-  String _formatDateHeader(String dateKey) {
-    final date = DateTime.parse(dateKey);
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final gameDate = DateTime(date.year, date.month, date.day);
-
-    if (gameDate == today) {
-      return 'Today';
-    } else if (gameDate == yesterday) {
-      return 'Yesterday';
-    } else {
-      return DateFormat('EEEE, MMM d').format(date);
-    }
-  }
-
   int _compareBySortCriterion(
     GamesTourModel a,
     GamesTourModel b,
@@ -3502,68 +3487,6 @@ List<_EventGameListRow> _buildEventGameRows(
     }
   }
   return rows;
-}
-
-/// A day's section header: the day and its count on a recessed tonal
-/// surface, with the fold chevron at its end. No accent bar beside the
-/// words and no shadow under it: the surface's own tone sets it apart.
-class _DateHeader extends StatelessWidget {
-  const _DateHeader({
-    required this.dateLabel,
-    required this.gameCount,
-    required this.isExpanded,
-    this.onToggle,
-  });
-
-  final String dateLabel;
-  final int gameCount;
-  final bool isExpanded;
-  final VoidCallback? onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onToggle,
-      borderRadius: BorderRadius.circular(12.br),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 16.sp, vertical: 14.sp),
-        decoration: BoxDecoration(
-          color: context.colors.surfaceRecessed,
-          borderRadius: BorderRadius.circular(12.br),
-          border: Border.all(
-            color: context.colors.textPrimary.withValues(alpha: 0.1),
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Text(
-                '$dateLabel • $gameCount ${gameCount == 1 ? 'game' : 'games'}',
-                style: AppTypography.textMdMedium.copyWith(
-                  color: context.colors.textPrimary,
-                  fontWeight: FontWeight.w600,
-                  height: 1.2,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (onToggle != null) ...[
-              SizedBox(width: 12.w),
-              Icon(
-                isExpanded
-                    ? Icons.keyboard_arrow_up_rounded
-                    : Icons.keyboard_arrow_down_rounded,
-                color: context.textInk(0.5),
-                size: 20.sp,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// Opens one of a smart event's included tournaments.

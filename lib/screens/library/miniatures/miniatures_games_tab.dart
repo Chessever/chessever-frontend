@@ -27,6 +27,8 @@ import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -187,22 +189,6 @@ class _MiniaturesGamesTabState extends ConsumerState<MiniaturesGamesTab>
       });
 
     return {for (final key in sortedKeys) key: grouped[key]!};
-  }
-
-  String _formatDateHeader(String dateKey) {
-    if (dateKey == _unknownDateKey) return 'Unknown date';
-    final date = DateTime.tryParse(dateKey);
-    if (date == null) return dateKey;
-
-    // The key is a wall-clock day, so it is compared against the viewer's own
-    // calendar day rather than a UTC instant.
-    final now = widget.now ?? DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final target = DateTime(date.year, date.month, date.day);
-    final deltaDays = today.difference(target).inDays;
-    if (deltaDays == 0) return 'Today';
-    if (deltaDays == 1) return 'Yesterday';
-    return DateFormat('EEEE, MMM d, y').format(target);
   }
 
   /// Footer line for a miniature card. The list already carries the date in its
@@ -526,10 +512,10 @@ class _MiniaturesGamesTabState extends ConsumerState<MiniaturesGamesTab>
   }) {
     if (entry is _MiniatureDateHeaderEntry) {
       return Padding(
-        padding: EdgeInsets.only(bottom: 12.h),
+        padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
         child: MiniaturesDateShareHeader(
           date: entry.dateKey == _unknownDateKey ? null : entry.dateKey,
-          dateLabel: miniatureDateHeaderLabel(_formatDateHeader(entry.dateKey)),
+          dateLabel: TimeUtils.gameDayOfKey(entry.dateKey, now: widget.now),
           isExpanded: entry.isExpanded,
           onToggle: () => _toggleDateSection(entry.dateKey),
         ),

@@ -13,9 +13,9 @@ import 'package:chessever2/screens/player_profile/widgets/player_profile_empty_s
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/game_tree/game_tree_service.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -94,7 +94,6 @@ class _PlayerArchiveEventsState extends ConsumerState<PlayerArchiveEvents> {
       return _message(title: 'No indexed games in this source');
     }
     final groups = ref.watch(_archiveGroups(analysis));
-    final dates = MaterialLocalizations.of(context);
     void open(String title, List<PrepGame> games) async {
       if (!await ensurePrepAccess(context, feature: 'prep_games') ||
           !context.mounted) {
@@ -179,11 +178,11 @@ class _PlayerArchiveEventsState extends ConsumerState<PlayerArchiveEvents> {
             );
           }
           final date = day.date;
-          return _PlayDayHeader(
+          return GamesSectionHeader(
             key: ValueKey(date),
-            dateLabel: date == null
+            title: date == null
                 ? 'Games with no recorded date'
-                : dates.formatFullDate(date),
+                : TimeUtils.gameDay(date),
             gameCount: day.games.length,
             isExpanded: _expanded.contains(date),
             onToggle: () => _toggleDay(date),
@@ -276,85 +275,6 @@ class _PlayerArchiveEventsState extends ConsumerState<PlayerArchiveEvents> {
     trailing: const Icon(Icons.chevron_right),
     onTap: () => onOpen(title, games),
   );
-}
-
-/// Match the date/count row and expansion chevron used in Events.
-class _PlayDayHeader extends StatelessWidget {
-  const _PlayDayHeader({
-    super.key,
-    required this.dateLabel,
-    required this.gameCount,
-    required this.isExpanded,
-    required this.onToggle,
-  });
-
-  final String dateLabel;
-  final int gameCount;
-  final bool isExpanded;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(12.br);
-    final style = AppTypography.textMdMedium.copyWith(
-      color: context.colors.textPrimary,
-      fontWeight: FontWeight.w600,
-      height: 1.2,
-    );
-    return Padding(
-      padding: EdgeInsets.only(top: 8.h),
-      child: Semantics(
-        expanded: isExpanded,
-        child: InkWell(
-          onTap: onToggle,
-          borderRadius: radius,
-          child: Ink(
-            padding: EdgeInsets.symmetric(horizontal: 16.sp, vertical: 14.sp),
-            decoration: BoxDecoration(
-              color: context.colors.surfaceRecessed,
-              borderRadius: radius,
-              border: Border.all(
-                color: context.colors.textPrimary.withValues(alpha: 0.1),
-              ),
-            ),
-            child: Row(
-              children: [
-                // A long date gives way; the count always shows whole.
-                Expanded(
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          dateLabel,
-                          style: style,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Text(
-                        ' • $gameCount ${gameCount == 1 ? 'game' : 'games'}',
-                        style: style,
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
-                    ],
-                  ),
-                ),
-                SizedBox(width: 12.w),
-                Icon(
-                  isExpanded
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  color: context.textInk(0.5),
-                  size: 20.sp,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _PlayDayGame extends ConsumerWidget {

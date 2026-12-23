@@ -24,9 +24,10 @@ import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:flutter/foundation.dart' show setEquals;
+import 'package:chessever2/widgets/games_section_header.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:intl/intl.dart';
 
 /// Saved reports, progressively loaded on the existing game-card design.
 /// A single page: the report types stand where tabs would, the layout
@@ -232,16 +233,6 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     return date == null ? null : DateTime.utc(date.year, date.month, date.day);
   }
 
-  String _dateLabel(DateTime? day) {
-    if (day == null) return 'Unknown date';
-    final now = DateTime.now();
-    final today = DateTime.utc(now.year, now.month, now.day);
-    final daysAgo = today.difference(day).inDays;
-    if (daysAgo == 0) return 'Today';
-    if (daysAgo == 1) return 'Yesterday';
-    return DateFormat('EEEE, MMM d, y').format(day);
-  }
-
   void _toggleDay(DateTime? day) {
     setState(() {
       final folds = _folds;
@@ -280,11 +271,11 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
       switch (row) {
         _ReportDay(:final day, :final firstGameId) => Padding(
           key: ValueKey('reports_day_$firstGameId'),
-          padding: EdgeInsets.only(bottom: 12.h),
+          padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
           child: ReportsDateShareHeader(
             query: ref.read(reportsQueryProvider),
             date: day?.toIso8601String().split('T').first,
-            dateLabel: _dateLabel(day),
+            dateLabel: TimeUtils.gameDay(day),
             isExpanded: !_folds.contains(day),
             onToggle: () => _toggleDay(day),
           ),

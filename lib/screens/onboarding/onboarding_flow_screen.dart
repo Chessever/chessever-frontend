@@ -29,9 +29,12 @@ import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart'
-    show PremiumInk;
+    show PremiumArt, PremiumInk;
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:flutter/foundation.dart';
+import 'package:chessever2/screens/onboarding/widgets/scene_step.dart'
+    show OnboardingSceneArt;
+import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -176,182 +179,240 @@ class OnboardingFlowScreen extends HookConsumerWidget {
       if (!entered) leaving.value = null;
     }
 
-    return ScreenWrapper(
-      child: Scaffold(
-        key: e2eKey(E2eIds.onboardingRoot),
-        backgroundColor: context.colors.background,
-        body: Stack(
-          children: [
-            // Main content
-            Positioned.fill(
-              child: PageView(
-                controller: pageController,
-                physics: const ClampingScrollPhysics(),
-                onPageChanged: (index) {
-                  currentPage.value = index;
-                  journey.viewed(
-                    OnboardingStep.values[index],
-                    selected: selectedCount(),
-                  );
-                },
-                children: [
-                  OnboardingWelcomeStep(
-                    onNext: () => goToPage(1),
-                    onSignIn: () async {
-                      journey.choose(
-                        OnboardingPath.welcomeSignIn,
-                        selected: selectedCount(),
-                      );
-                      // Welcome → Sign In bypasses the player-selection step,
-                      // so trigger ATT here as well. Without this, users who
-                      // sign in straight from the welcome page never see the
-                      // system dialog and AppsFlyer reports the install with
-                      // ATT status notDetermined.
-                      await AttPromptService.instance.ensurePrompted(context);
+    // What the step on screen paints behind the window's side columns (a
+    // notch on its side, iPhone Duo's clock): its own scene, edge to edge.
+    final scene = switch (OnboardingStep.values[currentPage.value]) {
+      OnboardingStep.welcome => const OnboardingSceneArt(PremiumArt.dawn),
+      OnboardingStep.country => OnboardingCountryFlag(
+        countryState.valueOrNull?.countryCode,
+      ),
+      OnboardingStep.notifications => const OnboardingSceneArt(
+        PremiumArt.night,
+      ),
+      OnboardingStep.account when !isAuthenticated => const OnboardingSceneArt(
+        PremiumArt.dusk,
+      ),
+      // Plain steps stand on the page's own colour, as the columns do.
+      _ => null,
+    };
+    // A sheet's scrim stops at the content; the columns dim along with it.
+    final covered = ModalRoute.isCurrentOf(context) == false;
 
-                      // Mark onboarding as seen before navigating to auth
-                      try {
-                        await ref
-                            .read(onboardingRepositoryProvider)
-                            .markAsSeen(
-                              userId:
-                                  Supabase.instance.client.auth.currentUser?.id,
+    return ScreenWrapper(
+      child: WindowScene(
+        scene: scene == null ? null : _SideScene(dimmed: covered, child: scene),
+        child: Scaffold(
+          key: e2eKey(E2eIds.onboardingRoot),
+          backgroundColor: context.colors.background,
+          body: Stack(
+            children: [
+              // Main content
+              Positioned.fill(
+                child: PageView(
+                  controller: pageController,
+                  physics: const ClampingScrollPhysics(),
+                  onPageChanged: (index) {
+                    currentPage.value = index;
+                    journey.viewed(
+                      OnboardingStep.values[index],
+                      selected: selectedCount(),
+                    );
+                  },
+                  children: [
+                    OnboardingWelcomeStep(
+                      onNext: () => goToPage(1),
+                      onSignIn: () async {
+                        journey.choose(
+                          OnboardingPath.welcomeSignIn,
+                          selected: selectedCount(),
+                        );
+                        // Welcome → Sign In bypasses the player-selection step,
+                        // so trigger ATT here as well. Without this, users who
+                        // sign in straight from the welcome page never see the
+                        // system dialog and AppsFlyer reports the install with
+                        // ATT status notDetermined.
+                        await AttPromptService.instance.ensurePrompted(context);
+
+                        // Mark onboarding as seen before navigating to auth
+                        try {
+                          await ref
+                              .read(onboardingRepositoryProvider)
+                              .markAsSeen(
+                                userId: Supabase
+                                    .instance
+                                    .client
+                                    .auth
+                                    .currentUser
+                                    ?.id,
+                              );
+                          if (kDebugMode) {
+                            debugPrint(
+                              '[Onboarding] Marked as seen before auth navigation',
                             );
-                        if (kDebugMode) {
-                          debugPrint(
-                            '[Onboarding] Marked as seen before auth navigation',
+                          }
+                        } catch (e) {
+                          journey.failed(OnboardingFailure.markSeen);
+                          if (kDebugMode) {
+                            debugPrint(
+                              '[Onboarding] Failed to mark as seen: $e',
+                            );
+                          }
+                        }
+                        if (context.mounted) {
+                          Navigator.pushReplacementNamed(
+                            context,
+                            '/auth_screen',
                           );
                         }
-                      } catch (e) {
-                        journey.failed(OnboardingFailure.markSeen);
-                        if (kDebugMode) {
-                          debugPrint('[Onboarding] Failed to mark as seen: $e');
-                        }
-                      }
-                      if (context.mounted) {
-                        Navigator.pushReplacementNamed(context, '/auth_screen');
-                      }
-                    },
-                    topPadding: topPadding,
-                    bottomPadding: bottomPadding,
-                  ),
-                  OnboardingCountryStep(
-                    countryState: countryState,
-                    onNext: () => goToPage(2),
-                    onRetry: () => ref.invalidate(countryDropdownProvider),
-                    topPadding: topPadding,
-                    bottomPadding: bottomPadding,
-                  ),
-                  Padding(
-                    padding: EdgeInsets.only(
-                      top: topPadding + 60.h,
-                      left: ResponsiveHelper.isTablet ? 16.w : 0,
-                      right: ResponsiveHelper.isTablet ? 16.w : 0,
-                    ),
-                    child: PlayerSelectionContent(
-                      isCurrentStep:
-                          currentPage.value == OnboardingStep.players.index,
-                      actionLabel: 'Continue',
-                      onComplete: () async {
-                        // iOS only: trigger Apple's ATT system dialog so the
-                        // install can be attributed to the creator/campaign
-                        // that referred the user. Explainer sheet renders
-                        // first; the system dialog always follows, regardless
-                        // of how the explainer is dismissed. No-op on Android,
-                        // on test runs, or if already decided.
-                        await AttPromptService.instance.ensurePrompted(context);
-                        if (context.mounted) await goToPage(3);
                       },
+                      topPadding: topPadding,
+                      bottomPadding: bottomPadding,
                     ),
-                  ),
-                  NotificationPermissionStep(
-                    players: favorites,
-                    topPadding: topPadding,
-                    bottomPadding: bottomPadding,
-                    onContinue: () async {
-                      if (!E2eConfig.suppressInterruptivePrompts) {
-                        await PushNotificationsService.instance
-                            .requestPermissionIfNotGranted();
-                      }
-                      if (context.mounted) await goToPage(4);
-                    },
-                  ),
-                  // 5th page: Different content based on auth status
-                  if (isAuthenticated)
-                    _AuthenticatedUserStep(
-                      user: user,
+                    OnboardingCountryStep(
+                      countryState: countryState,
+                      onNext: () => goToPage(2),
+                      onRetry: () => ref.invalidate(countryDropdownProvider),
+                      topPadding: topPadding,
+                      bottomPadding: bottomPadding,
+                    ),
+                    Padding(
+                      padding: EdgeInsets.only(
+                        top: topPadding + 60.h,
+                        left: ResponsiveHelper.isTablet ? 16.w : 0,
+                        right: ResponsiveHelper.isTablet ? 16.w : 0,
+                      ),
+                      child: PlayerSelectionContent(
+                        isCurrentStep:
+                            currentPage.value == OnboardingStep.players.index,
+                        actionLabel: 'Continue',
+                        onComplete: () async {
+                          // iOS only: trigger Apple's ATT system dialog so the
+                          // install can be attributed to the creator/campaign
+                          // that referred the user. Explainer sheet renders
+                          // first; the system dialog always follows, regardless
+                          // of how the explainer is dismissed. No-op on Android,
+                          // on test runs, or if already decided.
+                          await AttPromptService.instance.ensurePrompted(
+                            context,
+                          );
+                          if (context.mounted) await goToPage(3);
+                        },
+                      ),
+                    ),
+                    NotificationPermissionStep(
+                      players: favorites,
                       topPadding: topPadding,
                       bottomPadding: bottomPadding,
                       onContinue: () async {
-                        journey.choose(
-                          OnboardingPath.signedIn,
-                          selected: selectedCount(),
-                        );
-                        await markOnboardingComplete(context, journey: journey);
-                      },
-                    )
-                  else
-                    OnboardingAccountStep(
-                      players: leaving.value?.players ?? favorites,
-                      selectedCount: leaving.value?.count ?? selectedCount(),
-                      countryCode: countryState.valueOrNull?.countryCode,
-                      topPadding: topPadding,
-                      bottomPadding: bottomPadding,
-                      onGoogle: () => signIn((auth) => auth.signInWithGoogle()),
-                      onApple: () => signIn((auth) => auth.signInWithApple()),
-                      onNotNow: () async {
-                        journey.choose(
-                          OnboardingPath.guest,
-                          selected: selectedCount(),
-                        );
-                        hold();
-                        await continueAsGuest(context, journey: journey);
+                        if (!E2eConfig.suppressInterruptivePrompts) {
+                          await PushNotificationsService.instance
+                              .requestPermissionIfNotGranted();
+                        }
+                        if (context.mounted) await goToPage(4);
                       },
                     ),
-                ],
-              ),
-            ),
-
-            // Progress, over the pages: the last one's art fills the screen.
-            Positioned(
-              top: topPadding + 16.h,
-              left: 0,
-              right: 0,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: ResponsiveHelper.isTablet
-                        ? 500.0
-                        : double.infinity,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: ResponsiveHelper.adaptive(
-                        phone: 24.w,
-                        tablet: 32.w,
+                    // 5th page: Different content based on auth status
+                    if (isAuthenticated)
+                      _AuthenticatedUserStep(
+                        user: user,
+                        topPadding: topPadding,
+                        bottomPadding: bottomPadding,
+                        onContinue: () async {
+                          journey.choose(
+                            OnboardingPath.signedIn,
+                            selected: selectedCount(),
+                          );
+                          await markOnboardingComplete(
+                            context,
+                            journey: journey,
+                          );
+                        },
+                      )
+                    else
+                      OnboardingAccountStep(
+                        players: leaving.value?.players ?? favorites,
+                        selectedCount: leaving.value?.count ?? selectedCount(),
+                        countryCode: countryState.valueOrNull?.countryCode,
+                        topPadding: topPadding,
+                        bottomPadding: bottomPadding,
+                        onGoogle: () =>
+                            signIn((auth) => auth.signInWithGoogle()),
+                        onApple: () => signIn((auth) => auth.signInWithApple()),
+                        onNotNow: () async {
+                          journey.choose(
+                            OnboardingPath.guest,
+                            selected: selectedCount(),
+                          );
+                          hold();
+                          await continueAsGuest(context, journey: journey);
+                        },
                       ),
+                  ],
+                ),
+              ),
+
+              // Progress, over the pages: the last one's art fills the screen.
+              Positioned(
+                top: topPadding + 16.h,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: ResponsiveHelper.isTablet
+                          ? 500.0
+                          : double.infinity,
                     ),
-                    child: _PageIndicator(
-                      currentPage: currentPage.value,
-                      totalPages: totalPages,
-                      look: switch (OnboardingStep.values[currentPage.value]) {
-                        OnboardingStep.country => _IndicatorLook.flag,
-                        OnboardingStep.welcome ||
-                        OnboardingStep.notifications => _IndicatorLook.art,
-                        OnboardingStep.account when !isAuthenticated =>
-                          _IndicatorLook.art,
-                        _ => _IndicatorLook.page,
-                      },
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: ResponsiveHelper.adaptive(
+                          phone: 24.w,
+                          tablet: 32.w,
+                        ),
+                      ),
+                      child: _PageIndicator(
+                        currentPage: currentPage.value,
+                        totalPages: totalPages,
+                        look: switch (OnboardingStep.values[currentPage
+                            .value]) {
+                          OnboardingStep.country => _IndicatorLook.flag,
+                          OnboardingStep.welcome ||
+                          OnboardingStep.notifications => _IndicatorLook.art,
+                          OnboardingStep.account when !isAuthenticated =>
+                            _IndicatorLook.art,
+                          _ => _IndicatorLook.page,
+                        },
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _SideScene extends StatelessWidget {
+  const _SideScene({required this.dimmed, required this.child});
+
+  final bool dimmed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      child,
+      AnimatedOpacity(
+        opacity: dimmed ? .5 : 0,
+        duration: const Duration(milliseconds: 200),
+        child: const ColoredBox(color: Colors.black),
+      ),
+    ],
+  );
 }
 
 /// Signs in from the account step and enters the app with the players and

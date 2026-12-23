@@ -12,6 +12,7 @@ import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/flag_cloth.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:country_picker/country_picker.dart';
+import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -62,45 +63,8 @@ class OnboardingCountryStep extends HookConsumerWidget {
       ground: colors.background,
       topPadding: topPadding,
       bottomPadding: bottomPadding,
-      picture: Align(
-        alignment: Alignment.topCenter,
-        child: FractionallySizedBox(
-          heightFactor: .5,
-          widthFactor: 1,
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (box) => const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: [0, .6, 1],
-              colors: [Colors.white, Colors.white, Colors.transparent],
-            ).createShader(box),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (country == null)
-                  ColoredBox(color: colors.surface)
-                else
-                  FlagCloth(country.countryCode, depth: 1.25),
-                // The step bar and the clock stay readable on any flag.
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0, .2, .42],
-                      colors: [
-                        Color(0xC7000000),
-                        Color(0x85000000),
-                        Color(0x00000000),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      picture: WindowSceneFill(
+        child: OnboardingCountryFlag(country?.countryCode),
       ),
       children: [
         PremiumHeadline(
@@ -289,6 +253,71 @@ class _CountryPill extends StatelessWidget {
         onTap: onTap,
         child: pill,
       ),
+    );
+  }
+}
+
+/// The country step's flag over the top half, also painted behind the
+/// window's side columns. [countryCode] is null until a country is known.
+class OnboardingCountryFlag extends StatelessWidget {
+  const OnboardingCountryFlag(this.countryCode, {super.key});
+
+  final String? countryCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = countryCode;
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Under the words, not above them: only a hint of it.
+        final ink = Colors.white.withValues(
+          alpha: OnboardingPictureStep.isShort(box.maxHeight) ? .28 : 1,
+        );
+        return Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            // Less in a wide, low window (iPhone Duo open), clear of the
+            // words. Whole, or the fade leaves its last row as a line.
+            height:
+                (box.maxHeight * (box.maxWidth > box.maxHeight ? .36 : .5))
+                    .floorToDouble(),
+            width: double.infinity,
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (box) => LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, .6, 1],
+                colors: [ink, ink, ink.withValues(alpha: 0)],
+              ).createShader(box),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (code == null)
+                    ColoredBox(color: context.colors.surface)
+                  else
+                    FlagCloth(code, depth: 1.25),
+                  // The step bar and the clock stay readable on any flag.
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: [0, .2, .42],
+                        colors: [
+                          Color(0xC7000000),
+                          Color(0x85000000),
+                          Color(0x00000000),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

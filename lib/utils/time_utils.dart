@@ -136,10 +136,26 @@ class TimeUtils {
     ).format(local);
   }
 
-  /// Short round time for a one-line header: "12 Nov 17:00", in the phone's
-  /// local timezone. The year is left out; the list is about this event.
-  static String formatShortRoundDateTime(DateTime? date) {
-    if (date == null) return '';
-    return DateFormat('d MMM HH:mm').format(date.toLocal());
+  /// A day over its games: "Today", "Yesterday", "Thursday, Dec 4", with the
+  /// year only when it is not this one. [day] is a calendar day as the list
+  /// grouped it, so nothing is converted.
+  static String gameDay(DateTime? day, {DateTime? now}) {
+    if (day == null || day.year < 1) return 'Unknown date';
+    final today = now ?? DateTime.now();
+    bool isDay(DateTime other) =>
+        day.year == other.year &&
+        day.month == other.month &&
+        day.day == other.day;
+    if (isDay(today)) return 'Today';
+    if (isDay(DateTime(today.year, today.month, today.day - 1))) {
+      return 'Yesterday';
+    }
+    return DateFormat(
+      day.year == today.year ? 'EEEE, MMM d' : 'EEEE, MMM d, y',
+    ).format(day);
   }
+
+  /// [gameDay] of a list's `yyyy-MM-dd` key; `0000-00-00` is an unknown day.
+  static String gameDayOfKey(String key, {DateTime? now}) =>
+      gameDay(DateTime.tryParse(key), now: now);
 }
