@@ -871,9 +871,9 @@ class _PrepLibraryDatabaseScreenState
               ),
               child: Column(
                 children: [
-                  SizedBox(height: _headerInset(context)),
                   CollapsingChrome(
                     controller: _chrome,
+                    statusInset: _headerInset(context),
                     child: SearchModeHeaderSlot(
                       header: SizedBox(width: double.infinity, child: bars),
                       search: search,

@@ -897,9 +897,6 @@ class _EventViewShellState extends State<EventViewShell>
 
     final column = Column(
       children: [
-        // The status bar's inset stays put: the bars fold up to it, never
-        // into it.
-        SizedBox(height: inset),
         Focus(
           canRequestFocus: false,
           skipTraversal: true,
@@ -908,6 +905,7 @@ class _EventViewShellState extends State<EventViewShell>
           onFocusChange: (focused) => _chrome.held = focused,
           child: CollapsingChrome(
             controller: _chrome,
+            statusInset: inset,
             child: SizedBox(width: double.infinity, child: bars),
           ),
         ),

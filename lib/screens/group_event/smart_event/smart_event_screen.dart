@@ -464,15 +464,12 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
                     children: [
                       Column(
                         children: [
-                          // Every page's back row starts here, so the chevron
-                          // sits at one height across pages and in the search.
-                          SizedBox(
-                            height: MediaQuery.viewPaddingOf(context).top + 4.h,
-                          ),
                           // Folds up under the status bar as the list scrolls
                           // down, comes back as it scrolls up.
                           CollapsingChrome(
                             controller: _chrome,
+                            statusInset:
+                                MediaQuery.viewPaddingOf(context).top + 4.h,
                             child: SearchModeHeaderSlot(
                               header: Column(
                                 mainAxisSize: MainAxisSize.min,

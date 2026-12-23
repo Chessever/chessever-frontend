@@ -181,11 +181,9 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
           ),
           child: Column(
             children: [
-              // The status bar's inset stays put: the bars fold up to it,
-              // never into it.
-              SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
               CollapsingChrome(
                 controller: _chrome,
+                statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
                 child: SizedBox(
                   width: double.infinity,
                   child: Column(

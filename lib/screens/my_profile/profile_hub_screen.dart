@@ -190,8 +190,8 @@ class ProfileHubScreen extends HookConsumerWidget {
           constraints: BoxConstraints(
             maxWidth: ResponsiveHelper.contentMaxWidth,
           ),
-          // The status bar's inset stays page, as on every root: rows
-          // scroll away below it, never under the clock.
+          // As on every root: the bar leaves as the rows scroll away, and
+          // they run on behind the clock.
           child: Column(
             children: [
               const HomeTopBarFrame(

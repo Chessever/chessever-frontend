@@ -1292,13 +1292,15 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
             children: [
               Column(
                 children: [
-                  SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
-
                   // The whole header folds up under the status bar as the list
                   // scrolls down and comes back as it scrolls up: name, tabs and
                   // the tab's actions together, so the list gains all of it.
                   CollapsingChrome(
                     controller: _chrome,
+                    statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
+                    // The filter line right under it marks the list at any
+                    // depth, so it never goes under the clock.
+                    foldsInset: pool != null || !hasActiveFilter,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [

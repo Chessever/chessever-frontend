@@ -57,9 +57,9 @@ part of 'search_mode.dart';
 ///       ]),
 ///     ),
 ///     body: Column(children: [
-///       SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
 ///       CollapsingChrome(
 ///         controller: _chrome,
+///         statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
 ///         child: SearchModeHeaderSlot(
 ///           header: normalHeader, // title row + tabs, back = PageBackButton
 ///           search: SearchModeHeader(

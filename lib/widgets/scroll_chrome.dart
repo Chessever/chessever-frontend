@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/widgets/glass_surface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
@@ -70,6 +71,12 @@ import 'package:motor/motor.dart';
 /// finger (or coast) has it while the bars slide over it, as under a
 /// floating header. Done from the scroll notifications rather than physics,
 /// so it holds for every list, whatever physics it brings.
+///
+/// The status bar's strip ([CollapsingChrome.statusInset]) leaves and comes
+/// back with the bar, so a list read down reaches the top of the screen and
+/// runs on behind the clock, under a soft fade ([_StatusFade]). It stays
+/// while something stands pinned between the bar and the list
+/// ([_meetsBar]): that must never sit under the clock.
 class ScrollChromeController extends ChangeNotifier
     implements ValueListenable<double> {
   ScrollChromeController({required TickerProvider vsync})
@@ -232,7 +239,77 @@ class ScrollChromeController extends ChangeNotifier
   /// the top region of a list, where reading down leaves the bars shown.
   /// Reported by the [CollapsingChrome] at the top; 0 with no top bar.
   double get extent => _topExtent;
-  double _topExtent = 0;
+  double get _topExtent =>
+      _barExtent <= 0 ? 0 : _barExtent + (_foldsInset ? _statusInset : 0);
+
+  /// The top bar's own height, without the status bar's strip over it.
+  double _barExtent = 0;
+
+  /// The status bar's strip over the top bar ([CollapsingChrome.statusInset]).
+  double _statusInset = 0;
+
+  /// Whether the page lets the strip leave ([CollapsingChrome.foldsInset]).
+  bool _mayFoldInset = true;
+
+  /// Whether the strip leaves with the bar this time: decided as the reader
+  /// starts down a list with the bars home, and kept until they are home
+  /// again, so the strip never changes sides part-way.
+  bool _foldsInset = false;
+
+  /// The top bar's box, to tell what stands under it ([_meetsBar]).
+  RenderBox? _bar;
+
+  /// How far from the top bar's edge a list may start and still count as
+  /// reaching it: a hairline (a filter line's slot), never a row.
+  static const double _insetSlack = 8;
+
+  /// How much of the status bar's strip the page's content has taken over:
+  /// 0 with the bars home or the strip kept, 1 with the content at the top
+  /// of the screen.
+  double get insetTaken => _foldsInset && _statusInset > 0 ? 1 - value : 0;
+
+  /// Whether [box] starts right under the top bar, with nothing pinned
+  /// between the two.
+  bool _meetsBar(RenderObject? box) {
+    final bar = _bar;
+    if (bar == null || !bar.attached || !bar.hasSize) return false;
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    final gap =
+        box.localToGlobal(Offset.zero).dy -
+        bar.localToGlobal(Offset(0, bar.size.height)).dy;
+    return gap.abs() <= _insetSlack;
+  }
+
+  /// Settles, with the bars home, whether the strip leaves with them over
+  /// [list].
+  void _decideInset(ScrollPosition? list) {
+    if (value < 1 || _motion.isAnimating) return;
+    _foldsInset =
+        _mayFoldInset &&
+        _statusInset > 0 &&
+        _live(list) &&
+        _meetsBar(list!.context.notificationContext?.findRenderObject());
+  }
+
+  /// Gives the strip back when a row lands between the bar and [region]
+  /// while they are away (a download's panel): it would stand under the
+  /// clock. A region holding the bar itself (the home shell's) has no such
+  /// row.
+  void _checkInset(RenderObject? region) {
+    if (!_foldsInset || value > 0) return;
+    final bar = _bar;
+    if (bar == null || !bar.attached || !bar.hasSize) return;
+    if (region is! RenderBox || !region.attached || !region.hasSize) return;
+    final gap =
+        region.localToGlobal(Offset.zero).dy -
+        bar.localToGlobal(Offset(0, bar.size.height)).dy;
+    if (gap <= _insetSlack) return;
+    _whenOutOfFrame(() {
+      if (!_foldsInset || value > 0) return;
+      _foldsInset = false;
+      notifyListeners();
+    });
+  }
 
   /// The bottom bar's height, reported by the [CollapsingChrome] at the
   /// bottom; 0 with no bottom bar. With no top bar, the bottom bar alone
@@ -498,8 +575,8 @@ class ScrollChromeController extends ChangeNotifier
     required bool folds,
   }) {
     if (edge == VerticalDirection.up) {
-      final was = _topExtent;
-      _topExtent = height;
+      final was = _barExtent;
+      _barExtent = height;
       // A bar arriving (or one withdrawn) is not a resize.
       if (folds && was > 0 && height > 0) _holdThroughResize(height - was);
     } else {
@@ -992,7 +1069,10 @@ class ScrollChromeController extends ChangeNotifier
     if (_run < listTravel) return;
     if (way < 0) {
       _settleOver(notification, 1);
-    } else if (_movable(m) &&
+      return;
+    }
+    _decideInset(_positionOf(notification));
+    if (_movable(m) &&
         m.pixels - m.minScrollExtent > _topExtent + 2 * topSlack + listTravel) {
       _settleOver(notification, 0);
     }
@@ -1386,18 +1466,86 @@ class _ScrollChromeRegionState extends State<ScrollChromeRegion> {
     return ScrollChromeScope(
       controller: controller,
       child: NotificationListener<ScrollMetricsNotification>(
-        onNotification: (notification) =>
-            !_isNested(notification.context) &&
-            controller.handleMetrics(notification),
+        onNotification: (notification) {
+          if (_isNested(notification.context)) return false;
+          controller._checkInset(context.findRenderObject());
+          return controller.handleMetrics(notification);
+        },
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) =>
               !_isNested(notification.context) &&
               controller.handle(notification),
-          child: widget.child,
+          // Always there, so the page under it keeps its state; it paints
+          // only while the content is behind the clock.
+          child: CustomPaint(
+            foregroundPainter: _StatusFade(
+              chrome: controller,
+              inset: MediaQuery.viewPaddingOf(context).top,
+              ground: context.colors.background,
+            ),
+            child: widget.child,
+          ),
         ),
       ),
     );
   }
+}
+
+/// The page's own colour behind the clock and the battery while the content
+/// runs under them: even over the strip, then easing out below it, so the
+/// system's icons read over anything and no edge shows. A plain gradient,
+/// never a live blur: it lies over a moving list.
+class _StatusFade extends CustomPainter {
+  _StatusFade({required this.chrome, required this.inset, required this.ground})
+    : super(repaint: chrome);
+
+  final ScrollChromeController chrome;
+
+  /// The status bar's height.
+  final double inset;
+  final Color ground;
+
+  /// How much of the page's colour stands behind the icons. At this, white
+  /// icons over a white board square and dark icons over black still pass
+  /// 4.5:1.
+  static const double strength = 0.72;
+
+  /// How far past the strip the fade runs out.
+  static const double tail = 20;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shown = chrome.insetTaken.clamp(0.0, 1.0);
+    if (shown <= 0 || inset <= 0 || size.isEmpty) return;
+    final height = math.min(inset + tail, size.height);
+    final rect = Offset.zero & Size(size.width, height);
+    // Full to the foot of the icons, which stand centred in the strip.
+    final from = (inset * 0.75 / height).clamp(0.0, 1.0);
+    final alpha = ground.a * strength * shown;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [for (final e in _eased) ground.withValues(alpha: alpha * e)],
+          stops: [
+            0,
+            for (var i = 0; i < _eased.length - 1; i++)
+              from + (1 - from) * i / (_eased.length - 2),
+          ],
+        ).createShader(rect),
+    );
+  }
+
+  /// Held, then a smoothstep down to nothing.
+  static const List<double> _eased = [1, 1, 0.844, 0.5, 0.156, 0];
+
+  @override
+  bool shouldRepaint(_StatusFade oldDelegate) =>
+      oldDelegate.ground != ground ||
+      oldDelegate.inset != inset ||
+      !identical(oldDelegate.chrome, chrome);
 }
 
 /// A bar that folds out of the layout at its screen edge as the chrome
@@ -1421,6 +1569,8 @@ class CollapsingChrome extends StatelessWidget {
     this.edge = VerticalDirection.up,
     this.overlay = false,
     this.reportsExtent = true,
+    this.statusInset = 0,
+    this.foldsInset = true,
   });
 
   final ScrollChromeController controller;
@@ -1438,6 +1588,19 @@ class CollapsingChrome extends StatelessWidget {
   /// [ScrollChromeController.value] itself and reports nothing.
   final bool reportsExtent;
 
+  /// The strip kept over a top bar for the status bar. The bar starts under
+  /// it, as under a [SizedBox] of this height, and at rest that is all it
+  /// is. As the bar leaves over a list that starts right under it, the strip
+  /// leaves too and the list reaches the top of the screen; with anything
+  /// pinned between the two, or [foldsInset] off, the strip stays and the
+  /// bar folds up to it.
+  final double statusInset;
+
+  /// Off, the strip always stays: for a list that pins something of its own
+  /// to its top (group headers, a line that must stay readable), which would
+  /// come to stand under the clock.
+  final bool foldsInset;
+
   /// Whether [context] is inside a [CollapsingChrome]: a bar there already
   /// leaves with it, and must not fold a second time.
   static bool encloses(BuildContext context) =>
@@ -1446,6 +1609,13 @@ class CollapsingChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = edge == VerticalDirection.up;
+    final folding = top && !overlay;
+    if (folding) {
+      controller
+        .._statusInset = statusInset
+        .._mayFoldInset = foldsInset;
+      if (!foldsInset) controller._foldsInset = false;
+    }
     return AnimatedBuilder(
       animation: controller,
       child: _ReportHeight(
@@ -1458,7 +1628,12 @@ class CollapsingChrome extends StatelessWidget {
       builder: (context, child) {
         final f = controller.value;
         final away = 1 - f;
-        final bar = ExcludeSemantics(
+        // Home, the strip always stands over the bar and clips it there;
+        // leaving with the bar, it is part of what folds.
+        final inside = folding && f < 1 && controller._foldsInset
+            ? statusInset
+            : 0.0;
+        Widget bar = ExcludeSemantics(
           excluding: f <= 0,
           child: IgnorePointer(
             ignoring: f <= 0,
@@ -1473,11 +1648,22 @@ class CollapsingChrome extends StatelessWidget {
                           ? Alignment.bottomCenter
                           : Alignment.topCenter,
                       heightFactor: f,
-                      child: child,
+                      child: folding
+                          ? Padding(
+                              padding: EdgeInsets.only(top: inside),
+                              child: child,
+                            )
+                          : child,
                     ),
             ),
           ),
         );
+        if (folding) {
+          bar = Padding(
+            padding: EdgeInsets.only(top: statusInset - inside),
+            child: bar,
+          );
+        }
         // The top bar lays out above the list, after the frame's animations:
         // the one place a spring step can be given back to the list safely.
         return top ? _CarryFlush(controller: controller, child: bar) : bar;
@@ -1629,12 +1815,14 @@ class _RenderReportHeight extends RenderProxyBox {
 
   void _report() {
     if (_reports) {
+      if (_edge == VerticalDirection.up) _controller._bar = this;
       _controller._reportExtent(_edge, size.height, folds: _folds);
     }
   }
 
   void _withdraw() {
     if (_reports && !_controller._disposed) {
+      if (identical(_controller._bar, this)) _controller._bar = null;
       _controller._reportExtent(_edge, 0, folds: false);
     }
   }

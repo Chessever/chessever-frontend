@@ -98,9 +98,9 @@ class _CountryRankingsPageState extends ConsumerState<_CountryRankingsPage>
             ),
             child: Column(
               children: [
-                SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
                 CollapsingChrome(
                   controller: _chrome,
+                  statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
                   child: SearchModeHeaderSlot(
                     header: Column(
                       mainAxisSize: MainAxisSize.min,

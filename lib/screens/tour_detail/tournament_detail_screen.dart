@@ -554,16 +554,23 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                       children: [
                         Column(
                           children: [
-                            SizedBox(
-                              height:
-                                  MediaQuery.viewPaddingOf(context).top + 4.h,
-                            ),
                             // Folds up under the status bar as the list scrolls
                             // down, comes back as it scrolls up. Searching, the
                             // search header takes the header's place whatever
                             // state the event is in (loaded, loading, failed).
                             CollapsingChrome(
                               controller: _chrome,
+                              statusInset:
+                                  MediaQuery.viewPaddingOf(context).top + 4.h,
+                              // Combined standings pin each category's
+                              // header to the list's top: never under the
+                              // clock.
+                              foldsInset:
+                                  !combinedSelected ||
+                                  effectiveMode ==
+                                      TournamentDetailScreenMode.games ||
+                                  effectiveMode ==
+                                      TournamentDetailScreenMode.about,
                               child: SearchModeHeaderSlot(
                                 header: tourDetailAsync.when(
                                   data: (data) => _buildSuccessAppBar(

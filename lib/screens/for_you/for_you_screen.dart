@@ -255,10 +255,10 @@ class ForYouScreen extends HookConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               // The header: the pages as tabs with an indicator that rides
-              // the swipe, in the bar every root wears. The status bar's
-              // inset stays; the band under it scrolls away with the page and
-              // back (X-style). No avatar and no search field: Profile has a
-              // tab of its own, and Search floats over Today.
+              // the swipe, in the bar every root wears. The band scrolls
+              // away with the page and back (X-style), and the page runs on
+              // up behind the clock. No avatar and no search field: Profile
+              // has a tab of its own, and Search floats over Today.
               HomeTopBarFrame(
                 child: _ForYouHeader(
                   pageController: pageController,

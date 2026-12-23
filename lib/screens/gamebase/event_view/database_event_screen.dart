@@ -27,7 +27,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// ChessEver event exists.
 ///
 /// The title and the tabs scroll away with the lists and come back as they
-/// scroll up (X style); the status bar's inset stays put.
+/// scroll up (X style); the list runs on behind the status bar.
 class DatabaseEventScreen extends HookConsumerWidget {
   const DatabaseEventScreen({super.key, required this.eventName, this.site});
 
@@ -43,6 +43,7 @@ class DatabaseEventScreen extends HookConsumerWidget {
     // Nothing to scroll yet: the title stands alone over the state.
     Widget still(Widget body) => Column(
       children: [
+        SizedBox(height: MediaQuery.paddingOf(context).top),
         header,
         Expanded(child: body),
       ],
@@ -50,9 +51,10 @@ class DatabaseEventScreen extends HookConsumerWidget {
 
     return Scaffold(
       backgroundColor: context.colors.background,
-      // Only the top inset matters here — the bottom inset added a dead gap
-      // under the Games list. Let the lists run to the bottom edge.
+      // The bottom inset added a dead gap under the Games list: the lists run
+      // to the bottom edge. The top one is the header's own.
       body: SafeArea(
+        top: false,
         bottom: false,
         child: async.when(
           data: (view) {
@@ -157,6 +159,7 @@ class _EventTabsState extends State<_EventTabs>
       children: [
         CollapsingChrome(
           controller: widget.chrome,
+          statusInset: MediaQuery.paddingOf(context).top,
           child: SizedBox(
             width: double.infinity,
             child: Column(

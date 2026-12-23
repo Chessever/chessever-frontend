@@ -428,11 +428,9 @@ class _MyLikesGamesPageState extends ConsumerState<MyLikesGamesPage>
         ),
         body: Column(
           children: [
-            // The status bar's inset stays put: the row folds up to it in
-            // either state, never into it.
-            SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
             CollapsingChrome(
               controller: chrome,
+              statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
               child: SearchModeHeaderSlot(
                 header: _archiveHeader(hasLikes: hasLikes, applied: applied),
                 search: searchHeader,

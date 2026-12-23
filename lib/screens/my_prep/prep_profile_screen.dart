@@ -956,11 +956,12 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
             ),
             child: Column(
               children: [
-                // The status bar's inset stays put: the bars fold up to it,
-                // never into it.
-                SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
                 CollapsingChrome(
                   controller: _chrome,
+                  statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
+                  // The filter line over the pages' top edge marks the list
+                  // at any depth, so it never goes under the clock.
+                  foldsInset: !_filter.narrows,
                   child: SearchModeHeaderSlot(header: bars, search: search),
                 ),
                 // The download, above the games and never over them

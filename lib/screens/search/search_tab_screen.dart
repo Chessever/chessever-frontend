@@ -431,10 +431,11 @@ class SearchTabScreen extends HookConsumerWidget {
 
     final page = Column(
       children: [
-        // The status bar's inset stays put: the row folds up to it, never
-        // into it.
-        SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
-        CollapsingChrome(controller: chrome, child: header),
+        CollapsingChrome(
+          controller: chrome,
+          statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
+          child: header,
+        ),
         Expanded(
           child: ScrollChromeRegion(
             controller: chrome,

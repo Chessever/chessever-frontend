@@ -351,13 +351,11 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
               children: [
                 Column(
                   children: [
-                    SizedBox(
-                      height: MediaQuery.viewPaddingOf(context).top + 4.h,
-                    ),
                     // Folds up under the status bar as the list scrolls down,
                     // comes back as it scrolls up.
                     CollapsingChrome(
                       controller: _chrome,
+                      statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
                       child: SearchModeHeaderSlot(
                         header: Column(
                           children: [

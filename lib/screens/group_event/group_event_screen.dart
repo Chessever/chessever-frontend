@@ -754,12 +754,11 @@ class GroupEventScreen extends HookConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // The status bar's inset stays put; the bar under it scrolls
-                // away with the list and back. The search header takes the
-                // tabs' place while searching.
-                SizedBox(height: MediaQuery.viewPaddingOf(context).top),
+                // The bar scrolls away with the list and back. The search
+                // header takes the tabs' place while searching.
                 CollapsingChrome(
                   controller: chrome,
+                  statusInset: MediaQuery.viewPaddingOf(context).top,
                   child: SearchModeHeaderSlot(
                     header: header,
                     search: searchHeader,

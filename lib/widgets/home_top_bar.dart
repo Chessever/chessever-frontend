@@ -25,7 +25,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// always starts at the same line ([headerExtent]):
 ///
 /// ```text
-///   status bar          viewPadding.top     stays put
+///   status bar          viewPadding.top     leaves with the band
 ///   topGap              24.h                ┐
 ///   row                 rowExtent           │ the band: steps away on
 ///   bottomGap           12.h                ┘ scroll, and back
@@ -65,7 +65,7 @@ class HomeTopBarMetrics {
       math.max(fieldExtent(context), controlExtent);
 
   /// The part of a root's bar that steps away on scroll: [topGap], the row
-  /// and [bottomGap]. The status bar's inset above it stays.
+  /// and [bottomGap], without the status bar's inset above it.
   static double bandExtent(BuildContext context) =>
       topGap + rowExtent(context) + bottomGap;
 
@@ -173,8 +173,8 @@ class HomeTopBarMetrics {
 /// ```
 ///
 /// Under a [ScrollChromeScope] (a root in the home shell) the band steps
-/// away with the shell's chrome as the page scrolls, and back, folding up to
-/// the status bar and never into it. Inside a [CollapsingChrome] that the
+/// away with the shell's chrome as the page scrolls, and back, and the page
+/// runs on up behind the status bar ([CollapsingChrome.statusInset]). Inside a [CollapsingChrome] that the
 /// host already wraps it in, it leaves with that instead and folds nothing
 /// itself.
 ///
@@ -269,16 +269,22 @@ class HomeTopBarFrame extends StatelessWidget {
     );
     if (!statusBar) return _TapTargetScope(child: band);
     final chrome = ScrollChromeScope.maybeOf(context);
+    final inset = MediaQuery.viewPaddingOf(context).top;
+    final still = chrome == null || CollapsingChrome.encloses(context);
     return _TapTargetScope(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(height: MediaQuery.viewPaddingOf(context).top),
-          if (chrome == null || CollapsingChrome.encloses(context))
-            band
-          else
-            CollapsingChrome(controller: chrome, child: band),
+          if (still) ...[
+            SizedBox(height: inset),
+            band,
+          ] else
+            CollapsingChrome(
+              controller: chrome,
+              statusInset: inset,
+              child: band,
+            ),
         ],
       ),
     );

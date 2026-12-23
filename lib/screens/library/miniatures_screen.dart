@@ -248,11 +248,9 @@ class _MiniaturesScreenState extends ConsumerState<MiniaturesScreen>
         body: ScreenWrapper(
           child: Column(
             children: [
-              // The status bar's inset stays put: the bars fold up to it,
-              // never into it.
-              SizedBox(height: MediaQuery.viewPaddingOf(context).top + 4.h),
               CollapsingChrome(
                 controller: _chrome,
+                statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
                 child: SearchModeHeaderSlot(header: header, search: search),
               ),
               Expanded(
