@@ -74,11 +74,14 @@ class PlayerViewModel {
   Future<List<Map<String, dynamic>>> _fetchOnboardingPlayers(
     String countryCode,
   ) async {
+    final generationAtStart = _searchGeneration;
     final players = await _repo.fetchOnboardingPlayers(
       countryCode: countryCode,
       countryLimit: 8,
       globalLimit: 7,
     );
+    // Another country was picked meanwhile: these rows are not its list.
+    if (_searchGeneration != generationAtStart) return [];
 
     final enriched = _enrichWithFavorites(players);
     _players.addAll(enriched);

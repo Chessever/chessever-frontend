@@ -16,11 +16,14 @@ const int kFreeBookCreationLimit = 3;
 /// account starts with are not theirs to spend a slot on.
 int ownedDatabaseCount(Iterable<LibraryFolder> folders) {
   final createdAt = {for (final f in folders) f.id: f.createdAt};
-  // The starter keeps its place when renamed: the account is given it in the
-  // same moment as the folder around it.
-  bool isStarter(LibraryFolder f) =>
-      f.name == LibraryFolder.starterDatabaseName ||
-      (f.parentId != null && createdAt[f.parentId] == f.createdAt);
+  // The starter keeps its place when renamed: the account is given it right
+  // after the folder around it, in a second request, so seconds apart.
+  bool isStarter(LibraryFolder f) {
+    if (f.name == LibraryFolder.starterDatabaseName) return true;
+    final around = createdAt[f.parentId];
+    return around != null &&
+        f.createdAt.difference(around).abs() < const Duration(seconds: 10);
+  }
 
   final owned = folders.where(
     (f) =>

@@ -11,6 +11,8 @@ import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
 import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/book_saved_game_card.dart';
 import 'package:chessever2/screens/library/widgets/gamebase_search_game_card.dart';
+import 'package:chessever2/screens/my_likes/provider/my_likes_provider.dart'
+    show kMyLikesHistoryFeatureId;
 import 'package:chessever2/screens/my_space/actions/space_star_pin.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/search/search_page_results.dart';
@@ -23,6 +25,8 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
+import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -52,14 +56,18 @@ class LibrarySearchPage extends ConsumerStatefulWidget {
 
 class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   final _scroll = ScrollController();
-  late String _settled = widget.query;
+
+  /// The words games were last asked for; empty until the first ones settle.
+  String _settled = '';
   Timer? _settling;
+  bool _opening = false;
   String? _logged;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _settle();
   }
 
   @override
@@ -68,6 +76,10 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     if (widget.query == oldWidget.query) return;
     _settling?.cancel();
     if (widget.query == _settled) return;
+    _settle();
+  }
+
+  void _settle() {
     _settling = Timer(const Duration(milliseconds: 350), () {
       if (!mounted) return;
       setState(() => _settled = widget.query);
@@ -83,7 +95,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   }
 
   void _onScroll() {
-    if (_scroll.position.extentAfter > 400) return;
+    if (_settled.isEmpty || _scroll.position.extentAfter > 400) return;
     // Asked for once at a time, and only while there are more.
     ref.read(libraryChessEverMatchesProvider(_settled).notifier).loadNextPage();
   }
@@ -118,11 +130,20 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_settled.isEmpty) {
+      if (widget.named.isEmpty) return const SearchPageSpinner();
+      return CustomScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [_yours(const LibrarySavedMatches())],
+      );
+    }
     final savedRead = ref.watch(librarySavedMatchesProvider(_settled));
     final chessEver = ref.watch(libraryChessEverMatchesProvider(_settled));
     ref.listen(libraryChessEverMatchesProvider(_settled), _log);
 
     final saved = savedRead.valueOrNull ?? const LibrarySavedMatches();
+    // Said beside the ChessEver games, or the user's own would seem not to be.
+    final savedFailed = savedRead.hasError && saved.games.isEmpty;
     // A game the user has saved is theirs above, not listed twice.
     final savedIds = {for (final game in saved.games) game.sourceGameId};
     final games = [
@@ -149,7 +170,8 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       controller: _scroll,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
-        if (widget.named.isNotEmpty || saved.games.isNotEmpty) _yours(saved),
+        if (widget.named.isNotEmpty || saved.games.isNotEmpty || savedFailed)
+          _yours(saved, failed: savedFailed),
         if (games.isNotEmpty || chessEver.isLoading || chessEver.error != null)
           SearchSection(
             title: 'ChessEver database',
@@ -163,7 +185,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     );
   }
 
-  Widget _yours(LibrarySavedMatches saved) {
+  Widget _yours(LibrarySavedMatches saved, {bool failed = false}) {
     final folders =
         ref.watch(libraryFoldersStreamProvider).valueOrNull ??
         const <LibraryFolder>[];
@@ -179,6 +201,18 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
                 ? named[index]
                 : _savedGame(saved.games, index - named.length, names),
           ),
+          if (failed)
+            SliverToBoxAdapter(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: DiscoveryAction(
+                  label: "Couldn't load your games. Try again",
+                  wraps: true,
+                  onTap: () =>
+                      ref.invalidate(librarySavedMatchesProvider(_settled)),
+                ),
+              ),
+            ),
           if (saved.hasMore)
             SliverToBoxAdapter(
               child: Align(
@@ -212,9 +246,50 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
       key: ValueKey('library-search-saved-${game.id}'),
       analysis: game,
       databaseName: names[game.folderId] ?? 'your Library',
-      onTap: () => loadSavedAnalysisWithSwiping(context, games, index),
+      onTap: () => _openSaved(games, game),
+      beforeContentAction: () async => await _openable([game], game) != null,
       onChanged: () => ref.invalidate(librarySavedMatchesProvider(_settled)),
     );
+  }
+
+  Future<void> _openSaved(List<SavedAnalysis> games, SavedAnalysis game) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      final listed = await _openable(games, game);
+      if (listed == null || !mounted) return;
+      await loadSavedAnalysisWithSwiping(context, listed, listed.indexOf(game));
+    } finally {
+      _opening = false;
+    }
+  }
+
+  /// The [games] a tap on [game] may swipe through, or null when it may not
+  /// open. A like asks for Premium here as it does in My Likes; a swipe from
+  /// another game does not reach one.
+  Future<List<SavedAnalysis>?> _openable(
+    List<SavedAnalysis> games,
+    SavedAnalysis game,
+  ) async {
+    final likes = {
+      for (final folder
+          in ref.read(libraryFoldersStreamProvider).valueOrNull ??
+              const <LibraryFolder>[])
+        if (folder.isLikedGames) folder.id,
+    };
+    if (ref.read(premiumAccessProvider)) return games;
+    if (!likes.contains(game.folderId)) {
+      return [
+        for (final g in games)
+          if (!likes.contains(g.folderId)) g,
+      ];
+    }
+    final allowed = await ensurePremiumGameAccess(
+      context,
+      featureId: kMyLikesHistoryFeatureId,
+      returnTo: 'library/search',
+    );
+    return allowed ? games : null;
   }
 
   Widget _chessEver(

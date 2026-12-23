@@ -6,6 +6,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/widgets.dart';
@@ -115,7 +116,8 @@ class SpaceGamePlayerRowStandIn extends StatelessWidget {
               text: TextSpan(
                 text: name,
                 style: TextStyle(
-                  fontSize: 8.f,
+                  fontFamily: AppTypography.fontFamily,
+                  fontSize: ResponsiveHelper.isTablet ? 8.f : 10.5.f,
                   fontWeight: FontWeight.w600,
                   color: colors.textPrimary,
                   height: 1.15,

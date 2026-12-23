@@ -40,7 +40,10 @@ class MainButtonSpinner extends StatelessWidget {
     dimension: size,
     child: CircularProgressIndicator(
       strokeWidth: 2,
-      color: context.colors.inkOnAccent,
+      // The button's own ink: it is disabled, so gray, while its action runs.
+      color:
+          DefaultTextStyle.of(context).style.color ??
+          context.colors.inkOnAccent,
     ),
   );
 }

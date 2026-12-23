@@ -81,8 +81,22 @@ void main() {
         kFreeBookCreationLimit,
       );
       // Renamed, the starter is still the starter.
-      final renamed = row('starter', 'Games', parent: 'folder');
+      final renamed = row(
+        'starter',
+        'Games',
+        parent: 'folder',
+        at: '2026-01-01T00:00:01.4Z',
+      );
       expect(ownedDatabaseCount([likes, folder, renamed, made('1')]), 1);
+      // Builds since 36.9.8 named it "Database".
+      final later = row(
+        'starter',
+        'Database',
+        parent: 'folder',
+        at: '2026-01-01T00:01:00Z',
+      );
+      expect(later.name, 'My Database');
+      expect(ownedDatabaseCount([likes, folder, later, made('1')]), 1);
       // Its name is not a way around the limit.
       expect(
         ownedDatabaseCount([

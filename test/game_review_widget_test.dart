@@ -320,7 +320,7 @@ void main() {
       );
       expect(
         controller.reviewState.reportState.message,
-        isNot(contains('cancelled')),
+        isNot(contains('cancel')),
       );
       expect(claims, claimsAtRun);
 
@@ -431,7 +431,7 @@ void main() {
       expect(claims, 1, reason: 'hard restart must not re-claim');
       expect(
         controller.reviewState.reportState.message,
-        isNot(contains('cancelled')),
+        isNot(contains('cancel')),
       );
       // Release hung first-session future so the abandoned loop can exit.
       firstHang.complete();

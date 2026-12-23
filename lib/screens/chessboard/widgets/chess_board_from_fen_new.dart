@@ -209,6 +209,7 @@ class PositionCardBoard extends ConsumerWidget {
           fen: fen ?? '',
           playerView: view,
           allowStockfishFallback: false,
+          numberHangs: true,
         ),
       ],
     );
@@ -1091,6 +1092,8 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
     return Row(
       // The gauge paints after the board, which its number touches.
       textDirection: TextDirection.rtl,
+      // Spare width stays on the right, so the board keeps its player rows' edge.
+      mainAxisAlignment: MainAxisAlignment.end,
       children: [
         framed(board),
         EvaluationBarWidgetForGames(
@@ -1098,6 +1101,7 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
           height: boardSize,
           fen: resolvedFen,
           playerView: playerView,
+          numberHangs: true,
           isFlipped: orientation == Side.black,
           // The score the PGN records comes first (the analysis Worker writes
           // `[%eval]` on every move of the games it reports). A card whose

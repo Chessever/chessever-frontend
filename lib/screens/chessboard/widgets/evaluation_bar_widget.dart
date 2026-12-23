@@ -400,6 +400,11 @@ class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
   /// the bar shows it and asks neither the caches nor the engine.
   final CloudEval? recordedEval;
 
+  /// Lets a small board's number hang into the margin on its left. Only for a
+  /// host that leaves that margin free and paints the bar after the board;
+  /// anywhere else the number would lose its sign, so it stays in the bar.
+  final bool numberHangs;
+
   const EvaluationBarWidgetForGames({
     required this.width,
     required this.height,
@@ -408,6 +413,7 @@ class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
     this.isFlipped = false,
     this.allowStockfishFallback = true,
     this.recordedEval,
+    this.numberHangs = false,
     super.key,
   });
 
@@ -591,6 +597,7 @@ class _EvalBarDisplay {
       hasEvaluationData: hasEvaluationData,
       playerView: widget.playerView,
       isFlipped: widget.isFlipped,
+      numberHangs: widget.numberHangs,
     );
   }
 }
@@ -608,6 +615,7 @@ class _Bars extends StatelessWidget {
   final int mate;
   final bool isCheckmate;
   final bool hasEvaluationData;
+  final bool numberHangs;
 
   const _Bars({
     required this.width,
@@ -621,11 +629,13 @@ class _Bars extends StatelessWidget {
     this.mate = 0,
     this.isCheckmate = false,
     this.hasEvaluationData = true,
+    this.numberHangs = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final small = playerView == PlayerView.gridView;
+    final hangs = small && numberHangs;
     final whitePieceColor = context.colors.evalWhite;
     final blackPieceColor = context.colors.evalBlack;
 
@@ -699,18 +709,19 @@ class _Bars extends StatelessWidget {
                 Positioned(
                   // A small board's number hangs into the margin beside the
                   // card, so it is readable and never covers a piece.
-                  left: small ? -8.5.w : 0,
-                  right: small ? -2.w : 0,
+                  // Never wider than the gaps between cards, which are in .sp.
+                  left: hangs ? -math.min(8.5.w, 8.5.sp) : 0,
+                  right: hangs ? -math.min(2.w, 2.sp) : 0,
                   top: (topHeight - labelInset).clamp(0.0, labelClampMax),
                   child: Container(
                     width: width,
                     height: small ? 12.h : null,
-                    padding: small
+                    padding: hangs
                         ? EdgeInsets.symmetric(horizontal: 1.5.w)
                         : null,
                     decoration: BoxDecoration(
                       color: kPrimaryColor,
-                      borderRadius: small ? BorderRadius.circular(3.br) : null,
+                      borderRadius: hangs ? BorderRadius.circular(3.br) : null,
                     ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,

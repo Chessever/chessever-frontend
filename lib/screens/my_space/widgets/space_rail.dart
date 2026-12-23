@@ -241,7 +241,7 @@ class SpaceRailMetrics {
     final label = labelled ? 16.0 * textGrowth + 8.w : 0.0;
     switch (slot) {
       case SpaceRailSlot.wide:
-        return 108.w * 4 / 5 + 12.sp;
+        return 60.w + 12.sp;
       case SpaceRailSlot.face:
         return 4.w +
             SpacePlayerStrip.face +

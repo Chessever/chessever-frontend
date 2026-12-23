@@ -714,7 +714,8 @@ class _MetaLine extends StatelessWidget {
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: Container(
-        margin: EdgeInsets.symmetric(horizontal: 6.w),
+        // Narrow, so a phone shows both dates whole.
+        margin: EdgeInsets.symmetric(horizontal: 4.w),
         height: 3.sp,
         width: 3.sp,
         decoration: BoxDecoration(shape: BoxShape.circle, color: color),
@@ -733,7 +734,7 @@ class _EventImage extends ConsumerWidget {
   /// Fixed phone image sizing avoids LayoutBuilder/intrinsic sizing conflicts
   /// inside scrolling lists while keeping the image visually dominant.
   static double phoneImageWidth(BuildContext context) {
-    double baseWidth = 128.w;
+    double baseWidth = 120.w;
     if (MediaQuery.sizeOf(context).width < 360) {
       baseWidth = baseWidth.clamp(84.0, 108.0);
     }

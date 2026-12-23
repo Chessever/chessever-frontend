@@ -955,6 +955,8 @@ class _GamesRound extends ConsumerWidget {
         nameColor: nameColor,
         metaColor: ratingColor,
         pieceColor: pieceColor,
+        won: won,
+        atEnd: atEnd,
       );
     }
     final name = Text(
@@ -1035,6 +1037,8 @@ class _PairRound extends StatelessWidget {
     required this.nameColor,
     required this.metaColor,
     this.pieceColor,
+    this.won,
+    this.atEnd = false,
   });
 
   final ConsultationPair pair;
@@ -1043,12 +1047,19 @@ class _PairRound extends StatelessWidget {
   final Color metaColor;
   final Side? pieceColor;
 
+  /// Drawn as [_GamesRound] draws one player's.
+  final bool? won;
+  final bool atEnd;
+
   Widget _line(
     BuildContext context,
     List<ConsultationPairMember> members, {
     String trailing = '',
   }) {
-    final nameStyle = AppTypography.textXsMedium.copyWith(color: nameColor);
+    final nameStyle = AppTypography.textXsMedium.copyWith(
+      color: won == false ? context.colors.textPrimaryMuted : nameColor,
+      fontWeight: won == true ? FontWeight.w700 : null,
+    );
     final metaStyle = AppTypography.textXsMedium.copyWith(color: metaColor);
     return ConsultationPairLine(
       pair: ConsultationPair(side: pair.side, members: members),
@@ -1075,13 +1086,16 @@ class _PairRound extends StatelessWidget {
       label: [pair.fullLabel, if (rating > 0) '$rating'].join(' '),
       excludeSemantics: true,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: atEnd
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (color == null)
             first
           else
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 PieceColorMark(side: color, edgeColor: nameColor),
                 SizedBox(width: 4.w),

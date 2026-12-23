@@ -189,7 +189,11 @@ class PerformanceStatsRow extends StatelessWidget {
                   height: 44.h,
                   child: FilledButton(
                     onPressed: () => Navigator.pop(dialogContext),
-                    style: mainButtonStyle(context, minimumSize: Size.zero),
+                    style: mainButtonStyle(
+                      context,
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                    ),
                     child: const Text('OK'),
                   ),
                 ),

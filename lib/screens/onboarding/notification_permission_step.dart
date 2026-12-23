@@ -261,8 +261,8 @@ class _SampleAlerts extends StatelessWidget {
             _SampleAlert(
               title: 'World Rapid - Round 6',
               body: pair == null
-                  ? 'Starting in 15 minutes'
-                  : '${pair[0].shortName} & ${pair[1].shortName} in 15 min.',
+                  ? 'Starting in 30 minutes'
+                  : '${pair[0].shortName} & ${pair[1].shortName} in 30 min.',
               time: '1h ago',
               player: pair?[1],
             ),

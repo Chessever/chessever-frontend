@@ -547,33 +547,16 @@ RecommendedPlayersResult _recommendedPlayers(
     return RecommendedPlayersResult(players: [], hasCountryMatches: false);
   }
 
-  // Rows carry FIDE's three letters (USA), the picker ISO's two (US).
+  // Rows carry FIDE's three letters (USA), the picker ISO's two (US). They
+  // come with the country's best first and keep the order they loaded in:
+  // sorting each new page would move the rows under the reader's finger.
   final normalizedCode = CountryUtils.toFideCode(countryCode);
-  final fromCountry = players
-      .where(
-        (player) =>
-            (player['fed']?.toString().toUpperCase() ?? '') == normalizedCode,
-      )
-      .toList();
-
-  fromCountry.sort((a, b) => (b['rating'] ?? 0).compareTo(a['rating'] ?? 0));
-
-  final others =
-      players
-          .where(
-            (player) =>
-                (player['fed']?.toString().toUpperCase() ?? '') !=
-                normalizedCode,
-          )
-          .toList()
-        ..sort((a, b) => (b['rating'] ?? 0).compareTo(a['rating'] ?? 0));
-
-  final hasCountryMatches = fromCountry.isNotEmpty;
-  final combined = hasCountryMatches ? [...fromCountry, ...others] : others;
-
   return RecommendedPlayersResult(
-    players: combined, // No limit - allow infinite scroll
-    hasCountryMatches: hasCountryMatches,
+    players: players,
+    hasCountryMatches: players.any(
+      (player) =>
+          (player['fed']?.toString().toUpperCase() ?? '') == normalizedCode,
+    ),
   );
 }
 

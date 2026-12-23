@@ -672,7 +672,7 @@ class _Suggestions extends ConsumerWidget {
 */
 
 /// The compact event card's footprint, for a card still loading: its 6
-/// padding around a 108 x 86.4 image.
+/// padding around a 120 x 60 image.
 class _EventPlate extends StatelessWidget {
   const _EventPlate();
 
@@ -681,7 +681,7 @@ class _EventPlate extends StatelessWidget {
     return SkeletonWidget(
       ignoreContainers: true,
       child: Container(
-        height: 108.w * 4 / 5 + 12.sp,
+        height: 60.w + 12.sp,
         decoration: BoxDecoration(
           color: context.colors.surfaceRecessed,
           borderRadius: BorderRadius.circular(8.br),

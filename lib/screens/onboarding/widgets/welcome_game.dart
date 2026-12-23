@@ -120,14 +120,20 @@ class _WelcomeGameState extends State<WelcomeGame> {
   int _at = 0;
   Timer? _timer;
 
+  /// Another page or sheet is over this one (the tracking question, on a fresh
+  /// iPhone): the game waits rather than play unseen.
+  bool _covered = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _covered = ModalRoute.isCurrentOf(context) == false;
     if (MediaQuery.disableAnimationsOf(context)) {
       _timer?.cancel();
       _at = _moments.length - 1;
     } else {
       _timer ??= Timer.periodic(_pace, (timer) {
+        if (_covered) return;
         setState(() => _at++);
         if (_at == _moments.length - 1) timer.cancel();
       });

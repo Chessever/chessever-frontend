@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/guest_session_provider.dart';
+import 'package:chessever2/providers/pending_favorite_players_provider.dart';
 import 'package:chessever2/screens/players/providers/player_providers.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
@@ -45,9 +47,10 @@ final Curve _gentleSpring = onboardingGentleSpring;
 /// The favourites the user picked on the previous step, resolved for display.
 ///
 /// `onboardingSelectedFideIdsProvider` holds the selection as ids only, so the
-/// loaded player rows are joined back in here. Rows that have not loaded (or a
-/// selection restored from a previous session whose row is not in this page)
-/// are skipped rather than shown as a blank face — the step degrades to copy.
+/// loaded player rows are joined back in here. A search or another country
+/// replaces those rows, so a pick no longer among them is read from where it
+/// was saved: the pending picks, or the favorites once there is a session. One
+/// found nowhere is skipped rather than shown as a blank face.
 List<NotificationStepPlayer> onboardingFavoritePlayers(WidgetRef ref) {
   final selectedIds = ref.watch(onboardingSelectedFideIdsProvider);
   if (selectedIds.isEmpty) return const <NotificationStepPlayer>[];
@@ -58,6 +61,33 @@ List<NotificationStepPlayer> onboardingFavoritePlayers(WidgetRef ref) {
       if (player['fideId']?.toString() case final id? when id.isNotEmpty)
         id: player,
   };
+
+  for (final pick in ref.watch(pendingFavoriteSelectionsProvider).values) {
+    byFideId.putIfAbsent(
+      pick.fideId,
+      () => {
+        'name': pick.playerName,
+        'title': pick.title,
+        'fed': pick.countryCode,
+        'rating': pick.rating,
+      },
+    );
+  }
+  final favorites =
+      ref.watch(favoritePlayersProviderNew).valueOrNull ?? const [];
+  for (final favorite in favorites) {
+    if (favorite.fideId case final id?) {
+      byFideId.putIfAbsent(
+        id,
+        () => {
+          'name': favorite.playerName,
+          'title': favorite.metadata['title'],
+          'fed': favorite.metadata['countryCode'],
+          'rating': favorite.metadata['rating'],
+        },
+      );
+    }
+  }
 
   return <NotificationStepPlayer>[
     for (final id in selectedIds)

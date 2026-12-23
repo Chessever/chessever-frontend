@@ -32,7 +32,11 @@ class OnboardingWelcomeStep extends StatelessWidget {
         'Live games, your favorite players and every event in one place.',
       ),
       const SizedBox(height: 20),
-      const StoreRatingsPill(),
+      // Its place is kept with or without an answer, so the words never jump.
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: const StoreRatingsPill(),
+      ),
       const SizedBox(height: 24),
       OnboardingPrimaryButton(label: 'Get started', onTap: onNext),
       const SizedBox(height: 4),

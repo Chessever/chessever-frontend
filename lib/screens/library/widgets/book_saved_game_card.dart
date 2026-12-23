@@ -19,6 +19,7 @@ class BookSavedGameCard extends ConsumerWidget {
     this.onChanged,
     this.readOnly = false,
     this.databaseName,
+    this.beforeContentAction,
   });
 
   final SavedAnalysis analysis;
@@ -44,6 +45,10 @@ class BookSavedGameCard extends ConsumerWidget {
   /// Where the game is saved, said on the card itself: a search lists games
   /// from every database together. The card then keeps no empty tag line.
   final String? databaseName;
+
+  /// The host's Premium gate, asked before a menu row opens, edits, shares or
+  /// copies the game. [onTap] asks it itself.
+  final Future<bool> Function()? beforeContentAction;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -71,6 +76,7 @@ class BookSavedGameCard extends ConsumerWidget {
             onDelete: onDelete,
             onChanged: onChanged,
             readOnly: readOnly,
+            beforeContentAction: beforeContentAction,
           ),
       child: _card(
         context,

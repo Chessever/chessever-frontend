@@ -290,7 +290,7 @@ void main() {
     });
   }
 
-  testWidgets("the reader's country leads the list, above higher ratings", (
+  testWidgets("the list keeps its loaded order: the reader's country first, then later pages", (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -304,16 +304,22 @@ void main() {
             (ref) => _Players(
               rows: [
                 {
+                  'fideId': '2016192',
+                  'name': 'Nakamura, Hikaru',
+                  'fed': 'USA',
+                  'rating': 2792,
+                },
+                {
                   'fideId': '1503014',
                   'name': 'Carlsen, Magnus',
                   'fed': 'NOR',
                   'rating': 2804,
                 },
                 {
-                  'fideId': '2016192',
-                  'name': 'Nakamura, Hikaru',
+                  'fideId': '2020009',
+                  'name': 'Caruana, Fabiano',
                   'fed': 'USA',
-                  'rating': 2792,
+                  'rating': 2795,
                 },
               ],
             ),
@@ -330,6 +336,8 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     double top(String name) => tester.getTopLeft(find.textContaining(name)).dy;
     expect(top('Nakamura'), lessThan(top('Carlsen')));
+    // From a later page: it must not push in above rows already on screen.
+    expect(top('Carlsen'), lessThan(top('Caruana')));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
