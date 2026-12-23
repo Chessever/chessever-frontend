@@ -44,6 +44,13 @@ insert into load select 800004000 + g, case when g = 75 then 'Quzor, Ana' else '
 -- "wu yi" on production: rated players fill the answer but for one unrated name written like
 -- the search. The typed name with a comma, unrated too, must not take that one's place.
 insert into load select 800005000 + g, case g when 1 then 'Wolun Yirab, Ana' when 2 then 'Wolun, Yira' else 'Wolun, Ayira ' || g end, null, case when g > 3 then 1500 + g else 0 end, 'CHN' from generate_series(1, 76) g;
+-- "ivan" on the real list: both ways of reading find one tied rated name, but not the same.
+-- Only one of them may get in, or the last player drops off for nothing.
+insert into load select 800007000 + g, case when g > 74 then 'Pyqor' || g || ', Ana' else 'Apyqor' || g || ', Bo' end, null, case when g > 74 then 1700 else 1750 + g end, 'RUS' from generate_series(1, 94) g;
+-- An unrated player with exactly the typed name whom neither reading shows. They come in
+-- for the last unrated player, not at the top.
+insert into load select 800008000 + g, 'Vimeb, Sarqob ' || g, null, case when g <= 20 then 1600 + g else 0 end, 'NOR' from generate_series(1, 200) g;
+insert into load values (800008999, 'Sarqo Vime', null, 0, 'NOR');
 -- The walk shows three unrated names written like the search, reading by name finds more:
 -- exactly three stay. An exact name, unrated and out of reach, comes in for one of them.
 insert into load select 800006000 + g, case when g in (41, 42, 43) or g > 90 then 'Hesta Lomir ' || g else 'Lomir, Hestab ' || g end, null, case when g <= 40 then 1500 + g else 0 end, 'PER' from generate_series(1, 200) g;
@@ -81,7 +88,7 @@ insert into picked select left(w[1], a) || case when b > 0 then ' ' || left(w[2]
   join (values (8, 1), (8, 6), (6, 1), (8, 5), (7, 1), (5, 1), (4, 1), (4, 4), (3, 3), (3, 2), (2, 3), (2, 2), (8, 0), (6, 0), (5, 0), (4, 0), (3, 0), (2, 0), (1, 0)) t(a, b) on true where r <= 14;
 insert into picked select a || ' ' || b from (select left(lower(name), 2) a from names group by 1 order by count(*) desc limit 8) x,
   unnest(array['li', 'an', 'ha', 'yi', 'mo', 'xu', 'we']) b;
-insert into picked select unnest(array['hesta lomir', 'wolun yira', 'zedar komil', 'quzor', 'vexar odani', 'Qw ., Yz', 'zorin kamal', 'mhab aliq', 'maria xqz', 'qw en', 'engine', 'qw yx', 'Qw, Yx', 'wu yi', 'xu yi', 'yu yi', 'so we', 'ma li', 'li yu', 'li wu yi', 'tan xi', 'Tan, Xi', 'li wei', 'van for', 'so% we', 'wei% li wei%', '%% li', '__ ma',
+insert into picked select unnest(array['pyqor', 'sarqo vime', 'hesta lomir', 'wolun yira', 'zedar komil', 'quzor', 'vexar odani', 'Qw ., Yz', 'zorin kamal', 'mhab aliq', 'maria xqz', 'qw en', 'engine', 'qw yx', 'Qw, Yx', 'wu yi', 'xu yi', 'yu yi', 'so we', 'ma li', 'li yu', 'li wu yi', 'tan xi', 'Tan, Xi', 'li wei', 'van for', 'so% we', 'wei% li wei%', '%% li', '__ ma',
   E'a\\ li', 'li  li', 'So. We', '', 'x', 'zz qq', 'xq', 'nepo', 'garcia jose', 'king', 'anna', 'maria', 'karlsen magnis', 'müller', '1503014', null]);
 insert into searches(q, n) select q, 25 from (select distinct q from picked) x;
 insert into searches(q, n) values ('zorin kamal', 10), ('mhab aliq', 10);
@@ -153,6 +160,9 @@ do $$ declare bad text; begin
   assert (select count(*) from judged where version = 'by name' and q = 'hesta lomir' and n = 25 and rating = 0 and spelled < 2) > 3, 'this case tests nothing: reading by name must find more';
   assert (select count(*) from judged where version = 'after' and q = 'hesta lomir' and n = 25 and rating = 0) = 3, 'not as many unrated names on top as the walk showed';
   assert exists (select 1 from judged where version = 'after' and q = 'hesta lomir' and n = 25 and fideid = 800006999), 'the exactly typed name is missing';
+  assert (select count(distinct fideid) = 2 and count(*) = 2 from judged where version <> 'after' and q = 'pyqor' and n = 25 and spelled < 2), 'this case tests nothing: the readings must find different names';
+  assert not exists (select 1 from judged where version <> 'after' and q = 'sarqo vime' and n = 25 and fideid = 800008999), 'this case tests nothing: the old answers must not show the typed name';
+  assert (select ord from judged where version = 'after' and q = 'sarqo vime' and n = 25 and fideid = 800008999) > 20, 'the typed name is missing or above rated players';
   assert exists (select 1 from judged where version = 'after' and q = 'wolun yira' and n = 25 and fideid = 800005001), 'the typed name pushed out an unrated name written like the search';
   assert exists (select 1 from judged where version = 'walk' and q = 'quzor' and n = 25 and fideid = 800004075)
     and not exists (select 1 from judged where version = 'by name' and q = 'quzor' and n = 25 and fideid = 800004075), 'this case tests nothing: only the walk may show Quzor, Ana';
