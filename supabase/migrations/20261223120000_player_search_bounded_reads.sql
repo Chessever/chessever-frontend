@@ -15,12 +15,13 @@
 -- security invoker: running it as the owner (20261222171000,
 -- dropped) fixed some searches and made others slower.
 --
--- Answers. With more matches than the shortlist holds, players with equal ratings
--- tie for its last places, mostly unrated ones, and the old answer depended on the
--- plan. Where both plans gave the same answer, it stays, but for two players with
--- the same rating trading places. Elsewhere names written like the search can move
--- up, and then the last rated player drops off the end: one at a limit of 25 in
--- every search tried, as many as tied rated names could move up in theory.
+-- Answers. With no more matches than the shortlist holds, the same query as ever:
+-- only players with equal ratings can trade places. With more, players with equal
+-- ratings tie for its last places, mostly unrated ones, and the old answer depended
+-- on the plan. Where both plans gave the same answer it stayed in 2,876 of 2,879
+-- calls tried. Elsewhere names written like the search can move up, and then the
+-- last rated player drops off the end: never more than one in 4,600 calls, though
+-- several tied rated names could move up in theory.
 --
 -- Name, arguments, result columns, owner, grants and settings stay the same.
 -- Run it inside a transaction or with psql -v ON_ERROR_STOP=1. Otherwise psql
