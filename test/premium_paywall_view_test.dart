@@ -1,8 +1,10 @@
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/store_ratings.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/paywall/billing_issue_sheet.dart';
 import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
+import 'package:chessever2/widgets/paywall/paywall_picture.dart';
 import 'package:chessever2/widgets/paywall/premium_celebration_overlay.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
@@ -24,9 +26,15 @@ const _ratings = (
   googlePlay: (score: 4.8, count: 261),
 );
 
+/// The app measures the window above every page.
+Widget _measured(BuildContext context, Widget? child) {
+  ResponsiveHelper.init(context);
+  return child!;
+}
+
 Widget _host(Widget child, {StoreRatings ratings = _ratings}) => ProviderScope(
   overrides: [storeRatingsProvider.overrideWith((_) async => ratings)],
-  child: MaterialApp(home: child),
+  child: MaterialApp(builder: _measured, home: child),
 );
 
 void _window(WidgetTester tester, Size size) {
@@ -71,6 +79,40 @@ Widget _paywall(
 );
 
 void main() {
+  testWidgets('Countrymen shows the flag, and says so when it is not the '
+      "reader's own", (tester) async {
+    _window(tester, const Size(390, 844));
+    for (final own in [true, false]) {
+      await tester.pumpWidget(
+        _host(
+          PremiumPaywallView(
+            trigger: PaywallTrigger.countrymen,
+            country: 'NO',
+            ownCountry: own,
+            plan: PlanType.annual,
+            annual: package(PackageType.annual, 119.99, r'$119.99'),
+            monthly: package(PackageType.monthly, 11.99, r'$11.99'),
+            busy: false,
+            loadingProducts: false,
+            onSelect: (_) {},
+            onPurchase: () {},
+            onRestore: () {},
+            onRedeem: () {},
+            onClose: () {},
+            onRetry: () {},
+            onOpenUrl: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(PaywallFlag), findsOneWidget);
+      expect(
+        find.text('Every game from\n${own ? 'your' : 'this'} country.'),
+        findsOneWidget,
+      );
+    }
+  });
+
   for (final size in [
     const Size(390, 844),
     const Size(375, 667),
@@ -88,6 +130,8 @@ void main() {
         final headline = switch (trigger) {
           PaywallTrigger.settings => 'Beyond the\nlive board.',
           PaywallTrigger.favorites => 'Follow your\nwhole lineup.',
+          PaywallTrigger.favoriteGames => 'Every game your\nfavorites play.',
+          PaywallTrigger.countrymen => 'Every game from\nyour country.',
           PaywallTrigger.database => 'Keep every game\nyou play.',
           PaywallTrigger.pastEvent => 'Replay past\ntournaments.',
         };
@@ -271,6 +315,7 @@ void main() {
     var closed = false;
     await tester.pumpWidget(
       MaterialApp(
+        builder: _measured,
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async {

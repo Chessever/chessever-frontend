@@ -5,16 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// The chess scenes behind the paywall, the welcome and the sign-up step.
-/// They are dark in both themes, so what sits on them uses [PremiumInk].
+/// One valley at sunrise, at night and at sunset, with nothing standing in it:
+/// the paywalls, the welcome and the sign-up set real games and players there.
+/// It is dark in both themes, so what sits on it uses [PremiumInk].
 enum PremiumArt {
-  lineup(Color(0xFF081224)),
-  fallenKing(Color(0xFF140C16)),
-  board(Color(0xFF031018)),
-  promoted(Color(0xFF0A1426)),
-
-  /// One valley at sunrise, at night and at sunset, with nothing standing in
-  /// it: the sign-up sets real games and players there.
   dawn(Color(0xFF0A1426)),
   night(Color(0xFF031018)),
   dusk(Color(0xFF081224));
@@ -25,10 +19,6 @@ enum PremiumArt {
   final Color tint;
 
   String get asset => switch (this) {
-    lineup => 'assets/pngs/premium_lineup.webp',
-    fallenKing => 'assets/pngs/premium_fallen.webp',
-    board => 'assets/pngs/premium_board.webp',
-    promoted => 'assets/pngs/premium_welcome.webp',
     dawn => 'assets/pngs/scene_dawn.webp',
     night => 'assets/pngs/scene_night.webp',
     dusk => 'assets/pngs/scene_dusk.webp',
@@ -77,15 +67,11 @@ class PremiumArtBackdrop extends StatelessWidget {
     super.key,
     this.fadeFrom = .35,
     this.fadeTo = .56,
-    this.lift = 0,
   });
 
   final PremiumArt art;
   final double fadeFrom;
   final double fadeTo;
-
-  /// How much of the scene's sky is cut off, as a share of the height.
-  final double lift;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -94,11 +80,7 @@ class PremiumArtBackdrop extends StatelessWidget {
         child: Stack(
           children: [
             Positioned.fill(child: ColoredBox(color: art.tint)),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: -box.maxHeight * lift,
-              bottom: 0,
+            Positioned.fill(
               child: Image.asset(
                 art.asset,
                 fit: BoxFit.cover,

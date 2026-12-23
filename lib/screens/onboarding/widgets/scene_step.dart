@@ -43,7 +43,7 @@ class OnboardingSceneStep extends StatelessWidget {
           child: LayoutBuilder(
             // Scrolls when a short window or larger text needs more.
             builder: (context, box) => SingleChildScrollView(
-              child: _PictureOverWords(
+              child: PictureOverWords(
                 height: box.maxHeight,
                 top: topPadding + 34,
                 children: [
@@ -82,8 +82,9 @@ class OnboardingSceneStep extends StatelessWidget {
 /// Two children: the words, as high as they like and at the end of [height],
 /// and before them the picture in the room that is left under [top]. Higher
 /// than [height] when the words need it.
-class _PictureOverWords extends MultiChildRenderObjectWidget {
-  const _PictureOverWords({
+class PictureOverWords extends MultiChildRenderObjectWidget {
+  const PictureOverWords({
+    super.key,
     required this.height,
     required this.top,
     required super.children,

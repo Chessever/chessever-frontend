@@ -1,4 +1,5 @@
 import 'package:chessever2/services/store_ratings.dart';
+import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,7 @@ void main() {
                 ),
               ],
               child: MaterialApp(
+                builder: (_, child) => AdaptiveWindowScope(child: child!),
                 home: MediaQuery.withClampedTextScaling(
                   minScaleFactor: scale,
                   maxScaleFactor: scale,

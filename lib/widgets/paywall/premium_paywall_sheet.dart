@@ -8,6 +8,11 @@ import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.da
 import 'package:chessever2/services/rewarded_premium/rewarded_ads.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
 import 'dart:async';
+import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/screens/onboarding/notification_permission_step.dart'
+    show NotificationStepPlayer;
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
@@ -422,6 +427,17 @@ class _PremiumPaywallSheet extends StatelessWidget {
   );
 }
 
+/// A favorite as the paywall's picture shows them.
+@visibleForTesting
+NotificationStepPlayer paywallPlayer(FavoritePlayer favorite) =>
+    NotificationStepPlayer(
+      name: favorite.playerName,
+      fideId: favorite.fideId ?? '',
+      title: favorite.metadata['title']?.toString(),
+      federation: favorite.metadata['countryCode']?.toString(),
+      rating: int.tryParse('${favorite.metadata['rating']}'),
+    );
+
 /// The plan a paywall opens on: [requested] when given, else the
 /// subscriber's own plan (so the button reads "Current plan"), else annual.
 @visibleForTesting
@@ -649,6 +665,19 @@ class _PaywallContent extends HookConsumerWidget {
       // The sheet route takes the top padding away, so ask the window.
       topInset: window.padding.top / window.devicePixelRatio,
       trigger: trigger,
+      country: trigger == PaywallTrigger.countrymen
+          ? ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
+          : null,
+      ownCountry: ref.watch(temporaryCountryProvider) == null,
+      players: switch (trigger) {
+        PaywallTrigger.favorites || PaywallTrigger.favoriteGames => [
+          for (final player
+              in ref.watch(favoritePlayersProviderNew).valueOrNull ??
+                  const <FavoritePlayer>[])
+            paywallPlayer(player),
+        ],
+        _ => const [],
+      },
       plan: selectedPlan.value,
       annual: annualPackage,
       monthly: monthlyPackage,

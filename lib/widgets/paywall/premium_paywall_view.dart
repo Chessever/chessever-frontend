@@ -1,4 +1,8 @@
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
+import 'package:chessever2/screens/onboarding/notification_permission_step.dart'
+    show NotificationStepPlayer;
+import 'package:chessever2/screens/onboarding/widgets/scene_step.dart';
+import 'package:chessever2/widgets/paywall/paywall_picture.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,51 +12,86 @@ import 'package:purchases_flutter/purchases_flutter.dart';
 const kPrivacyUrl = 'https://chessever.com/privacy-policy';
 const kTermsUrl = 'https://chessever.com/terms-of-use';
 
-enum PaywallTrigger { settings, favorites, database, pastEvent }
+enum PaywallTrigger {
+  settings,
+
+  /// One more player than a free account follows.
+  favorites,
+
+  /// A game on Favorites.
+  favoriteGames,
+
+  /// A game on Countrymen.
+  countrymen,
+  database,
+  pastEvent,
+}
 
 enum PlanType { monthly, annual }
 
-/// The scene and the words: all that changes per trigger.
+/// The scene, what stands in it and the words: all that changes per trigger.
 class _Copy {
-  const _Copy(this.art, this.line1, this.line2, this.sub, {this.lift = .055});
+  const _Copy(this.art, this.subject, this.line1, this.line2, this.sub);
   final PremiumArt art;
+  final PaywallSubject subject;
   final String line1; // regular
   final String line2; // italic, tinted
   final String sub;
-  final double lift;
 
-  static _Copy forTrigger(PaywallTrigger t) => switch (t) {
+  static _Copy forTrigger(
+    PaywallTrigger t, {
+    bool ownCountry = true,
+  }) => switch (t) {
     PaywallTrigger.settings => const _Copy(
-      PremiumArt.board,
+      PremiumArt.night,
+      PaywallSubject.board,
       'Beyond the',
       'live board.',
       'Replay the games, study the turning points and prepare for the next one.',
     ),
     PaywallTrigger.favorites => const _Copy(
-      PremiumArt.lineup,
+      PremiumArt.dusk,
+      PaywallSubject.lineup,
       'Follow your',
       'whole lineup.',
       'Add as many players as you like.',
     ),
+    PaywallTrigger.favoriteGames => const _Copy(
+      PremiumArt.dusk,
+      PaywallSubject.lineup,
+      'Every game your',
+      'favorites play.',
+      'Open any of them, live or finished.',
+    ),
+    // The flag stands in for the scene (PremiumPaywallView.country).
+    PaywallTrigger.countrymen => _Copy(
+      PremiumArt.night,
+      PaywallSubject.none,
+      'Every game from',
+      ownCountry ? 'your country.' : 'this country.',
+      'Open any of them, live or finished.',
+    ),
     PaywallTrigger.database => const _Copy(
-      PremiumArt.board,
+      PremiumArt.dawn,
+      PaywallSubject.stack,
       'Keep every game',
       'you play.',
       'Save your games and preparation without counting slots.',
     ),
     PaywallTrigger.pastEvent => const _Copy(
-      PremiumArt.fallenKing,
+      PremiumArt.dawn,
+      PaywallSubject.replay,
       'Replay past',
       'tournaments.',
       'Open any game from a finished event and step through it at your own pace.',
-      lift: .04,
     ),
   };
 }
 
 /// Copy a subscriber's paywall shows: the same for each trigger.
 const _subscriberCopy = _Copy(
-  PremiumArt.board,
+  PremiumArt.night,
+  PaywallSubject.board,
   'Your Premium.',
   'Your plan.',
   'Your current plan, and the ways to change it.',
@@ -90,8 +129,21 @@ class PremiumPaywallView extends StatefulWidget {
     this.current,
     this.onManage,
     this.topInset = 0,
+    this.country,
+    this.ownCountry = true,
+    this.players = const [],
   });
   final PaywallTrigger trigger;
+
+  /// The country on the Countrymen page, whose flag is that paywall's
+  /// background.
+  final String? country;
+
+  /// False while that page shows a country other than the reader's own.
+  final bool ownCountry;
+
+  /// The reader's favorites, for the paywalls about them.
+  final List<NotificationStepPlayer> players;
   final PlanType plan;
   final Package? annual, monthly;
   final bool busy, loadingProducts, pricingOnly;
@@ -207,7 +259,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
     if (widget.pricingOnly) return _plans(context, largeText: _large(context));
     final copy = _subscriber
         ? _subscriberCopy
-        : _Copy.forTrigger(widget.trigger);
+        : _Copy.forTrigger(widget.trigger, ownCountry: widget.ownCountry);
     final large = _large(context);
     // A phone on its side: the art runs under the camera, the controls do not.
     final sides = MediaQuery.paddingOf(context).copyWith(top: 0, bottom: 0);
@@ -229,12 +281,21 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
                 return Stack(
                   children: [
                     Positioned.fill(
-                      child: PremiumArtBackdrop(
-                        copy.art,
-                        lift: short ? copy.lift * 2 : copy.lift,
-                        fadeFrom: large ? .1 : (short ? .28 : .35),
-                        fadeTo: large ? .3 : (short ? .48 : .56),
-                      ),
+                      child: switch (widget.country) {
+                        final country?
+                            when !_subscriber &&
+                                widget.trigger == PaywallTrigger.countrymen =>
+                          PaywallFlag(
+                            country,
+                            ground: copy.art.tint,
+                            veiled: large || box.maxHeight < 560,
+                          ),
+                        _ => PremiumArtBackdrop(
+                          copy.art,
+                          fadeFrom: large ? .1 : (short ? .2 : .26),
+                          fadeTo: large ? .3 : (short ? .42 : .48),
+                        ),
+                      },
                     ),
                     ExcludeSemantics(
                       excluding: _allBenefits,
@@ -322,45 +383,54 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
       LayoutBuilder(
         builder: (context, box) => SingleChildScrollView(
           reverse: !large,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: box.maxHeight),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, widget.topInset + 64, 16, 0),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!_subscriber) const StoreRatingsPill(),
-                  SizedBox(height: short ? 12 : 14),
-                  PremiumHeadline(
-                    copy.line1,
-                    copy.line2,
-                    size: short ? 38 : 50,
-                  ),
-                  SizedBox(height: short ? 6 : 10),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 330),
-                    child: Text(
-                      copy.sub,
-                      textAlign: TextAlign.center,
-                      style: PremiumInk.text(
-                        short ? 14 : 15,
-                        height: 1.4,
-                        color: PremiumInk.secondary,
+          child: PictureOverWords(
+            height: box.maxHeight,
+            top: widget.topInset + 58,
+            children: [
+              LayoutBuilder(
+                builder: (context, room) => PaywallPicture(
+                  copy.subject,
+                  room: room.biggest,
+                  players: widget.players,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!_subscriber) const StoreRatingsPill(),
+                    SizedBox(height: short ? 12 : 14),
+                    PremiumHeadline(
+                      copy.line1,
+                      copy.line2,
+                      size: short ? 38 : 50,
+                    ),
+                    SizedBox(height: short ? 6 : 10),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 330),
+                      child: Text(
+                        copy.sub,
+                        textAlign: TextAlign.center,
+                        style: PremiumInk.text(
+                          short ? 14 : 15,
+                          height: 1.4,
+                          color: PremiumInk.secondary,
+                        ),
                       ),
                     ),
-                  ),
-                  if (!short || large)
-                    PremiumTextLink(
-                      'See everything in Premium',
-                      chevron: true,
-                      onTap: () => _showBenefits(true),
-                    ),
-                  if (large) _legal(benefits: false),
-                  SizedBox(height: short ? 14 : 12),
-                ],
+                    if (!short || large)
+                      PremiumTextLink(
+                        'See everything in Premium',
+                        chevron: true,
+                        onTap: () => _showBenefits(true),
+                      ),
+                    if (large) _legal(benefits: false),
+                    SizedBox(height: short ? 14 : 12),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       );

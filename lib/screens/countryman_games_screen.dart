@@ -16,7 +16,6 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever2/widgets/generic_error_widget.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -276,14 +275,7 @@ class _CountrymanGamesListState extends ConsumerState<CountrymanGamesList>
                               .read(countrymanGamesTourScreenProvider.notifier)
                               .togglePinGame(gamesTourModel.gameId);
                         },
-                        onChanged: () async {
-                          final hasPremium = await requirePremiumGuard(
-                            context,
-                            ref,
-                          );
-                          if (!hasPremium) return;
-                          _openChessBoard(updatedGames, index);
-                        },
+                        onChanged: () => _openChessBoard(updatedGames, index),
                         gamesTourModel: game,
                         allowStockfishFallback: allowStockfishFallback,
                         scoreCardViewSource: ChessboardView.countryman,
@@ -291,14 +283,7 @@ class _CountrymanGamesListState extends ConsumerState<CountrymanGamesList>
                         showPin: false,
                       )
                       : GameCard(
-                        onTap: () async {
-                          final hasPremium = await requirePremiumGuard(
-                            context,
-                            ref,
-                          );
-                          if (!hasPremium) return;
-                          _openChessBoard(updatedGames, index);
-                        },
+                        onTap: () => _openChessBoard(updatedGames, index),
                         matchComparison: MatchWithComparison(
                           game: game,
                           comparison: MatchComparison.sameOrder,
