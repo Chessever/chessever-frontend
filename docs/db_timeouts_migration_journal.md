@@ -136,8 +136,11 @@ words can change plan with it: the player search work found one search reading
 after step 5, time "carlsen", "king", "li wei", "wei yi", "so we", "ma li",
 "wu yi" and "li wu yi" through the API as an anonymous visitor, three calls each.
 If one becomes slower than 1 s that was not before, run `analyze
-public.chess_players;` once more, compare again, and report it. The scheduled job
-of step 9 samples again each time, so it should not start before #476 is live.
+public.chess_players;` once more, compare again, and report it.
+
+Decided on 2026-12-23: if #476 is not live when this run starts, step 5 is
+`vacuum (truncate false)` without `analyze`, and step 9 waits until #476 is live.
+If it is live, both run as written.
 
 ## If a concurrent build fails
 
@@ -176,4 +179,9 @@ Each can also change the running count on that player's later games.
   that start with the query in that one `order by` keeps the player.
 - After the undo the function, its grants and seven anonymous searches were back
   to the baseline, and the history row was gone. Nothing timed out because of it.
-
+- **2026-12-23 12:55Z to 12:59Z**: #476 at b31dc199 rehearsed, every batch rolled
+  back, 57 searches as an anonymous visitor. No search got more than 29 ms slower,
+  the slowest took 0.19 s instead of up to 4.4 s, and "wu yi" was identical. Four
+  searches return other ratings, all through the shortlist cut; "Tran Minh"
+  changes most, with 18 of 25 players replaced. The live function was unchanged
+  afterwards and nothing was recorded.
