@@ -10,10 +10,8 @@
 //                        idempotent), then returns what the page shows.
 //   GET  /gift/card?t=<token> | ?code=XXXX-XXXX-XXXX  the recipient's page.
 //   POST /gift/claim     Bearer JWT. { token } -> gift_claim().
-//   POST /gift/email-sign-in  { token, email_token }: only the recipient's
-//                        email holds email_token, so it signs them in as the
-//                        gift's address (account created if new) and returns a
-//                        one-time token_hash for supabase.auth.verifyOtp.
+//   POST /gift/email-sign-in  retired: opening a gift takes the reader's own
+//                        Google or Apple sign-in, the ones every app has.
 //   POST /gift/webhook   Stripe, signed with GIFT_STRIPE_WEBHOOK_SECRET (a
 //                        separate endpoint from stripe-webhook, which ignores
 //                        gift sessions: they are not Lifetime and have no
@@ -44,6 +42,7 @@ import {
   makeClaimToken,
   makeGiftCode,
   normalizeGiftCode,
+  reachableFromApps,
   recipientEmail,
   SITE,
   validateGiftInput,
@@ -53,7 +52,6 @@ type GiftRow = {
   id: string;
   code: string;
   claim_token: string;
-  email_token: string | null;
   status: "pending_payment" | "paid" | "claimed" | "refunded" | "expired";
   tier: number;
   buyer_name: string;
@@ -88,7 +86,6 @@ function forEmail(row: GiftRow): GiftForEmail {
   return {
     code: row.code,
     claim_token: row.claim_token,
-    email_token: row.email_token,
     buyer_name: row.buyer_name,
     recipient_name: row.recipient_name,
     message: row.message,
@@ -140,7 +137,6 @@ async function checkout(req: Request): Promise<Response> {
   const { data: row, error } = await admin.from("gift_subscriptions").insert({
     code,
     claim_token: token,
-    email_token: makeClaimToken(),
     tier: input.tier,
     months: GIFT_MONTHS,
     buyer_name: input.buyer_name,
@@ -290,9 +286,6 @@ async function card(req: Request): Promise<Response> {
     status: row.status,
     buyer_name: row.buyer_name,
     recipient_name: row.recipient_name,
-    // Pre-fills "Email me a sign-in link". The token holder is the gift's
-    // audience, and the buyer typed this address in the first place.
-    recipient_email: row.recipient_email,
     message: row.message,
     // The page shows the same front as the email: it follows this day.
     deliver_at: row.deliver_at,
@@ -315,6 +308,7 @@ const CLAIM_ERRORS: Record<string, number> = {
 async function claim(req: Request): Promise<Response> {
   const user = await userFromBearer(req);
   if (!user) return jsonResponse({ error: "unauthenticated" }, { status: 401, req });
+  if (!reachableFromApps(user)) return jsonResponse({ error: "needs_provider" }, { status: 409, req });
   const body = await req.json().catch(() => null) as { token?: unknown } | null;
   const token = typeof body?.token === "string" ? body.token : "";
   if (token.length < 32 || token.length > 64) {
@@ -328,49 +322,6 @@ async function claim(req: Request): Promise<Response> {
     return jsonResponse({ error: "claim_failed" }, { status: 500, req });
   }
   return jsonResponse(data, { req });
-}
-
-/**
- * One click from the gift email: the holder of email_token controls
- * recipient_email, so mint a one-time sign-in for that address. Nothing is
- * emailed; the page exchanges the token_hash with supabase.auth.verifyOtp.
- */
-async function emailSignIn(req: Request): Promise<Response> {
-  const body = await req.json().catch(() => null) as { token?: unknown; email_token?: unknown } | null;
-  const token = typeof body?.token === "string" ? body.token : "";
-  const emailToken = typeof body?.email_token === "string" ? body.email_token : "";
-  if (token.length < 32 || token.length > 64 || emailToken.length < 32 || emailToken.length > 64) {
-    return jsonResponse({ error: "invalid_gift" }, { status: 400, req });
-  }
-  const admin = supabaseAdmin();
-  const { data: row } = await admin.from("gift_subscriptions").select("*")
-    .eq("claim_token", token).eq("email_token", emailToken).maybeSingle<GiftRow>();
-  if (!row) return jsonResponse({ error: "gift_not_found" }, { status: 404, req });
-  if (row.status !== "paid") {
-    return jsonResponse({ error: row.status === "claimed" ? "gift_already_claimed" : "gift_not_paid" }, {
-      status: 409,
-      req,
-    });
-  }
-  // A new address gets a confirmed account (it has just proved its inbox);
-  // an existing one is simply signed in.
-  const created = await admin.auth.admin.createUser({ email: row.recipient_email, email_confirm: true });
-  if (created.error && !/already|registered|exists/i.test(created.error.message)) {
-    console.error("gift: createUser failed", created.error);
-    return jsonResponse({ error: "sign_in_failed" }, { status: 500, req });
-  }
-  const link = await admin.auth.admin.generateLink({ type: "magiclink", email: row.recipient_email });
-  const hash = link.data?.properties?.hashed_token;
-  if (link.error || !hash) {
-    console.error("gift: generateLink failed", link.error);
-    return jsonResponse({ error: "sign_in_failed" }, { status: 500, req });
-  }
-  return jsonResponse({
-    token_hash: hash,
-    type: "magiclink",
-    email: row.recipient_email,
-    new_account: !created.error,
-  }, { req, headers: { "Cache-Control": "no-store" } });
 }
 
 async function giftForPaymentIntent(paymentIntent: string | null): Promise<string | null> {
@@ -446,7 +397,11 @@ Deno.serve(async (req) => {
     if (path === "/status" && req.method === "GET") return await status(req);
     if (path === "/card" && req.method === "GET") return await card(req);
     if (path === "/claim" && req.method === "POST") return await claim(req);
-    if (path === "/email-sign-in" && req.method === "POST") return await emailSignIn(req);
+    // Pages opened before the change still ask. They show this error with the
+    // way on: continue with Google or Apple.
+    if (path === "/email-sign-in" && req.method === "POST") {
+      return jsonResponse({ error: "sign_in_failed" }, { status: 410, req });
+    }
     if (path === "/webhook" && req.method === "POST") return await webhook(req);
     return jsonResponse({ error: "not_found" }, { status: 404, req });
   } catch (e) {

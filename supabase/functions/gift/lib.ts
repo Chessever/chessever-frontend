@@ -147,9 +147,19 @@ export function normalizeGiftCode(value: unknown): string | null {
   return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
 }
 
-export function claimUrl(token: string, emailToken?: string | null): string {
-  const base = `${SITE}/gift/claim?t=${encodeURIComponent(token)}`;
-  return emailToken ? `${base}&e=${encodeURIComponent(emailToken)}` : base;
+export function claimUrl(token: string): string {
+  return `${SITE}/gift/claim?t=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Whether an account can be signed in to from the ChessEver apps, which offer
+ * Google and Apple only. Premium opened into any other account (a guest, an
+ * address without a provider) could not be reached there.
+ */
+export function reachableFromApps(user: { is_anonymous?: boolean; app_metadata?: { providers?: unknown } }): boolean {
+  const providers = user.app_metadata?.providers;
+  return !user.is_anonymous && Array.isArray(providers) &&
+    providers.some((name) => name === "google" || name === "apple");
 }
 
 export function escapeHtml(value: string): string {
@@ -184,8 +194,6 @@ export function formatDelivery(at: Date, zone: string | null): string {
 export interface GiftForEmail {
   code: string;
   claim_token: string;
-  /** Only the recipient's email carries it: one click signs them in. */
-  email_token?: string | null;
   buyer_name: string;
   recipient_name: string;
   message: string;
@@ -245,7 +253,7 @@ ${below}
 export function recipientEmail(gift: GiftForEmail): { subject: string; html: string; text: string } {
   const from = escapeHtml(gift.buyer_name);
   const to = escapeHtml(gift.recipient_name);
-  const url = claimUrl(gift.claim_token, gift.email_token);
+  const url = claimUrl(gift.claim_token);
   const subject = guardTemplate(`${gift.buyer_name} gave you a year of ChessEver Premium`);
   const message = gift.message
     ? `<p dir="auto" style="margin:10px 0 0;font-size:20px;line-height:29px;">${escapeHtml(gift.message).replace(/\n/g, "<br>")}</p>`

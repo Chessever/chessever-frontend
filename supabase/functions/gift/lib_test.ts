@@ -97,8 +97,6 @@ Deno.test("buyer words are escaped and never reach the {{name}} template", () =>
   assert(!email.html.includes("{{"));
   assert(!email.text.includes("{{"));
   assertStringIncludes(email.html, "https://chessever.com/gift/claim?t=" + "t".repeat(32));
-  const withEmail = recipientEmail({ ...gift, email_token: "e".repeat(32) });
-  assertStringIncludes(withEmail.html, "claim?t=" + "t".repeat(32) + "&amp;e=" + "e".repeat(32));
   assertStringIncludes(email.html, "KNGT-7Q4F-X2M9");
   assertStringIncludes(email.html, "Hello &#123;&#123;name}}<br>&lt;img src=x&gt;");
   assertEquals(email.subject, "Alex <script> gave you a year of ChessEver Premium");
@@ -117,10 +115,6 @@ Deno.test("the buyer's email says when, in the zone they picked", () => {
   const later = buyerEmail(gift, NOW);
   assertStringIncludes(later.subject, "Friday, December 25");
   assertStringIncludes(later.subject, "8:00");
-  // The buyer's copy never carries the recipient's sign-in token.
-  const withToken = buyerEmail({ ...gift, email_token: "e".repeat(32) }, NOW);
-  assert(!withToken.html.includes("e".repeat(32)));
-  assert(!withToken.text.includes("e".repeat(32)));
   const now = buyerEmail({ ...gift, deliver_at: NOW }, NOW);
   assertEquals(now.subject, "Your gift for Sam is on its way");
 });
