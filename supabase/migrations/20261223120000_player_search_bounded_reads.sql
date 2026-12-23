@@ -9,8 +9,8 @@
 -- The function now decides itself how to reach the matches, and then runs the same
 -- query and sorts as before. On a full-size copy 1,000 different searches read at
 -- most 23,000 pages each, against 2M. Each reads up to 3,300 pages more than the
--- best plan did, for a first look at the strongest players; a few common two-letter
--- starts up to 6,000. A search that finds nobody still goes on to similar names,
+-- best plan did, for a first look at the strongest players; a few common starts
+-- ("mu l") up to 16,000 more. A search that finds nobody still goes on to similar names,
 -- as before. It stays security invoker: running it as the owner (20261222171000,
 -- dropped) fixed some searches and made others slower.
 --
