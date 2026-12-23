@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/screens/standings/team_standing_model.dart';
 import 'package:chessever2/screens/tour_detail/widgets/standings_share_image_card.dart';
 import 'package:chessever2/utils/country_utils.dart';
@@ -30,7 +32,7 @@ class TeamStandingsShareImageCard extends StatelessWidget {
     final shown = standings.length <= kStandingsShareWhole
         ? standings
         : standings.sublist(0, kStandingsShareTop);
-    final podium = shown.length >= 3 ? 3 : 0;
+    final podium = shown.length > 1 ? math.min(3, shown.length) : 0;
     final title = eventName?.trim() ?? '';
     return SharePoster(
       width: width,
@@ -41,10 +43,10 @@ class TeamStandingsShareImageCard extends StatelessWidget {
       children: [
         if (title.isNotEmpty)
           SharePosterHeadline(title, size: 34, minSize: 27, maxLines: 3),
-        if (podium == 3) ...[
+        if (podium > 0) ...[
           const SizedBox(height: 22),
           SharePosterPodium(
-            places: [for (var i = 0; i < 3; i++) _place(p, i, shown[i])],
+            places: [for (var i = 0; i < podium; i++) _place(p, i, shown[i])],
           ),
         ],
         const SizedBox(height: 12),

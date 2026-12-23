@@ -318,6 +318,11 @@ class SharePosterPortrait extends StatelessWidget {
   final double size;
   final double radius;
 
+  /// Whether there is a picture to show: a poster led by one player drops the
+  /// portrait rather than open on a lone letter.
+  static bool hasPicture(ImageProvider? photo, String federation) =>
+      photo != null || FederationFlag.hasVisibleFlag(federation);
+
   @override
   Widget build(BuildContext context) {
     final p = ShareCardPalette.of(context);
@@ -586,32 +591,48 @@ class SharePosterPlace {
   final Widget Function(double width) picture;
 }
 
-/// The first three, the leader in the middle and larger.
+/// The first three, the leader in the middle and larger; or the two sides of
+/// a match, as equals.
 class SharePosterPodium extends StatelessWidget {
   const SharePosterPodium({super.key, required this.places});
 
-  /// Exactly three, best first.
+  /// Two or three, best first.
   final List<SharePosterPlace> places;
 
   static const _leader = 116.0;
   static const _other = 86.0;
+  static const _side = 136.0;
 
   @override
   Widget build(BuildContext context) {
+    if (places.length == 2) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final (i, place) in places.indexed)
+            _place(context, place, _side, leads: i == 0),
+        ],
+      );
+    }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         _place(context, places[1], _other),
-        _place(context, places[0], _leader),
+        _place(context, places[0], _leader, leads: true),
         _place(context, places[2], _other),
       ],
     );
   }
 
-  Widget _place(BuildContext context, SharePosterPlace place, double width) {
+  Widget _place(
+    BuildContext context,
+    SharePosterPlace place,
+    double width, {
+    bool leads = false,
+  }) {
     final p = ShareCardPalette.of(context);
-    final leads = width == _leader;
     const badge = 24.0;
     return SizedBox(
       width: width,
@@ -663,7 +684,10 @@ class SharePosterPodium extends StatelessWidget {
                 ],
               ),
               maxLines: 1,
-              style: sharePosterDisplay(p.textHi, size: leads ? 42 : 30),
+              style: sharePosterDisplay(
+                p.textHi,
+                size: width == _other ? 30 : 42,
+              ),
             ),
           ),
         ],

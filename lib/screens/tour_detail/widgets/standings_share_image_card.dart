@@ -36,27 +36,32 @@ class StandingsShareImageCard extends StatelessWidget {
     final shown = standings.length <= kStandingsShareWhole
         ? standings
         : standings.sublist(0, kStandingsShareTop);
-    // With fewer than three there is no podium to stand on.
-    final podium = shown.length >= 3 ? 3 : 0;
+    // Before the first result the order is a start list, not a ranking.
+    final started = shown.any((player) => shareScoreParts(player).$1 != '-');
+    final podium = started && shown.length > 1 ? math.min(3, shown.length) : 0;
     final title = eventName?.trim() ?? '';
     return SharePoster(
       width: width,
-      kicker: 'Standings',
+      kicker: started ? 'Standings' : 'Players',
       footnote: shown.length < standings.length
           ? 'Top ${shown.length} of ${standings.length}'
           : null,
       children: [
         if (title.isNotEmpty)
           SharePosterHeadline(title, size: 34, minSize: 27, maxLines: 3),
-        if (podium == 3) ...[
+        if (podium > 0) ...[
           const SizedBox(height: 20),
           SharePosterPodium(
-            places: [for (var i = 0; i < 3; i++) _place(i, shown[i])],
+            places: [for (var i = 0; i < podium; i++) _place(i, shown[i])],
           ),
         ],
         const SizedBox(height: 14),
         for (var i = podium; i < shown.length; i++)
-          _StandingLine(rank: shown[i].overallRank ?? i + 1, player: shown[i]),
+          _StandingLine(
+            rank: shown[i].overallRank ?? i + 1,
+            player: shown[i],
+            showRating: !started,
+          ),
       ],
     );
   }
@@ -101,7 +106,7 @@ Future<List<ImageProvider?>> loadStandingsPhotos(
   List<PlayerStandingModel> standings,
 ) {
   final count = math.min(3, standings.length);
-  if (count < 3) return Future.value(const []);
+  if (count < 2) return Future.value(const []);
   return Future.wait([
     for (final player in standings.take(count))
       loadSharePhoto(
@@ -117,15 +122,24 @@ Future<List<ImageProvider?>> loadStandingsPhotos(
 }
 
 class _StandingLine extends StatelessWidget {
-  const _StandingLine({required this.rank, required this.player});
+  const _StandingLine({
+    required this.rank,
+    required this.player,
+    required this.showRating,
+  });
 
   final int rank;
   final PlayerStandingModel player;
 
+  /// The rating stands where the score will.
+  final bool showRating;
+
   @override
   Widget build(BuildContext context) {
     final p = ShareCardPalette.of(context);
-    final (score, outOf) = shareScoreParts(player);
+    final (score, outOf) = showRating
+        ? (player.score > 0 ? '${player.score}' : '', null)
+        : shareScoreParts(player);
     return SizedBox(
       height: 28,
       child: Row(

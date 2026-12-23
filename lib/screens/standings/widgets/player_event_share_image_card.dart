@@ -106,13 +106,15 @@ class PlayerEventShareImageCard extends StatelessWidget {
     final diff = ratingDiff;
     return Row(
       children: [
-        SharePosterPortrait(
-          photo: photo,
-          federation: player.countryCode,
-          name: player.name,
-          size: 128,
-        ),
-        const SizedBox(width: 18),
+        if (SharePosterPortrait.hasPicture(photo, player.countryCode)) ...[
+          SharePosterPortrait(
+            photo: photo,
+            federation: player.countryCode,
+            name: player.name,
+            size: 128,
+          ),
+          const SizedBox(width: 18),
+        ],
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

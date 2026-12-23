@@ -5,8 +5,10 @@ import 'package:chessever2/screens/standings/team_standing_model.dart';
 import 'package:chessever2/screens/standings/team_standings_builder.dart';
 import 'package:chessever2/screens/tour_detail/widgets/team_standings_share_image_card.dart'
     show SharePosterTeamFlag;
+import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
 import 'package:chessever2/utils/share_poster.dart';
+import 'package:chessever2/widgets/team_country_code.dart';
 import 'package:flutter/material.dart';
 
 /// One match row on the shareable team-event card.
@@ -185,7 +187,13 @@ class TeamEventShareImageCard extends StatelessWidget {
           _MatchLine(row: matches[i], compact: compact),
       ],
     );
-    if (matches.length <= _oneColumnMatches) return column(0, matches.length);
+    // Two columns only have room for three-letter codes, which clubs lack.
+    final national = matches.every(
+      (match) => resolveTeamCountryCode(match.opponentTeam) != null,
+    );
+    if (matches.length <= _oneColumnMatches || !national) {
+      return column(0, matches.length);
+    }
     final half = (matches.length + 1) ~/ 2;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,6 +221,11 @@ class _MatchLine extends StatelessWidget {
       _ => (p.chip, p.textHi),
     };
     final round = row.roundLabel?.replaceAll('.', '') ?? '';
+    final iso2 = resolveTeamCountryCode(row.opponentTeam);
+    // Half a poster is too narrow for "United States of America": beside its
+    // flag the three letters every scoreboard uses are enough.
+    final code = compact && iso2 != null ? CountryUtils.toFideCode(iso2) : '';
+    final name = code.isNotEmpty ? code : row.opponentTeam;
     return SizedBox(
       height: compact ? 26 : 28,
       child: Row(
@@ -227,22 +240,21 @@ class _MatchLine extends StatelessWidget {
                 style: sharePosterText(p.textLo, size: 11.5),
               ),
             ),
-          SharePosterTeamFlag(row.opponentTeam, width: 19, radius: 2.5),
-          const SizedBox(width: 8),
+          if (!compact || iso2 != null) ...[
+            SharePosterTeamFlag(row.opponentTeam, width: 19, radius: 2.5),
+            const SizedBox(width: 8),
+          ],
           Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                row.opponentTeam,
-                maxLines: 1,
-                style: sharePosterText(p.textHi, size: compact ? 13.5 : 14.5),
-              ),
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: sharePosterText(p.textHi, size: compact ? 13.5 : 14.5),
             ),
           ),
           const SizedBox(width: 8),
           Container(
-            width: 58,
+            width: compact ? 52 : 58,
             height: 21,
             alignment: Alignment.center,
             decoration: BoxDecoration(
@@ -255,7 +267,7 @@ class _MatchLine extends StatelessWidget {
               softWrap: false,
               style: sharePosterText(
                 ink,
-                size: 12.5,
+                size: compact ? 11.5 : 12.5,
                 weight: FontWeight.w700,
                 height: 1,
               ),

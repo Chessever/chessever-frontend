@@ -84,31 +84,42 @@ class PlayerProfileShareImageCard extends StatelessWidget {
       if ((rapidRating ?? 0) > 0) (rapidRating!, 'rapid'),
       if ((blitzRating ?? 0) > 0) (blitzRating!, 'blitz'),
     ];
+    // A player of the past may have no rating: their games lead instead.
+    final (lead, leadLabel) = ratings.isNotEmpty
+        ? (
+            ratings.first.$1,
+            isMemorial
+                ? 'Peak ${ratings.first.$2}'
+                : ratings.first.$2.replaceFirstMapped(
+                    RegExp('^.'),
+                    (letter) => letter[0]!.toUpperCase(),
+                  ),
+          )
+        : (analytics?.resultStats.totalGames ?? 0, 'Games');
     return Row(
       children: [
-        SharePosterPortrait(
-          photo: photo,
-          federation: countryCode,
-          name: playerName,
-          size: 128,
-        ),
-        const SizedBox(width: 18),
-        if (ratings.isNotEmpty)
+        if (SharePosterPortrait.hasPicture(photo, countryCode)) ...[
+          SharePosterPortrait(
+            photo: photo,
+            federation: countryCode,
+            name: playerName,
+            size: 128,
+          ),
+          const SizedBox(width: 18),
+        ],
+        if (lead > 0)
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  isMemorial ? 'Peak ${ratings.first.$2}' : _named(ratings),
-                  style: sharePosterText(p.textMid, size: 12.5),
-                ),
+                Text(leadLabel, style: sharePosterText(p.textMid, size: 12.5)),
                 const SizedBox(height: 4),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    '${ratings.first.$1}',
+                    '$lead',
                     maxLines: 1,
                     style: sharePosterDisplay(p.textHi, size: 82, height: 0.88),
                   ),
@@ -133,11 +144,6 @@ class PlayerProfileShareImageCard extends StatelessWidget {
           ),
       ],
     );
-  }
-
-  static String _named(List<(int, String)> ratings) {
-    final label = ratings.first.$2;
-    return '${label[0].toUpperCase()}${label.substring(1)}';
   }
 
   Widget _buildIdentity(BuildContext context) {
