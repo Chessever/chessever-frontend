@@ -12,6 +12,7 @@ mobile-release.yml pushes) plus the fix, never from the head of stable.
                                          needs a store release
   drift --release V [--xcode X]          warn about a changed build script
                                          or Xcode since the release
+  native-date --release V                the date its native code carries
   patch-number --platform P --track T    newest live patch number, from
                                          `shorebird patches list --json` on stdin
 
@@ -190,6 +191,24 @@ def drift(release, xcode=None):
     return notes
 
 
+def native_date(release):
+    """The moment the release's native code was compiled as, in Unix seconds.
+    The bundled Stockfish engines put the compile date (__DATE__) in their
+    libraries, so an Android patch built on another day would show native
+    changes that are not there, and Shorebird refuses it. Tags name the date
+    since 40.10.5; earlier releases were tagged on the day they were built."""
+    tag = TAG_PREFIX + release
+    recorded = re.search(r'^native_date: *(\d+)$',
+                         git('tag', '-l', '--format=%(contents)', tag).stdout, re.M)
+    if recorded:
+        return int(recorded[1])
+    created = git('for-each-ref', '--format=%(creatordate:unix)',
+                  f'refs/tags/{tag}').stdout.strip()
+    if not created:
+        raise PatchSourceError(f'Tag {tag} does not exist.', 2)
+    return int(created)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
@@ -202,6 +221,8 @@ def main(argv=None):
     number = sub.add_parser('patch-number')
     number.add_argument('--platform', required=True, choices=['android', 'ios'])
     number.add_argument('--track', required=True)
+    dated = sub.add_parser('native-date')
+    dated.add_argument('--release', required=True)
     drifted = sub.add_parser('drift')
     drifted.add_argument('--release', required=True)
     drifted.add_argument('--xcode')
@@ -213,6 +234,8 @@ def main(argv=None):
             changed = prepare(args.release, parse_commits(args.commits),
                               args.allow_dependency_changes)
             print(f'Release {args.release}: {len(changed)} file(s) differ from its tag.')
+        elif args.command == 'native-date':
+            print(native_date(args.release))
         elif args.command == 'drift':
             for line in drift(args.release, args.xcode):
                 print(f'::warning::{line}')
