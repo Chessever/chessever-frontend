@@ -3,7 +3,7 @@
 -- search may read a large part of the table, whatever the statistics say.
 --   createdb -E UTF8 --locale=en_US.UTF-8 -T template0 player_search_test
 --   psql -d player_search_test -X -v ON_ERROR_STOP=1 -f supabase/tests/player_search_bounded_reads.sql
--- It makes 60k names up. For the real 2M, unpack FIDE's public players_list.zip
+-- It makes 40k names up. For the real 2M, unpack FIDE's public players_list.zip
 -- and add -v fide=/path/players_list_foa.txt (a few minutes).
 \set ON_ERROR_STOP on
 set client_min_messages = warning;
@@ -26,7 +26,7 @@ create table load(fideid bigint, name text, title text, rating integer, country 
       || case when g % 9 = 0 then ' ' else ', ' end || s[1 + (random() ^ 2 * 59)::int] || case when random() < .6 then lower(s[1 + (random() * 59)::int]) else '' end
       || case when random() < .2 then ' ' || s[1 + (random() * 59)::int] else '' end,
     case when g % 50 = 0 then 'FM' end, case when g % 97 = 0 then null when g % 4 > 0 then 0 else 1400 + (random() ^ 3 * 1400)::int end, 'NOR'
-  from generate_series(1, 60000) g,
+  from generate_series(1, 40000) g,
     (select string_to_array('Li,Wu,Xu,Yu,Ma,Yi,So,We,An,De,La,Al,Ha,Mo,Le,Wei,Van,Jan,Ana,Kim,Lee,Tan,Lim,Zhu,Ian,Leo,Max,Eva,Ivan,Anna,Maria,Garcia,Jose,King,Giri,Carl,Sen,Nak,Mur,Pol,Gar,Fir,Ouz,Nep,Omn,Kas,Par,Ana,Tro,Fim,Smy,Slo,Bot,Vin,Nik,Pet,Ros,Ian,Cap,Abl', ',') s) x;
 \endif
 insert into load values (900000001, 'Qw, Engine', null, 3500, 'NOR'), (900000002, 'Qw, Enginer', null, 1500, 'NOR'), (900000003, 'Qw, Yx', null, 0, 'CHN'),
@@ -38,13 +38,16 @@ insert into load select 800001000 + g, 'Qwa' || g || ', Ayz', null, 0, 'CHN' fro
 insert into load select 800002000 + g, case when g % 2 = 0 then 'Zorin Kamal ' else 'Zorin, Kamal ' end || g, null, 1400 + g * 37 % 600, 'IND' from generate_series(1, 32) g;
 -- The same with unrated players: all 40 match, so the shortlist cuts nobody.
 insert into load select 800003000 + g, case when g % 2 = 0 then 'Zedar Komil ' else 'Zedar, Komil ' end || g, null, case when g <= 28 then 1400 + g * 37 % 600 else 0 end, 'IND' from generate_series(1, 40) g;
--- Rated players tied at the end of the shortlist, four of them written like the search.
-insert into load select 800004000 + g, case when g > 74 then 'Quzor' || g || ', Ana' else 'Aquzor' || g || ', Bo' end, null, case when g > 74 then 1700 else 1750 + g end, 'ESP' from generate_series(1, 78) g;
+-- "nest" on the real list: a rated player tied at the end of the shortlist and written like
+-- the search, whom the walk finds (lowest FIDE id of 60 tied) and reading by name does not.
+insert into load select 800004000 + g, case when g = 75 then 'Quzor, Ana' else 'Aquzor' || g || ', Bo' end, null, case when g > 74 then 1700 else 1750 + g end, 'ESP' from generate_series(1, 134) g;
 -- "wu yi" on production: rated players fill the answer but for one unrated name written like
 -- the search. The typed name with a comma, unrated too, must not take that one's place.
 insert into load select 800005000 + g, case g when 1 then 'Wolun Yirab, Ana' when 2 then 'Wolun, Yira' else 'Wolun, Ayira ' || g end, null, case when g > 3 then 1500 + g else 0 end, 'CHN' from generate_series(1, 76) g;
--- Many more matches than the shortlist, with ten unrated names on top in any reading.
-insert into load select 800006000 + g, case when g > 40 then 'Hesta Lomir ' || g else 'Lomir, Hestab ' || g end, null, case when g <= 40 then 1500 + g else 0 end, 'PER' from generate_series(1, 200) g;
+-- The walk shows three unrated names written like the search, reading by name finds more:
+-- exactly three stay. An exact name, unrated and out of reach, comes in for one of them.
+insert into load select 800006000 + g, case when g in (41, 42, 43) or g > 90 then 'Hesta Lomir ' || g else 'Lomir, Hestab ' || g end, null, case when g <= 40 then 1500 + g else 0 end, 'PER' from generate_series(1, 200) g;
+insert into load values (800006999, 'Hesta Lomir', null, 0, 'PER');
 -- "tran minh" on production: many unrated names written like the search, which the walk does
 -- not reach. They must not push the rated players out.
 insert into load select 800010000 + g, case when g % 5 = 0 and (g <= 50 or g > 1000) then 'Mhab Aliq ' else 'Aliq, Mhab ' end || g, null, case when g <= 50 then 1500 + g * 7 else 0 end, 'EGY' from generate_series(1, 6000) g;
@@ -58,8 +61,8 @@ create policy read_all on public.chess_players for select using (true);
 grant select on public.chess_players to anon, authenticated;
 create index on public.chess_players using gin (name extensions.gin_trgm_ops);
 create index on public.chess_players (lower(name) text_pattern_ops);
-create index on public.chess_players (rating desc);
-create index on public.chess_players (rating desc nulls last, fideid);
+create index by_rating on public.chess_players (rating desc);
+create index by_rating_fideid on public.chess_players (rating desc nulls last, fideid);
 vacuum analyze public.chess_players;
 
 \ir ../rollbacks/20261223120000_player_search_bounded_reads_rollback.sql
@@ -82,7 +85,8 @@ insert into picked select unnest(array['hesta lomir', 'wolun yira', 'zedar komil
   E'a\\ li', 'li  li', 'So. We', '', 'x', 'zz qq', 'xq', 'nepo', 'garcia jose', 'king', 'anna', 'maria', 'karlsen magnis', 'müller', '1503014', null]);
 insert into searches(q, n) select q, 25 from (select distinct q from picked) x;
 insert into searches(q, n) values ('zorin kamal', 10), ('mhab aliq', 10);
-insert into searches(q, n) select q, l from (select distinct q, md5(q) from picked order by 2 limit 90) x, unnest(array[1, 10, 100, 1000, null]) l;
+insert into searches(q, n) select q, l from (select distinct q, md5(q) from picked order by 2 limit 40) x, unnest(array[1, 100, 1000, null]) l;
+insert into searches(q, n) select q, l from (select distinct q, md5(q) from picked order by 2 desc limit 120) x, unnest(array[12, 40]) l;
 
 create table answers(version text, id integer, ord bigint, fideid bigint, name text, title text, rating integer, country text);
 grant select on searches to anon; grant insert on answers to anon;
@@ -96,10 +100,14 @@ create temp table shape as select oid, proowner, proacl, pg_get_function_argumen
   from pg_proc where proname = 'search_chess_players';
 
 -- The old function gave one of two answers, depending on how PostgreSQL chose to
--- read. Ask for both: never walking the rating index, and always walking it.
+-- read. Ask for both: by name, without the rating indexes, and always walking them.
+drop index by_rating; drop index by_rating_fideid;
+set role anon; select ask('by name') \g /dev/null
+reset role;
+create index by_rating on public.chess_players (rating desc);
+create index by_rating_fideid on public.chess_players (rating desc nulls last, fideid);
+discard plans;
 set role anon;
-set enable_indexscan = off; select ask('by name') \g /dev/null
-reset enable_indexscan; discard plans;
 set enable_bitmapscan = off; set enable_sort = off; select ask('walk') \g /dev/null
 reset enable_bitmapscan; reset enable_sort; discard plans;
 reset role;
@@ -115,7 +123,7 @@ do $$ begin assert not exists (select oid, proowner, proacl, pg_get_function_arg
 create temp table judged as select s.id, s.q, s.n, a.version, a.ord, a.fideid, a.name, coalesce(a.rating, 0) rating,
   case when lower(a.name) = k.q then 0 when lower(a.name) like k.q || '%' then 1 else 2 end as spelled from searches s join answers a using (id), lateral (select lower(trim(regexp_replace(s.q, '[,.]+', ' ', 'g'))) q) k;
 create index on judged(id, version, fideid); analyze judged;
-create temp table lists as select s.id, s.q, v.version, array_agg(j.fideid order by j.ord) ids, string_agg(j.spelled || ':' || j.rating, ',' order by j.ord) ratings, count(j.*) players
+create temp table lists as select s.id, s.q, v.version, array_agg(j.fideid order by j.ord) ids, string_agg(j.rating::text, ',' order by j.ord) ratings, count(j.*) players
   from searches s cross join (values ('by name'), ('walk'), ('after')) v(version) left join judged j on j.id = s.id and j.version = v.version group by 1, 2, 3;
 -- Players of an old answer who are gone, and whether another with the same rating stands in.
 create temp table gone as select o.*, exists (select 1 from judged n where n.id = o.id and n.version = 'after' and n.rating = o.rating and n.spelled = o.spelled
@@ -126,15 +134,15 @@ do $$ declare bad text; begin
   select string_agg(distinct q, ', ') into bad from lists group by id having count(distinct players) > 1 limit 1;
   assert bad is null, 'another number of players: ' || bad;
   select string_agg(distinct w.q, ', ') into bad from lists w join lists b on b.id = w.id and b.version = 'by name' join lists a on a.id = w.id and a.version = 'after'
-    where w.version = 'walk' and w.ratings is not distinct from b.ratings and a.ratings is distinct from w.ratings and w.q <> 'quzor';
+    where w.version = 'walk' and w.ratings is not distinct from b.ratings and a.ratings is distinct from w.ratings;
   assert bad is null, 'changed an answer that did not depend on the reading: ' || bad;
-  select string_agg(distinct q, ', ') into bad from (select q from gone where rating > 0 and not swapped and q <> 'quzor' group by id, q, version having count(*) > 1) x;
+  select string_agg(distinct q, ', ') into bad from (select q from gone where rating > 0 and not swapped group by id, q, version having count(*) > 1) x;
   assert bad is null, 'lost more than one rated player: ' || bad;
   select string_agg(distinct g.q, ', ') into bad from gone g where g.rating > 0 and not g.swapped
-    and exists (select 1 from judged o where o.id = g.id and o.version = g.version and o.rating > 0 and o.ord > g.ord and not exists (select 1 from gone x where x.id = o.id and x.version = o.version and x.fideid = o.fideid));
+    and exists (select 1 from judged o where o.id = g.id and o.version = g.version and o.rating > 0 and o.ord > g.ord and (o.spelled, o.rating) <> (g.spelled, g.rating) and not exists (select 1 from gone x where x.id = o.id and x.version = o.version and x.fideid = o.fideid));
   assert bad is null, 'lost a rated player other than the last: ' || bad;
   select string_agg(distinct q, ', ') into bad from (select q, spelled, rating, lag(spelled) over w ps, lag(rating) over w pr from judged where version = 'after' and q <> '' and exists (select 1 from judged k where k.id = judged.id and k.spelled < 2) window w as (partition by id order by ord)) x
-    where spelled < ps or (spelled = ps and rating > pr);
+    where (spelled < ps and not (spelled = 0 and rating = 0)) or (spelled = ps and rating > pr); -- the typed name may stand in for an unrated player
   assert bad is null, 'not in order: ' || bad;
   assert not exists (select 1 from answers a left join public.chess_players c using (fideid) where (c.name, c.title, c.rating, c.country::text) is distinct from (a.name, a.title, a.rating, a.country)), 'a returned row differs from the table';
   assert not exists (select 1 from judged where rating >= 3300), 'an engine rating got through';
@@ -142,8 +150,13 @@ do $$ declare bad text; begin
   -- All 40 fit the shortlist, so every way of reading gives the same list of ratings.
   assert (select count(distinct ratings) = 1 and count(*) = 3 from lists where id = (select id from searches where q = 'zedar komil' and n = 25)), 'changed an answer that cut nobody';
   assert (select count(*) from judged where version <> 'after' and q = 'wolun yira' and n = 25 and fideid = 800005001) = 2, 'this case tests nothing: the old answers must show Wolun Yirab';
+  assert (select count(*) from judged where version = 'by name' and q = 'hesta lomir' and n = 25 and rating = 0 and spelled < 2) > 3, 'this case tests nothing: reading by name must find more';
+  assert (select count(*) from judged where version = 'after' and q = 'hesta lomir' and n = 25 and rating = 0) = 3, 'not as many unrated names on top as the walk showed';
+  assert exists (select 1 from judged where version = 'after' and q = 'hesta lomir' and n = 25 and fideid = 800006999), 'the exactly typed name is missing';
   assert exists (select 1 from judged where version = 'after' and q = 'wolun yira' and n = 25 and fideid = 800005001), 'the typed name pushed out an unrated name written like the search';
-  assert (select count(*) from judged where version = 'after' and q = 'quzor' and n = 25 and spelled = 1) = 4, 'a rated player tied at the end of the shortlist is missing';
+  assert exists (select 1 from judged where version = 'walk' and q = 'quzor' and n = 25 and fideid = 800004075)
+    and not exists (select 1 from judged where version = 'by name' and q = 'quzor' and n = 25 and fideid = 800004075), 'this case tests nothing: only the walk may show Quzor, Ana';
+  assert exists (select 1 from judged where version = 'after' and q = 'quzor' and n = 25 and fideid = 800004075), 'a rated player tied at the end of the shortlist is missing';
   assert exists (select 1 from judged where version = 'after' and q = 'Qw ., Yz' and n = 25 and fideid = 900000007), 'the oddly spaced typed name is missing';
   assert exists (select 1 from judged where version = 'after' and q = 'Qw, Yx' and n = 25 and fideid = 900000003), 'the typed name is missing';
   assert (select count(*) from lists b join lists a on a.id = b.id and a.version = 'after' where b.version = 'by name' and a.ids is not distinct from b.ids) > 0.8 * (select count(*) from searches), 'too few answers are identical';

@@ -18,10 +18,9 @@
 -- Answers. With no more matches than the shortlist holds, the same query as ever:
 -- only players with equal ratings can trade places. With more, players with equal
 -- ratings tie for its last places, mostly unrated ones, and the old answer depended
--- on the plan. Where both plans gave the same answer it stayed in 2,876 of 2,879
--- calls tried. Elsewhere names written like the search can move up, and then the
--- last rated player drops off the end: never more than one in 4,600 calls, though
--- several tied rated names could move up in theory.
+-- on the plan. Where both plans gave the same list of ratings, it stays. Elsewhere
+-- a name written like the search can move up, and then the last rated player drops
+-- off the end.
 --
 -- Name, arguments, result columns, owner, grants and settings stay the same.
 -- Run it inside a transaction or with psql -v ON_ERROR_STOP=1. Otherwise psql
@@ -147,14 +146,22 @@ begin
     select h.* from hits h
     order by h.rating desc nulls last
     limit pool_size
+  ), walk as (
+    -- The shortlist the walk over the ratings would have made, for comparison.
+    select h.fideid, h.name, h.rating from hits h
+    order by h.rating desc nulls last, h.fideid
+    limit pool_size
   ), edge as (
-    -- Rated players tied with the last of the shortlist, written like the search:
-    -- they belong near the top, so all of them get in, not whoever came first.
-    select h.* from hits h
-    where h.rating > 0
-      and h.rating = (select min(p.rating) from pool p having count(*) = count(nullif(p.rating, 0)))
-      and lower(h.name) like q || '%'
-      and not exists (select 1 from pool p where p.fideid = h.fideid)
+    -- Rated players tied with the last of the shortlist and written like the search
+    -- belong near the top. When the walk had more of them, the missing ones get in.
+    select h.fideid, h.name, h.title, h.rating, h.country
+    from (select h.*, row_number() over (order by h.fideid) as nth
+          from hits h join walk using (fideid)
+          where h.rating = (select min(p.rating) from pool p having count(*) = count(nullif(p.rating, 0)))
+            and h.rating > 0 and lower(h.name) like q || '%'
+            and not exists (select 1 from pool p where p.fideid = h.fideid)) h
+    where h.nth <= (select count(*) from walk w where w.rating = h.rating and lower(w.name) like q || '%')
+                 - (select count(*) from pool p where p.rating = h.rating and lower(p.name) like q || '%')
   ), ranked as (
     select p.*,
            case when lower(p.name) = q then 0
@@ -178,9 +185,7 @@ begin
   walked as (
     select count(*) as unrated
     from (select v.rating, o.spelled
-          from (select h.name, h.rating from hits h
-                order by h.rating desc nulls last, h.fideid
-                limit pool_size) v,
+          from walk v,
                lateral (select case when lower(v.name) = q then 0
                                     when lower(v.name) like q || '%' then 1
                                     else 2 end as spelled) o
@@ -204,9 +209,9 @@ begin
     select l.fideid, l.name, l.title, l.rating, l.country, l.spelled, l.alike, cap + l.nth
     from left_out l join crowd c using (nth)
   ),
-  -- Second: an unrated player with exactly the typed name, commas aside, takes the
-  -- place of the answer's last unrated player when nobody of that name is in it,
-  -- but never of one written like the search: that one was found for a reason.
+  -- Second: an unrated player with exactly the typed name, commas aside, takes
+  -- over the place of the answer's last unrated player when nobody of that name is
+  -- in it. But not of one written like the search, unless the name is so exactly.
   namesake as (
     select h.*, case when lower(h.name) = q then 0 else 2 end as spelled
     from hits h
@@ -217,19 +222,18 @@ begin
     order by lower(h.name) = q desc, h.fideid
     limit 1
   ), makes_way as (
-    select b.fideid
-    from balanced b
-    where coalesce(b.rating, 0) = 0 and b.spelled = 2 and exists (select 1 from namesake)
-    order by b.rating nulls first, b.place desc
+    select b.fideid, b.spelled, b.alike, b.place
+    from balanced b, namesake n
+    where coalesce(b.rating, 0) = 0 and (b.spelled = 2 or (b.spelled = 1 and n.spelled = 0))
+    order by b.spelled desc, b.rating nulls first, b.place desc
     limit 1
   )
   select x.fideid, x.name, x.title, x.rating, x.country
   from (
     select b.* from balanced b where b.fideid not in (select m.fideid from makes_way m)
     union all
-    select n.fideid, n.name, n.title, n.rating, n.country, n.spelled, null, 0
-    from namesake n
-    where exists (select 1 from makes_way)
+    select n.fideid, n.name, n.title, n.rating, n.country, m.spelled, m.alike, m.place
+    from namesake n, makes_way m
   ) x
   order by x.spelled, x.rating desc nulls last, x.alike desc nulls last, x.place;
 
