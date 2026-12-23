@@ -19,7 +19,7 @@
 -- only players with equal ratings can trade places. With more, players with equal
 -- ratings tie for its last places, mostly unrated ones, and the old answer depended
 -- on the plan. Where both plans gave the same list of ratings, it stayed in all
--- 10,000 calls tried. Elsewhere a name written like the search can move up, and
+-- 9,902 calls tried. Elsewhere a name written like the search can move up, and
 -- then as a rule the last rated player drops off the end.
 --
 -- Name, arguments, result columns, owner, grants and settings stay the same.
