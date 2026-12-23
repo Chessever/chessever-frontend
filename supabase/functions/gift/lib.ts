@@ -193,27 +193,53 @@ export interface GiftForEmail {
   deliver_timezone: string | null;
 }
 
-const KING_IMAGE = `${SITE}/gift/king-email.png`;
-
-function shell(preheader: string, inner: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>ChessEver</title></head>
-<body style="margin:0;padding:0;background:#161616;">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#161616;">
-<tr><td align="center" style="padding:28px 16px 40px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#f2f2f0;">
-${inner}
-<tr><td style="padding:36px 4px 0;font-size:12px;line-height:18px;color:#70706e;">ChessEver · chessever.com</td></tr>
-</table></td></tr></table></body></html>`;
+/**
+ * The front of the card follows the day the gift arrives, in the zone the
+ * buyer picked. Keep the dates in step with giftCardFront in the website's
+ * src/lib/gift.ts and GiftCardFront.on in the desktop app.
+ */
+export function cardFront(at: Date, zone: string | null): "christmas" | "new-year" | "king" {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: validZone(zone) ?? "UTC",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(at);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const day = `${get("month")}-${get("day")}`;
+  if (day >= "12-20" && day <= "12-28") return "christmas";
+  if (day >= "12-29" || day <= "01-07") return "new-year";
+  return "king";
 }
 
-function messageBlock(gift: GiftForEmail): string {
-  if (!gift.message) return "";
-  const lines = escapeHtml(gift.message).replace(/\n/g, "<br>");
-  return `<tr><td style="padding:26px 4px 0;">
-<p style="margin:0;font-size:19px;line-height:29px;color:#f2f2f0;">${lines}</p>
-<p style="margin:12px 0 0;font-size:14px;line-height:20px;color:#9a9a97;">From ${escapeHtml(gift.buyer_name)}</p>
-</td></tr>`;
+const FRONT_ALT = {
+  "christmas": "Christmas at the chess café, presents at the door",
+  "new-year": "Fireworks over the chess square",
+  "king": "A chess king drawn in dots",
+};
+
+function frontImage(gift: GiftForEmail): string {
+  const front = cardFront(gift.deliver_at, gift.deliver_timezone);
+  return `<img src="${SITE}/gift/email-${front}.png" width="520" alt="${FRONT_ALT[front]}" style="display:block;width:100%;max-width:520px;height:auto;border:0;">`;
+}
+
+const SERIF = "Georgia,'Times New Roman',serif";
+const BUTTON =
+  "display:block;padding:14px 22px;background:#f2b65c;color:#1a1206;font-size:16px;font-weight:700;text-align:center;text-decoration:none;border-radius:6px;";
+
+/** White card stock on the night sky, as on chessever.com/gift. */
+function shell(preheader: string, card: string, below: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>ChessEver</title></head>
+<body style="margin:0;padding:0;background:#0e171d;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0e171d" style="background:#0e171d;">
+<tr><td align="center" style="padding:28px 12px 40px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f7f9fa" style="max-width:560px;table-layout:fixed;word-break:break-word;overflow-wrap:anywhere;background:#f7f9fa;border-radius:3px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#16232b;">
+${card}
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;table-layout:fixed;word-break:break-word;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#b9c6ce;">
+${below}
+<tr><td style="padding:24px 20px 0;font-size:12px;line-height:18px;color:#93a3ad;">ChessEver · chessever.com</td></tr>
+</table></td></tr></table></body></html>`;
 }
 
 export function recipientEmail(gift: GiftForEmail): { subject: string; html: string; text: string } {
@@ -221,22 +247,26 @@ export function recipientEmail(gift: GiftForEmail): { subject: string; html: str
   const to = escapeHtml(gift.recipient_name);
   const url = claimUrl(gift.claim_token, gift.email_token);
   const subject = guardTemplate(`${gift.buyer_name} gave you a year of ChessEver Premium`);
+  const message = gift.message
+    ? `<p dir="auto" style="margin:10px 0 0;font-size:20px;line-height:29px;">${escapeHtml(gift.message).replace(/\n/g, "<br>")}</p>`
+    : "";
   const html = shell(
     `${gift.buyer_name} sent you a gift.`,
-    `<tr><td style="padding:0;"><img src="${KING_IMAGE}" width="560" alt="A chess king drawn in dots, snow drifting from its crown" style="display:block;width:100%;max-width:560px;height:auto;border:0;"></td></tr>
-<tr><td style="padding:30px 4px 0;">
-<p style="margin:0;font-size:15px;line-height:22px;color:#9a9a97;">${to},</p>
-<h1 style="margin:10px 0 0;font-size:28px;line-height:34px;font-weight:650;color:#f2f2f0;">${from} gave you a year of ChessEver Premium.</h1>
+    `<tr><td style="padding:20px 20px 0;">${frontImage(gift)}</td></tr>
+<tr><td style="padding:22px 24px 0;font-family:${SERIF};">
+<p style="margin:0;font-size:24px;line-height:32px;">Dear ${to},</p>
+${message}
+<p style="margin:12px 0 0;font-size:24px;line-height:32px;font-style:italic;text-align:right;">${from}</p>
 </td></tr>
-${messageBlock(gift)}
-<tr><td style="padding:30px 4px 0;">
-<a href="${escapeHtml(url)}" style="display:inline-block;padding:14px 22px;background:#f2f2f0;color:#161616;font-size:15px;font-weight:650;text-decoration:none;border-radius:3px;">Open your gift</a>
-</td></tr>
-<tr><td style="padding:22px 4px 0;font-size:14px;line-height:22px;color:#9a9a97;">
+<tr><td style="padding:18px 24px 26px;">
+<p style="margin:0 0 16px;font-size:17px;line-height:25px;font-weight:600;">${from} gave you a year of ChessEver Premium.</p>
+<a href="${escapeHtml(url)}" style="${BUTTON}">Open your gift</a>
+</td></tr>`,
+    `<tr><td style="padding:22px 20px 0;font-size:14px;line-height:22px;">
 Every top tournament live, no ads, opponent prep, and your games synced on phone, desktop and the web. Your year starts the day you open it.
 </td></tr>
-<tr><td style="padding:18px 4px 0;font-size:13px;line-height:20px;color:#70706e;">
-The button not working? Go to chessever.com/gift/claim and enter <span style="color:#f2f2f0;font-family:ui-monospace,Menlo,monospace;letter-spacing:1px;">${gift.code}</span>
+<tr><td style="padding:14px 20px 0;font-size:13px;line-height:20px;">
+The button not working? Go to chessever.com/gift/claim and enter <span style="color:#f4f5f7;font-family:ui-monospace,Menlo,monospace;letter-spacing:1px;white-space:nowrap;">${gift.code}</span>
 </td></tr>`,
   );
   const text = guardTemplate([
@@ -269,19 +299,15 @@ export function buyerEmail(gift: GiftForEmail, now = new Date()): { subject: str
     : `We will email it to ${to} on ${escapeHtml(when)}.`;
   const html = shell(
     "Your ChessEver gift is set.",
-    `<tr><td style="padding:0;"><img src="${KING_IMAGE}" width="560" alt="A chess king drawn in dots" style="display:block;width:100%;max-width:560px;height:auto;border:0;"></td></tr>
-<tr><td style="padding:30px 4px 0;">
-<h1 style="margin:0;font-size:26px;line-height:32px;font-weight:650;color:#f2f2f0;">A year of Premium for ${to}.</h1>
-<p style="margin:12px 0 0;font-size:15px;line-height:23px;color:#c9c9c6;">${deliveryLine}</p>
-</td></tr>
-<tr><td style="padding:26px 4px 0;font-size:14px;line-height:22px;color:#9a9a97;">
-Prefer to hand it over yourself? Share this link, or write the code in a card:
-</td></tr>
-<tr><td style="padding:12px 4px 0;">
-<p style="margin:0;font-size:22px;line-height:28px;color:#f2f2f0;font-family:ui-monospace,Menlo,monospace;letter-spacing:2px;">${gift.code}</p>
-<p style="margin:8px 0 0;font-size:13px;line-height:20px;word-break:break-all;"><a href="${escapeHtml(url)}" style="color:#c9c9c6;">${escapeHtml(url)}</a></p>
-</td></tr>
-<tr><td style="padding:22px 4px 0;font-size:13px;line-height:20px;color:#70706e;">
+    `<tr><td style="padding:20px 20px 0;">${frontImage(gift)}</td></tr>
+<tr><td style="padding:22px 24px 26px;">
+<h1 style="margin:0;font-family:${SERIF};font-size:28px;line-height:34px;font-weight:400;">A year of Premium for ${to}.</h1>
+<p style="margin:10px 0 0;font-size:15px;line-height:23px;color:#52616b;">${deliveryLine}</p>
+<p style="margin:20px 0 0;font-size:15px;line-height:23px;color:#52616b;">Prefer to hand it over yourself? Share this link, or write the code in a card:</p>
+<p style="margin:10px 0 0;font-size:22px;line-height:28px;font-family:ui-monospace,Menlo,monospace;letter-spacing:2px;">${gift.code}</p>
+<p style="margin:8px 0 0;font-size:13px;line-height:20px;word-break:break-all;"><a href="${escapeHtml(url)}" style="color:#16232b;">${escapeHtml(url)}</a></p>
+</td></tr>`,
+    `<tr><td style="padding:22px 20px 0;font-size:13px;line-height:20px;">
 Anyone with the link or the code can open the gift, so keep it for ${to}. They can open it at chessever.com/gift/claim.
 </td></tr>`,
   );
