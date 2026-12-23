@@ -397,8 +397,8 @@ Deno.serve(async (req) => {
     if (path === "/status" && req.method === "GET") return await status(req);
     if (path === "/card" && req.method === "GET") return await card(req);
     if (path === "/claim" && req.method === "POST") return await claim(req);
-    // Pages opened before the change still ask. They show this error with the
-    // way on: continue with Google or Apple.
+    // Only a page opened before the change still asks. Reloading it brings the
+    // Google and Apple buttons.
     if (path === "/email-sign-in" && req.method === "POST") {
       return jsonResponse({ error: "sign_in_failed" }, { status: 410, req });
     }
