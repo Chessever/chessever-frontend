@@ -36,6 +36,10 @@ insert into load select 800000000 + g, 'Qwa' || g || ', Ayx', null, 0, 'CHN' fro
 insert into load select 800001000 + g, 'Qwa' || g || ', Ayz', null, 0, 'CHN' from generate_series(1, 200) g;
 -- Fewer matches than the shortlist holds, half of them written like the search: nothing may change.
 insert into load select 800002000 + g, case when g % 2 = 0 then 'Zor Kam ' else 'Zor, Kam ' end || g, null, 1400 + g * 37 % 600, 'IND' from generate_series(1, 32) g;
+-- The same with unrated players: all 40 match, so the shortlist cuts nobody.
+insert into load select 800003000 + g, case when g % 2 = 0 then 'Zed Kom ' else 'Zed, Kom ' end || g, null, case when g <= 28 then 1400 + g * 37 % 600 else 0 end, 'IND' from generate_series(1, 40) g;
+-- Rated players tied at the end of the shortlist, four of them written like the search.
+insert into load select 800004000 + g, case when g > 74 then 'Quz' || g || ', Ana' else 'Aquz' || g || ', Bo' end, null, case when g > 74 then 1700 else 1750 + g end, 'ESP' from generate_series(1, 78) g;
 -- Many unrated names written like the search. They must not push the rated players out.
 insert into load select 800010000 + g, case when g % 5 = 0 then 'Mhab Aliq ' else 'Aliq, Mhab ' end || g, null, case when g <= 50 then 1500 + g * 7 else 0 end, 'EGY' from generate_series(1, 6000) g;
 -- The typed name, written with a comma, is the last of 25 rated players when unrated names enter above it.
@@ -68,7 +72,7 @@ insert into picked select left(w[1], a) || case when b > 0 then ' ' || left(w[2]
   join (values (8, 1), (8, 6), (6, 1), (8, 5), (7, 1), (5, 1), (4, 1), (4, 4), (3, 3), (3, 2), (2, 3), (2, 2), (8, 0), (6, 0), (5, 0), (4, 0), (3, 0), (2, 0), (1, 0)) t(a, b) on true where r <= 14;
 insert into picked select a || ' ' || b from (select left(lower(name), 2) a from names group by 1 order by count(*) desc limit 8) x,
   unnest(array['li', 'an', 'ha', 'yi', 'mo', 'xu', 'we']) b;
-insert into picked select unnest(array['vex oda', 'Qw ., Yz', 'zor kam', 'mhab aliq', 'maria xqz', 'qw en', 'engine', 'qw yx', 'Qw, Yx', 'wu yi', 'xu yi', 'yu yi', 'so we', 'ma li', 'li yu', 'li wu yi', 'tan xi', 'Tan, Xi', 'li wei', 'van for', 'so% we', 'wei% li wei%', '%% li', '__ ma',
+insert into picked select unnest(array['zed kom', 'quz', 'vex oda', 'Qw ., Yz', 'zor kam', 'mhab aliq', 'maria xqz', 'qw en', 'engine', 'qw yx', 'Qw, Yx', 'wu yi', 'xu yi', 'yu yi', 'so we', 'ma li', 'li yu', 'li wu yi', 'tan xi', 'Tan, Xi', 'li wei', 'van for', 'so% we', 'wei% li wei%', '%% li', '__ ma',
   E'a\\ li', 'li  li', 'So. We', '', 'x', 'zz qq', 'xq', 'nepo', 'garcia jose', 'king', 'anna', 'maria', 'karlsen magnis', 'müller', '1503014', null]);
 insert into searches(q, n) select q, 25 from (select distinct q from picked) x;
 insert into searches(q, n) values ('zor kam', 10), ('mhab aliq', 10);
@@ -118,12 +122,10 @@ do $$ declare bad text; begin
   select string_agg(distinct w.q, ', ') into bad from lists w join lists b on b.id = w.id and b.version = 'by name' join lists a on a.id = w.id and a.version = 'after'
     where w.version = 'walk' and w.ids is not distinct from b.ids and a.ratings is distinct from w.ratings;
   assert bad is null, 'changed an answer that did not depend on the reading: ' || bad;
-  select string_agg(distinct q, ', ') into bad from gone where version = 'by name' and rating > 0 and not swapped;
-  assert bad is null, 'lost a rated player that reading by name finds: ' || bad;
-  select string_agg(distinct q, ', ') into bad from (select q from gone where version = 'walk' and rating > 0 and not swapped group by id, q having count(*) > 1) x;
+  select string_agg(distinct q, ', ') into bad from (select q from gone where rating > 0 and not swapped and q <> 'quz' group by id, q, version having count(*) > 1) x;
   assert bad is null, 'lost more than one rated player: ' || bad;
-  select string_agg(distinct g.q, ', ') into bad from gone g where g.version = 'walk' and g.rating > 0 and not g.swapped
-    and exists (select 1 from judged o where o.id = g.id and o.version = 'walk' and o.rating > 0 and o.ord > g.ord and not exists (select 1 from gone x where x.id = o.id and x.version = 'walk' and x.fideid = o.fideid));
+  select string_agg(distinct g.q, ', ') into bad from gone g where g.rating > 0 and not g.swapped
+    and exists (select 1 from judged o where o.id = g.id and o.version = g.version and o.rating > 0 and o.ord > g.ord and not exists (select 1 from gone x where x.id = o.id and x.version = o.version and x.fideid = o.fideid));
   assert bad is null, 'lost a rated player other than the last: ' || bad;
   select string_agg(distinct q, ', ') into bad from (select q, spelled, rating, lag(spelled) over w ps, lag(rating) over w pr from judged where version = 'after' and q <> '' and exists (select 1 from judged k where k.id = judged.id and k.spelled < 2) window w as (partition by id order by ord)) x
     where spelled < ps or (spelled = ps and rating > pr);
@@ -131,13 +133,15 @@ do $$ declare bad text; begin
   assert not exists (select 1 from answers a left join public.chess_players c using (fideid) where (c.name, c.title, c.rating, c.country::text) is distinct from (a.name, a.title, a.rating, a.country)), 'a returned row differs from the table';
   assert not exists (select 1 from judged where rating >= 3300), 'an engine rating got through';
   assert (select count(*) from judged where version = 'after' and q = 'mhab aliq' and n = 25 and rating > 0) = 24, 'unrated names crowd the answer';
+  assert (select count(*) from judged where version = 'after' and q = 'quz' and n = 25 and spelled = 1) = 4, 'a rated player tied at the end of the shortlist is missing';
+  assert exists (select 1 from judged where version = 'after' and q = 'Qw ., Yz' and n = 25 and fideid = 900000007), 'the oddly spaced typed name is missing';
   assert exists (select 1 from judged where version = 'after' and q = 'Qw, Yx' and n = 25 and fideid = 900000003), 'the typed name is missing';
   assert (select count(*) from lists b join lists a on a.id = b.id and a.version = 'after' where b.version = 'by name' and a.ids is not distinct from b.ids) > 0.8 * (select count(*) from searches), 'too few answers are identical';
 end $$;
 select version, count(*) filter (where gone > 0) searches_with_other_players, max(rated) most_rated_gone from (select l.version, l.id, count(g.*) gone, count(g.*) filter (where g.rating > 0 and not g.swapped) rated
   from lists l left join gone g on g.id = l.id and g.version = l.version where l.version <> 'after' group by 1, 2) x group by 1;
 
--- Pages read as a visitor, after two fresh samples and with either kind of cached plan.
+-- Pages read as a visitor, after two fresh samples and with every kind of cached plan.
 create temp table reads(q text, v text, p bigint); grant all on reads to anon;
 create temp table slowest as select q from (values ('so we'), ('wu yi'), ('xu yi'), ('yu yi'), ('ma li'), ('li yu'), ('li wu yi'), ('nepo'), ('xq'), ('zz qq'), ('king'), ('garcia jose'), ('anna'), ('van% for'), ('wu'), ('ma'), ('carl s'), ('mhab aliq'), ('maria xqz')) t(q);
 grant select on slowest to anon;
@@ -148,6 +152,7 @@ set role anon; insert into reads select q, 'after', pages(q) from slowest, gener
 set statement_timeout = 0;
 analyze public.chess_players;
 set role anon; set plan_cache_mode = force_custom_plan; insert into reads select q, 'after', pages(q) from slowest; reset plan_cache_mode; reset role;
+set role anon; set plan_cache_mode = force_generic_plan; insert into reads select q, 'after', pages(q) from slowest; reset plan_cache_mode; discard plans; reset role;
 \ir ../rollbacks/20261223120000_player_search_bounded_reads_rollback.sql
 do $$ begin assert (select md5(prosrc) = '6a81a6495a57ef4a7adb701a69fcd5a2' and not prosecdef from pg_proc where proname = 'search_chess_players'), 'the rollback differs'; end $$;
 set role anon; insert into reads select q, 'before', pages(q) from slowest; reset role;

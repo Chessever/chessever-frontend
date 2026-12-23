@@ -11,13 +11,16 @@
 -- 24,000 pages each, against 2M. Most read up to 4,000 pages more than the best
 -- plan did, for a first look at the strongest players; a few common starts ("mu l")
 -- up to 16,000 more. A search that finds nobody still goes on to similar names, as
--- before. It stays security invoker: running it as the owner (20261222171000,
+-- before, and a plan made without knowing the words would read 50,000. It stays
+-- security invoker: running it as the owner (20261222171000,
 -- dropped) fixed some searches and made others slower.
 --
--- Answers. With more matches than the shortlist holds, unrated players tie for its
--- last places, and the old answer depended on the plan. Where both plans gave the
--- same answer, it stays. Elsewhere at most one unrated name moves above the rated
--- players, and at most the last rated player drops off the end.
+-- Answers. With more matches than the shortlist holds, players with equal ratings
+-- tie for its last places, mostly unrated ones, and the old answer depended on the
+-- plan. Where both plans gave the same answer, it stays, but for two players with
+-- the same rating trading places. Elsewhere names written like the search can move
+-- up, and then the last rated player drops off the end: one at a limit of 25 in
+-- every search tried, as many as tied rated names could move up in theory.
 --
 -- Name, arguments, result columns, owner, grants and settings stay the same.
 -- Run it inside a transaction or with psql -v ON_ERROR_STOP=1. Otherwise psql
@@ -143,13 +146,21 @@ begin
     select h.* from hits h
     order by h.rating desc nulls last
     limit pool_size
+  ), edge as (
+    -- Rated players tied with the last of the shortlist, written like the search:
+    -- they belong near the top, so all of them get in, not whoever came first.
+    select h.* from hits h
+    where h.rating > 0
+      and h.rating = (select min(p.rating) from pool p having count(*) = count(nullif(p.rating, 0)))
+      and lower(h.name) like q || '%'
+      and not exists (select 1 from pool p where p.fideid = h.fideid)
   ), ranked as (
     select p.*,
            case when lower(p.name) = q then 0
                 when lower(p.name) like q || '%' then 1
                 else 2 end as spelled,
            case when not short then similarity(lower(p.name), q) end as alike
-    from pool p
+    from (select * from pool union all select * from edge) p
   ), answer as (
     select a.*, row_number() over () as place
     from (select r.* from ranked r
@@ -178,8 +189,8 @@ begin
     select l.fideid, l.name, l.title, l.rating, l.country, l.spelled, l.alike, cap + l.nth
     from left_out l join crowd c using (nth)
   ),
-  -- Second: an unrated player with exactly the typed name, commas aside, who is
-  -- not in the answer takes the place of its last unrated player.
+  -- Second: an unrated player with exactly the typed name, commas aside, takes the
+  -- place of the answer's last unrated player when nobody of that name is in it.
   namesake as (
     select h.*, case when lower(h.name) = q then 0 else 2 end as spelled
     from hits h
