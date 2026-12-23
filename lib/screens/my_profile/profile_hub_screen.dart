@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart';
 import 'package:chessever2/providers/app_version_provider.dart';
@@ -214,6 +215,7 @@ class ProfileHubScreen extends HookConsumerWidget {
                     const _ReaderHeader(),
                     SizedBox(height: 20.h),
                     const _PlanSlab(),
+                    const FriendRewards(profile: true),
                     SizedBox(height: 28.h),
                     _Run(children: places),
                     SizedBox(height: 28.h),
