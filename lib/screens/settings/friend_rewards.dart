@@ -36,12 +36,7 @@ class FriendRewards extends HookConsumerWidget {
     useStream(useMemoized(() => auth?.onAuthStateChange, [auth]));
     final user = auth?.currentUser;
     if (user == null || user.isAnonymous || user.emailConfirmedAt == null) {
-      return profile
-          ? const SizedBox.shrink()
-          : const ListTile(
-              title: Text('Referral'),
-              subtitle: Text('Sign in with a verified account to earn points.'),
-            );
+      return const SizedBox.shrink();
     }
     final query = _rewards(user.id);
     Future<void> open(String page) async {
@@ -56,51 +51,45 @@ class FriendRewards extends HookConsumerWidget {
       if (context.mounted) ref.invalidate(query);
     }
 
-    return ref
-        .watch(query)
-        .when(
-          loading: () => const ListTile(title: Text('Loading rewards…')),
-          error: (_, __) => ListTile(
-            title: const Text('Retry loading rewards'),
-            onTap: () => ref.invalidate(query),
-            trailing: const Icon(Icons.refresh),
+    // A pilot: only an account the server says is in it sees anything, so not
+    // while that is unknown either. A failed read asks again within a minute,
+    // and what is on screen stays through a refresh.
+    final data = ref.watch(query).valueOrNull;
+    if (data == null || data['available'] == false) {
+      return const SizedBox.shrink();
+    }
+    final link = "https://chessever.com/r/${data['code']}";
+    return Column(
+      children: [
+        if (!profile) ...[
+          ListTile(
+            title: const Text('Referral'),
+            subtitle: Text(link),
+            trailing: IconButton(
+              tooltip: 'Copy link',
+              icon: const Icon(Icons.copy),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: link));
+                if (context.mounted) {
+                  showAppSnack(context, 'Referral link copied');
+                }
+              },
+            ),
           ),
-          data: (data) {
-            if (data['available'] == false) return const SizedBox.shrink();
-            final link = "https://chessever.com/r/${data['code']}";
-            return Column(
-              children: [
-                if (!profile) ...[
-                  ListTile(
-                    title: const Text('Referral'),
-                    subtitle: Text(link),
-                    trailing: IconButton(
-                      tooltip: 'Copy link',
-                      icon: const Icon(Icons.copy),
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: link));
-                        if (context.mounted) {
-                          showAppSnack(context, 'Referral link copied');
-                        }
-                      },
-                    ),
-                  ),
-                  ListTile(
-                    title: const Text('View referral details'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => open('referrals'),
-                  ),
-                ],
-                ListTile(
-                  leading: const Icon(Icons.emoji_events_outlined),
-                  title: const Text('Gamification points'),
-                  subtitle: Text("${data['balance']} points"),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => open('points'),
-                ),
-              ],
-            );
-          },
-        );
+          ListTile(
+            title: const Text('View referral details'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => open('referrals'),
+          ),
+        ],
+        ListTile(
+          leading: const Icon(Icons.emoji_events_outlined),
+          title: const Text('Gamification points'),
+          subtitle: Text("${data['balance']} points"),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => open('points'),
+        ),
+      ],
+    );
   }
 }
