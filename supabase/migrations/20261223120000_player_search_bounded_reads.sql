@@ -7,16 +7,17 @@
 -- on a random sample: "li wu yi" read 13,000 or 2M pages after different ANALYZEs.
 --
 -- The function now decides itself how to reach the matches, and then runs the same
--- query and sorts as before. On a full-size copy 1,000 different searches read at
--- most 23,000 pages each, against 2M. Most read up to 4,000 pages more than the
--- best plan did, for a first look at the strongest players; a few common starts
--- ("mu l") up to 16,000 more. A search that finds nobody still goes on to similar names,
--- as before. It stays security invoker: running it as the owner (20261222171000,
+-- query and sorts as before. On a full-size copy 1,007 searches read at most
+-- 24,000 pages each, against 2M. Most read up to 4,000 pages more than the best
+-- plan did, for a first look at the strongest players; a few common starts ("mu l")
+-- up to 16,000 more. A search that finds nobody still goes on to similar names, as
+-- before. It stays security invoker: running it as the owner (20261222171000,
 -- dropped) fixed some searches and made others slower.
 --
--- Answers: the same players in the same order, except where equal ratings tie for
--- the last places. There, others with that rating can appear, mostly unrated ones,
--- and mostly in searches where the old function walked the ratings.
+-- Answers. With more matches than the shortlist holds, unrated players tie for its
+-- last places, and the old answer depended on the plan. Where both plans gave the
+-- same answer, it stays. Elsewhere at most one unrated name moves above the rated
+-- players, and at most the last rated player drops off the end.
 --
 -- Name, arguments, result columns, owner, grants and settings stay the same.
 -- Run it inside a transaction or with psql -v ON_ERROR_STOP=1. Otherwise psql
@@ -51,6 +52,7 @@ declare
   cap integer := greatest(1, least(coalesce(max_results, 25), 100));
   pool_size integer;
   second text;
+  typed text;
   filled boolean;
   strong bigint[];
   floor_rating integer;
@@ -62,6 +64,9 @@ begin
   where length(tok) >= 2;
 
   if toks is null then return; end if;
+
+  -- What was typed, with commas, dots and extra spaces taken out.
+  typed := trim(regexp_replace(q, '\s+', ' ', 'g'));
 
   select tok into anchor
   from unnest(toks) as tok
@@ -138,16 +143,68 @@ begin
     select h.* from hits h
     order by h.rating desc nulls last
     limit pool_size
+  ), ranked as (
+    select p.*,
+           case when lower(p.name) = q then 0
+                when lower(p.name) like q || '%' then 1
+                else 2 end as spelled,
+           case when not short then similarity(lower(p.name), q) end as alike
+    from pool p
+  ), answer as (
+    select a.*, row_number() over () as place
+    from (select r.* from ranked r
+          order by r.spelled, r.rating desc nulls last, r.alike desc
+          limit cap) a
+  ),
+  -- With more matches than the shortlist holds, unrated players tie for its last
+  -- places, and who got them depended on how the matches were read. Two things
+  -- keep players in sight either way. Otherwise the answer stays as it is.
+  -- First: unrated names written like the search stand above every rated player,
+  -- and reading by name finds more of them than the walk did, 18 of 25 for "tran
+  -- minh". Only one may push a rated player out; the last ones give way first.
+  crowd as (
+    select u.fideid, row_number() over (order by u.place desc) as nth
+    from (select a.*, row_number() over (order by a.place) as unrated
+          from answer a where a.spelled < 2 and coalesce(a.rating, 0) = 0) u
+    where u.unrated > 1 and (select count(*) from hits) > pool_size
+  ), left_out as (
+    select r.*, row_number() over (order by r.spelled, r.rating desc, r.alike desc, r.fideid) as nth
+    from ranked r
+    where r.rating > 0 and not exists (select 1 from answer a where a.fideid = r.fideid)
+  ), balanced as (
+    select a.* from answer a
+    where not exists (select 1 from crowd c join left_out l using (nth) where c.fideid = a.fideid)
+    union all
+    select l.fideid, l.name, l.title, l.rating, l.country, l.spelled, l.alike, cap + l.nth
+    from left_out l join crowd c using (nth)
+  ),
+  -- Second: an unrated player with exactly the typed name, commas aside, who is
+  -- not in the answer takes the place of its last unrated player.
+  namesake as (
+    select h.*, case when lower(h.name) = q then 0 else 2 end as spelled
+    from hits h
+    where coalesce(h.rating, 0) = 0 and length(h.name) <= length(typed) + 6
+      and (select count(*) from hits) > pool_size
+      and trim(replace(replace(replace(translate(lower(h.name), ',.', '  '), '  ', ' '), '  ', ' '), '  ', ' ')) = typed
+      and not exists (select 1 from balanced b where trim(replace(replace(replace(translate(lower(b.name), ',.', '  '), '  ', ' '), '  ', ' '), '  ', ' ')) = typed)
+    order by lower(h.name) = q desc, h.fideid
+    limit 1
+  ), makes_way as (
+    select b.fideid
+    from balanced b
+    where coalesce(b.rating, 0) = 0 and exists (select 1 from namesake)
+    order by b.spelled desc, b.rating nulls first, b.place desc
+    limit 1
   )
-  select p.fideid, p.name, p.title, p.rating, p.country
-  from pool p
-  order by
-    case when lower(p.name) = q then 0
-         when lower(p.name) like q || '%' then 1
-         else 2 end,
-    p.rating desc nulls last,
-    case when not short then similarity(lower(p.name), q) end desc
-  limit cap;
+  select x.fideid, x.name, x.title, x.rating, x.country
+  from (
+    select b.* from balanced b where b.fideid not in (select m.fideid from makes_way m)
+    union all
+    select n.fideid, n.name, n.title, n.rating, n.country, n.spelled, null, 0
+    from namesake n
+    where exists (select 1 from makes_way)
+  ) x
+  order by x.spelled, x.rating desc nulls last, x.alike desc nulls last, x.place;
 
   if found or short then return; end if;
 

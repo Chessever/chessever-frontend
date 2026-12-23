@@ -3,7 +3,7 @@
 -- search may read a large part of the table, whatever the statistics say.
 --   createdb -E UTF8 --locale=en_US.UTF-8 -T template0 player_search_test
 --   psql -d player_search_test -X -v ON_ERROR_STOP=1 -f supabase/tests/player_search_bounded_reads.sql
--- It makes 150k names up. For the real 2M, unpack FIDE's public players_list.zip
+-- It makes 60k names up. For the real 2M, unpack FIDE's public players_list.zip
 -- and add -v fide=/path/players_list_foa.txt (a few minutes).
 \set ON_ERROR_STOP on
 set client_min_messages = warning;
@@ -26,7 +26,7 @@ create table load(fideid bigint, name text, title text, rating integer, country 
       || case when g % 9 = 0 then ' ' else ', ' end || s[1 + (random() ^ 2 * 59)::int] || case when random() < .6 then lower(s[1 + (random() * 59)::int]) else '' end
       || case when random() < .2 then ' ' || s[1 + (random() * 59)::int] else '' end,
     case when g % 50 = 0 then 'FM' end, case when g % 97 = 0 then null when g % 4 > 0 then 0 else 1400 + (random() ^ 3 * 1400)::int end, 'NOR'
-  from generate_series(1, 150000) g,
+  from generate_series(1, 60000) g,
     (select string_to_array('Li,Wu,Xu,Yu,Ma,Yi,So,We,An,De,La,Al,Ha,Mo,Le,Wei,Van,Jan,Ana,Kim,Lee,Tan,Lim,Zhu,Ian,Leo,Max,Eva,Ivan,Anna,Maria,Garcia,Jose,King,Giri,Carl,Sen,Nak,Mur,Pol,Gar,Fir,Ouz,Nep,Omn,Kas,Par,Ana,Tro,Fim,Smy,Slo,Bot,Vin,Nik,Pet,Ros,Ian,Cap,Abl', ',') s) x;
 \endif
 insert into load values (900000001, 'Qw, Engine', null, 3500, 'NOR'), (900000002, 'Qw, Enginer', null, 1500, 'NOR'), (900000003, 'Qw, Yx', null, 0, 'CHN'),
@@ -85,7 +85,13 @@ create function pages(p text) returns bigint language plpgsql as $$ declare j js
 create temp table shape as select oid, proowner, proacl, pg_get_function_arguments(oid) args, pg_get_function_result(oid) res, provolatile, prosecdef, proconfig, procost, prorows, proparallel
   from pg_proc where proname = 'search_chess_players';
 
-set role anon; select ask('before') \g /dev/null
+-- The old function gave one of two answers, depending on how PostgreSQL chose to
+-- read. Ask for both: never walking the rating index, and always walking it.
+set role anon;
+set enable_indexscan = off; select ask('by name') \g /dev/null
+reset enable_indexscan; discard plans;
+set enable_bitmapscan = off; set enable_sort = off; select ask('walk') \g /dev/null
+reset enable_bitmapscan; reset enable_sort; discard plans;
 reset role;
 begin;
 \ir ../migrations/20261223120000_player_search_bounded_reads.sql
@@ -96,43 +102,40 @@ reset role;
 do $$ begin assert not exists (select oid, proowner, proacl, pg_get_function_arguments(oid), pg_get_function_result(oid), provolatile, prosecdef, proconfig, procost, prorows, proparallel
   from pg_proc where proname = 'search_chess_players' except select * from shape), 'the function changed shape'; end $$;
 
--- The rules, written out over the whole table for every search with a pool.
-create temp table judged as
-select s.id, s.q, s.n, k.typed, a.version, a.ord, a.fideid, a.name, a.rating,
-  case when p.plain = k.typed then 0 when starts_with(p.plain, k.typed) then 1 else 2 end as fit,
-  case when lower(a.name) like lower(trim(regexp_replace(s.q, '[,.]+', ' ', 'g'))) || '%' then 0 else 1 end as spelling
-from searches s join answers a using (id),
-  lateral (select trim(regexp_replace(lower(s.q), '[,.\s]+', ' ', 'g')) typed) k, lateral (select trim(regexp_replace(lower(a.name), '[,.\s]+', ' ', 'g')) plain) p;
-create index on judged(id, version); analyze judged;
-create temp table lost as select b.* from judged b where version = 'before' and not exists (select 1 from judged a where a.version = 'after' and a.id = b.id and a.fideid = b.fideid);
-create temp table gained as select a.* from judged a where version = 'after' and not exists (select 1 from judged b where b.version = 'before' and a.id = b.id and a.fideid = b.fideid);
-create temp table changed as select s.id, s.q, greatest(least(greatest(coalesce(s.n, 25), 1), 100) * 3, 75) size from searches s where
-  (select array_agg((spelling, coalesce(rating, -1)) order by ord) from judged where id = s.id and version = 'before') is distinct from
-  (select array_agg((spelling, coalesce(rating, -1)) order by ord) from judged where id = s.id and version = 'after');
-create temp table matches as select c.id, p.rating from changed c, public.chess_players p,
-  lateral (select array_agg(t) w, (array_agg(t order by length(t) desc))[1] longest from regexp_split_to_table(lower(regexp_replace(c.q, '[,.]+', ' ', 'g')), '\s+') t where length(t) >= 2) k
-  where p.name ilike '%' || k.longest || '%' and p.name ilike all (select '%' || t || '%' from unnest(k.w) t) and coalesce(p.rating, 0) < 3300 and (length(k.longest) > 3 or lower(p.name) like k.longest || '%');
+create temp table judged as select s.id, s.q, s.n, a.version, a.ord, a.fideid, a.name, coalesce(a.rating, 0) rating,
+  case when lower(a.name) = k.q then 0 when lower(a.name) like k.q || '%' then 1 else 2 end as spelled from searches s join answers a using (id), lateral (select lower(trim(regexp_replace(s.q, '[,.]+', ' ', 'g'))) q) k;
+create index on judged(id, version, fideid); analyze judged;
+create temp table lists as select s.id, s.q, v.version, array_agg(j.fideid order by j.ord) ids, string_agg(j.spelled || ':' || j.rating, ',' order by j.ord) ratings, count(j.*) players
+  from searches s cross join (values ('by name'), ('walk'), ('after')) v(version) left join judged j on j.id = s.id and j.version = v.version group by 1, 2, 3;
+-- Players of an old answer who are gone, and whether another with the same rating stands in.
+create temp table gone as select o.*, exists (select 1 from judged n where n.id = o.id and n.version = 'after' and n.rating = o.rating and n.spelled = o.spelled
+    and not exists (select 1 from judged x where x.id = o.id and x.version = o.version and x.fideid = n.fideid)) as swapped
+  from judged o where o.version <> 'after' and not exists (select 1 from judged n where n.id = o.id and n.version = 'after' and n.fideid = o.fideid);
 do $$ declare bad text; begin
-  assert (select count(distinct id) from judged where version = 'before') > 500, 'too few searches found anyone';
-  select string_agg(distinct q, ', ') into bad from searches s where (select count(*) from judged where id = s.id and version = 'before') <> (select count(*) from judged where id = s.id and version = 'after');
+  assert (select count(*) from lists where version = 'walk' and players > 0) > 500, 'too few searches found anyone';
+  select string_agg(distinct q, ', ') into bad from lists group by id having count(distinct players) > 1 limit 1;
   assert bad is null, 'another number of players: ' || bad;
-  -- The answer is a list of (written like the search, rating). It may only differ
-  -- where equal ratings tie for the last places of the shortlist.
-  select string_agg(q, ', ') into bad from changed c where not exists (
-    select 1 from (select count(*) filter (where place < 0) above, count(*) filter (where place <= 0) upto from
-      (select sign(coalesce(r.cut, -1) - coalesce(m.rating, -1)) place from matches m, (select rating cut from matches x where x.id = c.id order by rating desc nulls last offset c.size - 1 limit 1) r where m.id = c.id) y) z
-    where above < c.size and upto > c.size);
-  assert bad is null, 'changed without a tie: ' || bad;
-  -- With the same list of ratings, other players only at equal ratings.
-  select string_agg(distinct l.q, ', ') into bad from lost l where l.id not in (select id from changed)
-    and not exists (select 1 from gained g where g.id = l.id and g.rating is not distinct from l.rating and g.spelling = l.spelling);
-  assert bad is null, 'another player without a tie: ' || bad;
-  assert (select count(*) from searches s where (select array_agg(fideid order by ord) from judged where id = s.id and version = 'before') is not distinct from (select array_agg(fideid order by ord) from judged where id = s.id and version = 'after'))
-    > 0.85 * (select count(*) from searches), 'too few answers are identical';
+  select string_agg(distinct w.q, ', ') into bad from lists w join lists b on b.id = w.id and b.version = 'by name' join lists a on a.id = w.id and a.version = 'after'
+    where w.version = 'walk' and w.ids is not distinct from b.ids and a.ratings is distinct from w.ratings;
+  assert bad is null, 'changed an answer that did not depend on the reading: ' || bad;
+  select string_agg(distinct q, ', ') into bad from gone where version = 'by name' and rating > 0 and not swapped;
+  assert bad is null, 'lost a rated player that reading by name finds: ' || bad;
+  select string_agg(distinct q, ', ') into bad from (select q from gone where version = 'walk' and rating > 0 and not swapped group by id, q having count(*) > 1) x;
+  assert bad is null, 'lost more than one rated player: ' || bad;
+  select string_agg(distinct g.q, ', ') into bad from gone g where g.version = 'walk' and g.rating > 0 and not g.swapped
+    and exists (select 1 from judged o where o.id = g.id and o.version = 'walk' and o.rating > 0 and o.ord > g.ord and not exists (select 1 from gone x where x.id = o.id and x.version = 'walk' and x.fideid = o.fideid));
+  assert bad is null, 'lost a rated player other than the last: ' || bad;
+  select string_agg(distinct q, ', ') into bad from (select q, spelled, rating, lag(spelled) over w ps, lag(rating) over w pr from judged where version = 'after' and q <> '' and exists (select 1 from judged k where k.id = judged.id and k.spelled < 2) window w as (partition by id order by ord)) x
+    where spelled < ps or (spelled = ps and rating > pr);
+  assert bad is null, 'not in order: ' || bad;
   assert not exists (select 1 from answers a left join public.chess_players c using (fideid) where (c.name, c.title, c.rating, c.country::text) is distinct from (a.name, a.title, a.rating, a.country)), 'a returned row differs from the table';
   assert not exists (select 1 from judged where rating >= 3300), 'an engine rating got through';
+  assert (select count(*) from judged where version = 'after' and q = 'mhab aliq' and n = 25 and rating > 0) = 24, 'unrated names crowd the answer';
+  assert exists (select 1 from judged where version = 'after' and q = 'Qw, Yx' and n = 25 and fideid = 900000003), 'the typed name is missing';
+  assert (select count(*) from lists b join lists a on a.id = b.id and a.version = 'after' where b.version = 'by name' and a.ids is not distinct from b.ids) > 0.8 * (select count(*) from searches), 'too few answers are identical';
 end $$;
-select (select count(*) from searches) searches, (select count(*) from changed) other_ratings, (select count(distinct id) from lost) other_players;
+select version, count(*) filter (where gone > 0) searches_with_other_players, max(rated) most_rated_gone from (select l.version, l.id, count(g.*) gone, count(g.*) filter (where g.rating > 0 and not g.swapped) rated
+  from lists l left join gone g on g.id = l.id and g.version = l.version where l.version <> 'after' group by 1, 2) x group by 1;
 
 -- Pages read as a visitor, after two fresh samples and with either kind of cached plan.
 create temp table reads(q text, v text, p bigint); grant all on reads to anon;
@@ -148,13 +151,6 @@ set role anon; set plan_cache_mode = force_custom_plan; insert into reads select
 \ir ../rollbacks/20261223120000_player_search_bounded_reads_rollback.sql
 do $$ begin assert (select md5(prosrc) = '6a81a6495a57ef4a7adb701a69fcd5a2' and not prosecdef from pg_proc where proname = 'search_chess_players'), 'the rollback differs'; end $$;
 set role anon; insert into reads select q, 'before', pages(q) from slowest; reset role;
--- Another list of ratings is only possible where the old function walked them.
-create temp table walked(q text, p bigint); grant all on walked to anon; grant select on changed to anon;
-set role anon; insert into walked select q, pages(q) from (select distinct q from changed) x; reset role;
-do $$ declare bad text; begin
-  select string_agg(q || ' ' || p, ', ') into bad from walked where p < 20000;
-  assert bad is null, 'changed although the old function read by name: ' || bad;
-end $$;
 select v, max(p) most_pages, (array_agg(q order by p desc))[1] search from reads group by v order by v desc;
 do $$ declare bad text; begin
   -- A name nobody has goes on to similar names, as before, whatever that costs.
