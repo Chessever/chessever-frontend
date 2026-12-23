@@ -185,7 +185,7 @@ class LibraryRepository extends BaseRepository {
 
     final rootFolder = await createFolder(name: 'My Folder');
     await createFolder(
-      name: 'Database',
+      name: LibraryFolder.starterDatabaseName,
       parentId: rootFolder.id,
       nodeType: LibraryFolder.nodeTypeDatabase,
     );
@@ -1237,6 +1237,50 @@ class LibraryRepository extends BaseRepository {
         .map((json) => SavedAnalysis.fromSupabase(json))
         .toList();
   });
+
+  /// The current user's saved games, in every database and in Likes, that
+  /// name each word of [search] in a player, the event or the title; newest
+  /// first. Word by word, so "Magnus Carlsen" finds "Carlsen, Magnus".
+  Future<List<SavedAnalysis>> searchSavedAnalyses({
+    required String search,
+    int limit = 30,
+    int offset = 0,
+  }) => handleApiCall(() async {
+    final userId = supabase.auth.currentUser?.id;
+    if (userId == null) throw Exception('User not authenticated');
+
+    final words = _savedGameSearchWords(search);
+    if (words.isEmpty) return const <SavedAnalysis>[];
+
+    var query = supabase
+        .from('user_saved_analyses')
+        .select()
+        .eq('user_id', userId);
+    for (final word in words) {
+      query = query.or(
+        'title.ilike.%$word%,white_name.ilike.%$word%,'
+        'black_name.ilike.%$word%,event.ilike.%$word%',
+      );
+    }
+
+    final response = await query
+        .order('created_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + limit - 1);
+
+    return (response as List)
+        .map((json) => SavedAnalysis.fromSupabase(json))
+        .toList();
+  });
+
+  /// The words [searchSavedAnalyses] looks for, without the characters that
+  /// mean something to the filter they are written into.
+  static List<String> _savedGameSearchWords(String search) => search
+      .replaceAll(RegExp(r'[(),%*"\\]'), ' ')
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty)
+      .take(6)
+      .toList(growable: false);
 
   /// Exact count of rows matching the active filter/search in an owned folder.
   Future<int> getFilteredAnalysisCountInFolder({

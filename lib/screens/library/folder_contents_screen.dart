@@ -41,6 +41,7 @@ import 'package:chessever2/utils/pgn_multi_parser.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/board_navigation_icon.dart';
 import 'package:chessever2/widgets/game_filter/game_filter.dart';
@@ -412,14 +413,7 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
     if (data.nodeType == LibraryFolder.nodeTypeDatabase &&
         !ref.read(subscriptionProvider).isSubscribed) {
       final folders = await ref.read(libraryFoldersStreamProvider.future);
-      final owned = folders
-          .where(
-            (folder) =>
-                !folder.isSubscribed &&
-                folder.id != kTwicBookId &&
-                folder.isDatabase,
-          )
-          .length;
+      final owned = ownedDatabaseCount(folders);
       if (!mounted) return;
       if (owned >= kFreeBookCreationLimit) {
         await showPremiumPaywallSheet(
@@ -1114,7 +1108,12 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
   }
 
   Widget _buildEmptySavedState() {
-    final isFolder = _isFolder;
+    if (_isDatabase) {
+      return _EmptyDatabase(
+        // A followed database is filled by its owner.
+        onImport: _isSubscribed ? null : _handlePlusButton,
+      );
+    }
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1126,7 +1125,7 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
           ),
           SizedBox(height: 16.h),
           Text(
-            isFolder ? 'This folder is empty' : 'This database is empty',
+            'This folder is empty',
             style: AppTypography.textMdMedium.copyWith(
               color: context.colors.textPrimary,
             ),
@@ -1134,9 +1133,7 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
           if (!_isSubscribed) ...[
             SizedBox(height: 8.h),
             Text(
-              isFolder
-                  ? 'Create a folder or database here.'
-                  : 'Save your first game here!',
+              'Create a folder or database here.',
               style: AppTypography.textSmRegular.copyWith(
                 color: context.textInk(0.5),
               ),
@@ -1177,6 +1174,72 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
               : _search.text.clear,
         ),
       ],
+    );
+  }
+}
+
+/// A database with no games yet: where they come from, in the board's own
+/// save mark, and [onImport] for those kept elsewhere.
+class _EmptyDatabase extends StatelessWidget {
+  const _EmptyDatabase({required this.onImport});
+
+  final VoidCallback? onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    final onImport = this.onImport;
+    final hint = AppTypography.textSmRegular.copyWith(
+      color: context.colors.textSecondary,
+    );
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: 32.w, vertical: 24.h),
+        child: Column(
+          children: [
+            ChessDatabaseGlyph(color: context.colors.textTertiary, size: 56.sp),
+            SizedBox(height: 16.h),
+            Text(
+              'No games yet',
+              style: AppTypography.textLgMedium.copyWith(
+                color: context.colors.textPrimary,
+              ),
+            ),
+            if (onImport != null) ...[
+              SizedBox(height: 6.h),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: 270.w),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      const TextSpan(text: 'Open a game and tap '),
+                      WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Icon(
+                          Icons.save_outlined,
+                          size: 18.sp,
+                          color: context.colors.textPrimary,
+                          semanticLabel: 'Save',
+                        ),
+                      ),
+                      const TextSpan(text: ' on the board to save it here.'),
+                    ],
+                  ),
+                  textAlign: TextAlign.center,
+                  style: hint,
+                ),
+              ),
+              SizedBox(height: 20.h),
+              AppButton.secondary(
+                key: const ValueKey('empty_database_import'),
+                text: 'Import PGN',
+                width: 180.w,
+                height: 44.h,
+                onPressed: onImport,
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

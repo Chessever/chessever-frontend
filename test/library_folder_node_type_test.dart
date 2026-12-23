@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/library/models/library_folder.dart';
+import 'package:chessever2/utils/library_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> _folderJson({String? nodeType}) {
@@ -42,4 +43,54 @@ void main() {
     expect(renamed.nodeType, LibraryFolder.nodeTypeFolder);
     expect(renamed.isDatabase, isFalse);
   });
+
+  test(
+    'Likes and the starter database leave a free account its 3 databases',
+    () {
+      LibraryFolder row(
+        String id,
+        String name, {
+        String type = 'database',
+        String? parent,
+        String at = '2026-01-01T00:00:00Z',
+        bool likes = false,
+      }) => LibraryFolder.fromSupabase({
+        ..._folderJson(nodeType: type),
+        'id': id,
+        'name': name,
+        'parent_id': parent,
+        'created_at': at,
+        'is_liked_games': likes,
+      });
+      LibraryFolder made(String id, {String name = 'Study', String? parent}) =>
+          row(id, name, parent: parent, at: '2026-02-0${id}T00:00:00Z');
+
+      final likes = row('likes', 'My Likes', likes: true);
+      final folder = row('folder', 'My Database', type: 'folder');
+      final starter = row('starter', 'My Subdatabase', parent: 'folder');
+      final fresh = [likes, folder, starter];
+
+      expect(ownedDatabaseCount(fresh), 0);
+      expect(
+        ownedDatabaseCount([
+          ...fresh,
+          made('1'),
+          made('2', parent: 'folder'),
+          made('3'),
+        ]),
+        kFreeBookCreationLimit,
+      );
+      // Renamed, the starter is still the starter.
+      final renamed = row('starter', 'Games', parent: 'folder');
+      expect(ownedDatabaseCount([likes, folder, renamed, made('1')]), 1);
+      // Its name is not a way around the limit.
+      expect(
+        ownedDatabaseCount([
+          ...fresh,
+          for (final id in ['1', '2', '3']) made(id, name: 'My Database'),
+        ]),
+        kFreeBookCreationLimit,
+      );
+    },
+  );
 }

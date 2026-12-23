@@ -18,6 +18,7 @@ class BookSavedGameCard extends ConsumerWidget {
     this.onDelete,
     this.onChanged,
     this.readOnly = false,
+    this.databaseName,
   });
 
   final SavedAnalysis analysis;
@@ -39,6 +40,10 @@ class BookSavedGameCard extends ConsumerWidget {
   /// Games inside a subscribed database are not owned by this user, so the
   /// menu drops everything that would write.
   final bool readOnly;
+
+  /// Where the game is saved, said on the card itself: a search lists games
+  /// from every database together. The card then keeps no empty tag line.
+  final String? databaseName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -86,7 +91,8 @@ class BookSavedGameCard extends ConsumerWidget {
       game: game,
       eventName: eventName,
       tags: analysis.tags,
-      reserveTagSlot: true,
+      reserveTagSlot: databaseName == null,
+      footerNote: databaseName == null ? null : 'In $databaseName',
       tagCounts: tagCounts,
       onTap: onTap ?? () => loadSavedAnalysis(context, analysis),
       trailing: trailing,

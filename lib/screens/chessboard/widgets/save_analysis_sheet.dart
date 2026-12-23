@@ -590,9 +590,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
 
     if (_isCreatingNewFolder && !ref.read(subscriptionProvider).isSubscribed) {
       final nodes = await ref.read(libraryRepositoryProvider).getFolders();
-      final owned = nodes.where(
-        (node) => !node.isSubscribed && node.id != kTwicBookId && node.isDatabase,
-      ).length;
+      final owned = ownedDatabaseCount(nodes);
       if (!mounted) return;
       if (owned >= kFreeBookCreationLimit) {
         await showPremiumPaywallSheet(

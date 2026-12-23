@@ -20,6 +20,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
@@ -41,15 +42,9 @@ import 'package:url_launcher/url_launcher.dart';
 const double _kMoreTarget = 44.0;
 
 String _formatGameCount(int count) {
-  if (count == 0) return 'Empty database';
+  if (count == 0) return 'No games yet';
   if (count == 1) return '1 game';
   return '${formatCompactCount(count)} games';
-}
-
-String _formatChildCount(int count) {
-  if (count == 0) return 'Empty folder';
-  if (count == 1) return '1 item';
-  return '$count items';
 }
 
 class FolderCard extends ConsumerWidget {
@@ -251,11 +246,8 @@ class FolderCard extends ConsumerWidget {
             Text('Short decisive games', style: miniaturesLabelStyle),
       );
     } else if (folder.isFolder) {
-      final childCount = ref
-          .watch(childLibraryFoldersProvider(folder.id))
-          .length;
       countWidget = Text(
-        _formatChildCount(childCount),
+        folderContentsLabel(ref.watch(childLibraryFoldersProvider(folder.id))),
         style: AppTypography.textXsRegular.copyWith(
           color: context.colors.textSecondary,
           height: 16 / 12,

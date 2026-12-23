@@ -121,10 +121,18 @@ class SearchPageResultsLoader extends HookConsumerWidget {
     required this.query,
     required this.picks,
     this.onResultsBuild,
+    this.surface = 'global',
+    this.lead,
   });
 
   final String query;
   final SearchPicks picks;
+
+  /// Which search this is, as analytics names it (`search_surface`).
+  final String surface;
+
+  /// A sliver over the first section, when there are results to lead.
+  final Widget? lead;
   final VoidCallback? onResultsBuild;
 
   @override
@@ -146,7 +154,7 @@ class SearchPageResultsLoader extends HookConsumerWidget {
         loggedQuery.value = query;
         final result = next.valueOrNull;
         Telemetry.log(TelemetryEvents.searchPerformed, {
-          'search_surface': 'global',
+          'search_surface': surface,
           'query_length': query.trim().length,
           'results_count': result == null
               ? null
@@ -163,7 +171,7 @@ class SearchPageResultsLoader extends HookConsumerWidget {
 
     Widget show(SearchPageSnapshot snapshot) {
       onResultsBuild?.call();
-      return SearchPageResults(snapshot: snapshot, picks: picks);
+      return SearchPageResults(snapshot: snapshot, picks: picks, lead: lead);
     }
 
     return async.when(
@@ -228,10 +236,14 @@ class SearchPageResults extends ConsumerStatefulWidget {
     super.key,
     required this.snapshot,
     required this.picks,
+    this.lead,
   });
 
   final SearchPageSnapshot snapshot;
   final SearchPicks picks;
+
+  /// See [SearchPageResultsLoader.lead].
+  final Widget? lead;
 
   @override
   ConsumerState<SearchPageResults> createState() => _SearchPageResultsState();
@@ -299,7 +311,7 @@ class _SearchPageResultsState extends ConsumerState<SearchPageResults> {
       }
       final failure = snapshot.failure;
       if (failure != null) {
-        return _SearchFailed(
+        return SearchFailed(
           message: failure,
           onRetry: () => _searchAgain(ref, query),
         );
@@ -339,6 +351,7 @@ class _SearchPageResultsState extends ConsumerState<SearchPageResults> {
       primary: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
+        ?widget.lead,
         if (players.isNotEmpty)
           SearchSection(
             title: 'Players',
@@ -706,8 +719,8 @@ class _PageNote extends StatelessWidget {
 
 /// The search itself failed and nothing local matched: what happened, and
 /// the way to ask again.
-class _SearchFailed extends StatelessWidget {
-  const _SearchFailed({required this.message, required this.onRetry});
+class SearchFailed extends StatelessWidget {
+  const SearchFailed({super.key, required this.message, required this.onRetry});
 
   final String message;
   final VoidCallback onRetry;
