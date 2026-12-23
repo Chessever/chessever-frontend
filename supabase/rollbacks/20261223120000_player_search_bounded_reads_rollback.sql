@@ -1,11 +1,10 @@
--- Rollback for 20261223120000_player_search_two_short_words.sql: the body that was
--- live on 2026-12-23, security definer as 20261222171000 left it. Undo this one
--- before that one.
+-- Rollback for 20261223120000_player_search_bounded_reads.sql: the function as it was
+-- live on 2026-12-23, security invoker.
 
 create or replace function public.search_chess_players(search_query text, max_results integer default 25)
  returns table(fideid bigint, name text, title text, rating integer, country text)
  language plpgsql
- stable security definer
+ stable
  set search_path to 'public', 'extensions', 'pg_temp'
 as $function$
 declare
