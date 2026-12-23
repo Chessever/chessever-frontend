@@ -312,7 +312,7 @@ class AutoPinSettingsBody extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Favorite Players',
+                      'Pin favorite players’ games',
                       style: AppTypography.textMdMedium.copyWith(
                         color: context.colors.textPrimary,
                         fontSize: 13.f,
@@ -349,7 +349,7 @@ class AutoPinSettingsBody extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Countrymen',
+                      'Pin countrymen’s games',
                       style: AppTypography.textMdMedium.copyWith(
                         color: context.colors.textPrimary,
                         fontSize: 13.f,

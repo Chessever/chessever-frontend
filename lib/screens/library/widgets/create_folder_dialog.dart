@@ -6,6 +6,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:flutter/material.dart';
@@ -425,18 +426,13 @@ class _FolderNameDialogState extends ConsumerState<_FolderNameDialog> {
         SizedBox(width: 16.w),
         Expanded(
           flex: 2,
-          child: ElevatedButton(
+          child: FilledButton(
             onPressed: _handleConfirm,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: context.colors.textPrimary,
-              foregroundColor: context.colors.textInverse,
-              padding: EdgeInsets.symmetric(vertical: 16.h),
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12.br),
-              ),
+            style: mainButtonStyle(
+              context,
+              padding: EdgeInsets.symmetric(horizontal: 18, vertical: 16.h),
             ),
-            child: Text(widget.confirmLabel, style: AppTypography.textSmBold),
+            child: Text(widget.confirmLabel),
           ),
         ),
       ],

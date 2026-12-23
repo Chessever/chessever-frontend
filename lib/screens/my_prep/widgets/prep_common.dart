@@ -8,6 +8,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
@@ -280,6 +281,13 @@ class PrepActionButton extends StatelessWidget {
             : SizedBox.square(dimension: glyph - 3, child: child),
       ),
     );
+    final style = primary
+        ? mainButtonStyle(context)
+        : FilledButton.styleFrom(
+            backgroundColor: colors.textPrimary.withValues(alpha: 0.06),
+            foregroundColor: colors.textPrimary,
+            shape: const StadiumBorder(),
+          );
     return FilledButton(
       onPressed: onPressed,
       style: FilledButton.styleFrom(
@@ -289,15 +297,8 @@ class PrepActionButton extends StatelessWidget {
         padding: compact
             ? EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h)
             : EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
-        backgroundColor: primary
-            ? colors.textPrimary
-            : colors.textPrimary.withValues(alpha: 0.06),
-        foregroundColor: primary ? colors.textInverse : colors.textPrimary,
         iconSize: glyph,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(compact ? 10.br : 12.br),
-        ),
-      ),
+      ).merge(style),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

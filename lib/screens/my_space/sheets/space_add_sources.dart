@@ -39,6 +39,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever2/widgets/search/search_overlay_widget.dart'
@@ -335,7 +336,8 @@ class SpaceAddSources extends ConsumerWidget {
     final live = model?.tourEventCategory == TourEventCategory.live;
     final parts = [
       if (live) 'Live',
-      if (model?.dates.trim().isNotEmpty ?? false) model!.dates.trim(),
+      if (model?.dates.trim().isNotEmpty ?? false)
+        TimeUtils.shortDates(model!.dates),
       if (model?.location?.trim().isNotEmpty ?? false) model!.location!.trim(),
     ];
     return SpaceSheetRow(

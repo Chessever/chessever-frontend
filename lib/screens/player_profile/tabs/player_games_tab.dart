@@ -24,6 +24,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/board_game_card_wrapper_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/grid_game_card_wrapper_widget.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
@@ -1239,7 +1240,7 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
         padding: EdgeInsets.symmetric(vertical: 14.h),
         alignment: Alignment.center,
         child: Text(
-          'Loaded all ${state.totalCount} games',
+          countLabel(state.totalCount!, 'game'),
           style: AppTypography.textXsRegular.copyWith(
             color: context.textInk(0.45),
           ),

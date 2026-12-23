@@ -551,7 +551,7 @@ class _RaceButtonState extends State<RaceButton> {
     final colors = context.colors;
     final enabled = widget.onTap != null;
     final primary = widget.tone == RaceButtonTone.primary;
-    final base = primary ? colors.textPrimary : colors.surfaceRecessed;
+    final base = primary ? colors.brand : colors.surfaceRecessed;
     // A disabled button still says what it is doing ("Starting"), so its
     // label keeps AA on the recessed slab.
     final ink = !enabled
@@ -561,7 +561,7 @@ class _RaceButtonState extends State<RaceButton> {
             toward: colors.textPrimary,
           )
         : primary
-        ? colors.background
+        ? colors.inkOnAccent
         : colors.textPrimary;
     final fill = !enabled && primary
         ? colors.surfaceRecessed
@@ -576,7 +576,7 @@ class _RaceButtonState extends State<RaceButton> {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: fill,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(999),
       ),
       child: FittedBox(
         fit: BoxFit.scaleDown,

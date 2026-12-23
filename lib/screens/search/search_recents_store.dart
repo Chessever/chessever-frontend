@@ -11,6 +11,7 @@ import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event
     show SmartEventRequest;
 import 'package:chessever2/screens/search/search_feeds.dart'
     show searchSmartEventRequests;
+import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever2/widgets/search/recent_searches_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -72,7 +73,9 @@ class SearchRecentPick {
       // The entry's own identity: a Memorial player stays one player
       // however their row was keyed.
       id: entry.identity,
-      name: entry.title,
+      name: kind == SearchRecentKind.opening
+          ? openingLabel(entry.title)
+          : entry.title,
       data: {'entry': entry.toJson()},
     );
   }

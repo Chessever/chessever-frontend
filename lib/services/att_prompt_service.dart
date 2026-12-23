@@ -10,6 +10,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -232,17 +233,11 @@ class _AttExplainerSheet extends StatelessWidget {
           const SizedBox(height: 24),
           SizedBox(
             height: 52.h,
-            child: ElevatedButton(
+            child: FilledButton(
               onPressed: () => Navigator.of(context).pop(),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kPrimaryColor,
-                foregroundColor: kBlackColor,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                textStyle: AppTypography.textMdMedium.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+              style: mainButtonStyle(
+                context,
+                textStyle: AppTypography.textMdBold,
               ),
               child: const Text('Continue'),
             ),

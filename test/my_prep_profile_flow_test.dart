@@ -731,7 +731,7 @@ void main() {
     await tester.tap(find.text('Wins'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('prep_filter_banner')), findsNothing);
-    await tester.tap(find.text('Performance by colour'));
+    await tester.tap(find.text('Performance by color'));
     await tester.pumpAndSettle();
     expect(find.text('As White'), findsNothing);
     await tester.tap(find.text('Games'));
@@ -754,7 +754,7 @@ void main() {
 
     // An ad watched, each opens.
     grant = true;
-    await tester.tap(find.text('Performance by colour'));
+    await tester.tap(find.text('Performance by color'));
     await tester.pumpAndSettle();
     expect(find.text('As White'), findsOneWidget);
     await tester.tap(find.text('Wins'));

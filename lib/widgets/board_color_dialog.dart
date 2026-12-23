@@ -79,7 +79,7 @@ class BoardColorDialog extends ConsumerWidget {
               children: [
                 // Title with updated typography
                 Text(
-                  'Board Colour',
+                  'Board Color',
                   style: AppTypography.textLgMedium.copyWith(
                     color: context.colors.textPrimary,
                   ),
@@ -114,7 +114,7 @@ class BoardColorDialog extends ConsumerWidget {
                         context: context,
                         ref: ref,
                         svgAsset: SvgAsset.boardColorGrey,
-                        label: 'Grey',
+                        label: 'Gray',
                         color: greyColor,
                         isSelected: selectedColor == 'grey',
                       ),

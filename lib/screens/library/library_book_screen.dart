@@ -20,6 +20,7 @@ import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/material.dart';
@@ -1379,7 +1380,7 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
       padding: EdgeInsets.only(top: 10.sp),
       child: Semantics(
         label:
-            'Recognised: ${parsed.links.keys.map((c) => c.label).join(', ')}',
+            'Recognized: ${parsed.links.keys.map((c) => c.label).join(', ')}',
         excludeSemantics: true,
         child: Wrap(
           spacing: 14.sp,
@@ -1881,15 +1882,9 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
                                 ),
                               ),
                             FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: colors.textPrimary,
-                                foregroundColor: colors.background,
+                              style: mainButtonStyle(
+                                context,
                                 minimumSize: const Size.fromHeight(48),
-                                elevation: 0,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12.br),
-                                ),
-                                textStyle: AppTypography.textSmMedium,
                               ),
                               onPressed:
                                   _anyBusy || _publication?.status == 'archived'

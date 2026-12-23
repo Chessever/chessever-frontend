@@ -17,6 +17,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_button.dart' show TappableScale;
 import 'package:chessever2/widgets/figma_player_card.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -800,19 +801,8 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
                     : _unavailable(selected!) == null
                     ? _confirm
                     : null,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  backgroundColor: colors.textPrimary,
-                  foregroundColor: colors.textInverse,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.br),
-                  ),
-                ),
-                child: Text(
-                  actionLabel,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.textSmBold,
-                ),
+                style: mainButtonStyle(context),
+                child: Text(actionLabel, textAlign: TextAlign.center),
               ),
             ),
           ],

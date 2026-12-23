@@ -1,6 +1,7 @@
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/navigation/space_shortcut_navigator.dart';
+import 'package:chessever2/utils/eco_openings.dart';
 import 'package:dartchess/dartchess.dart';
 
 /// One explorer position as a My Space `position` shortcut: the FEN as the
@@ -36,7 +37,7 @@ SpaceShortcut? spacePositionDraft({
   final moveNumber = ply > 0 ? (ply + 1) ~/ 2 : _fullmoveNumber(targetFen);
   final String title;
   if (opening != null) {
-    title = opening.name;
+    title = openingLabel(opening.name);
   } else if (ply > 0) {
     final separator = ply.isOdd ? '. ' : '...';
     title = 'Position after $moveNumber$separator${sans.last}';
@@ -63,7 +64,7 @@ SpaceShortcut? spacePositionDraft({
       if (line.isNotEmpty) 'moves': line,
       if (sans.isNotEmpty) 'sans': sans,
       if (opening != null) 'eco': opening.code,
-      if (opening != null) 'openingName': opening.name,
+      if (opening != null) 'openingName': openingLabel(opening.name),
       if (player != null) 'playerId': player.id,
       if (player != null) 'playerName': player.name,
       if (player != null && player.fideId.isNotEmpty)

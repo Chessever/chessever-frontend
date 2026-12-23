@@ -701,8 +701,8 @@ class _ReadButton extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 44, minWidth: 96),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.textPrimary,
-            borderRadius: BorderRadius.circular(4),
+            color: colors.brand,
+            borderRadius: BorderRadius.circular(999),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
@@ -714,7 +714,7 @@ class _ReadButton extends StatelessWidget {
                 style: AppTypography.textMdBold.copyWith(
                   fontSize: 15,
                   height: 20 / 15,
-                  color: colors.textInverse,
+                  color: colors.inkOnAccent,
                 ),
               ),
             ),

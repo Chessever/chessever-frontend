@@ -9,6 +9,7 @@ import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/library/widgets/menu_preview_surface.dart';
 import 'package:chessever2/utils/figurine_notation.dart';
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/scroll_drag_handoff.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
@@ -153,15 +154,18 @@ bool _isPastIndexedAggregateWindow({
 
 /// Empty state for the move table.
 ///
+/// What every explorer list says where nobody has played to the board.
+const String kNoGamesAtPosition = 'No games reached this position yet';
+
 /// Mirrors the desktop explorer's `_ExplorerEmpty`: an icon, a title that
 /// states the outcome, and a line explaining what it means, so a deep or rare
 /// position does not read as a broken lookup. Collapses to just the text when
 /// the panel is short (the swipe panel can be very short in landscape).
 class _ExplorerEmpty extends StatelessWidget {
-  const _ExplorerEmpty({required this.title, required this.message});
+  const _ExplorerEmpty({required this.title, this.message});
 
   final String title;
-  final String message;
+  final String? message;
 
   @override
   Widget build(BuildContext context) {
@@ -204,18 +208,20 @@ class _ExplorerEmpty extends StatelessWidget {
                       height: 1.2,
                     ),
                   ),
-                  SizedBox(height: (compact ? 2 : 4).sp),
-                  Text(
-                    message,
-                    maxLines: compact ? 1 : 3,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: context.colors.textSecondary,
-                      fontSize: (compact ? 10.5 : 11).f,
-                      height: 1.2,
+                  if (message case final message?) ...[
+                    SizedBox(height: (compact ? 2 : 4).sp),
+                    Text(
+                      message,
+                      maxLines: compact ? 1 : 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: context.colors.textSecondary,
+                        fontSize: (compact ? 10.5 : 11).f,
+                        height: 1.2,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -316,18 +322,9 @@ class _ExplorerDepthLocked extends HookConsumerWidget {
                       FilledButton(
                         key: const ValueKey<String>('explorer_depth_unlock'),
                         onPressed: unlock,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: context.colors.brand,
-                          foregroundColor: context.colors.inkOnAccent,
-                          minimumSize: Size(0, 40.sp),
-                          padding: EdgeInsets.symmetric(horizontal: 20.sp),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8.br),
-                          ),
-                          textStyle: TextStyle(
-                            fontSize: 14.f,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        style: mainButtonStyle(
+                          context,
+                          minimumSize: Size(64, 40.sp),
                         ),
                         child: Text(rewarded ? 'Unlock' : 'Upgrade'),
                       ),
@@ -1133,12 +1130,12 @@ class _MoveStatisticsTable extends HookConsumerWidget {
         !fenOnlyGames &&
         !hasInlinePage) {
       return withMovesHeader(
-        const _ExplorerEmpty(
-          title: 'No games match this position',
-          message:
-              'No master/online games are indexed for the position on the '
-              'board.',
-        ),
+        hasActiveFilters
+            ? const _ExplorerEmpty(
+                title: 'No games match your filters',
+                message: 'Change or clear them to see more.',
+              )
+            : const _ExplorerEmpty(title: kNoGamesAtPosition),
       );
     }
 
@@ -1352,7 +1349,9 @@ class _MoveStatisticsTable extends HookConsumerWidget {
             onCardCountChanged: onGamesCardCountChanged,
             evalWindow: gamesEvalWindow,
             useFenEndpoint: gamesUseFenEndpoint,
-            emptyMessage: 'No games match this position',
+            emptyMessage: hasActiveFilters
+                ? 'No games match your filters'
+                : kNoGamesAtPosition,
           ),
         ),
       );

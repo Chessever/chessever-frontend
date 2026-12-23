@@ -1,5 +1,6 @@
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/search/search_result_model.dart';
 import 'package:flutter/material.dart';
 
@@ -178,7 +179,7 @@ class _SearchResultTileState extends State<SearchResultTile>
               SizedBox(width: 4.w),
               Expanded(
                 child: Text(
-                  widget.result.tournament.dates,
+                  TimeUtils.shortDates(widget.result.tournament.dates),
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: _metaColor, fontSize: 12),
                 ),

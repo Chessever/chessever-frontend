@@ -6,6 +6,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/game_filter/rating_tier_filter.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -177,22 +178,10 @@ class _PremiumGamesFilterDialogState
                   Expanded(
                     child: SizedBox(
                       height: 44.h,
-                      child: ElevatedButton(
+                      child: FilledButton(
                         onPressed: _applyFilters,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kPrimaryColor,
-                          foregroundColor: kBlackColor,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8.br),
-                          ),
-                        ),
-                        child: Text(
-                          'Apply',
-                          style: AppTypography.textSmMedium.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        style: mainButtonStyle(context),
+                        child: const Text('Apply'),
                       ),
                     ),
                   ),

@@ -47,6 +47,7 @@ import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/screens/chessboard/utils/board_workspace_layout.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
@@ -2428,23 +2429,10 @@ class _ExplorerFilterSheetState extends ConsumerState<ExplorerFilterSheet> {
                 // Apply button
                 SizedBox(
                   width: double.infinity,
-                  child: ElevatedButton(
+                  child: FilledButton(
                     onPressed: _apply,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kPrimaryColor,
-                      padding: EdgeInsets.symmetric(vertical: 12.sp),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8.br),
-                      ),
-                    ),
-                    child: Text(
-                      'Apply',
-                      style: TextStyle(
-                        color: context.colors.textPrimary,
-                        fontSize: 14.f,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    style: mainButtonStyle(context),
+                    child: const Text('Apply'),
                   ),
                 ),
               ],

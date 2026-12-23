@@ -18,6 +18,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 
 /// Words for the modes, as the author reads them.
@@ -725,15 +726,7 @@ class _LibraryCopyRulesState extends ConsumerState<LibraryCopyRules> {
           const Spacer(),
           FilledButton(
             key: const ValueKey('book_copy_rules_save'),
-            style: FilledButton.styleFrom(
-              backgroundColor: context.colors.textPrimary,
-              foregroundColor: context.colors.background,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12.br),
-              ),
-              textStyle: AppTypography.textSmMedium,
-            ),
+            style: mainButtonStyle(context),
             onPressed: changed && enabled ? () => unawaited(_save()) : null,
             child: Text(
               _saving

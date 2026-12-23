@@ -19,6 +19,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/logger/logger.dart';
@@ -533,7 +534,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
                   ),
                   SizedBox(height: 6.h),
                   Text(
-                    '${widget.games.length} games from $sourceLabel',
+                    '${countLabel(widget.games.length, 'game')} from $sourceLabel',
                     style: AppTypography.textSmRegular.copyWith(
                       color: context.colors.textPrimary.withValues(alpha: 0.7),
                     ),
@@ -687,8 +688,8 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
                         child: Container(
                           padding: EdgeInsets.symmetric(vertical: 14.h),
                           decoration: BoxDecoration(
-                            color: kPrimaryColor,
-                            borderRadius: BorderRadius.circular(12.br),
+                            color: context.colors.brand,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -699,14 +700,14 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
                                   width: 18.sp,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: context.colors.textPrimary,
+                                    color: context.colors.inkOnAccent,
                                   ),
                                 ),
                                 SizedBox(width: 8.w),
                               ] else ...[
                                 Icon(
                                   Icons.library_add_rounded,
-                                  color: context.colors.textPrimary,
+                                  color: context.colors.inkOnAccent,
                                   size: 20.sp,
                                 ),
                                 SizedBox(width: 8.w),
@@ -715,8 +716,8 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
                                 selectedFolders.isEmpty
                                     ? 'Add'
                                     : 'Add (${selectedFolders.length})',
-                                style: AppTypography.textSmMedium.copyWith(
-                                  color: context.colors.textPrimary,
+                                style: AppTypography.textSmBold.copyWith(
+                                  color: context.colors.inkOnAccent,
                                 ),
                               ),
                             ],

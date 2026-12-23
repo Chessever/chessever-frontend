@@ -222,7 +222,6 @@ class _PremiumScreenState extends ConsumerState<PremiumScreen> {
                       },
                       height: 48.h,
                       width: double.infinity,
-                      borderRadius: 12.br,
                     ),
                     SizedBox(height: 12.h),
 

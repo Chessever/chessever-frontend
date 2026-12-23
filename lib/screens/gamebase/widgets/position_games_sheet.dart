@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
@@ -693,9 +694,9 @@ class _PositionGamesSheetState extends ConsumerState<PositionGamesSheet> {
 
   String get _countText {
     if (_isInitialLoading && _games.isEmpty) return 'Searching';
-    if (_totalCount != null) return '$_totalCount games';
+    if (_totalCount case final total?) return countLabel(total, 'game');
     if (_games.isEmpty) return '0 games';
-    return _hasMore ? '${_games.length}+ games' : '${_games.length} games';
+    return _hasMore ? '${_games.length}+ games' : countLabel(_games.length, 'game');
   }
 
   @override
@@ -747,7 +748,7 @@ class _PositionGamesSheetState extends ConsumerState<PositionGamesSheet> {
                       ? _Empty(
                         message:
                             widget.useFenEndpoint
-                                ? 'No games match this position'
+                                ? 'No games reached this position yet'
                                 : 'No Games Found',
                       )
                       : ListView.separated(
@@ -1319,7 +1320,8 @@ class _PositionGamesFooter extends StatelessWidget {
         padding: EdgeInsets.symmetric(vertical: 12.h),
         child: Center(
           child: Text(
-            'Loaded all $totalCount games',
+            countLabel(totalCount!, 'game'),
+            key: const ValueKey('position_games_end'),
             style: TextStyle(
               color: context.colors.textSecondary,
               fontSize: 12.f,
@@ -1333,7 +1335,7 @@ class _PositionGamesFooter extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: 12.h),
       child: Center(
         child: Text(
-          'Loaded $loadedCount games',
+          countLabel(loadedCount, 'game'),
           style: TextStyle(color: context.colors.textSecondary, fontSize: 12.f),
         ),
       ),

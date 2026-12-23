@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/pending_favorite_players_provider.dart';
@@ -376,7 +377,9 @@ class PlayerSelectionContent extends HookConsumerWidget {
                   Padding(
                     padding: EdgeInsets.fromLTRB(20.sp, 4.sp, 20.sp, 4.sp),
                     child: Text(
-                      'Popular players',
+                      recommendedResult.hasCountryMatches
+                          ? 'Your country first, then the world'
+                          : 'Popular players',
                       style: AppTypography.textXsMedium.copyWith(
                         color: context.textInk(0.6),
                       ),
@@ -435,7 +438,7 @@ class PlayerSelectionContent extends HookConsumerWidget {
                         minWidth: double.infinity,
                         minHeight: 52.h.clamp(44.0, double.infinity),
                       ),
-                      child: ElevatedButton(
+                      child: FilledButton(
                         key: e2eKey(E2eIds.playerSelectionContinueButton),
                         onPressed: selectedCount >= kFreeFavoriteLimit
                             ? () async {
@@ -443,22 +446,11 @@ class PlayerSelectionContent extends HookConsumerWidget {
                                 await onComplete();
                               }
                             : null,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: selectedCount >= kFreeFavoriteLimit
-                              ? context.colors.textPrimary
-                              : context.colors.textPrimary.withValues(
-                                  alpha: 0.16,
-                                ),
-                          foregroundColor: selectedCount >= kFreeFavoriteLimit
-                              ? context.colors.textInverse
-                              : context.textInk(0.6),
-                          elevation: 0,
-                          shape: const StadiumBorder(),
+                        style: mainButtonStyle(
+                          context,
+                          textStyle: AppTypography.textMdBold,
                         ),
-                        child: Text(
-                          actionLabel,
-                          style: AppTypography.textMdMedium,
-                        ),
+                        child: Text(actionLabel),
                       ),
                     ),
                   ),
@@ -555,7 +547,8 @@ RecommendedPlayersResult _recommendedPlayers(
     return RecommendedPlayersResult(players: [], hasCountryMatches: false);
   }
 
-  final normalizedCode = countryCode.toUpperCase();
+  // Rows carry FIDE's three letters (USA), the picker ISO's two (US).
+  final normalizedCode = CountryUtils.toFideCode(countryCode);
   final fromCountry = players
       .where(
         (player) =>

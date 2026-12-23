@@ -198,9 +198,11 @@ class SmartEventRequest {
     final family = EcoOpenings.getFamily(eco.code);
     final codeLabel = family?.rangeLabel ?? eco.displayText;
     final contextualTitle = openingContext?.hierarchyLabel.trim() ?? '';
-    final title = contextualTitle.isNotEmpty
-        ? contextualTitle
-        : family?.name ?? eco.openingName ?? eco.displayText;
+    final title = openingLabel(
+      contextualTitle.isNotEmpty
+          ? contextualTitle
+          : family?.name ?? eco.openingName ?? eco.displayText,
+    );
     final moves = formatOpeningMovePath(
       openingContext?.movePath ?? const <String>[],
     );
@@ -2356,7 +2358,7 @@ String _normalizedTierLabel(Object? value, String fallbackName) {
   final label = text == null || text.isEmpty
       ? _tierLabelFromDisplayName(fallbackName)
       : text;
-  return label.isEmpty ? 'All' : label;
+  return label.isEmpty ? 'All' : openingLabel(label);
 }
 
 String _tierLabelFromDisplayName(String value) {

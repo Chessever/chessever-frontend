@@ -8,6 +8,7 @@ import 'video/game_analysis_sources.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_game_menu_host.dart';
 import 'package:chessever2/screens/chessboard/board_edge_guard.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/paywall/game_report_access.dart';
 import 'package:chessever2/config/feature_flags.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
@@ -16607,23 +16608,9 @@ class _NotationCommentPageState extends ConsumerState<_NotationCommentPage> {
               ],
               FilledButton(
                 onPressed: _isSaving || !_hasEdited ? null : _handleSave,
-                style: FilledButton.styleFrom(
-                  backgroundColor: kPrimaryColor,
-                  foregroundColor: context.colors.textPrimary,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 18.w,
-                    vertical: 10.h,
-                  ),
-                ),
+                style: mainButtonStyle(context),
                 child: _isSaving
-                    ? SizedBox(
-                        height: 14.h,
-                        width: 14.h,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: context.colors.textPrimary,
-                        ),
-                      )
+                    ? const MainButtonSpinner(size: 16)
                     : const Text('Save comment'),
               ),
             ],

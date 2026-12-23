@@ -10,6 +10,8 @@ import 'package:chessever2/repository/local_storage/onboarding/onboarding_reposi
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/exceptions.dart';
 import 'package:chessever2/screens/onboarding/account_step.dart';
+import 'package:chessever2/screens/onboarding/country_step.dart';
+import 'package:chessever2/screens/onboarding/welcome_step.dart';
 import 'package:chessever2/screens/onboarding/notification_permission_step.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
 import 'package:chessever2/screens/onboarding/widgets/onboarding_ui.dart';
@@ -24,11 +26,9 @@ import 'package:chessever2/services/push_notifications_service.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/country_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart'
     show PremiumInk;
 import 'package:chessever2/widgets/screen_wrapper.dart';
-import 'package:country_picker/country_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -68,6 +68,8 @@ List<NotificationStepPlayer> onboardingFavoritePlayers(WidgetRef ref) {
             name: name,
             fideId: id,
             title: player['title']?.toString(),
+            federation: player['fed']?.toString(),
+            rating: int.tryParse('${player['rating']}'),
           ),
   ];
 }
@@ -163,7 +165,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                   );
                 },
                 children: [
-                  _WelcomeStep(
+                  OnboardingWelcomeStep(
                     onNext: () => goToPage(1),
                     onSignIn: () async {
                       journey.choose(
@@ -203,7 +205,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                     topPadding: topPadding,
                     bottomPadding: bottomPadding,
                   ),
-                  _CountryStep(
+                  OnboardingCountryStep(
                     countryState: countryState,
                     onNext: () => goToPage(2),
                     onRetry: () => ref.invalidate(countryDropdownProvider),
@@ -267,42 +269,6 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                       bottomPadding: bottomPadding,
                       onGoogle: () => signIn((auth) => auth.signInWithGoogle()),
                       onApple: () => signIn((auth) => auth.signInWithApple()),
-                      onHaveAccount: () async {
-                        journey.choose(
-                          OnboardingPath.accountSignIn,
-                          selected: selectedCount(),
-                        );
-                        try {
-                          await ref
-                              .read(onboardingRepositoryProvider)
-                              .markAsSeen(
-                                userId: Supabase
-                                    .instance
-                                    .client
-                                    .auth
-                                    .currentUser
-                                    ?.id,
-                              );
-                          if (kDebugMode) {
-                            debugPrint(
-                              '[Onboarding] Marked as seen before auth navigation',
-                            );
-                          }
-                        } catch (e) {
-                          journey.failed(OnboardingFailure.markSeen);
-                          if (kDebugMode) {
-                            debugPrint(
-                              '[Onboarding] Failed to mark as seen: $e',
-                            );
-                          }
-                        }
-                        if (context.mounted) {
-                          Navigator.pushReplacementNamed(
-                            context,
-                            '/auth_screen',
-                          );
-                        }
-                      },
                       onNotNow: () async {
                         journey.choose(
                           OnboardingPath.guest,
@@ -338,9 +304,14 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                     child: _PageIndicator(
                       currentPage: currentPage.value,
                       totalPages: totalPages,
-                      onArt:
-                          !isAuthenticated &&
-                          currentPage.value == OnboardingStep.account.index,
+                      look: switch (OnboardingStep.values[currentPage.value]) {
+                        OnboardingStep.country => _IndicatorLook.flag,
+                        OnboardingStep.welcome ||
+                        OnboardingStep.notifications => _IndicatorLook.art,
+                        OnboardingStep.account when !isAuthenticated =>
+                          _IndicatorLook.art,
+                        _ => _IndicatorLook.page,
+                      },
                     ),
                   ),
                 ),
@@ -1009,18 +980,29 @@ class _Particle {
 // PAGE INDICATOR
 // ════════════════════════════════════════════════════════════════════════════
 
+/// What lies under the bar.
+enum _IndicatorLook {
+  /// The page's own background, in either theme.
+  page,
+
+  /// A scene, dark in both themes.
+  art,
+
+  /// A flag of any color, shaded behind the bar.
+  flag,
+}
+
 class _PageIndicator extends StatelessWidget {
   const _PageIndicator({
     required this.currentPage,
     required this.totalPages,
-    this.onArt = false,
+    required this.look,
   });
 
   final int currentPage;
   final int totalPages;
 
-  /// Over the account step's scene, which is dark in both themes.
-  final bool onArt;
+  final _IndicatorLook look;
 
   @override
   Widget build(BuildContext context) {
@@ -1035,11 +1017,19 @@ class _PageIndicator extends StatelessWidget {
             height: 4.h,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(2.br),
-              color: onArt
-                  ? PremiumInk.accent
-                  : isActive
-                  ? context.colors.accentText
-                  : context.colors.textPrimary.withValues(alpha: 0.12),
+              color: switch (look) {
+                _IndicatorLook.page =>
+                  isActive
+                      ? context.colors.accentText
+                      : context.colors.textPrimary.withValues(alpha: 0.12),
+                _IndicatorLook.art =>
+                  isActive
+                      ? PremiumInk.accent
+                      : Colors.white.withValues(alpha: 0.3),
+                _IndicatorLook.flag => Colors.white.withValues(
+                  alpha: isActive ? 1 : 0.38,
+                ),
+              },
             ),
           ),
         );
@@ -1047,346 +1037,3 @@ class _PageIndicator extends StatelessWidget {
     );
   }
 }
-
-// ════════════════════════════════════════════════════════════════════════════
-// WELCOME STEP - Hero visual with minimal text
-// ════════════════════════════════════════════════════════════════════════════
-
-class _WelcomeStep extends HookWidget {
-  const _WelcomeStep({
-    required this.onNext,
-    required this.onSignIn,
-    required this.topPadding,
-    required this.bottomPadding,
-  });
-
-  final VoidCallback onNext;
-  final VoidCallback onSignIn;
-  final double topPadding;
-  final double bottomPadding;
-
-  @override
-  Widget build(BuildContext context) {
-    // Tablet-specific constraints
-    final horizontalPadding = ResponsiveHelper.adaptive(
-      phone: 24.w,
-      tablet: 32.w,
-    );
-    final maxWidth = ResponsiveHelper.isTablet ? 500.0 : double.infinity;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: OnboardingScrollBody(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              topPadding + 60.h,
-              horizontalPadding,
-              bottomPadding + 16.h,
-            ),
-            child: Column(
-              children: [
-                const Spacer(flex: 1),
-
-                // App logo
-                Image.asset(
-                  PngAsset.newAppLogoCircle,
-                  height: 120.h,
-                  width: 120.w,
-                  cacheWidth: (120 * MediaQuery.devicePixelRatioOf(context))
-                      .toInt(),
-                  cacheHeight: (120 * MediaQuery.devicePixelRatioOf(context))
-                      .toInt(),
-                ).animate().scale(
-                  begin: const Offset(0.8, 0.8),
-                  end: const Offset(1, 1),
-                  duration: 800.ms,
-                  curve: _smoothSpring,
-                ),
-
-                SizedBox(height: 48.h),
-
-                // Tagline - "Follow Chess Better."
-                RichText(
-                      textAlign: TextAlign.center,
-                      text: TextSpan(
-                        style: AppTypography.displayXsBold.copyWith(
-                          color: context.colors.textPrimary,
-                          height: 1.2,
-                        ),
-                        children: [
-                          const TextSpan(text: 'Follow Chess '),
-                          TextSpan(
-                            text: 'Better.',
-                            style: AppTypography.displayXsBold.copyWith(
-                              color: context.colors.textPrimary,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                    .animate(delay: 300.ms)
-                    .move(begin: const Offset(0, 20), curve: _smoothSpring),
-
-                SizedBox(height: 12.h),
-
-                Text(
-                  'Follow players, Track Events, Analyze games',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.textSmRegular.copyWith(
-                    color: context.textInk(0.6),
-                    letterSpacing: 0.3,
-                  ),
-                ).animate(delay: 450.ms),
-
-                const Spacer(flex: 2),
-
-                // CTA Button
-                OnboardingPrimaryButton(label: 'Get Started', onTap: onNext)
-                    .animate(delay: 600.ms)
-                    .move(begin: const Offset(0, 30), curve: _smoothSpring),
-
-                SizedBox(height: 16.h),
-
-                // Sign in link for returning users
-                GestureDetector(
-                  onTap: onSignIn,
-                  child: Text(
-                    'I already have an account',
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: context.colors.accentText,
-                    ),
-                  ),
-                ).animate(delay: 700.ms),
-
-                SizedBox(height: 8.h),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// COUNTRY STEP - Visual flag selection
-// ════════════════════════════════════════════════════════════════════════════
-
-class _CountryStep extends HookConsumerWidget {
-  const _CountryStep({
-    required this.countryState,
-    required this.onNext,
-    required this.onRetry,
-    required this.topPadding,
-    required this.bottomPadding,
-  });
-
-  final AsyncValue<Country> countryState;
-  final VoidCallback onNext;
-  final VoidCallback onRetry;
-  final double topPadding;
-  final double bottomPadding;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Tablet-specific constraints
-    final horizontalPadding = ResponsiveHelper.adaptive(
-      phone: 24.w,
-      tablet: 32.w,
-    );
-    final maxWidth = ResponsiveHelper.isTablet ? 500.0 : double.infinity;
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: OnboardingScrollBody(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              topPadding + 60.h,
-              horizontalPadding,
-              bottomPadding + 16.h,
-            ),
-            child: Column(
-              children: [
-                const Spacer(flex: 1),
-
-                // Globe visual with flag
-                _GlobeVisual(countryState: countryState).animate().scale(
-                  begin: const Offset(0.85, 0.85),
-                  end: const Offset(1, 1),
-                  duration: 700.ms,
-                  curve: _smoothSpring,
-                ),
-
-                SizedBox(height: 40.h),
-
-                // Title
-                Text(
-                      'Where are you from?',
-                      textAlign: TextAlign.center,
-                      style: AppTypography.displayXsBold.copyWith(
-                        color: context.colors.textPrimary,
-                      ),
-                    )
-                    .animate(delay: 200.ms)
-                    .move(begin: const Offset(0, 16), curve: _smoothSpring),
-
-                SizedBox(height: 8.h),
-
-                Text(
-                  'We\'ll show you players from your region',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.textSmRegular.copyWith(
-                    color: context.textInk(0.6),
-                  ),
-                ).animate(delay: 300.ms),
-
-                SizedBox(height: 32.h),
-
-                // Country selector card
-                _CountryCard(
-                      countryState: countryState,
-                      onRetry: onRetry,
-                      ref: ref,
-                    )
-                    .animate(delay: 400.ms)
-                    .move(begin: const Offset(0, 20), curve: _smoothSpring),
-
-                const Spacer(flex: 2),
-
-                // CTA Button
-                OnboardingPrimaryButton(
-                      label: 'Continue',
-                      onTap: countryState.isLoading ? null : onNext,
-                      isLoading: countryState.isLoading,
-                    )
-                    .animate(delay: 550.ms)
-                    .move(begin: const Offset(0, 30), curve: _smoothSpring),
-
-                SizedBox(height: 8.h),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GlobeVisual extends StatelessWidget {
-  const _GlobeVisual({required this.countryState});
-
-  final AsyncValue<Country> countryState;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 100.w,
-      height: 100.h,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: context.colors.surface,
-      ),
-      child: countryState.when(
-        loading: () => Center(
-          child: SizedBox(
-            width: 24.sp,
-            height: 24.sp,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: context.textInk(0.6),
-            ),
-          ),
-        ),
-        error: (_, __) =>
-            Icon(Icons.public, size: 48.ic, color: context.textInk(0.5)),
-        data: (country) => Center(
-          child: Text(country.flagEmoji, style: TextStyle(fontSize: 48.f)),
-        ),
-      ),
-    );
-  }
-}
-
-class _CountryCard extends StatelessWidget {
-  const _CountryCard({
-    required this.countryState,
-    required this.onRetry,
-    required this.ref,
-  });
-
-  final AsyncValue<Country> countryState;
-  final VoidCallback onRetry;
-  final WidgetRef ref;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.all(16.sp),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12.br),
-        color: context.colors.surface,
-      ),
-      child: countryState.when(
-        loading: () => Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: 18.sp,
-              height: 18.sp,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: context.textInk(0.5),
-              ),
-            ),
-            SizedBox(width: 12.w),
-            Text(
-              'Finding your location...',
-              style: AppTypography.textSmMedium.copyWith(
-                color: context.textInk(0.6),
-              ),
-            ),
-          ],
-        ),
-        error: (_, __) => Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Couldn\'t detect location',
-              style: AppTypography.textSmMedium.copyWith(
-                color: context.textInk(0.6),
-              ),
-            ),
-            SizedBox(width: 12.w),
-            GestureDetector(
-              onTap: onRetry,
-              child: Text(
-                'Retry',
-                style: AppTypography.textSmMedium.copyWith(
-                  color: context.colors.accentText,
-                ),
-              ),
-            ),
-          ],
-        ),
-        data: (country) => CountryDropdown(
-          selectedCountryCode: country.countryCode,
-          onChanged: (Country newCountry) {
-            ref
-                .read(countryDropdownProvider.notifier)
-                .selectCountry(newCountry.countryCode);
-          },
-          requireAuthToChange: false,
-        ),
-      ),
-    );
-  }
-}
-
-// ════════════════════════════════════════════════════════════════════════════
-// PRIMARY BUTTON
-// ════════════════════════════════════════════════════════════════════════════

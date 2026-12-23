@@ -7,6 +7,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 
@@ -244,8 +245,8 @@ class _MiniaturePlayersFilterDialogState
           ),
           SizedBox(width: 16.w),
           Expanded(
-            child: GestureDetector(
-              onTap: () {
+            child: FilledButton(
+              onPressed: () {
                 HapticFeedbackService.buttonPress();
                 Navigator.of(context).pop(
                   MiniaturePlayersQuery(
@@ -255,21 +256,11 @@ class _MiniaturePlayersFilterDialogState
                   ),
                 );
               },
-              child: Container(
-                height: 40.h * context.textGrowth,
-                decoration: BoxDecoration(
-                  color: context.colors.textPrimary,
-                  borderRadius: BorderRadius.circular(4.br),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  'Apply Filters',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.textSmBold.copyWith(
-                    color: context.colors.textInverse,
-                  ),
-                ),
+              style: mainButtonStyle(context),
+              child: const Text(
+                'Apply Filters',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),

@@ -129,7 +129,7 @@ class _EventDetailBody extends StatelessWidget {
   final CalendarEvent event;
 
   String _formatDateRange() {
-    final formatted = TimeUtils.formatDateRange(event.startDate, event.endDate);
+    final formatted = TimeUtils.shortDateRange(event.startDate, event.endDate);
     return formatted.isEmpty ? 'TBA' : formatted;
   }
 

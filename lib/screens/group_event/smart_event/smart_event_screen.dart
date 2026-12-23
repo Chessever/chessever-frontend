@@ -1,5 +1,6 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
@@ -812,18 +813,9 @@ class _RepertoireUnlockRow extends StatelessWidget {
                   FilledButton(
                     key: const ValueKey('repertoire_unlock_games'),
                     onPressed: onUnlock,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: colors.brand,
-                      foregroundColor: colors.inkOnAccent,
-                      minimumSize: Size(0, 44.sp),
-                      padding: EdgeInsets.symmetric(horizontal: 20.sp),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8.br),
-                      ),
-                      textStyle: TextStyle(
-                        fontSize: 14.f,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    style: mainButtonStyle(
+                      context,
+                      minimumSize: Size(64, 44.sp),
                     ),
                     child: const Text('Unlock all games'),
                   ),
@@ -3696,7 +3688,7 @@ class _AboutTabState extends ConsumerState<_AboutTab>
         ? 'No tournaments match your filters'
         : 'No games right now';
     final opening = request.openingExplanation;
-    final dateSpan = TimeUtils.formatDateRange(event.dateStart, event.dateEnd);
+    final dateSpan = TimeUtils.shortDateRange(event.dateStart, event.dateEnd);
 
     return ListView(
       controller: _scrollController,

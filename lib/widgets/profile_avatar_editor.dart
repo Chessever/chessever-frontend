@@ -186,10 +186,6 @@ abstract final class ProfileAvatarLightbox {
   /// theme's red is drawn for paper and all but vanishes there, and the
   /// dark one reads at under 3:1 on the light theme's teal-ink stage.
   static const Color errorInk = Color(0xFFFAA29D);
-
-  /// The main action on that dark glass: the light theme's paper and ink.
-  static Color get actionFill => AppColors.light.surface;
-  static Color get actionInk => AppColors.light.textPrimary;
 }
 
 class _ProfileAvatarEditor extends ConsumerStatefulWidget {
@@ -368,11 +364,6 @@ class _ProfileAvatarEditorState extends ConsumerState<_ProfileAvatarEditor> {
                         AppButton(
                           text: _draft == null ? 'Upload' : 'Save',
                           isLoading: _busy,
-                          // The paper button in both themes: the controls
-                          // are dark glass in both, and a dark button on
-                          // them all but vanished in the dark theme.
-                          backgroundColor: ProfileAvatarLightbox.actionFill,
-                          textColor: ProfileAvatarLightbox.actionInk,
                           onPressed: _draft == null ? _choose : _save,
                         ),
                         if (_draft != null)

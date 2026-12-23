@@ -220,9 +220,17 @@ class PlayerPaginationNotifier
   }
 
   /// Start the picker with one request. It has a fresh, empty search field
-  /// even when the provider survived a previous visit to this page.
+  /// even when the provider survived a previous visit to this page. The
+  /// country step asks first, so the same country's list, loaded or on its
+  /// way, is kept.
   Future<void> loadOnboardingPlayers(String countryCode) async {
-    _countryCode = countryCode.toUpperCase();
+    final code = countryCode.toUpperCase();
+    if (_countryCode == code &&
+        _search.isEmpty &&
+        (_isFetching || (state.valueOrNull?.isNotEmpty ?? false))) {
+      return;
+    }
+    _countryCode = code;
     _search = '';
     await _resetAndFetch();
   }

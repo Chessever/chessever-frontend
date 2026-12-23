@@ -5,7 +5,6 @@ import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
@@ -16,6 +15,7 @@ import 'package:chessever2/widgets/auth_state_listener.dart';
 import 'package:chessever2/widgets/blur_background.dart';
 import 'package:chessever2/widgets/country_dropdown.dart';
 import 'package:chessever2/widgets/guest_session_gate_listener.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
@@ -536,85 +536,31 @@ class _CountryPickerWidgetState extends ConsumerState<CountryPickerWidget>
     AsyncValue<Country> countryState,
     AuthScreenNotifier notifier,
   ) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        // Paper: the stacked ink halo turns into a muddy smear, so light
-        // gets one tight contact shadow. Dark keeps its white glow.
-        boxShadow: context.isLightTheme
-            ? [
-                BoxShadow(
-                  color: context.colors.shadow,
-                  blurRadius: 4,
-                  offset: const Offset(0, 1),
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: context.colors.textPrimary.withValues(alpha: 0.8),
-                  blurRadius: 8,
-                  spreadRadius: 2,
-                  offset: const Offset(-1, 0),
-                ),
-                BoxShadow(
-                  color: context.colors.textPrimary.withValues(alpha: 0.5),
-                  blurRadius: 20,
-                  spreadRadius: 2,
-                  offset: const Offset(0, 2),
-                ),
-                BoxShadow(
-                  color: context.colors.textPrimary.withValues(alpha: 0.3),
-                  blurRadius: 35,
-                  spreadRadius: 2,
-                  offset: const Offset(0, 4),
-                ),
-                BoxShadow(
-                  color: kBlackColor.withValues(alpha: 0.2),
-                  blurRadius: 15,
-                  spreadRadius: 1,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-      ),
-      child: ElevatedButton(
-        onPressed: countryState.maybeWhen(
-          loading: () => null,
-          orElse: () => () async {
-            await _dismissWithAnimation();
-            if (!context.mounted) return;
+    return FilledButton(
+      onPressed: countryState.maybeWhen(
+        loading: () => null,
+        orElse: () => () async {
+          await _dismissWithAnimation();
+          if (!context.mounted) return;
 
-            notifier.hideCountrySelection();
-            Navigator.of(context).pop();
-            if (!widget.isHamburgerMode) {
-              final onboardingRepo = ref.read(onboardingRepositoryProvider);
-              final userId = Supabase.instance.client.auth.currentUser?.id;
-              final hasCompleted = await onboardingRepo.isCompleted(userId);
-              if (!context.mounted) return;
-              final targetRoute = hasCompleted ? '/home_screen' : '/onboarding';
-              Navigator.pushReplacementNamed(context, targetRoute);
-            }
-          },
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: countryState.maybeWhen(
-            loading: () => context.colors.textPrimary.withValues(alpha: 0.4),
-            orElse: () => context.colors.textPrimary,
-          ),
-          foregroundColor: context.colors.textInverse,
-          padding: EdgeInsets.symmetric(vertical: 16.sp),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12.br),
-          ),
-          elevation: 0,
-          shadowColor: Colors.transparent,
-        ),
-        child: Text(
-          'Continue',
-          style: AppTypography.textLgMedium.copyWith(
-            color: context.colors.textInverse,
-          ),
-        ),
+          notifier.hideCountrySelection();
+          Navigator.of(context).pop();
+          if (!widget.isHamburgerMode) {
+            final onboardingRepo = ref.read(onboardingRepositoryProvider);
+            final userId = Supabase.instance.client.auth.currentUser?.id;
+            final hasCompleted = await onboardingRepo.isCompleted(userId);
+            if (!context.mounted) return;
+            final targetRoute = hasCompleted ? '/home_screen' : '/onboarding';
+            Navigator.pushReplacementNamed(context, targetRoute);
+          }
+        },
       ),
+      style: mainButtonStyle(
+        context,
+        padding: EdgeInsets.symmetric(horizontal: 18, vertical: 16.sp),
+        textStyle: AppTypography.textLgBold,
+      ),
+      child: const Text('Continue'),
     );
   }
 }

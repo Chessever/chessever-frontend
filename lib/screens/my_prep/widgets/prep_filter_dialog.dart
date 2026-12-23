@@ -211,11 +211,11 @@ class _PrepFilterDialogState extends State<PrepFilterDialog> {
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           childrenPadding: EdgeInsets.only(bottom: 12.h),
-          title: Text('Colour & result', style: AppTypography.textSmMedium),
+          title: Text('Color & result', style: AppTypography.textSmMedium),
           subtitle: Text(
             [
               switch (_draft.side) {
-                PrepSide.both => 'Both colours',
+                PrepSide.both => 'Both colors',
                 PrepSide.white => 'White',
                 PrepSide.black => 'Black',
               },
@@ -239,7 +239,7 @@ class _PrepFilterDialogState extends State<PrepFilterDialog> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _label('Player colour'),
+                _label('Player color'),
                 GameFilterChoiceChips<PrepSide>(
                   values: PrepSide.values,
                   selected: _draft.side,

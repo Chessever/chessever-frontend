@@ -11,6 +11,7 @@ import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart';
 import 'package:chessever2/widgets/game_filter/filter_popup_components.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/game_filter/wheel_range_filter.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 
@@ -253,7 +254,7 @@ class _ReportsFilterDialogState extends State<ReportsFilterDialog> {
                   SizedBox(height: 20.h),
                   _disabledSection(
                     context,
-                    title: 'Colour',
+                    title: 'Color',
                     enabled: _fideId != null,
                     child: FilterChoiceGrid<String>(
                       values: const ['white', 'black'],
@@ -743,23 +744,11 @@ class _ReportsFilterDialogState extends State<ReportsFilterDialog> {
         Expanded(
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
-            child: ElevatedButton(
+            child: FilledButton(
               key: const ValueKey('reports_filter_apply'),
               onPressed: _apply,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kPrimaryColor,
-                foregroundColor: context.colors.inkOnAccent,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10.br),
-                ),
-              ),
-              child: Text(
-                'Apply Filters',
-                style: AppTypography.textSmBold.copyWith(
-                  color: context.colors.inkOnAccent,
-                ),
-              ),
+              style: mainButtonStyle(context),
+              child: const Text('Apply Filters'),
             ),
           ),
         ),

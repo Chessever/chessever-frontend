@@ -44,25 +44,16 @@ class ChoicePlateTone {
     required this.shadow,
   });
 
-  /// Upgrade, in both themes: a deep step of the brand cyan (the teal the
-  /// premium ring turns through), white type on it at 5.6:1 and the mark in
-  /// a pale brand cyan at 4.1:1. The plate stands off dark glass at 3.4:1
-  /// and off paper at 5.3:1. Its lip is lit and its shadow is its own
-  /// colour on paper.
-  factory ChoicePlateTone.upgrade({required bool light}) => ChoicePlateTone(
-    fill: _premiumPlate,
-    ink: Colors.white,
-    glyph: const Color(0xFFA5E6FA),
-    rimTop: Colors.white.withValues(alpha: light ? 0.42 : 0.28),
-    rimBottom: Colors.white.withValues(alpha: 0),
-    sheen: Colors.white.withValues(alpha: 0.06),
-    shadow: BoxShadow(
-      color: light
-          ? _premiumPlate.withValues(alpha: 0.32)
-          : Colors.black.withValues(alpha: 0.45),
-      blurRadius: 8,
-      offset: const Offset(0, 3),
-    ),
+  /// Upgrade, in both themes: the app's one main button (`mainButtonStyle`),
+  /// the brand cyan with the dark ink made for it, flat, no lip or shadow.
+  factory ChoicePlateTone.upgrade(AppColors colors) => ChoicePlateTone(
+    fill: colors.brand,
+    ink: colors.inkOnAccent,
+    glyph: colors.inkOnAccent,
+    rimTop: Colors.transparent,
+    rimBottom: Colors.transparent,
+    sheen: Colors.transparent,
+    shadow: const BoxShadow(color: Colors.transparent),
   );
 
   /// Watch ad: the same plate a quiet step off the card (white on paper, a
@@ -96,8 +87,6 @@ class ChoicePlateTone {
             offset: const Offset(0, 3),
           ),
         );
-
-  static const Color _premiumPlate = Color(0xFF0B7090);
 
   final Color fill;
   final Color ink;
@@ -161,7 +150,7 @@ class ChoicePlate extends StatefulWidget {
   final bool dimmed;
   final bool pressMovesGlyph;
 
-  static const BorderRadius radius = BorderRadius.all(Radius.circular(14));
+  static const BorderRadius radius = BorderRadius.all(Radius.circular(28));
 
   /// How long a running choice keeps its mark: past the release and the
   /// mark's burst (settled by about half a second).

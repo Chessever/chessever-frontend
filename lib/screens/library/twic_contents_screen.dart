@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:chessever2/main.dart' show routeObserver;
 
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/library/providers/gamebase_database_games_provider.dart';
@@ -471,7 +472,7 @@ class _TwicContentsScreenState extends ConsumerState<TwicContentsScreen>
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          '${isEstimate ? '~' : ''}${formatCompactCount(totalCount)} games',
+          '${isEstimate ? '~' : ''}${countLabel(totalCount, 'game', format: formatCompactCount)}',
           style: AppTypography.textXsRegular.copyWith(
             color: context.textInk(0.4),
           ),
@@ -914,7 +915,7 @@ class _TwicContentsScreenState extends ConsumerState<TwicContentsScreen>
       );
     }
 
-    final dateStr = TimeUtils.formatDateRange(item.startDate, item.endDate);
+    final dateStr = TimeUtils.shortDateRange(item.startDate, item.endDate);
     if (dateStr.isNotEmpty) {
       infoParts.add(Text(dateStr, style: infoStyle));
     }

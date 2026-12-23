@@ -1,0 +1,203 @@
+import 'dart:math' as math;
+
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/paywall/premium_showcase.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+
+/// A step set in a scene, dark in both themes: its words rest on the bottom
+/// edge, and [picture] gets the room they leave under the step bar, so the one
+/// never covers the other. Welcome, Alerts and Account share it.
+class OnboardingSceneStep extends StatelessWidget {
+  const OnboardingSceneStep({
+    super.key,
+    required this.art,
+    required this.picture,
+    required this.topPadding,
+    required this.bottomPadding,
+    required this.children,
+    this.sides = 24,
+  });
+
+  final PremiumArt art;
+
+  /// Draws into the room it is given, which can be next to nothing on a small
+  /// phone or with large text.
+  final Widget Function(BuildContext context, Size room) picture;
+  final double topPadding;
+  final double bottomPadding;
+  final double sides;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: SystemUiOverlayStyle.light,
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: PremiumArtBackdrop(art, fadeFrom: .3, fadeTo: .56),
+        ),
+        Positioned.fill(
+          child: LayoutBuilder(
+            // Scrolls when a short window or larger text needs more.
+            builder: (context, box) => SingleChildScrollView(
+              child: _PictureOverWords(
+                height: box.maxHeight,
+                top: topPadding + 34,
+                children: [
+                  LayoutBuilder(
+                    builder: (context, room) => picture(context, room.biggest),
+                  ),
+                  Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: ResponsiveHelper.isTablet
+                            ? 500
+                            : double.infinity,
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          sides,
+                          10,
+                          sides,
+                          bottomPadding,
+                        ),
+                        child: Column(children: children),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Two children: the words, as high as they like and at the end of [height],
+/// and before them the picture in the room that is left under [top]. Higher
+/// than [height] when the words need it.
+class _PictureOverWords extends MultiChildRenderObjectWidget {
+  const _PictureOverWords({
+    required this.height,
+    required this.top,
+    required super.children,
+  });
+
+  final double height;
+  final double top;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderPictureOverWords(height, top);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPictureOverWords renderObject,
+  ) => renderObject.update(height, top);
+}
+
+class _RenderPictureOverWords extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, MultiChildLayoutParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, MultiChildLayoutParentData> {
+  _RenderPictureOverWords(this._height, this._top);
+
+  double _height;
+  double _top;
+
+  void update(double height, double top) {
+    if (height == _height && top == _top) return;
+    _height = height;
+    _top = top;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! MultiChildLayoutParentData) {
+      child.parentData = MultiChildLayoutParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final width = constraints.maxWidth;
+    final picture = firstChild!;
+    final words = lastChild!;
+    words.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
+    final room = math.max(0.0, _height - _top - words.size.height);
+    picture.layout(BoxConstraints.tight(Size(width, room)));
+    (picture.parentData! as MultiChildLayoutParentData).offset = Offset(
+      0,
+      _top,
+    );
+    (words.parentData! as MultiChildLayoutParentData).offset = Offset(
+      0,
+      _top + room,
+    );
+    size = constraints.constrain(Size(width, _top + room + words.size.height));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+}
+
+/// The dark card in which a scene shows the app's own things: a board, a
+/// player.
+class SceneCard extends StatelessWidget {
+  const SceneCard({super.key, this.padding, required this.child});
+
+  final EdgeInsets? padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: AppColors.dark.background,
+      borderRadius: BorderRadius.circular(16),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x80000000),
+          blurRadius: 30,
+          offset: Offset(0, 14),
+        ),
+      ],
+    ),
+    child: child,
+  );
+}
+
+/// The sentence under a scene's heading.
+class SceneSentence extends StatelessWidget {
+  const SceneSentence(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 320),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: PremiumInk.text(
+        16.5,
+        height: 1.44,
+        color: const Color(0xFFE3EEF4),
+      ),
+    ),
+  );
+}

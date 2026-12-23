@@ -353,9 +353,9 @@ class BuildTreeActionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final fg = filled ? colors.textInverse : colors.textPrimary;
+    final fg = filled ? colors.inkOnAccent : colors.textPrimary;
     final bg = filled
-        ? colors.textPrimary
+        ? colors.brand
         : colors.textPrimary.withValues(alpha: 0.08);
     return Semantics(
       button: true,

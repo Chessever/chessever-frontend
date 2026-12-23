@@ -919,7 +919,9 @@ class _Statistics extends StatelessWidget {
         if (s.overall.total < s.games) ...[
           SizedBox(height: 16.h),
           Text(
-            '${prepCount(s.games - s.overall.total)} games are excluded from results because they are unfinished or the player name did not match.',
+            s.games - s.overall.total == 1
+                ? '1 game is left out of the results: it is unfinished, or the player name did not match.'
+                : '${prepCount(s.games - s.overall.total)} games are left out of the results: they are unfinished, or the player name did not match.',
             style: AppTypography.textXsRegular.copyWith(
               color: context.colors.textSecondary,
             ),
@@ -945,7 +947,7 @@ class _Statistics extends StatelessWidget {
           SizedBox(height: 20.h),
           _DetailsPanel(
             onUnlock: onUnlock,
-            title: 'Performance by colour',
+            title: 'Performance by color',
             children: [
               for (final side in [PrepSide.white, PrepSide.black]) ...[
                 if (side == PrepSide.black) SizedBox(height: 20.h),

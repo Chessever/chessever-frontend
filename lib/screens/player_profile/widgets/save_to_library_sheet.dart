@@ -137,6 +137,10 @@ class _SaveToLibrarySheetState extends ConsumerState<_SaveToLibrarySheet> {
     return state.hasActiveFilters ? 'Add all filtered games' : 'Add all games';
   }
 
+  static String _addAll(int count) => count == 1
+      ? 'Add 1 game to a folder'
+      : 'Add all ${formatCompactCount(count)} games to a folder';
+
   String _buildSaveAllSubtitle(PlayerProfileGamesState state) {
     final loaded = state.allGames.length;
     final isTwic = state.playerKey.source == PlayerProfileDataSource.twic;
@@ -155,19 +159,19 @@ class _SaveToLibrarySheetState extends ConsumerState<_SaveToLibrarySheet> {
       if (isTwic && state.hasMorePages) {
         return '${formatCompactCount(filteredCount)}+ filtered games to a folder';
       }
-      return 'Add all ${formatCompactCount(filteredCount)} games to a folder';
+      return _addAll(filteredCount);
     }
 
     // No filters active — use server total for TWIC (most accurate)
     if (isTwic) {
       final total = state.totalCount ?? widget.knownTotalCount;
       if (total != null && total > 0) {
-        return 'Add all ${formatCompactCount(total)} games to a folder';
+        return _addAll(total);
       }
     }
 
     final count = state.filteredGames.length;
-    return 'Add all ${formatCompactCount(count)} games to a folder';
+    return _addAll(count);
   }
 
   @override

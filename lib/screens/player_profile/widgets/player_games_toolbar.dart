@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:chessever2/screens/chessboard/utils/legible_ink.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
@@ -602,7 +603,7 @@ class PlayerGamesActiveFiltersChip extends StatelessWidget {
             SizedBox(width: 6.w),
             Flexible(
               child: Text(
-                '$activeFilterCount filter${activeFilterCount > 1 ? 's' : ''} active · ${formatCompactCount(gameCount)} games',
+                '${countLabel(activeFilterCount, 'filter')} active · ${countLabel(gameCount, 'game', format: formatCompactCount)}',
                 style: AppTypography.textXsMedium.copyWith(
                   color: filterRedColor,
                 ),

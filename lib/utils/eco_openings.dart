@@ -6,6 +6,15 @@
 
 part 'eco_opening_catalog_data.g.dart';
 
+/// How the app writes an opening's name: "Sicilian defense", in the American
+/// spelling the rest of its words use.
+///
+/// Only for what is drawn, and for matching what a reader types (either
+/// spelling, half typed too). The bundled catalogue and every saved row say
+/// "defence", and a saved opening is recognised by that spelling here, on
+/// desktop and on chessever.com, so nothing stored is ever rewritten.
+String openingLabel(String name) => name.replaceAll('efenc', 'efens');
+
 /// Represents detailed information about an ECO opening
 class EcoOpening {
   const EcoOpening({
@@ -1078,7 +1087,8 @@ class EcoOpenings {
   static String? getFilterName(String? ecoCode) {
     if (ecoCode == null || ecoCode.trim().isEmpty) return null;
     final normalized = ecoCode.trim().toUpperCase();
-    return getFamily(normalized)?.name ?? getOpeningName(normalized);
+    final name = getFamily(normalized)?.name ?? getOpeningName(normalized);
+    return name == null ? null : openingLabel(name);
   }
 
   /// Get opening name for an ECO code

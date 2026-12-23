@@ -7,6 +7,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -451,14 +452,11 @@ class SharePreviewSheet extends StatelessWidget {
                     },
                     icon: Icon(Icons.ios_share, size: 18.ic),
                     label: const Text('Share Image'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: context.colors.brand,
-                      // White on cyan is ~2.4:1 in either theme; the accent ink
-                      // clears AA on it (~6.3:1 dark, ~8:1 light).
-                      foregroundColor: context.colors.inkOnAccent,
-                      padding: EdgeInsets.symmetric(vertical: 14.h),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.br),
+                    style: mainButtonStyle(
+                      context,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 14.h,
                       ),
                     ),
                   ),

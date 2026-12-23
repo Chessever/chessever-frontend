@@ -1,9 +1,9 @@
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
@@ -187,22 +187,10 @@ class PerformanceStatsRow extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   height: 44.h,
-                  child: ElevatedButton(
+                  child: FilledButton(
                     onPressed: () => Navigator.pop(dialogContext),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: kPrimaryColor,
-                      foregroundColor: kBlackColor,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10.br),
-                      ),
-                    ),
-                    child: Text(
-                      'OK',
-                      style: AppTypography.textSmBold.copyWith(
-                        color: kBlackColor,
-                      ),
-                    ),
+                    style: mainButtonStyle(context, minimumSize: Size.zero),
+                    child: const Text('OK'),
                   ),
                 ),
               ],

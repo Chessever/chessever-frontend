@@ -26,7 +26,7 @@ void main() {
     expect(najdorfCode, greaterThan(najdorfFamily));
     expect(results[najdorfFamily].filter.isFamily, isTrue);
     expect(results[najdorfFamily].fullTitle, contains('Najdorf'));
-    expect(results[najdorfFamily].title, 'Sicilian defence');
+    expect(results[najdorfFamily].title, 'Sicilian defense');
     expect(results[najdorfFamily].subtitle, contains('Najdorf'));
     expect(
       results.any((result) => result.filter.code == 'B20-B99'),
@@ -47,6 +47,18 @@ void main() {
     expect(root, isNonNegative);
     expect(child, greaterThan(root));
     expect(results[root].subtitle, '80 ECO codes');
+  });
+
+  test('a saved opening keeps the catalogue spelling, typed either way', () {
+    for (final typed in ['Sicilian defence', 'Sicilian defense']) {
+      final family = searchOpeningSuggestions(
+        typed,
+      ).firstWhere((result) => result.filter.code == 'B20-B99');
+      expect(family.title, 'Sicilian defense', reason: typed);
+      // Saved openings are recognised by this name here, on desktop and on
+      // chessever.com: another spelling would lose them.
+      expect(family.selection.hierarchyLabel, 'Sicilian defence');
+    }
   });
 
   test('exact ECO code search prioritizes the individual code', () {
@@ -154,7 +166,7 @@ void main() {
       );
 
       expect(result.filter.code, 'B20');
-      expect(result.title, 'Sicilian defence');
+      expect(result.title, 'Sicilian defense');
       expect(result.hierarchyLabel, 'Sicilian defence › Wing gambit');
       expect(result.subtitle, isNot(result.title));
     },

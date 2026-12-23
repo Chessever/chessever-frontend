@@ -190,7 +190,7 @@ class _AccessChoiceState extends ConsumerState<_AccessChoice> {
                   label: 'Upgrade',
                   busyLabel: 'Opening…',
                   glyph: ChoiceGlyph.premium,
-                  tone: ChoicePlateTone.upgrade(light: light),
+                  tone: ChoicePlateTone.upgrade(colors),
                   onTap: _busy ? null : _upgrade,
                   busy: upgrading,
                   dimmed: watching,

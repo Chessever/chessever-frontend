@@ -5,6 +5,9 @@ class TimeUtils {
     return dateTime?.toLocal();
   }
 
+  /// An event's days, always with the year: "Nov 24 - Dec 10, 2026". This is
+  /// what gets saved on pins and favorites, so it must still read right next
+  /// year; a screen shows [shortDateRange] or [shortDates].
   static String formatDateRange(DateTime? start, DateTime? end) {
     final localStart = toLocal(start);
     final localEnd = toLocal(end);
@@ -19,7 +22,7 @@ class TimeUtils {
           localStart.year == localEnd.year) {
         return "${DateFormat('MMM d').format(localStart)} - ${DateFormat('d, yyyy').format(localEnd)}";
       } else if (localStart.year == localEnd.year) {
-        return "${DateFormat('MMM d').format(localStart)} - ${DateFormat('d MMM, yyyy').format(localEnd)}";
+        return "${DateFormat('MMM d').format(localStart)} - ${DateFormat('MMM d, yyyy').format(localEnd)}";
       } else {
         return "${DateFormat('MMM d, yyyy').format(localStart)} - ${DateFormat('MMM d, yyyy').format(localEnd)}";
       }
@@ -30,6 +33,50 @@ class TimeUtils {
     } else {
       return "";
     }
+  }
+
+  /// [formatDateRange] as a card shows it: this year goes without saying.
+  static String shortDateRange(
+    DateTime? start,
+    DateTime? end, {
+    DateTime? now,
+  }) => shortDates(formatDateRange(start, end), now: now);
+
+  static final _dayFirstEnd = RegExp(
+    r'^([A-Za-z]{3} \d{1,2}) - (\d{1,2}) ([A-Za-z]{3}), (\d{4})$',
+  );
+  static final _acrossYears = RegExp(
+    r'^([A-Za-z]{3}) (\d{1,2}), (\d{4}) - ([A-Za-z]{3}) (\d{1,2}), (\d{4})$',
+  );
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// [dates], as [formatDateRange] wrote them, for a card: without the year
+  /// when it is this one, and "Dec 28 - Jan 5" over a New Year. Rows saved
+  /// before 40.10.2 end day first ("Nov 24 - 10 Dec, 2026") and read the same.
+  static String shortDates(String dates, {DateTime? now}) {
+    final thisYear = (now ?? DateTime.now()).year;
+    final text = dates.trim().replaceFirstMapped(
+      _dayFirstEnd,
+      (m) => '${m[1]} - ${m[3]} ${m[2]}, ${m[4]}',
+    );
+    final across = _acrossYears.firstMatch(text);
+    if (across != null) {
+      final from = int.parse(across[3]!);
+      final to = int.parse(across[6]!);
+      final underAYear =
+          to == from + 1 &&
+          _months.indexOf(across[4]!) < _months.indexOf(across[1]!);
+      if (!underAYear) return text;
+      final days = '${across[1]} ${across[2]} - ${across[4]} ${across[5]}';
+      return from == thisYear ? days : '$days, $to';
+    }
+    final year = ', $thisYear';
+    return text.endsWith(year)
+        ? text.substring(0, text.length - year.length)
+        : text;
   }
 
   static String timeUntilStart(DateTime? startDateTime) {

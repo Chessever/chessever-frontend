@@ -4,6 +4,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 
@@ -255,28 +256,10 @@ class _ReviewFlowDialogState extends State<ReviewFlowDialog> {
               ),
               SizedBox(width: 10.sp),
               Expanded(
-                child: TextButton(
+                child: FilledButton(
                   onPressed: _rating == 0 ? null : _onRatingContinue,
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.symmetric(vertical: 12.sp),
-                    backgroundColor:
-                        _rating == 0
-                            ? context.colors.surfaceRecessed
-                            : kPrimaryColor,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.br),
-                    ),
-                  ),
-                  child: Text(
-                    'Continue',
-                    style: AppTypography.textSmMedium.copyWith(
-                      // Black on the recessed fill vanished in dark (1.3:1).
-                      color:
-                          _rating != 0
-                              ? kBlackColor
-                              : context.colors.textSecondary,
-                    ),
-                  ),
+                  style: mainButtonStyle(context, minimumSize: Size.zero),
+                  child: const Text('Continue'),
                 ),
               ),
             ],
@@ -411,28 +394,10 @@ class _ReviewFlowDialogState extends State<ReviewFlowDialog> {
                     ),
                     SizedBox(width: 10.sp),
                     Expanded(
-                      child: TextButton(
+                      child: FilledButton(
                         onPressed: _canSubmitFeedback ? _onFeedbackNext : null,
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.symmetric(vertical: 12.sp),
-                          backgroundColor:
-                              _canSubmitFeedback
-                                  ? kPrimaryColor
-                                  : context.colors.surfaceRecessed,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.br),
-                          ),
-                        ),
-                        child: Text(
-                          'Next',
-                          style: AppTypography.textSmMedium.copyWith(
-                            // Black on the recessed fill vanished in dark (1.3:1).
-                            color:
-                                _canSubmitFeedback
-                                    ? kBlackColor
-                                    : context.colors.textSecondary,
-                          ),
-                        ),
+                        style: mainButtonStyle(context, minimumSize: Size.zero),
+                        child: const Text('Next'),
                       ),
                     ),
                   ],
@@ -554,28 +519,10 @@ class _ReviewFlowDialogState extends State<ReviewFlowDialog> {
                     ),
                     SizedBox(width: 10.sp),
                     Expanded(
-                      child: TextButton(
+                      child: FilledButton(
                         onPressed: _canSubmitFeature ? _onFeatureSend : null,
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.symmetric(vertical: 12.sp),
-                          backgroundColor:
-                              _canSubmitFeature
-                                  ? kPrimaryColor
-                                  : context.colors.surfaceRecessed,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.br),
-                          ),
-                        ),
-                        child: Text(
-                          'Send',
-                          style: AppTypography.textSmMedium.copyWith(
-                            // Black on the recessed fill vanished in dark (1.3:1).
-                            color:
-                                _canSubmitFeature
-                                    ? kBlackColor
-                                    : context.colors.textSecondary,
-                          ),
-                        ),
+                        style: mainButtonStyle(context, minimumSize: Size.zero),
+                        child: const Text('Send'),
                       ),
                     ),
                   ],

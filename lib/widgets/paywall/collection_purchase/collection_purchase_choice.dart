@@ -555,7 +555,7 @@ class _CollectionPurchaseChoiceState extends State<CollectionPurchaseChoice> {
                     label: leadLabel,
                     busyLabel: leadBusyLabel,
                     glyph: leadGlyph,
-                    tone: ChoicePlateTone.upgrade(light: light),
+                    tone: ChoicePlateTone.upgrade(colors),
                     onTap: busy ? null : leadTap,
                     busy: leadBusy,
                     dimmed: _busy == _Busy.restoring || _busy == _Busy.premium,

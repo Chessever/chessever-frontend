@@ -8,6 +8,7 @@ import 'package:chessever2/screens/player_profile/widgets/player_profile_resolve
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
@@ -959,7 +960,7 @@ class _EventsPaginationFooter extends StatelessWidget {
         padding: EdgeInsets.symmetric(vertical: 14.h),
         child: Center(
           child: Text(
-            'Loaded $loadedEvents events',
+            countLabel(loadedEvents, 'event'),
             style: AppTypography.textXsRegular.copyWith(
               color: context.textInk(0.45),
             ),

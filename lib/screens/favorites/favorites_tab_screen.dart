@@ -14,6 +14,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack, SearchInkFab;
+import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/page_back_row.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
@@ -104,6 +105,7 @@ class FavoritesTabScreen extends ConsumerWidget {
                                 ],
                                 const SizedBox(height: 16),
                                 FilledButton(
+                                  style: mainButtonStyle(context),
                                   onPressed: failed
                                       ? () => ref.invalidate(
                                           favoritePlayersNotifierProvider,

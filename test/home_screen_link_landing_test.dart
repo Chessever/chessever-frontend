@@ -984,7 +984,7 @@ void main() {
   // mounts to route what the sign-in held.
   group("a guest's cancelled sign-in", () {
     for (final ended in const [
-      ('error', AppAuthState.error('Sign in was cancelled')),
+      ('error', AppAuthState.error('Sign in was canceled')),
       ('unauthenticated', AppAuthState.unauthenticated()),
     ]) {
       testWidgets('(${ended.$1}) opens the push it held, as the guest, on the '
@@ -1163,7 +1163,7 @@ void main() {
       );
       expect(DeepLinkService.instance.hasPendingDestination, isTrue);
 
-      auth.cancelSignIn(const AppAuthState.error('Sign in was cancelled'));
+      auth.cancelSignIn(const AppAuthState.error('Sign in was canceled'));
       await settle(tester);
       expect(
         (opened.single as AppWebViewScreen).url,

@@ -838,7 +838,7 @@ void main() {
       expect(find.text('Included in Lifetime'), findsNWidgets(3));
       expect(find.textContaining('Nothing renews'), findsNothing);
       expect(
-        find.textContaining('has to be cancelled where it was bought'),
+        find.textContaining('has to be canceled where it was bought'),
         findsOneWidget,
       );
       expect(find.text('Get Premium'), findsNothing);

@@ -496,9 +496,12 @@ OpeningSearchSuggestion _buildSuggestion(_OpeningCandidate candidate) {
   return OpeningSearchSuggestion(
     id: candidate.id,
     filter: candidate.filter,
-    title: primary,
-    fullTitle: hierarchyLabel.isEmpty ? candidate.fullTitle : hierarchyLabel,
-    subtitle: subtitle,
+    title: openingLabel(primary),
+    fullTitle: openingLabel(
+      hierarchyLabel.isEmpty ? candidate.fullTitle : hierarchyLabel,
+    ),
+    subtitle: openingLabel(subtitle),
+    // The catalogue's own words: a saved opening is recognised by them.
     hierarchyLabel: hierarchyLabel,
     score: candidate.score,
     movePath: EcoOpenings.moveTokens(candidate.moves),
@@ -588,7 +591,7 @@ String _normalizeSearchText(String value) {
   }
   return normalized
       .replaceAll(RegExp(r"['‘’`´]"), '')
-      .replaceAll('defence', 'defense')
+      .replaceAll('defenc', 'defens')
       .replaceAll(RegExp(r'[^a-z0-9+#=]+'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();

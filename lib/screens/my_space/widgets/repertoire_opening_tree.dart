@@ -150,7 +150,7 @@ List<OpeningTreeRow> openingTreeRows({
       return true;
     }
     return needle.length >= minimumOpeningSearchCharacters &&
-        suggestion.fullTitle.toLowerCase().contains(needle);
+        suggestion.fullTitle.toLowerCase().contains(openingLabel(needle));
   }
 
   // Which rows stay: an answer, or a branch with an answer under it.
@@ -219,10 +219,11 @@ List<OpeningTreeRow> openingTreeRows({
   return rows;
 }
 
-/// Where [needle] sits in [text], ignoring case, or null.
+/// Where [needle] sits in [text], ignoring case and "defence" or "defense",
+/// or null.
 (int, int)? openingTreeHighlight(String text, String needle) {
-  final query = needle.trim().toLowerCase();
+  final query = openingLabel(needle.trim().toLowerCase());
   if (query.isEmpty) return null;
-  final start = text.toLowerCase().indexOf(query);
+  final start = openingLabel(text.toLowerCase()).indexOf(query);
   return start < 0 ? null : (start, start + query.length);
 }

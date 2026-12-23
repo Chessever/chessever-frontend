@@ -9,6 +9,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -274,7 +275,7 @@ class _MetaRow extends StatelessWidget {
     final estimated = state.pagination.totalCountIsEstimate;
     final subtitle =
         state.pagination.totalCount != null
-            ? '${estimated ? '~' : ''}${formatCompactCount(state.pagination.totalCount!)} results'
+            ? '${estimated ? '~' : ''}${countLabel(state.pagination.totalCount!, 'result', format: formatCompactCount)}'
             : 'Results';
 
     return Padding(

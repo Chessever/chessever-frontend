@@ -34,8 +34,13 @@ class CountryDropdown extends ConsumerStatefulWidget {
   /// their own. Null (the default) leaves the menu as it was.
   final VoidCallback? onPinAsDefault;
 
+  /// Drawn in place of the flag, name and chevron, with no plate around it.
+  /// The menu is the same.
+  final Widget? button;
+
   const CountryDropdown({
     super.key,
+    this.button,
     required this.selectedCountryCode,
     required this.onChanged,
     this.hintText,
@@ -154,9 +159,11 @@ class _CountryDropdownState extends ConsumerState<CountryDropdown> {
     return ClipRRect(
       borderRadius: borderRadius,
       child: AnimatedContainer(
-        padding: EdgeInsets.symmetric(vertical: verticalPadding),
+        padding: widget.button != null
+            ? EdgeInsets.zero
+            : EdgeInsets.symmetric(vertical: verticalPadding),
         duration: const Duration(milliseconds: 200),
-        decoration: BoxDecoration(
+        decoration: widget.button != null ? null : BoxDecoration(
           color: isCompact ? context.colors.surface : context.colors.background,
           borderRadius: borderRadius,
           border:
@@ -170,7 +177,7 @@ class _CountryDropdownState extends ConsumerState<CountryDropdown> {
           child: GlassDropdown<String>(
             key: _dropdownKey,
             isExpanded: true,
-            customButton: Container(
+            customButton: widget.button ?? Container(
               height: buttonHeight,
               padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
               child: Row(
