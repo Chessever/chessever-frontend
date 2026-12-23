@@ -7,7 +7,6 @@ import 'dart:async';
 import 'dart:io' as io;
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -53,6 +52,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/share_card.dart';
+import 'package:chessever2/utils/share_poster.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 
@@ -875,13 +875,6 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         analytics = PlayerAnalytics.fromGames(allGames, shareFideId, shareName);
       }
 
-      final nameParts = shareName.split(',');
-      final initials = nameParts.length > 1
-          ? '${nameParts[0].trim().isNotEmpty ? nameParts[0].trim()[0] : ''}'
-                '${nameParts[1].trim().isNotEmpty ? nameParts[1].trim()[0] : ''}'
-          : shareName.trim().isNotEmpty
-          ? shareName.trim().substring(0, math.min(2, shareName.trim().length))
-          : '';
       final standardRating = activeProfile?.classicalRating ?? widget.rating;
       final memorialPhotoUrl = memorialPlayerPhotoUrl(
         playerName: shareName,
@@ -899,15 +892,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       if (!mounted) return;
       final logicalWidth = math.min(MediaQuery.of(context).size.width, 430.0);
 
-      // Warm the player photo into the image cache before the snapshot so the
-      // avatar paints on the first captured frame instead of falling back to
-      // initials. A missing/failed photo must never block the share.
-      try {
-        final photoUrl = await photoFuture;
-        if (photoUrl != null && photoUrl.isNotEmpty && mounted) {
-          await precacheImage(CachedNetworkImageProvider(photoUrl), context);
-        }
-      } catch (_) {}
+      final photo = await loadSharePhoto(context, photoFuture);
       if (!mounted) return;
 
       final imageBytes = await captureCardPng(
@@ -919,9 +904,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           playerName: displayShareName,
           title: shareTitle,
           countryCode: shareFederation,
-          fideId: shareFideId,
-          photoFuture: photoFuture,
-          initials: initials,
+          photo: photo,
           standardRating: standardRating,
           rapidRating: activeProfile?.rapidRating,
           blitzRating: activeProfile?.blitzRating,
