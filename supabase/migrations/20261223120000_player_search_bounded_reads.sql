@@ -79,7 +79,10 @@ begin
   pool_size := greatest(cap * 3, 75);
   -- Up to three letters, the name has to start with the longest word.
   short := length(anchor) <= 3;
-  patterns := array(select '%' || t.tok || '%' from unnest(toks) as t(tok));
+  -- Compared with lower(name): the same as ilike, which would lower the name and
+  -- the pattern again for every word. A short anchor is matched by its own filter.
+  patterns := array(select '%' || t.tok || '%' from unnest(toks) as t(tok)
+                    where not short or t.tok <> anchor);
 
   -- The name index can also look for a second word of three letters or more.
   select tok into second
@@ -107,7 +110,7 @@ begin
         order by c.rating desc
         offset 0
       ) cp
-      where cp.name ilike all (patterns)
+      where lower(cp.name) like all (patterns)
         and (not short or lower(cp.name) like anchor || '%')
       order by cp.rating desc
       fetch first pool_size rows with ties
@@ -132,7 +135,7 @@ begin
     from chess_players cp
     where not filled and short
       and lower(cp.name) like anchor || '%'
-      and cp.name ilike all (patterns)
+      and lower(cp.name) like all (patterns)
       and (cp.rating < 3300 or cp.rating is null)
     union all
     select cp.fideid, cp.name, cp.title, cp.rating, cp.country::text
@@ -140,7 +143,7 @@ begin
     where not filled and not short
       and cp.name ilike '%' || anchor || '%'
       and cp.name ilike '%' || second || '%'
-      and cp.name ilike all (patterns)
+      and lower(cp.name) like all (patterns)
       and (cp.rating < 3300 or cp.rating is null)
   ), pool as (
     select h.* from hits h
