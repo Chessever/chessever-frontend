@@ -10,7 +10,11 @@ const webViewAuthStorageKey =
 
 /// Match the web client's storage contract without sharing OAuth provider
 /// credentials. Never put this payload in a URL, header, log or JS channel.
-String webViewSessionScript(Uri origin, Session? session) {
+String webViewSessionScript(
+  Uri origin,
+  Session? session, {
+  bool isolated = false,
+}) {
   if (!canShareWebViewSession(origin)) {
     throw ArgumentError('Session handoff requires an approved HTTPS origin');
   }
@@ -31,6 +35,12 @@ String webViewSessionScript(Uri origin, Session? session) {
   if (window.location.origin !== ${jsonEncode(origin.origin)}) return false;
   const key = ${jsonEncode(webViewAuthStorageKey)};
   const value = ${jsonEncode(payload == null ? null : jsonEncode(payload))};
+  if (${isolated ? 'true' : 'false'}) {
+    window.sessionStorage.removeItem('friend-session');
+    if (value === null) return false;
+    window.sessionStorage.setItem('friend-session', value);
+    return true;
+  }
   if (value === null) window.localStorage.removeItem(key);
   else window.localStorage.setItem(key, value);
   return true;

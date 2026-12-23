@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
@@ -90,6 +91,7 @@ class MyProfileScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _IdentityBlock(identity: identity),
+                    const FriendRewards(profile: true),
                         if (showPhotoAction)
                           Align(
                             alignment: Alignment.centerLeft,
