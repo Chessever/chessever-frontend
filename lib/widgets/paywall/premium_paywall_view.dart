@@ -107,6 +107,28 @@ String switchInStoreHint(CurrentPlan plan) =>
     'Change it in your ${planStoreLabel(plan.store)} subscriptions, with the '
     'Apple Account that pays for this plan.';
 
+/// The other way in: an ad for ten minutes of Premium.
+class PaywallAd {
+  const PaywallAd({
+    required this.onWatch,
+    this.watching = false,
+    this.pending = false,
+    this.message,
+  });
+
+  final VoidCallback onWatch;
+
+  /// Why the last ad gave nothing. A snack would lie under the paywall.
+  final String? message;
+
+  /// An ad is loading or playing, or its reward is being confirmed. Nothing
+  /// else on the paywall answers until it is over.
+  final bool watching;
+
+  /// An ad was watched and its reward is not confirmed yet.
+  final bool pending;
+}
+
 class PremiumPaywallView extends StatefulWidget {
   const PremiumPaywallView({
     super.key,
@@ -132,8 +154,13 @@ class PremiumPaywallView extends StatefulWidget {
     this.country,
     this.ownCountry = true,
     this.players = const [],
+    this.ad,
   });
   final PaywallTrigger trigger;
+
+  /// Null where ten minutes would not help: what is kept for good, such as one
+  /// more favorite or saved game, and builds without ads.
+  final PaywallAd? ad;
 
   /// The country on the Countrymen page, whose flag is that paywall's
   /// background.
@@ -189,6 +216,10 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
   Package? get _monthly => widget.monthly;
   Package? get _selected => _package(_plan);
   bool get _purchasing => widget.busy;
+  bool get _watching => widget.ad?.watching ?? false;
+
+  /// Nothing can be pressed.
+  bool get _locked => _purchasing || _watching;
   bool get _loadingOffer => widget.loadingProducts;
   String? get productsError => widget.productsError;
 
@@ -265,9 +296,9 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
     final sides = MediaQuery.paddingOf(context).copyWith(top: 0, bottom: 0);
     // Back closes the list first, then the paywall.
     return PopScope(
-      canPop: !_allBenefits,
+      canPop: !_allBenefits && !_watching,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _showBenefits(false);
+        if (!didPop && !_watching) _showBenefits(false);
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
@@ -353,7 +384,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
                     'Restore',
                     semanticLabel: 'Restore purchases',
                     color: PremiumInk.primary,
-                    onTap: _purchasing ? null : widget.onRestore,
+                    onTap: _locked ? null : widget.onRestore,
                   ),
           ),
           Semantics(
@@ -364,7 +395,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
               shape: const CircleBorder(),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: widget.onClose,
+                onTap: _watching ? null : widget.onClose,
                 child: const SizedBox.square(
                   dimension: 44,
                   child: Icon(Icons.close, size: 19, color: PremiumInk.primary),
@@ -419,7 +450,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
                         ),
                       ),
                     ),
-                    if (!short || large)
+                    if (large || (!short && widget.ad == null))
                       PremiumTextLink(
                         'See everything in Premium',
                         chevron: true,
@@ -468,28 +499,33 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
               _renewal(),
               SizedBox(height: short ? 8 : 12),
               _cta(short: short),
-              if (widget.error case final error?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      error,
-                      textAlign: TextAlign.center,
-                      style: PremiumInk.text(
-                        13,
-                        height: 1.35,
-                        color: const Color(0xFFFFB4A8),
+              if (widget.ad case final ad?) ...[
+                const SizedBox(height: 4),
+                _watchAd(ad),
+              ],
+              for (final said in [widget.error, widget.ad?.message])
+                if (said != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        said,
+                        textAlign: TextAlign.center,
+                        style: PremiumInk.text(
+                          13,
+                          height: 1.35,
+                          color: const Color(0xFFFFB4A8),
+                        ),
                       ),
                     ),
                   ),
-                ),
               if (_subscriber && widget.onManage != null)
                 PremiumTextLink(
                   'Manage subscription',
-                  onTap: _purchasing ? null : widget.onManage,
+                  onTap: _locked ? null : widget.onManage,
                 ),
-              if (!large) _legal(benefits: short),
+              if (!large) _legal(benefits: short || widget.ad != null),
             ],
           ),
         ),
@@ -550,7 +586,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
     if (package == null) return _missingPlan(name);
     final inactive = _rowInactive(p);
     final on = _plan == p && _plansSelectable && !inactive;
-    final tappable = _plansSelectable && !_purchasing && !_loadingOffer;
+    final tappable = _plansSelectable && !_locked && !_loadingOffer;
     final muted = on ? PremiumInk.onLightMuted : PremiumInk.muted;
     final badge = p == PlanType.annual && !_subscriber ? _saveBadge : null;
     final status = _statusLabel(p);
@@ -781,9 +817,49 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
       label: label,
       height: height,
       busy: _purchasing,
-      onTap: _loadingOffer ? null : widget.onPurchase,
+      onTap: _loadingOffer || _watching ? null : widget.onPurchase,
     );
   }
+
+  /// A small gray button that hugs its words: plainly one to press, and no
+  /// rival to Get Premium above it.
+  Widget _watchAd(PaywallAd ad) => Center(
+    heightFactor: 1,
+    child: TextButton.icon(
+      onPressed: _locked ? null : ad.onWatch,
+      style: TextButton.styleFrom(
+        foregroundColor: PremiumInk.primary,
+        disabledForegroundColor: PremiumInk.muted,
+        backgroundColor: const Color(0x1FFFFFFF),
+        disabledBackgroundColor: const Color(0x1FFFFFFF),
+        minimumSize: const Size(0, 36),
+        padding: const EdgeInsets.fromLTRB(10, 7, 15, 7),
+        shape: const StadiumBorder(),
+        // 36 to look at, 48 to press.
+        tapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+        textStyle: PremiumInk.text(13.5, height: 1.3, weight: FontWeight.w500),
+      ),
+      icon: ad.watching
+          ? const SizedBox.square(
+              dimension: 14,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.6,
+                color: PremiumInk.muted,
+              ),
+            )
+          : Icon(
+              ad.pending ? Icons.refresh_rounded : Icons.play_arrow_rounded,
+              size: 19,
+            ),
+      label: Text(switch ((ad.watching, ad.pending)) {
+        (true, false) => 'Loading ad…',
+        (true, true) => 'Confirming…',
+        (false, true) => 'Retry confirmation',
+        _ => 'Watch an ad for 10 free minutes',
+      }, textAlign: TextAlign.center),
+    ),
+  );
 
   Widget _legal({required bool benefits}) {
     Widget link(String label, VoidCallback onTap) => PremiumTextLink(
@@ -791,7 +867,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
       size: 12.5,
       weight: FontWeight.w400,
       color: PremiumInk.muted,
-      onTap: _purchasing ? null : onTap,
+      onTap: _locked ? null : onTap,
     );
     return Wrap(
       alignment: WrapAlignment.center,

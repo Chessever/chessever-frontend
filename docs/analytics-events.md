@@ -169,7 +169,7 @@ cohort definitions, limitations, changed legacy properties and verification.
 | `Botvinnik Opened` | `source`, `has_board_context` | The chat opens | `chat/chat_screen.dart` |
 | `Botvinnik Message Sent` | `conversation_turn`, `has_board_context`, `method` (button, suggestion, resend), `is_new_conversation`. Never the text | A message is sent | `chat_screen.dart` |
 | `Botvinnik Response Rated` | `rating` (up, down, cleared) | Thumbs on a reply | `chat_screen.dart` |
-| `Paywall Viewed` | `paywall_kind` (rewarded_choice, sign_in_gate), `trigger` (settings, favorites, database, pastEvent), `feature_id`, `is_expired` | A Premium gate the existing `paywall_shown` did not report | `widgets/paywall/premium_paywall_sheet.dart`, `rewarded_premium/rewarded_access_ui.dart` |
+| `Paywall Viewed` | `paywall_kind` (rewarded_choice, sign_in_gate), `trigger` (settings, favorites, favoriteGames, countrymen, database, pastEvent), `feature_id`, `is_expired` | A Premium gate the existing `paywall_shown` did not report | `widgets/paywall/premium_paywall_sheet.dart`, `rewarded_premium/rewarded_access_ui.dart` |
 
 ## Existing event names
 
@@ -190,7 +190,7 @@ These names are triggers for in-app message publications. Never rename them.
 | `Collection Favorite Toggled`, `Collection Shared`, `Collection Author Star Toggled`, `Collection Author Channel Opened` | `collections/` |
 | `Learn Opened`, `Learn Lesson Opened`, `Learn Show Me` | `learn/learn_screen.dart` |
 | `In-app Message <action>` | `services/in_app_messaging/host.dart` |
-| `paywall_shown`, `paywall_dismissed`, `paywall_plan_selected`, `paywall_purchase_started`, `paywall_purchase_succeeded` | Existing calls in `widgets/paywall/`. Amplitude-only context in `services/analytics/paywall_funnel.dart` |
+| `paywall_shown`, `paywall_dismissed`, `paywall_plan_selected`, `paywall_purchase_started`, `paywall_purchase_succeeded` | Existing calls in `widgets/paywall/`. Amplitude-only context in `services/analytics/paywall_funnel.dart`. From 40.10.9 `paywall_shown` also counts locked features that offer an ad (`with_ad: true`), which used to show a popup first, so compare it with older builds by `with_ad: false` |
 | `Subscription Purchased`, `Collection Purchase Popup Shown`, `Collection Purchase Started`, `Collection Purchase Completed`, `Collection Purchase Failed`, `Collection Purchased`, `Rewarded Ad` | `revenue_cat_service/`, `services/collection_purchase/`, `services/rewarded_premium/` |
 
 ## Adding an event
