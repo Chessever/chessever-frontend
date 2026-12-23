@@ -638,7 +638,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git tag -a "$tag" "$GITHUB_SHA" -m "Shorebird release $version" \
             -m "platforms: ${platforms[*]}" -m "ios_watch: $BUILD_WATCH" \
-            -m "ios_xcode: $IOS_XCODE" -m "run: $RUN_URL"
+            -m "ios_xcode: $IOS_XCODE" \
+            -m "native_date: $(git log -1 --format=%ct "$GITHUB_SHA")" -m "run: $RUN_URL"
           git push origin "refs/tags/$tag"
           echo "Tagged $tag at $GITHUB_SHA (${platforms[*]})." >> "$GITHUB_STEP_SUMMARY"
 

@@ -22,7 +22,8 @@ final webViewSessionProvider = Provider<Future<Session?> Function()>((ref) {
 });
 
 class AppWebViewScreen extends ConsumerStatefulWidget {
-  const AppWebViewScreen({super.key, required this.url});
+  const AppWebViewScreen({super.key, required this.url, this.owner});
+  final String? owner;
   final Uri url;
 
   @override
@@ -31,6 +32,7 @@ class AppWebViewScreen extends ConsumerStatefulWidget {
 
 class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
   late final WebViewController _controller;
+  late final _authChanges = Supabase.instance.client.auth.onAuthStateChange;
   final _syncedOrigins = <String>{};
   Uri? _pendingTarget;
   bool _syncing = false;
@@ -120,8 +122,12 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
         _syncing = true;
         final session = await ref.read(webViewSessionProvider)();
         if (!mounted) return;
+        if (widget.owner != null && widget.owner != session?.user.id) {
+          _showFailure();
+          return;
+        }
         final written = await _controller.runJavaScriptReturningResult(
-          webViewSessionScript(uri, session),
+          webViewSessionScript(uri, session, isolated: widget.owner != null),
         );
         if (!mounted) return;
         if (written != true && written != 'true') {
@@ -168,6 +174,23 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.owner != null) {
+      return StreamBuilder(
+        stream: _authChanges,
+        builder: (context, _) {
+          if (Supabase.instance.client.auth.currentUser?.id != widget.owner) {
+            return const Scaffold(
+              body: Center(child: Text('Account changed. Reopen this page.')),
+            );
+          }
+          return _page(context);
+        },
+      );
+    }
+    return _page(context);
+  }
+
+  Widget _page(BuildContext context) {
     inAppMessageRoutes.identify(context, 'webview');
     return PopScope(
       canPop: !_canGoBack,

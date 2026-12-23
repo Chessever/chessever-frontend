@@ -107,6 +107,14 @@ class RepoTest(unittest.TestCase):
             self.assertEqual(caught.exception.code, sps.EXIT_NEEDS_STORE_RELEASE)
             run('git', 'checkout', '-q', '-f', 'stable', cwd=self.repo)
 
+    def test_native_date_is_the_recorded_one_or_the_tag_day(self):
+        run('git', 'tag', '-a', 'shorebird/1.0.3+4', '-m', 'r', '-m', 'native_date: 1797909437',
+            cwd=self.repo)
+        self.assertEqual(sps.native_date('1.0.3+4'), 1797909437)
+        self.assertGreater(sps.native_date('1.0.2+3'), 1700000000)
+        with self.assertRaises(sps.PatchSourceError):
+            sps.native_date('9.9.9+9')
+
     def test_drift_names_a_changed_build_script_and_xcode(self):
         run('git', 'tag', '-a', 'shorebird/1.0.3+4', '-m', 'r', '-m', 'ios_xcode: 27.1 27B1',
             cwd=self.repo)

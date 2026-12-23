@@ -1,3 +1,4 @@
+import 'package:chessever2/services/friend_attribution.dart';
 import 'dart:async';
 
 import 'package:chessever2/services/analytics/telemetry.dart';
@@ -940,6 +941,7 @@ class DeepLinkService {
     // terminate_restart opens the bare `com.chessever.app://` on iOS to
     // restart into a required Shorebird patch: not a link to anything.
     if (isAppRestartLink(uri) || !_readableLink(uri)) return;
+    if (FriendAttribution.capture(uri)) return;
     // A legacy link can also arrive through attribution without a browser
     // redirect. Do not claim this host at OS level.
     if (uri.scheme == 'https' &&

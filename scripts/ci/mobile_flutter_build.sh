@@ -89,6 +89,10 @@ case "$target" in
     platform=android
     [ "$target" = ipa ] && platform=ios
     flutter_version="${SHOREBIRD_FLUTTER_VERSION:?SHOREBIRD_FLUTTER_VERSION is not set}"
+    # Stockfish compiles the date into its libraries. The commit's own date,
+    # which the release's tag records, lets its patches repeat it exactly.
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+    export SOURCE_DATE_EPOCH
     # A failed Shorebird release fails the build; nothing falls back to a
     # binary that cannot be patched.
     shorebird release "$platform" --flutter-version="$flutter_version" \
@@ -100,6 +104,12 @@ case "$target" in
     track="${PATCH_TRACK:?PATCH_TRACK is not set}"
     extra=()
     [ "${PATCH_DRY_RUN:-}" = true ] && extra+=(--dry-run)
+    # The date the release's native code carries, or Android's differs and
+    # Shorebird refuses the patch. (Shorebird allows for it on iOS itself.)
+    SOURCE_DATE_EPOCH=$(python3 "$(dirname "$0")/shorebird_patch_source.py" \
+      native-date --release "$release_version")
+    export SOURCE_DATE_EPOCH
+    echo "Native code is compiled with the release's date: $SOURCE_DATE_EPOCH."
     # Asset changes only when the operator said so (allow_asset_changes).
     # Never --allow-native-diffs or --allow-build-flag-diffs: in CI Shorebird
     # then refuses what a patch cannot carry, and the job fails.
