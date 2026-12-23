@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertMatch, assertStringIncludes } from "jsr:@std/assert@1";
 import {
   buyerEmail,
+  cardFront,
   escapeHtml,
   makeClaimToken,
   makeGiftCode,
@@ -122,4 +123,11 @@ Deno.test("the buyer's email says when, in the zone they picked", () => {
   assert(!withToken.text.includes("e".repeat(32)));
   const now = buyerEmail({ ...gift, deliver_at: NOW }, NOW);
   assertEquals(now.subject, "Your gift for Sam is on its way");
+});
+
+Deno.test("the card's front follows the arrival day in the receiver's zone", () => {
+  assertEquals(cardFront(new Date("2026-12-25T13:00:00Z"), "America/New_York"), "christmas");
+  assertEquals(cardFront(new Date("2026-12-28T20:00:00Z"), "Asia/Tokyo"), "new-year");
+  assertEquals(cardFront(new Date("2026-12-28T20:00:00Z"), "America/New_York"), "christmas");
+  assertEquals(cardFront(new Date("2027-01-08T12:00:00Z"), null), "king");
 });

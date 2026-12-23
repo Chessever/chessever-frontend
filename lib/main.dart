@@ -1,3 +1,4 @@
+import 'package:chessever2/services/friend_attribution.dart';
 import 'package:chessever2/screens/my_space/providers/space_edit_mode_provider.dart';
 import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
@@ -783,6 +784,7 @@ Future<void> _initializeCoreServices() async {
     supabaseAnonKey: supabaseAnonKey,
     persistSessionKey: persistSessionKey,
   );
+  FriendAttribution.start();
   StartupTrace.mark('supabase:done');
 }
 

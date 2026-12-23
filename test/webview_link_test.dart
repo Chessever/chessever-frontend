@@ -94,6 +94,16 @@ void main() {
         script,
         contains('window.location.origin !== "https://chessever.com"'),
       );
+      final isolated = webViewSessionScript(
+        Uri.parse('https://chessever.com/app/points'),
+        session,
+        isolated: true,
+      );
+      expect(
+        isolated,
+        contains("sessionStorage.setItem('friend-session', value)"),
+      );
+      expect(isolated, isNot(contains('private-google')));
       expect(script, contains('mobile-access'));
       expect(script, contains('mobile-refresh'));
       expect(script, isNot(contains('private-google')));
