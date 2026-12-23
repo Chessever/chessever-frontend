@@ -47,7 +47,7 @@ Times are estimates.
 | # | Step | Expected | Check | Stop if | Undo |
 |---|---|---|---|---|---|
 | 0 | Compare the function md5s below; `select count(*) from pg_index where not indisvalid;`; W three times | 1 min | md5s match, 0 invalid | anything differs | - |
-| 1 | Player search, with wrapper M (`20261222171000`, `player_search_uses_name_index`) | under 1 s | `prosecdef` is true; an anon API call returns rows, for a 4-letter word in under 1 s | an error; the wrapper gives up on a lock after 2 s | wrapper U |
+| 1 | Player search, with wrapper M (`20261222171000`, `player_search_uses_name_index`), **only in the same transaction as #476's `20261223120000`** (see the log) | under 1 s | `prosecdef` is true; an anon API call returns rows, for a 4-letter word in under 1 s | an error; the wrapper gives up on a lock after 2 s | wrapper U |
 | 2 | Counts index | 1-3 min | query I | over 10 min | `drop index concurrently` |
 | 3 | Country rapid index | about 1 min | query I | over 5 min | same |
 | 4 | Country blitz index | about 1 min | query I | over 5 min | same |
@@ -156,4 +156,15 @@ Each can also change the running count on that player's later games.
   skipped run leaves its slot for the next day.
 
 ## Log
+
+- **2026-12-23 10:27:5xZ to 10:29:2xZ**: step 1 applied and undone after about 90
+  seconds. On its own it slowed searches of two short words: "ma li" and "wu yi"
+  went from about 0.4 s to 2-4 s for an anonymous visitor. #476 repairs that, so
+  the two belong in one transaction.
+- #476 was not applied. In a rolled-back run "wu yi" lost an unrated player whose
+  name starts with those words: 61 unrated players tie for the last 50 places of
+  the 75-name shortlist, and #476 breaks the tie by FIDE ID. Preferring names
+  that start with the query in that one `order by` keeps the player.
+- After the undo the function, its grants and seven anonymous searches were back
+  to the baseline, and the history row was gone. Nothing timed out because of it.
 

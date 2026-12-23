@@ -9,7 +9,12 @@
 --
 -- In this function that happens to 4-letter words. Run as its
 -- owner, it plans with the real statistics and uses the name index (EXPLAIN on
--- production, 2026-12-22). Results are the same.
+-- production, 2026-12-22). The players found are the same, except that ties
+-- between equal ratings at the end of the list can fall differently.
+--
+-- Do not apply this alone: it slows searches of two short words ("ma li") from
+-- about 0.4 s to 2-4 s. Apply it in one transaction with
+-- 20261223120000_player_search_two_short_words.sql, which repairs that.
 --
 -- This exposes nothing new: the table's only policy lets everyone read every
 -- row, the function returns five public columns and its search_path is pinned.
