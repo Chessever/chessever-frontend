@@ -40,8 +40,14 @@ insert into load select 800002000 + g, case when g % 2 = 0 then 'Zorin Kamal ' e
 insert into load select 800003000 + g, case when g % 2 = 0 then 'Zedar Komil ' else 'Zedar, Komil ' end || g, null, case when g <= 28 then 1400 + g * 37 % 600 else 0 end, 'IND' from generate_series(1, 40) g;
 -- Rated players tied at the end of the shortlist, four of them written like the search.
 insert into load select 800004000 + g, case when g > 74 then 'Quzor' || g || ', Ana' else 'Aquzor' || g || ', Bo' end, null, case when g > 74 then 1700 else 1750 + g end, 'ESP' from generate_series(1, 78) g;
--- Many unrated names written like the search. They must not push the rated players out.
-insert into load select 800010000 + g, case when g % 5 = 0 then 'Mhab Aliq ' else 'Aliq, Mhab ' end || g, null, case when g <= 50 then 1500 + g * 7 else 0 end, 'EGY' from generate_series(1, 6000) g;
+-- "wu yi" on production: rated players fill the answer but for one unrated name written like
+-- the search. The typed name with a comma, unrated too, must not take that one's place.
+insert into load select 800005000 + g, case g when 1 then 'Wolun Yirab, Ana' when 2 then 'Wolun, Yira' else 'Wolun, Ayira ' || g end, null, case when g > 3 then 1500 + g else 0 end, 'CHN' from generate_series(1, 76) g;
+-- Many more matches than the shortlist, with ten unrated names on top in any reading.
+insert into load select 800006000 + g, case when g > 40 then 'Hesta Lomir ' || g else 'Lomir, Hestab ' || g end, null, case when g <= 40 then 1500 + g else 0 end, 'PER' from generate_series(1, 200) g;
+-- "tran minh" on production: many unrated names written like the search, which the walk does
+-- not reach. They must not push the rated players out.
+insert into load select 800010000 + g, case when g % 5 = 0 and (g <= 50 or g > 1000) then 'Mhab Aliq ' else 'Aliq, Mhab ' end || g, null, case when g <= 50 then 1500 + g * 7 else 0 end, 'EGY' from generate_series(1, 6000) g;
 -- The typed name, written with a comma, is the last of 25 rated players when unrated names enter above it.
 insert into load select 800020000 + g, case when g = 25 then 'Vexar, Odani' when g > 25 and g % 60 = 0 then 'Vexar Odani' || g else 'Odanib, Vexara ' || g end, null, case when g <= 25 then 1800 - g end, 'PER' from generate_series(1, 325) g;
 
@@ -72,7 +78,7 @@ insert into picked select left(w[1], a) || case when b > 0 then ' ' || left(w[2]
   join (values (8, 1), (8, 6), (6, 1), (8, 5), (7, 1), (5, 1), (4, 1), (4, 4), (3, 3), (3, 2), (2, 3), (2, 2), (8, 0), (6, 0), (5, 0), (4, 0), (3, 0), (2, 0), (1, 0)) t(a, b) on true where r <= 14;
 insert into picked select a || ' ' || b from (select left(lower(name), 2) a from names group by 1 order by count(*) desc limit 8) x,
   unnest(array['li', 'an', 'ha', 'yi', 'mo', 'xu', 'we']) b;
-insert into picked select unnest(array['zedar komil', 'quzor', 'vexar odani', 'Qw ., Yz', 'zorin kamal', 'mhab aliq', 'maria xqz', 'qw en', 'engine', 'qw yx', 'Qw, Yx', 'wu yi', 'xu yi', 'yu yi', 'so we', 'ma li', 'li yu', 'li wu yi', 'tan xi', 'Tan, Xi', 'li wei', 'van for', 'so% we', 'wei% li wei%', '%% li', '__ ma',
+insert into picked select unnest(array['hesta lomir', 'wolun yira', 'zedar komil', 'quzor', 'vexar odani', 'Qw ., Yz', 'zorin kamal', 'mhab aliq', 'maria xqz', 'qw en', 'engine', 'qw yx', 'Qw, Yx', 'wu yi', 'xu yi', 'yu yi', 'so we', 'ma li', 'li yu', 'li wu yi', 'tan xi', 'Tan, Xi', 'li wei', 'van for', 'so% we', 'wei% li wei%', '%% li', '__ ma',
   E'a\\ li', 'li  li', 'So. We', '', 'x', 'zz qq', 'xq', 'nepo', 'garcia jose', 'king', 'anna', 'maria', 'karlsen magnis', 'müller', '1503014', null]);
 insert into searches(q, n) select q, 25 from (select distinct q from picked) x;
 insert into searches(q, n) values ('zorin kamal', 10), ('mhab aliq', 10);
@@ -120,7 +126,7 @@ do $$ declare bad text; begin
   select string_agg(distinct q, ', ') into bad from lists group by id having count(distinct players) > 1 limit 1;
   assert bad is null, 'another number of players: ' || bad;
   select string_agg(distinct w.q, ', ') into bad from lists w join lists b on b.id = w.id and b.version = 'by name' join lists a on a.id = w.id and a.version = 'after'
-    where w.version = 'walk' and w.ids is not distinct from b.ids and a.ratings is distinct from w.ratings;
+    where w.version = 'walk' and w.ratings is not distinct from b.ratings and a.ratings is distinct from w.ratings and w.q <> 'quzor';
   assert bad is null, 'changed an answer that did not depend on the reading: ' || bad;
   select string_agg(distinct q, ', ') into bad from (select q from gone where rating > 0 and not swapped and q <> 'quzor' group by id, q, version having count(*) > 1) x;
   assert bad is null, 'lost more than one rated player: ' || bad;
@@ -135,6 +141,8 @@ do $$ declare bad text; begin
   assert (select count(*) from judged where version = 'after' and q = 'mhab aliq' and n = 25 and rating > 0) = 24, 'unrated names crowd the answer';
   -- All 40 fit the shortlist, so every way of reading gives the same list of ratings.
   assert (select count(distinct ratings) = 1 and count(*) = 3 from lists where id = (select id from searches where q = 'zedar komil' and n = 25)), 'changed an answer that cut nobody';
+  assert (select count(*) from judged where version <> 'after' and q = 'wolun yira' and n = 25 and fideid = 800005001) = 2, 'this case tests nothing: the old answers must show Wolun Yirab';
+  assert exists (select 1 from judged where version = 'after' and q = 'wolun yira' and n = 25 and fideid = 800005001), 'the typed name pushed out an unrated name written like the search';
   assert (select count(*) from judged where version = 'after' and q = 'quzor' and n = 25 and spelled = 1) = 4, 'a rated player tied at the end of the shortlist is missing';
   assert exists (select 1 from judged where version = 'after' and q = 'Qw ., Yz' and n = 25 and fideid = 900000007), 'the oddly spaced typed name is missing';
   assert exists (select 1 from judged where version = 'after' and q = 'Qw, Yx' and n = 25 and fideid = 900000003), 'the typed name is missing';

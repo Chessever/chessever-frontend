@@ -172,13 +172,27 @@ begin
   -- places, and who got them depended on how the matches were read. Two things
   -- keep players in sight either way. Otherwise the answer stays as it is.
   -- First: unrated names written like the search stand above every rated player,
-  -- and reading by name finds more of them than the walk did, 18 of 25 for "tran
-  -- minh". Only one may push a rated player out; the last ones give way first.
-  crowd as (
+  -- and reading by name can find more of them than the walk did, 18 of 25 against
+  -- none for "tran minh". No more than the walk showed, but always one, may push a
+  -- rated player out; the last ones give way first.
+  walked as (
+    select count(*) as unrated
+    from (select v.rating, o.spelled
+          from (select h.name, h.rating from hits h
+                order by h.rating desc nulls last, h.fideid
+                limit pool_size) v,
+               lateral (select case when lower(v.name) = q then 0
+                                    when lower(v.name) like q || '%' then 1
+                                    else 2 end as spelled) o
+          order by o.spelled, v.rating desc nulls last
+          limit cap) w
+    where coalesce(w.rating, 0) = 0 and w.spelled < 2
+  ), crowd as (
     select u.fideid, row_number() over (order by u.place desc) as nth
     from (select a.*, row_number() over (order by a.place) as unrated
           from answer a where a.spelled < 2 and coalesce(a.rating, 0) = 0) u
-    where u.unrated > 1 and (select count(*) from hits) > pool_size
+    where u.unrated > greatest(1, (select w.unrated from walked w))
+      and (select count(*) from hits) > pool_size
   ), left_out as (
     select r.*, row_number() over (order by r.spelled, r.rating desc, r.alike desc, r.fideid) as nth
     from ranked r
@@ -191,7 +205,8 @@ begin
     from left_out l join crowd c using (nth)
   ),
   -- Second: an unrated player with exactly the typed name, commas aside, takes the
-  -- place of the answer's last unrated player when nobody of that name is in it.
+  -- place of the answer's last unrated player when nobody of that name is in it,
+  -- but never of one written like the search: that one was found for a reason.
   namesake as (
     select h.*, case when lower(h.name) = q then 0 else 2 end as spelled
     from hits h
@@ -204,8 +219,8 @@ begin
   ), makes_way as (
     select b.fideid
     from balanced b
-    where coalesce(b.rating, 0) = 0 and exists (select 1 from namesake)
-    order by b.spelled desc, b.rating nulls first, b.place desc
+    where coalesce(b.rating, 0) = 0 and b.spelled = 2 and exists (select 1 from namesake)
+    order by b.rating nulls first, b.place desc
     limit 1
   )
   select x.fideid, x.name, x.title, x.rating, x.country
