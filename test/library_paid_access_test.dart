@@ -11,6 +11,10 @@ import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
+import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever2/screens/favorites/tabs/favorites_list_tab.dart';
+import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
+import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
@@ -295,6 +299,23 @@ class _Collections extends CollectionsRepository {
       const [];
 }
 
+class _FollowedPlayer extends FavoritePlayersNotifier {
+  @override
+  Future<FavoritePlayersState> build() async => const FavoritePlayersState(
+    players: [
+      PlayerStandingModel(
+        countryCode: 'NOR',
+        title: 'GM',
+        name: 'Carlsen, Magnus',
+        score: 2840,
+        scoreChange: 0,
+        matchScore: null,
+        fideId: 1503014,
+      ),
+    ],
+  );
+}
+
 Future<ProviderContainer> _pump(
   WidgetTester tester,
   Widget screen,
@@ -308,6 +329,7 @@ Future<ProviderContainer> _pump(
   // read before the entitlement has re-derived it.
   bool? likesLocked,
   bool? premium,
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -358,6 +380,7 @@ Future<ProviderContainer> _pump(
             ),
         ]),
       ),
+      ...overrides,
     ],
   );
   await tester.pumpWidget(
@@ -526,6 +549,31 @@ void main() {
       await _close(tester, container);
     },
   );
+
+  testWidgets('a free reader opens a favorite player without a paywall', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    // The profile listens for screenshots through a plugin tests do not have.
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('com.ss.detect/events'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+    final container = await _pump(
+      tester,
+      const Scaffold(body: FavoritesListTab()),
+      false,
+      premium: false,
+      overrides: [
+        favoritePlayersNotifierProvider.overrideWith(_FollowedPlayer.new),
+      ],
+    );
+    await tester.tap(find.textContaining('Carlsen'));
+    await _settle(tester);
+    expect(find.byType(PlayerProfileScreen), findsOneWidget);
+    expect(find.text('Sign in to get Premium'), findsNothing);
+    await _close(tester, container);
+  });
 
   testWidgets('strict shared game guard permits Premium', (tester) async {
     addTearDown(tester.view.reset);

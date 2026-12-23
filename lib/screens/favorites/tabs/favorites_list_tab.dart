@@ -1,4 +1,3 @@
-import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'dart:async';
 
 import 'package:chessever2/widgets/star_notifications.dart';
@@ -323,8 +322,8 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     }
   }
 
-  Future<void> _openPlayer(PlayerStandingModel player) async {
-    if (!await ensureFavoritesGameAccess(context) || !mounted) return;
+  /// A player's profile opens for everyone. Only games ask for Premium.
+  void _openPlayer(PlayerStandingModel player) {
     FocusScope.of(context).unfocus();
     Navigator.push(
       context,

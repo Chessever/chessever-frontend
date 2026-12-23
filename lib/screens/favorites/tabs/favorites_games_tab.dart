@@ -1601,8 +1601,9 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     }
   }
 
-  Future<void> _openPlayer(PlayerStandingModel player) async {
-    if (!await ensureFavoritesGameAccess(context) || !mounted) return;
+  /// A player the search found: their profile opens for everyone, as on the
+  /// other tabs. Only games ask for Premium.
+  void _openPlayer(PlayerStandingModel player) {
     // The search field is the screen's; drop its keyboard on the way out.
     FocusManager.instance.primaryFocus?.unfocus();
     Navigator.push(
