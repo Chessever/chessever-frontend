@@ -507,6 +507,8 @@ class TournamentMenuButton extends ConsumerWidget {
         return;
       }
 
+      final photos = await loadStandingsPhotos(context, standings);
+      if (!context.mounted) return;
       final width = math.min(MediaQuery.of(context).size.width, 430.0);
       final imageBytes = await captureCardPng(
         context,
@@ -516,6 +518,7 @@ class TournamentMenuButton extends ConsumerWidget {
           width: width,
           eventName: eventName,
           standings: standings,
+          photos: photos,
         ),
       );
       if (imageBytes == null) {
