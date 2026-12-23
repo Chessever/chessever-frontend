@@ -1492,9 +1492,10 @@ class _ScrollChromeRegionState extends State<ScrollChromeRegion> {
 }
 
 /// The page's own colour behind the clock and the battery while the content
-/// runs under them: even over the strip, then easing out below it, so the
-/// system's icons read over anything and no edge shows. A plain gradient,
-/// never a live blur: it lies over a moving list.
+/// runs under them: strongest across the band the icons stand in, a little
+/// lighter over it, easing out to nothing below, so the icons read over
+/// anything and no edge shows. A plain gradient, never a live blur: it lies
+/// over a moving list.
 class _StatusFade extends CustomPainter {
   _StatusFade({required this.chrome, required this.inset, required this.ground})
     : super(repaint: chrome);
@@ -1505,11 +1506,16 @@ class _StatusFade extends CustomPainter {
   final double inset;
   final Color ground;
 
-  /// How much of the page's colour stands behind the icons: the content
-  /// still shows moving through, but a name passing under the clock never
-  /// competes with it. White icons over a white board square and dark icons
-  /// over black stay well past 4.5:1.
-  static const double strength = 0.82;
+  /// How much of the page's colour stands behind the icons: a name passing
+  /// under the clock is a trace of movement, never words to read.
+  static const double strength = 0.94;
+
+  /// Its share at the top of the screen, over the icons.
+  static const double _top = 0.86;
+
+  /// The icons' band, in shares of the strip they stand centred in.
+  static const double _bandTop = 0.3;
+  static const double _bandFoot = 0.75;
 
   /// How far past the strip the fade runs out.
   static const double tail = 20;
@@ -1520,8 +1526,8 @@ class _StatusFade extends CustomPainter {
     if (shown <= 0 || inset <= 0 || size.isEmpty) return;
     final height = math.min(inset + tail, size.height);
     final rect = Offset.zero & Size(size.width, height);
-    // Full to the foot of the icons, which stand centred in the strip.
-    final from = (inset * 0.75 / height).clamp(0.0, 1.0);
+    final top = (inset * _bandTop / height).clamp(0.0, 1.0);
+    final from = (inset * _bandFoot / height).clamp(0.0, 1.0);
     final alpha = ground.a * strength * shown;
     canvas.drawRect(
       rect,
@@ -1532,15 +1538,17 @@ class _StatusFade extends CustomPainter {
           colors: [for (final e in _eased) ground.withValues(alpha: alpha * e)],
           stops: [
             0,
-            for (var i = 0; i < _eased.length - 1; i++)
-              from + (1 - from) * i / (_eased.length - 2),
+            top,
+            for (var i = 0; i < _eased.length - 2; i++)
+              from + (1 - from) * i / (_eased.length - 3),
           ],
         ).createShader(rect),
     );
   }
 
-  /// Held, then a smoothstep down to nothing.
-  static const List<double> _eased = [1, 1, 0.844, 0.5, 0.156, 0];
+  /// Up to the icons' band, held across it, then a smoothstep down to
+  /// nothing.
+  static const List<double> _eased = [_top, 1, 1, 0.844, 0.5, 0.156, 0];
 
   @override
   bool shouldRepaint(_StatusFade oldDelegate) =>
