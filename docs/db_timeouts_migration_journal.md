@@ -185,3 +185,10 @@ Each can also change the running count on that player's later games.
   searches return other ratings, all through the shortlist cut; "Tran Minh"
   changes most, with 18 of 25 players replaced. The live function was unchanged
   afterwards and nothing was recorded.
+- **2026-12-23 18:17Z**: #476 at c451e148 rehearsed in part and withdrawn: "wu yi"
+  lost the unrated player it shows today.
+- **2026-12-23 20:38Z to 20:53Z**: #476 at 69e8171a rehearsed in full, rolled
+  back: 91 searches at 12, 25 and 40 results. The answers pass. One search misses
+  the 100 ms rule: "ma mo" at 12 results, 83 to 195 ms. No search takes over
+  0.22 s, where 63 of 273 take over 0.5 s today. Not applied; the live function
+  is unchanged.
