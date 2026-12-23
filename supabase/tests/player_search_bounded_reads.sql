@@ -134,7 +134,7 @@ do $$ declare bad text; begin
 end $$;
 select (select count(*) from searches) searches, (select count(*) from changed) other_ratings, (select count(distinct id) from lost) other_players;
 
--- Pages read as a visitor, after three fresh samples and with either kind of cached plan.
+-- Pages read as a visitor, after two fresh samples and with either kind of cached plan.
 create temp table reads(q text, v text, p bigint); grant all on reads to anon;
 create temp table slowest as select q from (values ('so we'), ('wu yi'), ('xu yi'), ('yu yi'), ('ma li'), ('li yu'), ('li wu yi'), ('nepo'), ('xq'), ('zz qq'), ('king'), ('garcia jose'), ('anna'), ('van% for'), ('wu'), ('ma'), ('carl s'), ('mhab aliq'), ('maria xqz')) t(q);
 grant select on slowest to anon;
@@ -148,7 +148,7 @@ set role anon; set plan_cache_mode = force_custom_plan; insert into reads select
 \ir ../rollbacks/20261223120000_player_search_bounded_reads_rollback.sql
 do $$ begin assert (select md5(prosrc) = '6a81a6495a57ef4a7adb701a69fcd5a2' and not prosecdef from pg_proc where proname = 'search_chess_players'), 'the rollback differs'; end $$;
 set role anon; insert into reads select q, 'before', pages(q) from slowest; reset role;
--- Whatever changed was a walk: where the old function read by name, nothing changes.
+-- Another list of ratings is only possible where the old function walked them.
 create temp table walked(q text, p bigint); grant all on walked to anon; grant select on changed to anon;
 set role anon; insert into walked select q, pages(q) from (select distinct q from changed) x; reset role;
 do $$ declare bad text; begin
@@ -164,15 +164,23 @@ do $$ declare bad text; begin
 end $$;
 
 -- On another version of the function the migration must refuse. Its error, printed here, is expected.
-alter function public.search_chess_players(text, integer) security definer;
+do $$ declare d text := pg_get_functiondef('public.search_chess_players(text, integer)'::regprocedure); begin
+  execute replace(d, 'pool_size integer;', 'pool_size integer; -- another version'); end $$;
 \set ON_ERROR_STOP off
+begin;
+\ir ../migrations/20261223120000_player_search_bounded_reads.sql
+\set refused_body :ERROR
+rollback;
+\ir ../rollbacks/20261223120000_player_search_bounded_reads_rollback.sql
+alter function public.search_chess_players(text, integer) security definer;
 begin;
 \ir ../migrations/20261223120000_player_search_bounded_reads.sql
 \set refused :ERROR
 rollback;
 \set ON_ERROR_STOP on
 do $$ begin assert (select prosecdef from pg_proc where proname = 'search_chess_players'); end $$;
-\if :refused
+select :'refused'::boolean and :'refused_body'::boolean as both_refused \gset
+\if :both_refused
   \echo PASS
 \else
   \echo 'the migration ran on a version it was not written for'
