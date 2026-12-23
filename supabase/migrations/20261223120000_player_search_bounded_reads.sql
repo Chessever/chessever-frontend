@@ -6,13 +6,17 @@
 -- rows of the rating index ("nepo", "so we", "li wu yi"). The guess also depends
 -- on a random sample: "li wu yi" read 13,000 or 2M pages after different ANALYZEs.
 --
--- The function now decides itself, and on a full-size copy no search read more
--- than about 24,000 pages. It stays security invoker: running it as the owner
--- (20261222171000, dropped) fixed some searches and made others slower.
+-- The function now decides itself how to reach the matches, and then runs the same
+-- query and sorts as before. On a full-size copy 1,000 different searches read at
+-- most 23,000 pages each, against 2M. Each reads up to 3,300 pages more than the
+-- best plan did, for a first look at the strongest players; a few common two-letter
+-- starts up to 6,000. A search that finds nobody still goes on to similar names,
+-- as before. It stays security invoker: running it as the owner (20261222171000,
+-- dropped) fixed some searches and made others slower.
 --
--- Same players as before, highest rated first. Only at equal ratings may others
--- appear, mostly among unrated players: the typed name now always wins such a
--- tie, then names that start with the typed words. Before, any of them did.
+-- Answers: the same, in the same order, wherever the old function read by name.
+-- Where it walked the ratings, players with equal ratings, mostly unrated, tie for
+-- the last places, and others of them can appear.
 --
 -- Name, arguments, result columns, owner, grants and settings stay the same.
 -- Run it inside a transaction or with psql -v ON_ERROR_STOP=1. Otherwise psql
@@ -40,14 +44,15 @@ create or replace function public.search_chess_players(search_query text, max_re
 as $function$
 declare
   q text;
-  typed text;
   toks text[];
   anchor text;
   patterns text[];
   short boolean;
   cap integer := greatest(1, least(coalesce(max_results, 25), 100));
   pool_size integer;
-  pool bigint[];
+  second text;
+  filled boolean;
+  strong bigint[];
   floor_rating integer;
 begin
   q := lower(trim(regexp_replace(coalesce(search_query, ''), '[,\.]+', ' ', 'g')));
@@ -57,10 +62,6 @@ begin
   where length(tok) >= 2;
 
   if toks is null then return; end if;
-
-  -- "Tan, Xi" leaves two spaces in q. The ranking below has always used that
-  -- form; ties compare names with commas, dots and extra spaces taken out.
-  typed := regexp_replace(q, '\s+', ' ', 'g');
 
   select tok into anchor
   from unnest(toks) as tok
@@ -72,15 +73,23 @@ begin
   short := length(anchor) <= 3;
   patterns := array(select '%' || t.tok || '%' from unnest(toks) as t(tok));
 
-  -- The pool is the pool_size highest rated matches. PostgreSQL has no usable
-  -- statistics for these filters and guessed between walking the rating index
-  -- (up to 1.9M rows for a rare word) and reading the matches by name, so the
-  -- function decides. It looks at the 3,000 players rated 2400 or more, and when
-  -- a third of the pool is there, the word is common enough to go on to the
-  -- 21,000 rated 2200 or more. If either fills the pool, that is the pool.
+  -- The name index can also look for a second word of three letters or more.
+  select tok into second
+  from unnest(toks) as tok
+  where length(tok) >= 3 and tok <> anchor
+  order by length(tok) desc
+  limit 1;
+  second := coalesce(second, anchor);
+
+  -- The shortlist is the pool_size highest rated matches. PostgreSQL has no
+  -- usable statistics for these filters and guessed between walking the rating
+  -- index (up to 1.9M rows for a rare word) and reading the matches by name, so
+  -- the function decides. It looks at the 3,000 players rated 2400 or more, and
+  -- when a third of the shortlist is there, the word is common enough to go on
+  -- to the 21,000 rated 2200 or more. If either fills the list, that is the list.
   -- "offset 0" keeps the filters out of the inner query, so it reads by rating.
   foreach floor_rating in array array[2400, 2200] loop
-    select array_agg(s.fideid) into pool
+    select array_agg(s.fideid) into strong
     from (
       select cp.fideid
       from (
@@ -95,83 +104,50 @@ begin
       order by cp.rating desc
       fetch first pool_size rows with ties
     ) s;
-    exit when coalesce(cardinality(pool), 0) >= pool_size
-      or coalesce(cardinality(pool), 0) * 3 < pool_size;
+    filled := coalesce(cardinality(strong), 0) >= pool_size;
+    exit when filled or coalesce(cardinality(strong), 0) * 3 < pool_size;
   end loop;
 
-  -- Otherwise read every match through a name index and sort. "materialized"
-  -- keeps the limit away from the scan, so it cannot turn into a walk again.
-  -- Unrated players tie in their thousands: the typed name wins a tie, then
-  -- names that start with it, then the lowest FIDE id.
-  if coalesce(cardinality(pool), 0) < pool_size then
-    if short then
-      with hits as materialized (
-        select cp.fideid, cp.name, cp.rating
-        from chess_players cp
-        where lower(cp.name) like anchor || '%'
-          and cp.name ilike all (patterns)
-          and (cp.rating < 3300 or cp.rating is null)
-      )
-      select array_agg(s.fideid) into pool
-      from (
-        select t.fideid
-        from (select * from hits h order by h.rating desc nulls last
-              fetch first pool_size rows with ties) t,
-             lateral (select trim(replace(translate(lower(t.name), ',.', '  '), '  ', ' ')) as plain) n
-        order by t.rating desc nulls last,
-                 case when n.plain = typed then 0 when n.plain like typed || '%' then 1 else 2 end,
-                 t.fideid
-        limit pool_size
-      ) s;
-    else
-      with hits as materialized (
-        select cp.fideid, cp.name, cp.rating
-        from chess_players cp
-        where cp.name ilike '%' || anchor || '%'
-          and cp.name ilike all (patterns)
-          and (cp.rating < 3300 or cp.rating is null)
-      )
-      select array_agg(s.fideid) into pool
-      from (
-        select t.fideid
-        from (select * from hits h order by h.rating desc nulls last
-              fetch first pool_size rows with ties) t,
-             lateral (select trim(replace(translate(lower(t.name), ',.', '  '), '  ', ' ')) as plain) n
-        order by t.rating desc nulls last,
-                 case when n.plain = typed then 0 when n.plain like typed || '%' then 1 else 2 end,
-                 t.fideid
-        limit pool_size
-      ) s;
-    end if;
-  end if;
-
-  -- The order is the one this function has always had: names spelled exactly
-  -- as typed, commas included, then by rating. Unrated names that won a tie
-  -- enter at the top that way, so without "keep" they could push the typed name
-  -- itself, written with a comma, off the end.
+  -- From here on it is the query this function has always run, sorts included,
+  -- so that equal ratings, unrated players in their thousands, come out as before.
+  -- Only the way to the matches is fixed: through a name index unless the strong
+  -- players fill the list. "materialized" keeps the limit away from the scan, so
+  -- it cannot turn into a walk over the ratings again.
   return query
-  with ranked as (
-    select p.fideid, p.name, p.title, p.rating, p.country::text as country, f.fit,
-           count(*) filter (where o.spelling < 2) over () as spelled,
-           row_number() over (
-             order by o.spelling, p.rating desc nulls last,
-                      case when not short then similarity(lower(p.name), q) end desc,
-                      f.fit, p.fideid) as place
-    from chess_players p,
-         lateral (select case when lower(p.name) = q then 0
-                              when lower(p.name) like q || '%' then 1 else 2 end as spelling) o,
-         lateral (select trim(replace(translate(lower(p.name), ',.', '  '), '  ', ' ')) as plain) n,
-         lateral (select case when n.plain = typed then 0
-                              when n.plain like typed || '%' then 1 else 2 end as fit) f
-    where p.fideid = any (pool)
-  ), shown as (
-    select r.* from ranked r
-    order by (r.fit = 0 and r.place <= cap + r.spelled) desc, r.place
-    limit cap
+  with hits as materialized (
+    (select cp.fideid, cp.name, cp.title, cp.rating, cp.country::text as country
+     from chess_players cp
+     where filled and cp.fideid = any (strong)
+     order by cp.rating desc, cp.fideid)
+    union all
+    select cp.fideid, cp.name, cp.title, cp.rating, cp.country::text
+    from chess_players cp
+    where not filled and short
+      and lower(cp.name) like anchor || '%'
+      and cp.name ilike all (patterns)
+      and (cp.rating < 3300 or cp.rating is null)
+    union all
+    select cp.fideid, cp.name, cp.title, cp.rating, cp.country::text
+    from chess_players cp
+    where not filled and not short
+      and cp.name ilike '%' || anchor || '%'
+      and cp.name ilike '%' || second || '%'
+      and cp.name ilike all (patterns)
+      and (cp.rating < 3300 or cp.rating is null)
+  ), pool as (
+    select h.* from hits h
+    order by h.rating desc nulls last
+    limit pool_size
   )
-  select w.fideid, w.name, w.title, w.rating, w.country
-  from shown w
-  order by w.place;
+  select p.fideid, p.name, p.title, p.rating, p.country
+  from pool p
+  order by
+    case when lower(p.name) = q then 0
+         when lower(p.name) like q || '%' then 1
+         else 2 end,
+    p.rating desc nulls last,
+    case when not short then similarity(lower(p.name), q) end desc
+  limit cap;
 
   if found or short then return; end if;
 
