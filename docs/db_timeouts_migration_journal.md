@@ -47,11 +47,11 @@ Times are estimates.
 | # | Step | Expected | Check | Stop if | Undo |
 |---|---|---|---|---|---|
 | 0 | Compare the function md5s below; `select count(*) from pg_index where not indisvalid;`; W three times | 1 min | md5s match, 0 invalid | anything differs | - |
-| 1 | Player search, with wrapper M (`20261222171000`, `player_search_uses_name_index`), **only in the same transaction as #476's `20261223120000`** (see the log) | under 1 s | `prosecdef` is true; an anon API call returns rows, for a 4-letter word in under 1 s | an error; the wrapper gives up on a lock after 2 s | wrapper U |
+| 1 | Moved out: player search is #476 alone, with its own rehearsal and go. Skip this row | - | - | - | - |
 | 2 | Counts index | 1-3 min | query I | over 10 min | `drop index concurrently` |
 | 3 | Country rapid index | about 1 min | query I | over 5 min | same |
 | 4 | Country blitz index | about 1 min | query I | over 5 min | same |
-| 5 | `vacuum (analyze, truncate false)` | 1-3 min | query V: over 95% all-visible, and an index-only scan | over 10 min; cancelling is safe | - |
+| 5 | `vacuum (analyze, truncate false)` | 1-3 min | query V: over 95% all-visible, and an index-only scan; searches as before (below) | over 10 min; cancelling is safe | - |
 | 6 | `\i supabase/manual/20261222170000_streaks_reconcile_rehearsal.sql` (rolls back) | 3-6 s | under 15 s, a result with a `slot`, counts not all zero | 15 s or more, any error or a skipped run | `rollback;` if an error left the transaction open |
 | 7 | Streaks, with wrapper M (`20261222170000`, `streaks_reconcile_rotation`) | under 1 s | query S after the Worker's next run | two runs in a row without a `slot` | wrapper U |
 | 8 | `\i supabase/manual/20261222173000_chess_players_drop_duplicate_country_indexes.sql` | seconds each | both twins valid; `explain` of a country list uses an index | the file's own check refuses | the two `create index concurrently` lines in the file |
@@ -62,19 +62,19 @@ Do not `\i` it: paste its two `set` lines, then one statement per step.
 
 Function md5s (`md5(prosrc)`): `streaks_reconcile_recent`
 3f2c4f9c6d641273c8f55cff2219dc66 before and 3ef64d3cfdf6cbd4b70159a6ba710172
-after; `search_chess_players` 6a81a6495a57ef4a7adb701a69fcd5a2 (body unchanged).
+after.
 
 ```sql
 -- M: apply a migration and record it in one transaction, as one statement, like
 -- the other migrations of 2026-12-22. First replace its NOT APPLIED line with
 -- the date. On an error type `rollback;`.
-\set version 20261222171000
-\set name player_search_uses_name_index
-\set body `cat supabase/migrations/20261222171000_player_search_uses_name_index.sql`
+\set version 20261222170000
+\set name streaks_reconcile_rotation
+\set body `cat supabase/migrations/20261222170000_streaks_reconcile_rotation.sql`
 begin;
 set local lock_timeout = '2s';
 set local statement_timeout = '30s';
-\i supabase/migrations/20261222171000_player_search_uses_name_index.sql
+\i supabase/migrations/20261222170000_streaks_reconcile_rotation.sql
 insert into supabase_migrations.schema_migrations (version, name, statements)
 values (:'version', :'name', array[:'body']);
 commit;
@@ -82,8 +82,8 @@ commit;
 -- U: undo it. PostgREST reloads its cache by itself after a commit with DDL.
 begin;
 set local lock_timeout = '2s';
-\i supabase/rollbacks/20261222171000_player_search_uses_name_index_rollback.sql
-delete from supabase_migrations.schema_migrations where version = '20261222171000';
+\i supabase/rollbacks/20261222170000_streaks_reconcile_rotation_rollback.sql
+delete from supabase_migrations.schema_migrations where version = '20261222170000';
 commit;
 
 -- I: the new index is there, valid and ready.
@@ -130,6 +130,15 @@ Before step 7 S says `partial` with `reconcile_failed`. After it, expect a
 `slot`, `true` and no `reconcile_failed`. A `skipped` result proves nothing: wait
 for the next run.
 
+Step 5 also takes a new random sample for the planner, and searches of short
+words can change plan with it: the player search work found one search reading
+13,000 or 2 million pages after different `ANALYZE` runs. Right before and right
+after step 5, time "carlsen", "king", "li wei", "wei yi", "so we", "ma li",
+"wu yi" and "li wu yi" through the API as an anonymous visitor, three calls each.
+If one becomes slower than 1 s that was not before, run `analyze
+public.chess_players;` once more, compare again, and report it. The scheduled job
+of step 9 samples again each time, so it should not start before #476 is live.
+
 ## If a concurrent build fails
 
 It leaves an INVALID index, which slows writes a little and serves no reads.
@@ -159,8 +168,8 @@ Each can also change the running count on that player's later games.
 
 - **2026-12-23 10:27:5xZ to 10:29:2xZ**: step 1 applied and undone after about 90
   seconds. On its own it slowed searches of two short words: "ma li" and "wu yi"
-  went from about 0.4 s to 2-4 s for an anonymous visitor. #476 repairs that, so
-  the two belong in one transaction.
+  went from about 0.4 s to 2-4 s for an anonymous visitor. It is dropped: #476 now
+  solves search on its own and leaves the function security invoker.
 - #476 was not applied. In a rolled-back run "wu yi" lost an unrated player whose
   name starts with those words: 61 unrated players tie for the last 50 places of
   the 75-name shortlist, and #476 breaks the tie by FIDE ID. Preferring names
