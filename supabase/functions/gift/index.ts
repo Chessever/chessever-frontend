@@ -294,6 +294,9 @@ async function card(req: Request): Promise<Response> {
     // audience, and the buyer typed this address in the first place.
     recipient_email: row.recipient_email,
     message: row.message,
+    // The page shows the same front as the email: it follows this day.
+    deliver_at: row.deliver_at,
+    deliver_timezone: row.deliver_timezone,
     starts_at: row.starts_at,
     ends_at: row.ends_at,
     // A code lookup hands back the token, so the page can claim with it.
