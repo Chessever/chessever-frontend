@@ -78,6 +78,17 @@ class TimeUtils {
     return DateFormat('d MMM yyyy HH:mm').format(localDate);
   }
 
+  /// A round's start beside its name: "Dec 4, 16:00", in the phone's local
+  /// timezone, with the year only when it is not this one.
+  static String roundStart(DateTime? date, {DateTime? now}) {
+    if (date == null) return '';
+    final local = date.toLocal();
+    final sameYear = local.year == (now ?? DateTime.now()).year;
+    return DateFormat(
+      sameYear ? 'MMM d, HH:mm' : 'MMM d, y, HH:mm',
+    ).format(local);
+  }
+
   /// Short round time for a one-line header: "12 Nov 17:00", in the phone's
   /// local timezone. The year is left out; the list is about this event.
   static String formatShortRoundDateTime(DateTime? date) {

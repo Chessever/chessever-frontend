@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 /// now: the scale is rebuilt whenever [ResponsiveHelper.revision] moves, and
 /// is shared, unchanged, between reads until then.
 class AppTypography {
-  static const String _fontFamily = 'InterDisplay';
+  static const String fontFamily = 'InterDisplay';
 
   static _TypeScale? _current;
 
@@ -71,7 +71,7 @@ class _TypeScale {
 
   static TextStyle _style(FontWeight weight, double size, double lineHeight) =>
       TextStyle(
-        fontFamily: AppTypography._fontFamily,
+        fontFamily: AppTypography.fontFamily,
         fontWeight: weight,
         fontSize: size.f,
         height: ResponsiveHelper.typeLineHeight(lineHeight, size),

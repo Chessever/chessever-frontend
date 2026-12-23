@@ -9,6 +9,8 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provi
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
+import 'package:chessever2/utils/time_utils.dart';
+import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -84,7 +86,11 @@ class RoundHeader extends ConsumerWidget {
   Widget _buildHeader(BuildContext context, String displayName) =>
       TournamentRoundHeader(
         title: displayName,
-        subtitle: round.formattedRoundDateTime,
+        plain: true,
+        detail: TimeUtils.roundStart(round.startsAt),
+        trailing: round.roundStatus == RoundStatus.live
+            ? const LiveTag()
+            : null,
         isExpanded: isExpanded,
         onToggle: onToggle,
       );
@@ -138,7 +144,15 @@ class TournamentRoundHeader extends StatelessWidget {
     this.dense = false,
     this.titleMaxLines = 2,
     this.contentInset = 0,
+    this.trailing,
+    this.plain = false,
   });
+
+  /// Straight on the page, with no plate: a heading over its games.
+  final bool plain;
+
+  /// Before the chevron: the round's LIVE tag.
+  final Widget? trailing;
   final String title;
   final String? subtitle;
 
@@ -168,25 +182,31 @@ class TournamentRoundHeader extends StatelessWidget {
       borderRadius: BorderRadius.circular(12.br),
       child: Container(
         padding: EdgeInsets.symmetric(
-          horizontal: dense ? 12.sp : 16.sp,
-          vertical: dense ? 8.sp : 14.sp,
+          horizontal: plain
+              ? 2.sp
+              : dense
+              ? 12.sp
+              : 16.sp,
+          vertical: plain || dense ? 8.sp : 14.sp,
         ),
-        decoration: BoxDecoration(
-          color: context.colors.surfaceRecessed,
-          borderRadius: BorderRadius.circular(12.br),
-          border: Border.all(
-            color: context.colors.textPrimary.withValues(alpha: 0.1),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: context.isLightTheme
-                  ? context.colors.shadow
-                  : Colors.black.withValues(alpha: 0.1),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
+        decoration: plain
+            ? null
+            : BoxDecoration(
+                color: context.colors.surfaceRecessed,
+                borderRadius: BorderRadius.circular(12.br),
+                border: Border.all(
+                  color: context.colors.textPrimary.withValues(alpha: 0.1),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: context.isLightTheme
+                        ? context.colors.shadow
+                        : Colors.black.withValues(alpha: 0.1),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -245,6 +265,10 @@ class TournamentRoundHeader extends StatelessWidget {
                       ],
                     ),
             ),
+            if (trailing case final trailing?) ...[
+              SizedBox(width: 8.w),
+              trailing,
+            ],
             if (onToggle != null) ...[
               SizedBox(width: dense ? 8.w : 12.w),
               Icon(

@@ -131,6 +131,19 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
               ),
             ),
           ),
+          // Black's share is near the dark card's own tone: an edge keeps the
+          // bar whole.
+          if (!context.isLightTheme)
+            Container(
+              width: 48.w,
+              height: 12.h,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4.br),
+                border: Border.all(
+                  color: context.colors.textPrimary.withValues(alpha: 0.28),
+                ),
+              ),
+            ),
         ],
       ),
     );

@@ -25,6 +25,7 @@ import 'package:chessever2/widgets/event_card/event_context_menu.dart';
 import 'package:chessever2/widgets/event_card/event_image_provider.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:chessever2/widgets/heroine/no_padding_fade_shuttle_builder.dart';
+import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:country_flags/country_flags.dart';
@@ -318,6 +319,8 @@ class EventCard extends ConsumerWidget {
                     // same 14 on a phone, and on a tablet the compact
                     // card keeps the phone's title-to-meta proportion.
                     fontSize: 14.f,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.1,
                     height: 1.2,
                   ),
                 ),
@@ -711,9 +714,9 @@ class _MetaLine extends StatelessWidget {
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: Container(
-        margin: EdgeInsets.symmetric(horizontal: 4.w),
-        height: 6.h,
-        width: 6.w,
+        margin: EdgeInsets.symmetric(horizontal: 6.w),
+        height: 3.sp,
+        width: 3.sp,
         decoration: BoxDecoration(shape: BoxShape.circle, color: color),
       ),
     );
@@ -730,15 +733,17 @@ class _EventImage extends ConsumerWidget {
   /// Fixed phone image sizing avoids LayoutBuilder/intrinsic sizing conflicts
   /// inside scrolling lists while keeping the image visually dominant.
   static double phoneImageWidth(BuildContext context) {
-    double baseWidth = 108.w;
+    double baseWidth = 128.w;
     if (MediaQuery.sizeOf(context).width < 360) {
-      baseWidth = baseWidth.clamp(70.0, 90.0);
+      baseWidth = baseWidth.clamp(84.0, 108.0);
     }
     return baseWidth;
   }
 
   static double phoneImageHeight(BuildContext context) {
-    return phoneImageWidth(context) * 4 / 5;
+    // Covers are drawn twice as wide as they are high; a squarer box cut the
+    // event's name off both ends.
+    return phoneImageWidth(context) / 2;
   }
 
   @override
@@ -1159,38 +1164,6 @@ class _TabletEventBackground extends ConsumerWidget {
 
 /// "LIVE" label shown on the third line of the card while an event is
 /// actively running — replaces the next-round countdown for live events.
-class _LiveLabel extends StatelessWidget {
-  const _LiveLabel({required this.onLight});
-
-  final bool onLight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(top: 3.h),
-      child: Text(
-        'LIVE',
-        style: AppTypography.textXxsMedium.copyWith(
-          // Over the dark image keep raw brand cyan; on the theme surface use
-          // the contrast-safe accent ink (identical to cyan in dark mode).
-          color: onLight ? kPrimaryColor : context.colors.accentText,
-          fontSize: onLight ? 11.sp : 11.f,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.6,
-          shadows: onLight
-              ? [
-                  Shadow(
-                    color: Colors.black.withValues(alpha: 0.5),
-                    blurRadius: 3,
-                  ),
-                ]
-              : null,
-        ),
-      ),
-    );
-  }
-}
-
 class _StarWidget extends ConsumerWidget {
   const _StarWidget({
     required this.tourEventCardModel,
@@ -1400,7 +1373,10 @@ class _NextRoundLine extends ConsumerWidget {
           ),
         );
     if (isLiveNow) {
-      return _LiveLabel(onLight: onLight);
+      return Padding(
+        padding: EdgeInsets.only(top: 5.h),
+        child: LiveTag(overImage: onLight),
+      );
     }
 
     final nextRoundAsync = ref.watch(eventNextRoundProvider(eventId));

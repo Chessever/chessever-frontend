@@ -30,6 +30,8 @@ import 'package:chessever2/screens/tour_detail/combined/combined_standings.dart'
     show CombinedStandingsView;
 import 'package:chessever2/screens/tour_detail/combined/combined_standings_screen.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/views/games_tour_screen.dart';
+import 'package:chessever2/screens/for_you/for_you_screen.dart'
+    show ForYouPageTabs;
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/event_page_state.dart';
@@ -775,24 +777,21 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     final options = modes.map((m) => _mappedName[m]!).toList();
     final selectedIndex = modes.indexOf(selectedTourMode);
     final safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      child: SegmentedSwitcher(
-        dotScope: 'event.tab',
-        // Four-tab layouts scroll with exactly three segments visible. The
-        // mode signature distinguishes team and knockout lists of equal size.
-        key: ValueKey(
-          'tab_switcher_${modes.map((mode) => mode.name).join('_')}',
+    return Column(
+      key: ValueKey('tab_switcher_${modes.map((mode) => mode.name).join('_')}'),
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: ForYouPageTabs(
+            dotScope: 'event.tab',
+            pageController: pageController,
+            selectedIndex: safeIndex,
+            labels: options,
+            onSelected: onChanged,
+          ),
         ),
-        backgroundColor: context.colors.popup,
-        selectedBackgroundColor: context.colors.popup,
-        options: options,
-        initialSelection: safeIndex,
-        currentSelection: safeIndex,
-        onSelectionChanged: onChanged,
-        notifyOnReselect: true,
-        isScrollable: modes.length > 3,
-      ),
+        Divider(height: 1, thickness: 1, color: context.colors.divider),
+      ],
     );
   }
 
