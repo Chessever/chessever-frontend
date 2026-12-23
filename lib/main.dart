@@ -411,6 +411,12 @@ Future<void> runChessEver(AppFlavor flavor) async {
           (options) {
             options.dsn = _getOptionalEnv('SENTRY_FLUTTER');
             options.sendDefaultPii = true;
+            // On in debug builds unless said otherwise. On iOS it makes Sentry
+            // look up symbols while every other thread is paused, and one of
+            // those can hold the lock it needs: the app then freezes for good
+            // (getsentry/sentry-cocoa#5609, fixed in 9.0.0; sentry_flutter 9
+            // ships 8.x). Release builds never had it on.
+            options.debug = false;
 
             // ========== PERFORMANCE OPTIMIZATIONS ==========
             // Disable performance tracing - causes frame drops
