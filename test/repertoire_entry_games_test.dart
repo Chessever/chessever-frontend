@@ -595,7 +595,7 @@ void main() {
       expect(scene.asked, [(kRepertoireGameTapFeature, true)]);
       expect(find.byKey(_strip), findsOneWidget);
       // The day counts every game it holds, those past the preview too.
-      expect(find.textContaining('• 30 games'), findsOneWidget);
+      expect(find.textContaining('30 games'), findsOneWidget);
 
       // The first twenty games, then the unlock row; the rest stay out.
       final list = feedList();
