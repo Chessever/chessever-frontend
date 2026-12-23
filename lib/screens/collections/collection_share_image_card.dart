@@ -1,15 +1,15 @@
+import 'dart:ui' as ui;
+
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart'
     show collectionEventLine;
-import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/png_asset.dart';
-import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/utils/share_poster.dart';
 import 'package:flutter/material.dart';
 
-/// The picture a shared collection goes out as: its cover, title, author and
-/// size. Only what the catalog shows everyone, never a game, so a Premium or
-/// paid book can be shared by anybody.
+/// The picture a shared collection goes out as: its cover, lit by its own
+/// colours, over its title, author and size. Only what the catalog shows
+/// everyone, never a game, so a Premium or paid book can be shared by anybody.
 class CollectionShareImageCard extends StatelessWidget {
   const CollectionShareImageCard({
     super.key,
@@ -28,210 +28,125 @@ class CollectionShareImageCard extends StatelessWidget {
   /// Width over height of [cover].
   final double coverAspectRatio;
 
-  static const _padH = 22.0;
-  static const _coverMaxHeight = 280.0;
+  static const _coverMaxHeight = 262.0;
 
   @override
   Widget build(BuildContext context) {
     final p = ShareCardPalette.of(context);
-    return MediaQuery(
-      data: const MediaQueryData(devicePixelRatio: 3.0),
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Material(
-          color: p.bg,
-          child: SizedBox(
-            width: width,
-            child: ShareCardColumn(
-              children: [_buildHeader(p), _buildBody(p), _buildFooter(p)],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader(ShareCardPalette p) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(_padH, 22, _padH, 14),
-      child: Row(
-        children: [
-          _logo(26),
-          const SizedBox(width: 9),
-          Text(
-            'ChessEver',
-            style: AppTypography.textSmBold.copyWith(
-              color: p.textHi,
-              fontSize: 15,
-              letterSpacing: 0.2,
-            ),
-          ),
-          const Spacer(),
-          Text(
-            switch (collection.kind) {
-              CollectionKind.book => 'BOOK',
-              CollectionKind.event => 'EVENT COLLECTION',
-              CollectionKind.analysis => 'ANALYSIS',
-            },
-            style: AppTypography.textXxsBold.copyWith(
-              color: p.textLo,
-              fontSize: 10,
-              letterSpacing: 1.4,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBody(ShareCardPalette p) {
-    final subtitle = collection.subtitle?.trim();
-    final line = subtitle != null && subtitle.isNotEmpty
-        ? subtitle
-        : collection.kind == CollectionKind.event
+    final subtitle = collection.subtitle?.trim() ?? '';
+    final author = collection.author?.trim() ?? '';
+    final byline = collection.kind == CollectionKind.event
         ? collectionEventLine(
             collection.location,
             collection.dateStart,
             collection.dateEnd,
           )
-        : null;
-    final author = collection.author?.trim();
+        : author;
     final games = collection.gameCount;
     final annotated = collection.annotatedCount;
-    final meta = [
+    final size = [
       if (games > 0) games == 1 ? '1 game' : '$games games',
-      if (annotated > 0) '$annotated annotated',
-    ].join(' · ');
+      if (annotated > 0)
+        annotated == games ? 'all annotated' : '$annotated annotated',
+    ].join(', ');
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(_padH, 4, _padH, 20),
-      child: Column(
-        children: [
-          ConstrainedBox(
+    return SharePoster(
+      width: width,
+      backdrop: _CoverLight(cover: cover),
+      footnote: size.isEmpty ? null : size,
+      children: [
+        Center(
+          child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: _coverMaxHeight),
             child: AspectRatio(
               aspectRatio: coverAspectRatio,
               child: DecoratedBox(
-                position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.hairline),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: p.isLight ? 0.22 : 0.45,
+                      ),
+                      offset: const Offset(0, 14),
+                      blurRadius: 30,
+                    ),
+                  ],
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image(image: cover, fit: BoxFit.cover),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image(
+                    image: cover,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.high,
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 18),
+        ),
+        const SizedBox(height: 24),
+        SharePosterHeadline(
+          collection.title,
+          size: 36,
+          minSize: 25,
+          maxLines: 4,
+          textAlign: TextAlign.center,
+        ),
+        for (final line in [
+          if ((byline ?? '').trim().isNotEmpty) byline!.trim(),
+          if (subtitle.isNotEmpty) subtitle,
+        ]) ...[
+          const SizedBox(height: 7),
           Text(
-            collection.title,
+            line,
             textAlign: TextAlign.center,
-            maxLines: 4,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: AppTypography.textLgBold.copyWith(
-              color: p.textHi,
-              fontSize: collection.title.length > 56 ? 18 : 21,
-              height: 1.2,
-            ),
+            style: sharePosterText(p.textMid, size: 14, height: 1.3),
           ),
-          if (collection.kind != CollectionKind.event &&
-              author != null &&
-              author.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              'by $author',
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.textSmMedium.copyWith(
-                color: p.accentInk,
-                fontSize: 14,
-              ),
-            ),
-          ],
-          if (line != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              line,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.textSmMedium.copyWith(
-                color: p.textMid,
-                fontSize: 13,
-              ),
-            ),
-          ],
-          if (meta.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              meta,
-              style: AppTypography.textXxsMedium.copyWith(
-                color: p.textLo,
-                fontSize: 12,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
+}
 
-  Widget _buildFooter(ShareCardPalette p) {
-    return Container(
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: p.hairline, width: 1)),
-      ),
-      padding: const EdgeInsets.fromLTRB(_padH, 15, _padH, 16),
-      child: Row(
+/// The cover's own colours as a glow behind it, dimmed enough for text.
+class _CoverLight extends StatelessWidget {
+  const _CoverLight({required this.cover});
+
+  final ImageProvider cover;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ShareCardPalette.of(context);
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          _logo(30),
-          const SizedBox(width: 11),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'ChessEver',
-                style: AppTypography.textSmBold.copyWith(
-                  color: p.textHi,
-                  fontSize: 14.5,
-                ),
-              ),
-              const SizedBox(height: 1),
-              Text(
-                kShareFooterSlogan,
-                style: AppTypography.textXxsMedium.copyWith(
-                  color: p.textLo,
-                  fontSize: 11,
-                ),
-              ),
-            ],
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: 44,
+              sigmaY: 44,
+              tileMode: TileMode.mirror,
+            ),
+            child: Image(image: cover, fit: BoxFit.cover),
           ),
-          const Spacer(),
-          Text(
-            'chessever.com',
-            style: AppTypography.textXsBold.copyWith(
-              color: p.accentInk,
-              fontSize: 12.5,
+          // Kept quiet enough for text whatever the cover's colours.
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  p.bg.withValues(alpha: p.isLight ? 0.62 : 0.5),
+                  p.bg.withValues(alpha: p.isLight ? 0.94 : 0.88),
+                ],
+                stops: const [0, 0.75],
+              ),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _logo(double size) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * 0.28),
-      child: Image.asset(
-        PngAsset.newAppLogo,
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
       ),
     );
   }

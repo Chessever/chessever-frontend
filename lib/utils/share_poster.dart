@@ -91,7 +91,11 @@ class SharePoster extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (kickerText.isNotEmpty)
+                              // Always three parts, so a short poster's
+                              // content rests midway between the other two.
+                              if (kickerText.isEmpty)
+                                const SizedBox.shrink()
+                              else
                                 Text(
                                   kickerText,
                                   maxLines: 2,
