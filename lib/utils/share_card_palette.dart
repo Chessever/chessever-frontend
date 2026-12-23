@@ -45,6 +45,14 @@ class ShareCardPalette {
     required this.ecoTileAlpha,
     required this.wash,
     required this.band,
+    required this.ground,
+    required this.chip,
+    required this.track,
+    required this.badge,
+    required this.display,
+    required this.onDisplay,
+    required this.winFill,
+    required this.lossFill,
   });
 
   /// True for the paper edition.
@@ -109,6 +117,14 @@ class ShareCardPalette {
 
   /// The team card's footer band.
   final Color band;
+  final Gradient ground;
+  final Color chip;
+  final Color track;
+  final Color badge;
+  final Color display;
+  final Color onDisplay;
+  final Color winFill;
+  final Color lossFill;
 
   /// Historical dark brand colours. Header wash, team-hero gradient, player
   /// glow and logo bloom are off (no glow, no hard seam where a tinted hero
@@ -143,6 +159,19 @@ class ShareCardPalette {
     // Exactly `Colors.white.withValues(alpha: 0.04)`, as a const.
     wash: Color.from(alpha: 0.04, red: 1, green: 1, blue: 1),
     band: Color(0xFF07080B),
+    ground: RadialGradient(
+      center: Alignment(0.35, -0.75),
+      radius: 1.35,
+      colors: [Color(0xFF0C5570), Color(0xFF083243), Color(0xFF06131A)],
+      stops: [0, 0.45, 1],
+    ),
+    chip: Color(0x1FFFFFFF),
+    track: Color(0x59FFFFFF),
+    badge: Color(0xFF1B4656),
+    display: Color(0xFF7FDDF8),
+    onDisplay: Color(0xFF06222D),
+    winFill: Color(0xFF0F8A45),
+    lossFill: Color(0xFFCB3A35),
   );
 
   /// Paper edition. Every ink and signal colour is read from
@@ -174,6 +203,19 @@ class ShareCardPalette {
     ecoTileAlpha: 0,
     wash: AppColors.light.textPrimary.withValues(alpha: 0.05),
     band: const Color(0xFFE8F1F0),
+    ground: const RadialGradient(
+      center: Alignment(0.35, -0.75),
+      radius: 1.35,
+      colors: [Color(0xFFFFFFFF), Color(0xFFEAF4F6), Color(0xFFD3E6EA)],
+      stops: [0, 0.45, 1],
+    ),
+    chip: const Color(0x1A0B3A47),
+    track: const Color(0x4D0B3A47),
+    badge: const Color(0xFFFFFFFF),
+    display: const Color(0xFF0B7295),
+    onDisplay: Colors.white,
+    winFill: const Color(0xFF0B8040),
+    lossFill: const Color(0xFFC5332E),
   );
 
   static ShareCardPalette forBrightness(Brightness brightness) =>

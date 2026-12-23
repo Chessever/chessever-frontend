@@ -68,8 +68,8 @@ import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/favorite_limit_guard.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/utils/share_card.dart';
+import 'package:chessever2/utils/share_poster.dart';
 import 'package:chessever2/widgets/screenshot_share_nudge.dart';
 import 'package:chessever2/widgets/player_name_share_target.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
@@ -1087,16 +1087,11 @@ class _ScoreCardPage extends HookConsumerWidget {
       context: context,
       player: player,
       photoFuture: photoFuture,
-      initials: initials,
       eventName: eventName,
       performanceRating: performanceRating,
       eventScore: eventScore,
       eventTotalGames: eventTotalGames,
       ratingDiff: eventRatingDiff,
-      standardRating:
-          playerRatings?.getRating('standard') ?? player.score.round(),
-      rapidRating: playerRatings?.getRating('rapid'),
-      blitzRating: playerRatings?.getRating('blitz'),
       rows: shareRows,
       shareUrl: playerShareUrl,
     );
@@ -1769,30 +1764,18 @@ class _ScoreCardPage extends HookConsumerWidget {
     required BuildContext context,
     required PlayerStandingModel player,
     required Future<String?>? photoFuture,
-    required String initials,
     required String? eventName,
     required int? performanceRating,
     required double? eventScore,
     required int? eventTotalGames,
     required int? ratingDiff,
-    required int? standardRating,
-    required int? rapidRating,
-    required int? blitzRating,
     required List<PlayerEventShareGameRow> rows,
     required String? shareUrl,
   }) async {
     try {
       final logicalWidth = math.min(MediaQuery.of(context).size.width, 430.0);
 
-      // Warm the player photo into the global image cache before the snapshot so
-      // the avatar paints on the first captured frame instead of falling back to
-      // initials. A missing/failed photo must never block the share.
-      try {
-        final photoUrl = await photoFuture;
-        if (photoUrl != null && photoUrl.isNotEmpty && context.mounted) {
-          await precacheImage(CachedNetworkImageProvider(photoUrl), context);
-        }
-      } catch (_) {}
+      final photo = await loadSharePhoto(context, photoFuture);
       if (!context.mounted) return;
 
       // Render the card from the real (but off-screen) widget tree rather than
@@ -1810,16 +1793,13 @@ class _ScoreCardPage extends HookConsumerWidget {
         child: PlayerEventShareImageCard(
           width: logicalWidth,
           player: player,
-          photoFuture: photoFuture,
-          initials: initials,
+          photo: photo,
           eventName: eventName,
           performanceRating: performanceRating,
           eventScore: eventScore,
           eventTotalGames: eventTotalGames,
           ratingDiff: ratingDiff,
-          standardRating: standardRating,
-          rapidRating: rapidRating,
-          blitzRating: blitzRating,
+          rating: player.score.round(),
           rows: rows,
         ),
       );
