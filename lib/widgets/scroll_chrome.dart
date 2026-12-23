@@ -1505,10 +1505,11 @@ class _StatusFade extends CustomPainter {
   final double inset;
   final Color ground;
 
-  /// How much of the page's colour stands behind the icons. At this, white
-  /// icons over a white board square and dark icons over black still pass
-  /// 4.5:1.
-  static const double strength = 0.72;
+  /// How much of the page's colour stands behind the icons: the content
+  /// still shows moving through, but a name passing under the clock never
+  /// competes with it. White icons over a white board square and dark icons
+  /// over black stay well past 4.5:1.
+  static const double strength = 0.82;
 
   /// How far past the strip the fade runs out.
   static const double tail = 20;
