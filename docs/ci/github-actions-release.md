@@ -106,6 +106,13 @@ never be patched, so:
 
 ### Shorebird patches (`mobile-patch.yml`)
 
+> **No patch without the owner's explicit yes for that specific patch**, silent
+> or forced, to any version (standing rule, 2026-12-23). A yes to a fix, a push
+> or an earlier patch is not a yes to publish. Say what it changes, which
+> versions and platforms get it, and whether it is silent or forced, then wait.
+> A `dry_run` publishes nothing and needs no yes. Patches are now the usual way
+> to ship; store releases become rare.
+
 A patch replaces the app's Dart code on phones without a store review. It
 belongs to exactly one release (version+build); patch numbers start at 1 for
 each release, and a phone only ever gets patches of its own release.
@@ -185,8 +192,8 @@ others at the next launch or resume.
 | Undo that | `rollforward` | the same |
 | Offer a staged patch to more phones | `rollout` | `releases`, `patch`, `percentage` |
 
-An urgent fix, step by step: **Mobile patch** (silent), check it on a phone,
-then `force` that patch number. `force` refuses a number that is not live on
+An urgent fix, step by step: the owner's yes, **Mobile patch** (silent), check
+it on a phone, the owner's yes to force it, then `force` that patch number. `force` refuses a number that is not live on
 `stable`. `rollback` removes the force first, rolls the patch back, and leaves
 a rule that moves phones off it quietly; `clear` that rule some days later.
 
