@@ -11,7 +11,13 @@ enum PremiumArt {
   lineup(Color(0xFF081224)),
   fallenKing(Color(0xFF140C16)),
   board(Color(0xFF031018)),
-  promoted(Color(0xFF0A1426));
+  promoted(Color(0xFF0A1426)),
+
+  /// One valley at sunrise, at night and at sunset, with nothing standing in
+  /// it: the sign-up sets real games and players there.
+  dawn(Color(0xFF0A1426)),
+  night(Color(0xFF031018)),
+  dusk(Color(0xFF081224));
 
   const PremiumArt(this.tint);
 
@@ -23,6 +29,9 @@ enum PremiumArt {
     fallenKing => 'assets/pngs/premium_fallen.webp',
     board => 'assets/pngs/premium_board.webp',
     promoted => 'assets/pngs/premium_welcome.webp',
+    dawn => 'assets/pngs/scene_dawn.webp',
+    night => 'assets/pngs/scene_night.webp',
+    dusk => 'assets/pngs/scene_dusk.webp',
   };
 }
 

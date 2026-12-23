@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/screens/onboarding/widgets/onboarding_player_photo.dart';
 import 'package:chessever2/screens/onboarding/widgets/onboarding_ui.dart';
-import 'package:chessever2/screens/onboarding/widgets/picture_step.dart';
+import 'package:chessever2/screens/onboarding/widgets/picture_board.dart';
+import 'package:chessever2/screens/onboarding/widgets/scene_step.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
+import 'package:dartchess/dartchess.dart' show NormalMove;
 import 'package:flutter/material.dart';
 
 /// One favourite, reduced to what this step needs to draw it.
@@ -12,6 +16,8 @@ class NotificationStepPlayer {
     required this.name,
     required this.fideId,
     this.title,
+    this.federation,
+    this.rating,
   });
 
   final String name;
@@ -19,6 +25,8 @@ class NotificationStepPlayer {
   /// Used to resolve the FIDE headshot, the same way the selection list does.
   final String fideId;
   final String? title;
+  final String? federation;
+  final int? rating;
 
   /// Surname only — full names overrun the line once three are joined, and the
   /// surname is how these players are actually referred to.
@@ -108,40 +116,29 @@ class _NotificationPermissionStepState
       final remaining = names.length - 2;
       subject = '${names.take(2).join(', ')} and $remaining others';
     }
-    return 'Know the moment $subject start a game.';
+    final verb = names.length == 1 ? 'starts' : 'start';
+    return 'Know the moment $subject $verb a game.';
   }
 
   @override
   Widget build(BuildContext context) {
     final players = widget.players;
-    return OnboardingPictureStep(
+    // A short window keeps its room for the words and the button.
+    final alerts = MediaQuery.sizeOf(context).height >= 640;
+    return OnboardingSceneStep(
+      art: PremiumArt.night,
       topPadding: widget.topPadding,
-      bottomPadding: widget.bottomPadding,
-      picture: const PremiumArtBackdrop(
-        PremiumArt.board,
-        fadeFrom: .3,
-        fadeTo: .66,
-      ),
+      bottomPadding: widget.bottomPadding + 12,
+      picture: (context, room) =>
+          alerts ? _BoardBehind(room: room) : const SizedBox.shrink(),
       children: [
-        // A short window keeps its room for the words and the button.
-        if (MediaQuery.sizeOf(context).height >= 640) ...[
-          ExcludeSemantics(child: _SampleAlerts(players: players)),
+        if (alerts) ...[
+          ExcludeSemantics(child: _alerts(context, players)),
           const SizedBox(height: 40),
         ],
         const PremiumHeadline('Never miss', 'their games.', size: 54),
         const SizedBox(height: 12),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: Text(
-            _subtitle(),
-            textAlign: TextAlign.center,
-            style: PremiumInk.text(
-              16.5,
-              height: 1.44,
-              color: const Color(0xFFE3EEF4),
-            ),
-          ),
-        ),
+        SceneSentence(_subtitle()),
         const SizedBox(height: 26),
         OnboardingPrimaryButton(
           label: 'Continue',
@@ -152,6 +149,76 @@ class _NotificationPermissionStepState
       ],
     );
   }
+}
+
+/// A board that stands behind the first alert and shows its far ranks over it.
+/// The position is the last move of the 2016 World Championship: Carlsen's
+/// queen to h6.
+class _BoardBehind extends StatelessWidget {
+  const _BoardBehind({required this.room});
+
+  static const _edge = 10.0;
+
+  /// From the room's end to the alert, and how far the card runs on under it.
+  static const _gap = 10.0;
+  static const _under = 24.0;
+
+  final Size room;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = math.min(room.width * .58, 380.0);
+    final square = width / 8;
+    final ranks = math.min(5, (room.height - _edge) ~/ square);
+    if (ranks < 3) return const SizedBox.shrink();
+    final seen = square * ranks;
+    return ExcludeSemantics(
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: (room.width - width) / 2 - _edge,
+            top: room.height + _gap - seen - _edge,
+            child: SceneCard(
+              padding: const EdgeInsets.fromLTRB(_edge, _edge, _edge, 0),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(5),
+                ),
+                child: SizedBox(
+                  width: width,
+                  height: seen + _under,
+                  child: OverflowBox(
+                    alignment: Alignment.topCenter,
+                    maxHeight: width,
+                    child: PictureBoard(
+                      size: width,
+                      fen: '2R5/4bppk/1p1p3Q/5R1P/4P3/5P2/r4q1P/7K b - - 6 50',
+                      move: NormalMove.fromUci('f4h6'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The alerts at one width and text size, as a drawing: a narrow phone shows
+/// them smaller rather than cutting their words off.
+Widget _alerts(BuildContext context, List<NotificationStepPlayer> players) {
+  const width = 354.0;
+  final alerts = MediaQuery.withNoTextScaling(
+    child: _SampleAlerts(players: players),
+  );
+  return MediaQuery.sizeOf(context).width >= width + 48
+      ? alerts
+      : FittedBox(
+          child: SizedBox(width: width, child: alerts),
+        );
 }
 
 /// What the alerts look like, with the players just picked. A drawing only.
@@ -175,7 +242,7 @@ class _SampleAlerts extends StatelessWidget {
           child: Container(
             height: 40,
             decoration: BoxDecoration(
-              color: const Color(0x8A2B4654),
+              color: const Color(0xFF14202A),
               borderRadius: BorderRadius.circular(20),
             ),
           ),
@@ -223,7 +290,7 @@ class _SampleAlert extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
     decoration: BoxDecoration(
-      color: const Color(0xF0233944),
+      color: const Color(0xFF1E2C36),
       borderRadius: BorderRadius.circular(20),
       border: Border.all(color: const Color(0x1FFFFFFF)),
       boxShadow: const [
@@ -291,6 +358,7 @@ class _SampleAlert extends StatelessWidget {
             key: ValueKey(player.fideId),
             size: 40,
             radius: 8,
+            closer: true,
           ),
         ],
       ],

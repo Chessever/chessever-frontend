@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 /// A step whose picture fills the top and whose words and button rest on the
-/// bottom edge: Welcome, Country and Alerts share it.
+/// bottom edge: Country.
 class OnboardingPictureStep extends StatelessWidget {
   const OnboardingPictureStep({
     super.key,

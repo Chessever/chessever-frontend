@@ -68,6 +68,8 @@ List<NotificationStepPlayer> onboardingFavoritePlayers(WidgetRef ref) {
             name: name,
             fideId: id,
             title: player['title']?.toString(),
+            federation: player['fed']?.toString(),
+            rating: int.tryParse('${player['rating']}'),
           ),
   ];
 }

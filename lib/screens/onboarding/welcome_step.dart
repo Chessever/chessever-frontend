@@ -1,5 +1,6 @@
 import 'package:chessever2/screens/onboarding/widgets/onboarding_ui.dart';
-import 'package:chessever2/screens/onboarding/widgets/picture_step.dart';
+import 'package:chessever2/screens/onboarding/widgets/scene_step.dart';
+import 'package:chessever2/screens/onboarding/widgets/welcome_game.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:flutter/material.dart';
 
@@ -19,28 +20,16 @@ class OnboardingWelcomeStep extends StatelessWidget {
   final double bottomPadding;
 
   @override
-  Widget build(BuildContext context) => OnboardingPictureStep(
+  Widget build(BuildContext context) => OnboardingSceneStep(
+    art: PremiumArt.dawn,
     topPadding: topPadding,
-    bottomPadding: bottomPadding,
-    picture: const PremiumArtBackdrop(
-      PremiumArt.promoted,
-      fadeFrom: .4,
-      fadeTo: .62,
-    ),
+    bottomPadding: bottomPadding + 12,
+    picture: (context, room) => WelcomeGame(room: room),
     children: [
       const PremiumHeadline('Follow chess', 'better.', size: 58),
       const SizedBox(height: 12),
-      ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 310),
-        child: Text(
-          'Live games, your favorite players and every event in one place.',
-          textAlign: TextAlign.center,
-          style: PremiumInk.text(
-            16.5,
-            height: 1.44,
-            color: const Color(0xFFE3EEF4),
-          ),
-        ),
+      const SceneSentence(
+        'Live games, your favorite players and every event in one place.',
       ),
       const SizedBox(height: 20),
       const StoreRatingsPill(),
