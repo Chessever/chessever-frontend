@@ -16,8 +16,8 @@ import 'package:flutter/material.dart';
 
 typedef _Player = ({String federation, String name, int rating});
 
-/// A position, the move that led to it, the clocks and the evaluation the
-/// broadcast gave with it.
+/// A position, the move that led to it, the clocks and the evaluation, as
+/// Lichess's broadcast records them.
 typedef _Moment = ({
   String fen,
   String move,
@@ -36,63 +36,63 @@ const List<_Moment> _moments = [
     move: 'g8e8',
     white: '16:59',
     black: '46:59',
-    cp: -127,
+    cp: -204,
   ),
   (
     fen: '1k2r3/1pp1rp2/p1bpq1p1/7P/2PB1b1P/1PPB1P2/P1K2Q2/6RR b - - 0 30',
     move: 'g4h5',
     white: '14:19',
     black: '46:59',
-    cp: -138,
+    cp: -188,
   ),
   (
     fen: '1k2r3/1pp1rp2/p1bpq3/7p/2PB1b1P/1PPB1P2/P1K2Q2/6RR w - - 0 31',
     move: 'g6h5',
     white: '14:19',
     black: '46:41',
-    cp: -126,
+    cp: -184,
   ),
   (
     fen: '1k2r3/1pp1rpR1/p1bpq3/7p/2PB1b1P/1PPB1P2/P1K2Q2/7R b - - 1 31',
     move: 'g1g7',
     white: '13:45',
     black: '46:41',
-    cp: -206,
+    cp: -388,
   ),
   (
     fen: '1k2r3/1ppbrpR1/p2pq3/7p/2PB1b1P/1PPB1P2/P1K2Q2/7R w - - 2 32',
     move: 'c6d7',
     white: '13:45',
     black: '36:52',
-    cp: -137,
+    cp: -337,
   ),
   (
     fen: '1k2r3/1ppbrpR1/p2pq3/7p/2PB1b1P/1PPB1P2/P1K3Q1/7R b - - 3 32',
     move: 'f2g2',
     white: '07:55',
     black: '36:52',
-    cp: -460,
+    cp: -775,
   ),
   (
     fen: '1k2r3/1p1brpR1/p2pq3/2p4p/2PB1b1P/1PPB1P2/P1K3Q1/7R w - - 0 33',
     move: 'c7c5',
     white: '07:55',
     black: '36:08',
-    cp: -307,
+    cp: -746,
   ),
   (
     fen: '1k2r3/1p1brpR1/p2pq3/2p4p/2P2b1P/1PPB1P2/P1K2BQ1/7R b - - 1 33',
     move: 'd4f2',
-    white: '07:44',
+    white: '07:45',
     black: '36:08',
-    cp: -478,
+    cp: -902,
   ),
   (
     fen: '1k2r3/1p1brpR1/p2p4/2p4p/2P2b1P/1PPB1P2/P1K1qBQ1/7R w - - 2 34',
     move: 'e6e2',
-    white: '07:44',
+    white: '07:45',
     black: '31:24',
-    cp: -454,
+    cp: -887,
   ),
 ];
 
