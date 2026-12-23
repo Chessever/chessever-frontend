@@ -233,10 +233,10 @@ function shell(preheader: string, card: string, below: string): string {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#0e171d" style="background:#0e171d;">
 <tr><td align="center" style="padding:28px 12px 40px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f7f9fa" style="max-width:560px;background:#f7f9fa;border-radius:3px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#16232b;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f7f9fa" style="max-width:560px;table-layout:fixed;word-break:break-word;overflow-wrap:anywhere;background:#f7f9fa;border-radius:3px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#16232b;">
 ${card}
 </table>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#b9c6ce;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;table-layout:fixed;word-break:break-word;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#b9c6ce;">
 ${below}
 <tr><td style="padding:24px 20px 0;font-size:12px;line-height:18px;color:#93a3ad;">ChessEver · chessever.com</td></tr>
 </table></td></tr></table></body></html>`;
@@ -248,7 +248,7 @@ export function recipientEmail(gift: GiftForEmail): { subject: string; html: str
   const url = claimUrl(gift.claim_token, gift.email_token);
   const subject = guardTemplate(`${gift.buyer_name} gave you a year of ChessEver Premium`);
   const message = gift.message
-    ? `<p style="margin:10px 0 0;font-size:20px;line-height:29px;">${escapeHtml(gift.message).replace(/\n/g, "<br>")}</p>`
+    ? `<p dir="auto" style="margin:10px 0 0;font-size:20px;line-height:29px;">${escapeHtml(gift.message).replace(/\n/g, "<br>")}</p>`
     : "";
   const html = shell(
     `${gift.buyer_name} sent you a gift.`,
@@ -266,7 +266,7 @@ ${message}
 Every top tournament live, no ads, opponent prep, and your games synced on phone, desktop and the web. Your year starts the day you open it.
 </td></tr>
 <tr><td style="padding:14px 20px 0;font-size:13px;line-height:20px;">
-The button not working? Go to chessever.com/gift/claim and enter <span style="color:#f4f5f7;font-family:ui-monospace,Menlo,monospace;letter-spacing:1px;">${gift.code}</span>
+The button not working? Go to chessever.com/gift/claim and enter <span style="color:#f4f5f7;font-family:ui-monospace,Menlo,monospace;letter-spacing:1px;white-space:nowrap;">${gift.code}</span>
 </td></tr>`,
   );
   const text = guardTemplate([
