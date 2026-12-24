@@ -1,4 +1,3 @@
-import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'dart:async';
 
 import 'package:chessever2/widgets/star_notifications.dart';
@@ -648,8 +647,8 @@ class _CountrymenPlayersTabState extends ConsumerState<CountrymenPlayersTab>
     );
   }
 
-  Future<void> _navigateToPlayerDetail(PlayerStandingModel player) async {
-    if (!await ensureCountrymenGameAccess(context) || !mounted) return;
+  /// A player's profile opens for everyone. Only games ask for Premium.
+  void _navigateToPlayerDetail(PlayerStandingModel player) {
     Navigator.push(
       context,
       MaterialPageRoute(

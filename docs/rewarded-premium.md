@@ -348,6 +348,10 @@ rewarded access and raises the same Watch ad / Upgrade chooser. 36.8.12 had
 narrowed this to past events only, which left Current Countrymen games free.
 Paid and rewarded viewers open directly and keep the full navigation list.
 
+Players are free for everyone (owner, 2026-12-24): a tap on a player in
+Countrymen or Favorites, in the list, its menu or the search, opens the profile
+without asking. Only games ask.
+
 Device check: on a free account, open Countrymen, tap a live and a finished
 game in each layout, dismiss the chooser and verify no board opens. Complete an
 ad and verify the game opens; a subscriber should see no popup.

@@ -11,6 +11,7 @@ import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
+import 'package:chessever2/screens/countrymen/tabs/countrymen_players_tab.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_list_tab.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
@@ -299,21 +300,32 @@ class _Collections extends CollectionsRepository {
       const [];
 }
 
+const _carlsen = PlayerStandingModel(
+  countryCode: 'NOR',
+  title: 'GM',
+  name: 'Carlsen, Magnus',
+  score: 2840,
+  scoreChange: 0,
+  matchScore: null,
+  fideId: 1503014,
+);
+
 class _FollowedPlayer extends FavoritePlayersNotifier {
   @override
-  Future<FavoritePlayersState> build() async => const FavoritePlayersState(
-    players: [
-      PlayerStandingModel(
-        countryCode: 'NOR',
-        title: 'GM',
-        name: 'Carlsen, Magnus',
-        score: 2840,
-        scoreChange: 0,
-        matchScore: null,
-        fideId: 1503014,
-      ),
-    ],
-  );
+  Future<FavoritePlayersState> build() async =>
+      const FavoritePlayersState(players: [_carlsen]);
+}
+
+class _CountryPlayers extends StateNotifier<CountrymenPlayersState>
+    implements CountrymenPlayersNotifier {
+  _CountryPlayers()
+    : super(const CountrymenPlayersState(players: [_carlsen], hasMore: false));
+
+  @override
+  Future<void> loadMore() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 Future<ProviderContainer> _pump(
@@ -550,30 +562,36 @@ void main() {
     },
   );
 
-  testWidgets('a free reader opens a favorite player without a paywall', (
-    tester,
-  ) async {
-    addTearDown(tester.view.reset);
-    // The profile listens for screenshots through a plugin tests do not have.
-    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
-      const EventChannel('com.ss.detect/events'),
-      MockStreamHandler.inline(onListen: (_, _) {}),
-    );
-    final container = await _pump(
+  for (final (name, screen) in const [
+    ('favorite', FavoritesListTab()),
+    ('country', CountrymenPlayersTab()),
+  ]) {
+    testWidgets('a free reader opens a $name player without a paywall', (
       tester,
-      const Scaffold(body: FavoritesListTab()),
-      false,
-      premium: false,
-      overrides: [
-        favoritePlayersNotifierProvider.overrideWith(_FollowedPlayer.new),
-      ],
-    );
-    await tester.tap(find.textContaining('Carlsen'));
-    await _settle(tester);
-    expect(find.byType(PlayerProfileScreen), findsOneWidget);
-    expect(find.text('Sign in to get Premium'), findsNothing);
-    await _close(tester, container);
-  });
+    ) async {
+      addTearDown(tester.view.reset);
+      // The profile listens for screenshots through a plugin tests do not have.
+      tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+        const EventChannel('com.ss.detect/events'),
+        MockStreamHandler.inline(onListen: (_, _) {}),
+      );
+      final container = await _pump(
+        tester,
+        Scaffold(body: screen),
+        false,
+        premium: false,
+        overrides: [
+          favoritePlayersNotifierProvider.overrideWith(_FollowedPlayer.new),
+          countrymenPlayersProvider.overrideWith((_) => _CountryPlayers()),
+        ],
+      );
+      await tester.tap(find.textContaining('Carlsen'));
+      await _settle(tester);
+      expect(find.byType(PlayerProfileScreen), findsOneWidget);
+      expect(find.text('Sign in to get Premium'), findsNothing);
+      await _close(tester, container);
+    });
+  }
 
   testWidgets('strict shared game guard permits Premium', (tester) async {
     addTearDown(tester.view.reset);
