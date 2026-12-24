@@ -102,17 +102,13 @@ class GameCard extends ConsumerWidget {
   }) {
     final body = SizedBox(
       width: double.infinity,
-      child: Stack(
-        children: [
-          _GameCardContent(
-            matchComparison: matchComparison,
-            allowStockfishFallback: allowStockfishFallback,
-            footerDetail: footerDetail,
-            finishedFooter: finishedFooter,
-            showPieceColorMarks: showPieceColorMarks,
-          ),
-          if (isPinned) PinIconOverlay(right: 8.sp, top: 2.sp),
-        ],
+      child: _GameCardContent(
+        matchComparison: matchComparison,
+        allowStockfishFallback: allowStockfishFallback,
+        footerDetail: footerDetail,
+        finishedFooter: finishedFooter,
+        showPieceColorMarks: showPieceColorMarks,
+        isPinned: isPinned,
       ),
     );
 
@@ -340,8 +336,10 @@ class _GameCardContent extends ConsumerWidget {
     this.footerDetail,
     this.finishedFooter,
     this.showPieceColorMarks = false,
+    this.isPinned = false,
   });
 
+  final bool isPinned;
   final MatchWithComparison matchComparison;
   final bool showClock;
   final bool allowStockfishFallback;
@@ -363,6 +361,7 @@ class _GameCardContent extends ConsumerWidget {
           showClock: showClock,
           footerDetail: footerDetail,
           finishedFooter: finishedFooter,
+          isPinned: isPinned,
         ),
       ],
     );
@@ -611,8 +610,11 @@ class _BottomSection extends ConsumerWidget {
     this.showClock = true,
     this.footerDetail,
     this.finishedFooter,
+    this.isPinned = false,
   });
 
+  /// Marked in this strip, before its words, where no name can run into it.
+  final bool isPinned;
   final MatchWithComparison matchComparison;
   final bool showClock;
   final String? footerDetail;
@@ -624,8 +626,12 @@ class _BottomSection extends ConsumerWidget {
       child: _LastMoveNotation(
         lastMove: matchComparison.game.lastMove,
         fen: matchComparison.game.fen,
+        isPinned: isPinned,
       ),
     );
+    final pin = [
+      if (isPinned) ...[const PinMark(), SizedBox(width: 6.w)],
+    ];
 
     final game = matchComparison.game;
     // A finished game's last move is not information by itself: a list that
@@ -641,7 +647,10 @@ class _BottomSection extends ConsumerWidget {
     if (style != null && finishedGame) {
       final finished = FinishedGameFooter.maybe(game, style: style);
       if (finished != null) {
-        return GameCardFrame.footerStrip(context, child: finished);
+        return GameCardFrame.footerStrip(
+          context,
+          child: Row(children: [...pin, Expanded(child: finished)]),
+        );
       }
       if (style.hideWhenMissing) return const SizedBox.shrink();
     }
@@ -665,7 +674,8 @@ class _BottomSection extends ConsumerWidget {
         context,
         child: Row(
           children: [
-            if (!hasNotation && detail.isNotEmpty)
+            if (!hasNotation && detail.isNotEmpty) ...[
+              ...pin,
               Expanded(
                 child: Center(
                   child: Text(
@@ -679,8 +689,8 @@ class _BottomSection extends ConsumerWidget {
                     overflow: TextOverflow.fade,
                   ),
                 ),
-              )
-            else
+              ),
+            ] else
               lastMoveWidget,
           ],
         ),
@@ -1205,9 +1215,8 @@ class _TimerWidget extends StatelessWidget {
             ? gamesTourModel.whiteClockSeconds
             : gamesTourModel.blackClockSeconds;
 
-    if (gamesTourModel.source != GameSource.supabase &&
-        clockSeconds == null &&
-        clockCentiseconds == 0) {
+    // No clock was published: the slot stays empty, never "--:--".
+    if (clockSeconds == null && clockCentiseconds == 0) {
       return const SizedBox.shrink();
     }
 
@@ -1267,7 +1276,13 @@ class _TimerWidget extends StatelessWidget {
 }
 
 class _LastMoveNotation extends StatelessWidget {
-  const _LastMoveNotation({required this.lastMove, required this.fen});
+  const _LastMoveNotation({
+    required this.lastMove,
+    required this.fen,
+    this.isPinned = false,
+  });
+
+  final bool isPinned;
 
   final String? lastMove;
   final String? fen;
@@ -1441,21 +1456,27 @@ class _LastMoveNotation extends StatelessWidget {
       fen: fen,
     );
 
-    if (displayText == null || displayText.isEmpty) {
-      return const SizedBox.shrink();
+    final move = displayText == null || displayText.isEmpty
+        ? null
+        : Text(
+            displayText,
+            style: AppTypography.textXsMedium.copyWith(
+              color: context.colors.textPrimary,
+            ),
+            textAlign: TextAlign.center,
+            softWrap: false,
+            overflow: TextOverflow.fade,
+            maxLines: 1,
+          );
+    if (!isPinned) {
+      return move == null ? const SizedBox.shrink() : Center(child: move);
     }
-
-    return Center(
-      child: Text(
-        displayText,
-        style: AppTypography.textXsMedium.copyWith(
-          color: context.colors.textPrimary,
-        ),
-        textAlign: TextAlign.center,
-        softWrap: false,
-        overflow: TextOverflow.fade,
-        maxLines: 1,
-      ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const PinMark(),
+        if (move != null) ...[SizedBox(width: 5.w), Flexible(child: move)],
+      ],
     );
   }
 }

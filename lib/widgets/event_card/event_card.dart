@@ -26,6 +26,7 @@ import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:chessever2/widgets/heroine/no_padding_fade_shuttle_builder.dart';
 import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
+import 'package:chessever2/widgets/whole_narrow_picture.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/gestures.dart' show LongPressDownDetails;
@@ -707,6 +708,9 @@ class _EventImage extends ConsumerWidget {
     if (MediaQuery.sizeOf(context).width < 360) {
       baseWidth = baseWidth.clamp(84.0, 108.0);
     }
+    // A tablet sets this card in half its width: the words keep the larger
+    // share.
+    if (ResponsiveHelper.isTablet) baseWidth = 88.w;
     return baseWidth;
   }
 
@@ -771,6 +775,7 @@ class _EventImage extends ConsumerWidget {
               return RetryingNetworkImage(
                 imageUrl: imageData.imageUrl!,
                 memCacheWidth: cacheWidth,
+                imageBuilder: _wholePicture(cacheWidth),
                 // The shimmer repaints every frame while the thumbnail loads;
                 // its own layer keeps that from re-recording the whole card.
                 placeholder: (context) => RepaintBoundary(
@@ -867,6 +872,8 @@ class _FlagEventImage extends StatelessWidget {
     final imageWidth = _EventImage.phoneImageWidth(context);
     final imageHeight = _EventImage.phoneImageHeight(context);
     final cover = coverUrl;
+    final coverWidth = (imageWidth * MediaQuery.devicePixelRatioOf(context))
+        .toInt();
 
     return SizedBox(
       width: imageWidth,
@@ -896,9 +903,8 @@ class _FlagEventImage extends StatelessWidget {
             if (cover != null)
               RetryingNetworkImage(
                 imageUrl: cover,
-                memCacheWidth:
-                    (imageWidth * MediaQuery.devicePixelRatioOf(context))
-                        .toInt(),
+                memCacheWidth: coverWidth,
+                imageBuilder: _wholePicture(coverWidth),
                 errorWidget: (context) => const SizedBox.shrink(),
               ),
           ],
@@ -907,6 +913,16 @@ class _FlagEventImage extends StatelessWidget {
     );
   }
 }
+
+/// A square logo or tall poster whole in the 2:1 box, a wide cover filling it.
+/// [cacheWidth] is the size the loader decoded: asking for the same one shares
+/// it instead of decoding the full picture again.
+Widget Function(BuildContext, ImageProvider) _wholePicture([
+  int? cacheWidth,
+]) =>
+    (context, image) => WholeNarrowPicture(
+      image: ResizeImage.resizeIfNeeded(cacheWidth, null, image),
+    );
 
 /// Dark ground under a flag (phone thumbnail and tablet background): the
 /// shipped dark-mode colours, unchanged.
@@ -1033,6 +1049,7 @@ class _TabletEventBackground extends ConsumerWidget {
           flag,
           RetryingNetworkImage(
             imageUrl: cover,
+            imageBuilder: _wholePicture(),
             errorWidget: (context) => const SizedBox.shrink(),
           ),
         ],
@@ -1051,6 +1068,7 @@ class _TabletEventBackground extends ConsumerWidget {
           return RetryingNetworkImage(
             imageUrl: imageData.imageUrl!,
             memCacheWidth: cacheWidth,
+            imageBuilder: _wholePicture(cacheWidth),
             placeholder: (context) => _buildLoadingBackground(context),
             errorWidget: (context) => _buildFlagBackground(
               imageData.fallbackCountryCode,
@@ -1378,40 +1396,25 @@ class _NextRoundLine extends ConsumerWidget {
 
     return Padding(
       padding: EdgeInsets.only(top: 3.h),
-      child: showName
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: Text(
-                    roundName,
-                    style: textStyle.copyWith(fontWeight: FontWeight.w600),
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Text('  ·  ', style: textStyle),
-                // Gives way too on a narrow card (a trailing save toggle),
-                // instead of pushing past the card's edge.
-                Flexible(
-                  child: Text(
-                    label,
-                    style: textStyle,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            )
-          : Text(
-              label,
-              style: textStyle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+      // One line of words: the round, then when it is played.
+      child: Text.rich(
+        TextSpan(
+          style: textStyle,
+          children: [
+            if (showName) ...[
+              TextSpan(
+                text: roundName,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const TextSpan(text: '  ·  '),
+            ],
+            TextSpan(text: label),
+          ],
+        ),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 
@@ -1420,7 +1423,8 @@ class _NextRoundLine extends ConsumerWidget {
       final remaining = startsAt.difference(DateTime.now());
       return 'starts in ${_formatCountdown(remaining)}';
     }
-    return 'starts ${_formatAbsolute(startsAt)}';
+    // A day and a time after a round's name need no "starts".
+    return _formatAbsolute(startsAt);
   }
 
   /// Countdown formatter. Shows at most two units so the line stays scannable:

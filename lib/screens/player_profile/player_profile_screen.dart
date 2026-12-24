@@ -1225,9 +1225,17 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         if (mounted) unawaited(openTree());
       });
     }
+    // The whole list's first answer: the loading cards already say so, and
+    // the line over them stood there as a lone dash.
+    final firstGamesLoad =
+        gamesState != null &&
+        gamesState.isLoading &&
+        gamesState.allGames.isEmpty &&
+        !gamesState.hasActiveFilters;
     final isTwicLoading =
         !_accountOnly &&
         pool == null &&
+        !firstGamesLoad &&
         (gamesState?.isLoading == true || isTwicStatsLoading);
     final streakFideId = _streakFideId;
 

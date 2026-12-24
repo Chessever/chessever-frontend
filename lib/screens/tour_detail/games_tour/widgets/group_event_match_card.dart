@@ -153,7 +153,7 @@ class GroupEventMatchCard extends ConsumerWidget {
               ),
 
               SizedBox(
-                width: 36.w,
+                width: 26.w,
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: Text(
@@ -181,7 +181,7 @@ class GroupEventMatchCard extends ConsumerWidget {
               ),
 
               SizedBox(
-                width: 36.w,
+                width: 26.w,
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(

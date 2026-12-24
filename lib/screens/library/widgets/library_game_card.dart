@@ -93,7 +93,7 @@ class LibraryGameCard extends HookConsumerWidget {
           cleanedName.toLowerCase() == 'gamebase' ||
           cleanedName.toLowerCase() == 'search' ||
           cleanedName.toLowerCase() == 'library';
-      return isGeneric ? 'Library' : StringUtils.slugToTitle(rawName);
+      return isGeneric ? 'Library' : StringUtils.titleFromSlugOrName(rawName);
     }, [rawName]);
 
     final timeControlIcon = _getTimeControlIcon(game, displayEventName);
