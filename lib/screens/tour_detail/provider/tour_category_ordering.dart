@@ -1,27 +1,37 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/provider/event_sections.dart';
 
-/// Display order for the category half of the tournament-detail dropdown: by
-/// the day a section starts ([compareSections], the website's rule), so Rapid
-/// is above Blitz and a group stage above its playoffs, before, during and
-/// after the event alike.
+/// Display order for the category half of the tournament-detail dropdown
+/// ([compareSections], the website's rule): what is live or still to come
+/// first, by start day, then the finished sections, the one played last
+/// first. A running playoff stands above the group stage it grew out of.
 ///
 /// Sections of one day fall back to the stronger one first, which is the
 /// order players expect, and a lettered or numbered series among them reads
 /// in its own order, so `Group A` precedes `Group B`.
-List<TourModel> sortTourCategoriesForDisplay(List<TourModel> models) {
+List<TourModel> sortTourCategoriesForDisplay(
+  List<TourModel> models, {
+  Iterable<String> liveTourIds = const [],
+  DateTime? now,
+}) {
+  final at = now ?? DateTime.now();
   final ordered = List<TourModel>.from(models)
     ..sort(
       (a, b) => compareSections(
         a.tour,
         b.tour,
+        now: at,
+        liveTourIds: liveTourIds,
         byLabel: (a, b) => compareLabelsNaturally(
           tourCategoryLabel(a.name),
           tourCategoryLabel(b.name),
         ),
       ),
     );
-  _readSeriesInOrder(ordered);
+  _readSeriesInOrder(
+    ordered,
+    (model) => sectionSlot(model.tour, now: at, liveTourIds: liveTourIds),
+  );
   return ordered;
 }
 
@@ -38,12 +48,15 @@ List<TourModel> sortTourCategoriesForDisplay(List<TourModel> models) {
 /// transitive — `Group A` < `Group B` by letter, `Group B` < `Masters` by
 /// rating, `Masters` < `Group A` by rating is a cycle, and `sort` is free to
 /// emit anything at all when fed one.
-void _readSeriesInOrder(List<TourModel> ordered) {
+void _readSeriesInOrder(
+  List<TourModel> ordered,
+  SectionSlot Function(TourModel) slotOf,
+) {
   var start = 0;
   while (start < ordered.length) {
     var end = start + 1;
     while (end < ordered.length &&
-        _sameSchedule(ordered[start], ordered[end])) {
+        slotOf(ordered[start]) == slotOf(ordered[end])) {
       end++;
     }
     _readSeriesInSegment(ordered, start, end);
@@ -75,10 +88,6 @@ void _readSeriesInSegment(List<TourModel> ordered, int start, int end) {
     }
   }
 }
-
-bool _sameSchedule(TourModel a, TourModel b) =>
-    a.tour.isMirror == b.tour.isMirror &&
-    sectionStartDay(a.tour) == sectionStartDay(b.tour);
 
 /// A series label is a stem plus a trailing enumerator — `Group A`, `GM-A`,
 /// `Round 2`. Deliberately narrow: anything longer than a letter or a short

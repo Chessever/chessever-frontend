@@ -248,8 +248,13 @@ class _TourDetailScreenNotifier
             return TourModel(tour: tour, roundStatus: newRoundStatus);
           }).toList();
 
-      // Already in display order, which no longer depends on the clock.
-      final updatedTourModels = restatusedTourModels;
+      // What is live just changed, and with it the order: a section that has
+      // ended goes below the ones still to come.
+      final updatedTourModels = sortTourCategoriesForDisplay(
+        restatusedTourModels,
+        liveTourIds: relevantLiveTourIds,
+        now: now,
+      );
 
       final currentSelectedTourId = currentState.aboutTourModel.id;
       final updatedSelectedTourModel = findTourModel(
@@ -475,7 +480,11 @@ class _TourDetailScreenNotifier
     // chronology (Playoffs landing under its group stage). The dropdown reads
     // this list top to bottom, so settle the display order here — it covers the
     // Supabase, SQLite-cache and virtual-gamebase paths alike.
-    return sortTourCategoriesForDisplay(visibleEventCategories(tourModels));
+    return sortTourCategoriesForDisplay(
+      visibleEventCategories(tourModels),
+      liveTourIds: liveTourIds,
+      now: now,
+    );
   }
 
   @override

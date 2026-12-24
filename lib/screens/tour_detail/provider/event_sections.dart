@@ -23,25 +23,58 @@ int compareSectionStrength(Tour a, Tour b) {
   return byStrength != 0 ? byStrength : a.id.compareTo(b.id);
 }
 
-/// Menu order: by the day a section starts, those that only mirror other
-/// sections last, undated ones after the dated. Between equals [byLabel]
-/// decides, before the id.
-int compareSections(Tour a, Tour b, {Comparator<Tour>? byLabel}) {
-  final byMirror = (a.isMirror ? 1 : 0).compareTo(b.isMirror ? 1 : 0);
-  if (byMirror != 0) return byMirror;
-  final byDay = sectionStartDay(a).compareTo(sectionStartDay(b));
-  if (byDay != 0) return byDay;
-  final byStrength = _byStrength(a, b);
-  if (byStrength != 0) return byStrength;
-  final label = byLabel?.call(a, b) ?? 0;
-  return label != 0 ? label : a.id.compareTo(b.id);
+/// A section's place in the menu, before strength: `mirror`, then `group`
+/// (0 live or still to come, 1 finished, 2 undated), then `day`.
+typedef SectionSlot = ({int mirror, int group, int day});
+
+/// Sections that are live or still to come go first, by the UTC day they
+/// start; finished ones below them, the one played last first; those that
+/// only mirror other sections last.
+SectionSlot sectionSlot(
+  Tour tour, {
+  required DateTime now,
+  required Iterable<String> liveTourIds,
+}) {
+  int day(DateTime at) =>
+      (at.millisecondsSinceEpoch / Duration.millisecondsPerDay).floor();
+  final mirror = tour.isMirror ? 1 : 0;
+  final live = liveTourIds.contains(tour.id);
+  if (tour.dates.isEmpty) {
+    return (mirror: mirror, group: live ? 0 : 2, day: 1 << 40);
+  }
+  // The last date is the start of the last round, which can still be live.
+  final open = live || !tour.dates.last.isBefore(now);
+  return (
+    mirror: mirror,
+    group: open ? 0 : 1,
+    day: open ? day(tour.dates.first) : -day(tour.dates.last),
+  );
 }
 
-/// The UTC day [tour] starts on, counted from the epoch.
-int sectionStartDay(Tour tour) => tour.dates.isEmpty
-    ? 1 << 40
-    : (tour.dates.first.millisecondsSinceEpoch / Duration.millisecondsPerDay)
-          .floor();
+/// Menu order: by [sectionSlot], then the stronger section, Open before
+/// Women. Between equals [byLabel] decides, before the id.
+int compareSections(
+  Tour a,
+  Tour b, {
+  required DateTime now,
+  required Iterable<String> liveTourIds,
+  Comparator<Tour>? byLabel,
+}) {
+  final (slotA, slotB) = (
+    sectionSlot(a, now: now, liveTourIds: liveTourIds),
+    sectionSlot(b, now: now, liveTourIds: liveTourIds),
+  );
+  for (final order in [
+    slotA.mirror.compareTo(slotB.mirror),
+    slotA.group.compareTo(slotB.group),
+    slotA.day.compareTo(slotB.day),
+    _byStrength(a, b),
+    byLabel?.call(a, b) ?? 0,
+  ]) {
+    if (order != 0) return order;
+  }
+  return a.id.compareTo(b.id);
+}
 
 /// The section an event opens on while none is live: the one played next, or,
 /// when all are over, the one played last. A section between its first and
