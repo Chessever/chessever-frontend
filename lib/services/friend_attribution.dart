@@ -21,22 +21,33 @@ class FriendAttribution {
     unawaited(_attach());
   }
 
-  static bool capture(Uri uri) {
+  static bool _trusted(Uri uri) {
     if (uri.scheme != 'https' ||
         !const {'chessever.com', 'www.chessever.com'}.contains(uri.host) ||
         uri.port != 443 ||
         uri.userInfo.isNotEmpty) {
       return false;
     }
-    final parts = uri.pathSegments;
-    if (parts.length != 2) return false;
-    if (parts.first == 'r' &&
-        RegExp(
-          r'^(?:[2-9a-hj-km-np-z]{8}|[a-f0-9]{32})$',
-        ).hasMatch(parts.last)) {
-      unawaited(_click(parts.last));
+    return true;
+  }
+
+  static String? referralCode(Uri uri) {
+    if (!_trusted(uri)) return null;
+    final match = RegExp(
+      r'^/r/([2-9a-hj-km-np-z]{8}|[a-f0-9]{32}|[a-z][a-z0-9_]{2,23})/?$',
+    ).firstMatch(uri.path.toLowerCase());
+    return match?.group(1);
+  }
+
+  static bool capture(Uri uri) {
+    if (!_trusted(uri)) return false;
+    final code = referralCode(uri);
+    if (code != null) {
+      unawaited(_click(code));
       return true;
     }
+    final parts = uri.pathSegments;
+    if (parts.length != 2) return false;
     final id = parts.first == 'friend-claim'
         ? parts.last
         : uri.path == '/app/profile'

@@ -1,9 +1,27 @@
+import 'package:chessever2/services/friend_attribution.dart';
 import 'package:chessever2/services/webview_link.dart';
 import 'package:chessever2/services/webview_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  test('referral identity comes only from a trusted invitation path', () {
+    String? code(String url) => FriendAttribution.referralCode(Uri.parse(url));
+    expect(code('https://chessever.com/r/Knight_23/?code=spoof'), 'knight_23');
+    expect(code('https://chessever.com/r/2abcd234'), '2abcd234');
+    const legacy = '0123456789abcdef0123456789abcdef';
+    expect(code('https://chessever.com/r/$legacy'), legacy);
+    for (final url in [
+      'https://chessever.com/@knight_23',
+      'https://chessever.com/r/knight_23/extra',
+      'https://other.example/r/knight_23',
+      'https://user@chessever.com/r/knight_23',
+      'http://chessever.com/r/knight_23',
+    ]) {
+      expect(code(url), isNull);
+    }
+  });
+
   test('WebView wrappers retain query strings and fragments', () {
     const url = 'https://chessever.com/account?tab=billing&from=push#plans';
     for (final base in [

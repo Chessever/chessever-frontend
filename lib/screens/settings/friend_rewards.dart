@@ -93,3 +93,5 @@ class FriendRewards extends HookConsumerWidget {
     );
   }
 }
+
+void refreshFriendRewards(WidgetRef ref) => ref.invalidate(_rewards);
