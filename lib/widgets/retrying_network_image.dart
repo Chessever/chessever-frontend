@@ -5,20 +5,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart'
     show HttpExceptionWithStatus;
 
-/// An event's picture from the network, wherever one is shown.
+/// A picture from the network that does not give up on a lost download: an
+/// event's picture, a player's photo.
 ///
 /// A [CachedNetworkImage] loads once: a download lost to a dropped connection
 /// left the card without its picture for as long as it stayed on screen, on
 /// Home until the app restarted. This one tries again, after a pause that
 /// grows, and at once when the app comes back to the front. Meanwhile it
 /// shows [errorWidget], never the loading shimmer again.
-class EventNetworkImage extends StatefulWidget {
-  const EventNetworkImage({
+class RetryingNetworkImage extends StatefulWidget {
+  const RetryingNetworkImage({
     super.key,
     required this.imageUrl,
     required this.errorWidget,
     this.placeholder,
     this.memCacheWidth,
+    this.width,
+    this.height,
+    this.imageBuilder,
     this.alignment = Alignment.center,
     this.fadeInDuration = const Duration(milliseconds: 300),
     this.fadeOutDuration = const Duration(milliseconds: 200),
@@ -28,6 +32,11 @@ class EventNetworkImage extends StatefulWidget {
   final WidgetBuilder errorWidget;
   final WidgetBuilder? placeholder;
   final int? memCacheWidth;
+  final double? width;
+  final double? height;
+
+  /// Draws the loaded picture; by default it covers the box.
+  final ImageWidgetBuilder? imageBuilder;
   final Alignment alignment;
   final Duration fadeInDuration;
   final Duration fadeOutDuration;
@@ -49,10 +58,10 @@ class EventNetworkImage extends StatefulWidget {
       error.statusCode != 429;
 
   @override
-  State<EventNetworkImage> createState() => _EventNetworkImageState();
+  State<RetryingNetworkImage> createState() => _RetryingNetworkImageState();
 }
 
-class _EventNetworkImageState extends State<EventNetworkImage>
+class _RetryingNetworkImageState extends State<RetryingNetworkImage>
     with WidgetsBindingObserver {
   int _attempt = 0;
   Timer? _retry;
@@ -64,7 +73,7 @@ class _EventNetworkImageState extends State<EventNetworkImage>
   }
 
   @override
-  void didUpdateWidget(EventNetworkImage oldWidget) {
+  void didUpdateWidget(RetryingNetworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl == widget.imageUrl) return;
     _cancelRetry();
@@ -89,8 +98,9 @@ class _EventNetworkImageState extends State<EventNetworkImage>
   }
 
   void _failed(Object error) {
-    if (!mounted || _retry != null || EventNetworkImage.isGone(error)) return;
-    const delays = EventNetworkImage.retryDelays;
+    if (!mounted || _retry != null) return;
+    if (RetryingNetworkImage.isGone(error)) return;
+    const delays = RetryingNetworkImage.retryDelays;
     _retry = Timer(
       delays[_attempt < delays.length ? _attempt : delays.length - 1],
       _tryAgain,
@@ -112,6 +122,9 @@ class _EventNetworkImageState extends State<EventNetworkImage>
       fit: BoxFit.cover,
       alignment: widget.alignment,
       memCacheWidth: widget.memCacheWidth,
+      width: widget.width,
+      height: widget.height,
+      imageBuilder: widget.imageBuilder,
       fadeInDuration: widget.fadeInDuration,
       fadeOutDuration: widget.fadeOutDuration,
       placeholder: waiting == null ? null : (context, _) => waiting(context),

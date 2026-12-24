@@ -28,7 +28,7 @@ import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/gestures.dart' show LongPressDownDetails;
-import 'package:chessever2/widgets/event_card/event_network_image.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever2/widgets/card_plate_layout.dart';
 import 'package:heroine/heroine.dart';
@@ -793,7 +793,7 @@ class _EventImage extends ConsumerWidget {
         child: imageAsync.when(
           data: (imageData) {
             if (imageData.hasImage) {
-              return EventNetworkImage(
+              return RetryingNetworkImage(
                 imageUrl: imageData.imageUrl!,
                 memCacheWidth: cacheWidth,
                 // The shimmer repaints every frame while the thumbnail loads;
@@ -919,7 +919,7 @@ class _FlagEventImage extends StatelessWidget {
             ),
             if (countryCode == null) EventFallbackArtwork(title: fallbackTitle),
             if (cover != null)
-              EventNetworkImage(
+              RetryingNetworkImage(
                 imageUrl: cover,
                 memCacheWidth:
                     (imageWidth * MediaQuery.devicePixelRatioOf(context))
@@ -1056,7 +1056,7 @@ class _TabletEventBackground extends ConsumerWidget {
         fit: StackFit.expand,
         children: [
           flag,
-          EventNetworkImage(
+          RetryingNetworkImage(
             imageUrl: cover,
             errorWidget: (context) => const SizedBox.shrink(),
           ),
@@ -1073,7 +1073,7 @@ class _TabletEventBackground extends ConsumerWidget {
               (MediaQuery.sizeOf(context).width *
                       MediaQuery.devicePixelRatioOf(context))
                   .toInt();
-          return EventNetworkImage(
+          return RetryingNetworkImage(
             imageUrl: imageData.imageUrl!,
             memCacheWidth: cacheWidth,
             placeholder: (context) => _buildLoadingBackground(context),

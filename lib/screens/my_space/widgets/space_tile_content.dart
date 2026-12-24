@@ -40,7 +40,7 @@ import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:dartchess/dartchess.dart';
-import 'package:chessever2/widgets/event_card/event_network_image.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -1071,7 +1071,7 @@ class _EventImage extends ConsumerWidget {
     if (image.hasImage) {
       final cacheWidth =
           (SpaceMetrics.wide * MediaQuery.devicePixelRatioOf(context)).round();
-      return EventNetworkImage(
+      return RetryingNetworkImage(
         imageUrl: image.imageUrl!,
         memCacheWidth: cacheWidth,
         fadeInDuration: const Duration(milliseconds: 180),

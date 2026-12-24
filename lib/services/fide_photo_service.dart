@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -11,8 +13,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// - Positive URLs are cached for the session.
 /// - "Confirmed absent" (the edge function reported no photo) is cached for
 ///   the session, because that answer already carries the function's own TTL.
-/// - Transient failures (network exception, non-200) are backed off briefly
-///   then retried, so a single blip does not disable photos for the session.
+/// - Transient failures (network exception, non-200) are backed off, longer
+///   each time, then retried ([retryIn]), so a single blip does not leave a
+///   player without a photo.
 /// - Concurrent lookups for the same player share one request.
 ///
 /// **Placeholder rejection is the edge function's job, not this client's.**
@@ -30,8 +33,14 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class FidePhotoService {
   FidePhotoService._();
 
-  /// How long to wait before retrying after a transient failure.
-  static const Duration _transientRetryBackoff = Duration(minutes: 2);
+  /// How long to wait before retrying, after the first transient failure in a
+  /// row, the second, and so on; the last one repeats.
+  static const List<Duration> transientRetryBackoffs = [
+    Duration(seconds: 3),
+    Duration(seconds: 10),
+    Duration(seconds: 30),
+    Duration(minutes: 2),
+  ];
 
   /// Positive cache: fideId -> resolved URL.
   static final Map<String, String> _urlCache = {};
@@ -40,8 +49,26 @@ class FidePhotoService {
   /// Persists for the session.
   static final Set<String> _confirmedAbsent = {};
 
-  /// Transient-failure timestamps. Entries expire after [_transientRetryBackoff].
-  static final Map<String, DateTime> _transientFailures = {};
+  /// Transient failures in a row, and when the last one was.
+  static final Map<String, ({int count, DateTime at})> _transientFailures = {};
+
+  static void _markTransientFailure(String fideId) {
+    _transientFailures[fideId] = (
+      count: (_transientFailures[fideId]?.count ?? 0) + 1,
+      at: DateTime.now(),
+    );
+  }
+
+  /// How long until a lookup that failed for now may be asked again; null for
+  /// a player with an answer, a photo or a confirmed none.
+  static Duration? retryIn(String fideId) {
+    final failure = _transientFailures[fideId];
+    if (failure == null) return null;
+    final last = transientRetryBackoffs.length - 1;
+    final wait = transientRetryBackoffs[math.min(failure.count - 1, last)];
+    final left = wait - DateTime.now().difference(failure.at);
+    return left.isNegative ? Duration.zero : left;
+  }
 
   /// Lookups currently in flight, keyed by fideId.
   ///
@@ -65,11 +92,7 @@ class FidePhotoService {
       final cached = _urlCache[fideId];
       if (cached != null) return cached;
       if (_confirmedAbsent.contains(fideId)) return null;
-      final lastFailure = _transientFailures[fideId];
-      if (lastFailure != null &&
-          DateTime.now().difference(lastFailure) < _transientRetryBackoff) {
-        return null;
-      }
+      if ((retryIn(fideId) ?? Duration.zero) > Duration.zero) return null;
       final pending = _inFlight[fideId];
       if (pending != null) return pending;
     }
@@ -109,7 +132,7 @@ class FidePhotoService {
               'FIDE photo unavailable for $fideId '
               '(transient: ${data['reason']}); will retry',
             );
-            _transientFailures[fideId] = DateTime.now();
+            _markTransientFailure(fideId);
           } else {
             _markConfirmedAbsent(fideId);
           }
@@ -126,7 +149,7 @@ class FidePhotoService {
       debugPrint('Failed to fetch FIDE photo for $fideId: $e');
     }
 
-    _transientFailures[fideId] = DateTime.now();
+    _markTransientFailure(fideId);
     return null;
   }
 

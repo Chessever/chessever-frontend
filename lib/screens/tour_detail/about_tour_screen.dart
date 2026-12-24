@@ -15,7 +15,7 @@ import 'package:chessever2/widgets/logo_pattern_fallback.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:country_flags/country_flags.dart';
-import 'package:chessever2/widgets/event_card/event_network_image.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:heroine/heroine.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -332,7 +332,7 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
     bool isSkeleton,
   ) {
     if (!isSkeleton && aboutModel.imageUrl.isNotEmpty) {
-      return EventNetworkImage(
+      return RetryingNetworkImage(
         imageUrl: aboutModel.imageUrl,
         memCacheWidth:
             (MediaQuery.sizeOf(context).width *

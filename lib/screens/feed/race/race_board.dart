@@ -439,13 +439,6 @@ class _RacePuzzleBoardState extends ConsumerState<RacePuzzleBoard> {
               landingKey: markClass != null ? _markSeq : null,
               onMove: _onMove,
             ),
-            if (markSquare != null && markClass != null)
-              _RaceMoveBadge(
-                square: markSquare,
-                moveClass: markClass,
-                boardSize: size,
-                orientation: solver,
-              ),
             Positioned.fill(
               child: IgnorePointer(
                 child: ClassificationLanding(
@@ -456,6 +449,13 @@ class _RacePuzzleBoardState extends ConsumerState<RacePuzzleBoard> {
                 ),
               ),
             ),
+            if (markSquare != null && markClass != null)
+              _RaceMoveBadge(
+                square: markSquare,
+                moveClass: markClass,
+                boardSize: size,
+                orientation: solver,
+              ),
             if (_wrongSeq > 0)
               Positioned.fill(
                 child: IgnorePointer(

@@ -41,7 +41,21 @@ final playerPhotoProvider = FutureProvider.autoDispose.family<String?, int?>((
   fideId,
 ) async {
   if (fideId == null) return null;
-  return FidePhotoService.getPhotoUrlOrNull(fideId.toString());
+  final id = fideId.toString();
+  var gone = false;
+  Timer? retry;
+  ref.onDispose(() {
+    gone = true;
+    retry?.cancel();
+  });
+  final url = await FidePhotoService.getPhotoUrlOrNull(id);
+  // No answer yet, as on a lost connection, is not "no photo": ask again for
+  // as long as the player is on screen.
+  final wait = url == null ? FidePhotoService.retryIn(id) : null;
+  if (wait != null && !gone) {
+    retry = Timer(wait + const Duration(milliseconds: 50), ref.invalidateSelf);
+  }
+  return url;
 });
 
 // Provider for world rankings search
