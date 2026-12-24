@@ -1,4 +1,11 @@
 {
+  "100021": {
+    "credit": "Unknown author Unknown author, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Miguel_Quinteros.JPG",
+    "cropped": true
+  },
   "113395": {
     "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
     "license": "Public domain",
@@ -6,11 +13,480 @@
     "source": "https://commons.wikimedia.org/wiki/File:De_los_angeles_plazaola_maria_20081119_olympiade_dresden.jpg",
     "cropped": true
   },
+  "200174": {
+    "credit": "Marcel Roofthoofd at Dutch Wikipedia, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:MarcelRoofthoofd.jpg",
+    "cropped": true
+  },
+  "202606": {
+    "credit": "Tiptronic, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Arthur_Abolianin.jpg",
+    "cropped": true
+  },
+  "203882": {
+    "credit": "Brittle heaven, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Dgebuadze_rd7_4thEUIO.JPG",
+    "cropped": true
+  },
+  "300020": {
+    "credit": "Anefo / Croes, R.C., CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Jan_Smejkal_1979.jpg",
+    "cropped": true
+  },
+  "300187": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Pribyl%2CJosef_2010_N%C3%BCrnberg.jpg",
+    "cropped": true
+  },
+  "300217": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lechtynsky%2CJiri_2010_N%C3%BCrnberg.jpg",
+    "cropped": true
+  },
+  "300411": {
+    "credit": "Mojmir Churavy, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Jaroslav_Polasek_(1957)_photo_2026.jpg",
+    "cropped": true
+  },
+  "300632": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Babula%2CMilan_2016_Marienbad.jpeg",
+    "cropped": true
+  },
+  "300659": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Petr_Velicka.jpg",
+    "cropped": true
+  },
+  "300683": {
+    "credit": "Frank Hoppe, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Richtrova_eliska_20081120_olympiade_dresden.jpg",
+    "cropped": true
+  },
+  "301019": {
+    "credit": "Frans Peeters Photography, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Pavel_Votruba_Tata_2023_-_53.jpg",
+    "cropped": true
+  },
+  "302805": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Korenova%2CMartina_2012-04-22_Gladenbach.jpg",
+    "cropped": true
+  },
   "303445": {
     "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Talla_Vladimir.jpg",
+    "cropped": true
+  },
+  "307165": {
+    "credit": "GMBartek, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Simacek_Pavel_Wroclaw2010.JPG",
+    "cropped": true
+  },
+  "316210": {
+    "credit": "Wind87, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:David_Kanovsky_2010.JPG",
+    "cropped": true
+  },
+  "316440": {
+    "credit": "Hurtakct, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Luk%C3%A1%C5%A1_Hurt.jpg",
+    "cropped": true
+  },
+  "317349": {
+    "credit": "Braveheart, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Stanislav_Cifka%2C_Throne_of_Cards_IV_2017.jpg",
+    "cropped": true
+  },
+  "350591": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Richterova%2CNatasa_2017_Berlin.jpg",
+    "cropped": true
+  },
+  "400076": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Julian_Hodgson_2001_Solingen.jpg",
+    "cropped": false
+  },
+  "400114": {
+    "credit": "Federació d'Escacs Valls d'Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Anthony_Kosten.jpg",
+    "cropped": true
+  },
+  "400300": {
+    "credit": "Pat Baker from Gloucester, England, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Andrew_Martin_2009.jpg",
+    "cropped": true
+  },
+  "400327": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Peter_Wells_2013.jpg",
+    "cropped": true
+  },
+  "401064": {
+    "credit": "Wolfgang Jekel, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:London_Chess_Classic_2016_Day9-3_(31032807034)_(cropped).jpg",
+    "cropped": true
+  },
+  "401510": {
+    "credit": "Brittle heaven, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lalic_susan_bcc2011.jpg",
+    "cropped": true
+  },
+  "403989": {
+    "credit": "Goldmanuk at English Wikipedia, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Nickpert.jpg",
+    "cropped": true
+  },
+  "406465": {
+    "credit": "Paweł Grochowalski, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:London_Chess_Classic_2010_Gormally_03.jpg",
+    "cropped": true
+  },
+  "406996": {
+    "credit": "Sam Fairbrother, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Emilyhoward.png",
+    "cropped": true
+  },
+  "408077": {
+    "credit": "Euro Realist Newsletter, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jonathan_Arnott.jpg",
+    "cropped": true
+  },
+  "408760": {
+    "credit": "Poubelle64, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Thomas_rendle.jpg",
+    "cropped": true
+  },
+  "500372": {
+    "credit": "Soppakanuuna, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Erkki_Havansi.jpg",
+    "cropped": true
+  },
+  "500410": {
+    "credit": "Niko Lipsanen, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Mika_Ebeling.jpg",
+    "cropped": true
+  },
+  "600040": {
+    "credit": "Oyp, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Olivier_Renet.jpeg",
+    "cropped": true
+  },
+  "600121": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Mershad_Sharif_1982_Dortmund.jpg",
+    "cropped": true
+  },
+  "600172": {
+    "credit": "Éric Prié, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:%C3%89ricPri%C3%A9Montpellier2008.jpg",
+    "cropped": true
+  },
+  "600199": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Krzysztof_Pytel.jpg",
+    "cropped": true
+  },
+  "600253": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Roos%2CDaniel_2016_Z%C3%A4hringen.jpeg",
+    "cropped": true
+  },
+  "600270": {
+    "credit": "Zetud, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:JM_Degraeve_-_Albi_2022_3R.jpg",
+    "cropped": true
+  },
+  "600415": {
+    "credit": "See the ticket in the Permission field below., CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Alain_Villeneuve_2015.jpg",
+    "cropped": true
+  },
+  "600601": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Roos%2CJean-Luc_2016_Z%C3%A4hringen.jpeg",
+    "cropped": true
+  },
+  "600814": {
+    "credit": "Wind87, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Arnaud_Payen_2010.JPG",
+    "cropped": true
+  },
+  "602647": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Bozena_Pytel.jpg",
+    "cropped": true
+  },
+  "602795": {
+    "credit": "Gereon K., CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Eneida_P%C3%A9rez_de_L%C3%BCcke_2010-10-10.jpg",
+    "cropped": true
+  },
+  "605492": {
+    "credit": "Grit01, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Igor_nataf.JPG",
+    "cropped": true
+  },
+  "607274": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:CyrilMarcelin.jpg",
+    "cropped": true
+  },
+  "614890": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ThalAbergel14.jpg",
+    "cropped": true
+  },
+  "615013": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Wirig%2CAnthony_2016_Baden-Baden.jpeg",
+    "cropped": true
+  },
+  "627089": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:AndreiSokolov09.jpg",
+    "cropped": true
+  },
+  "657867": {
+    "credit": "Shogiru, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:WOSC-2013-Fortin.JPG",
+    "cropped": true
+  },
+  "681091": {
+    "credit": "G.Garitan, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Velten_1003779.jpg",
+    "cropped": true
+  },
+  "696358": {
+    "credit": "G.Garitan, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bellahcene_1003802.jpg",
+    "cropped": true
+  },
+  "697087": {
+    "credit": "librairie mollat, CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Yacine_Boukhris-Ferre_(born_1994)_in_the_video_'Yacine_Boukhris-Ferr%C3%A9_-_Une_histoire_populaire_des_%C3%A9checs'.png",
+    "cropped": true
+  },
+  "700460": {
+    "credit": "Anefo / Croes, R.C., CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Chess_Groningen_1972.jpg",
+    "cropped": true
+  },
+  "700487": {
+    "credit": "W. Punt for Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Hoogoven-schaaktoernooi_te_Wijk_aan_Zee._Ferenc_Portisch%2C_Bestanddeelnr_926-1626.jpg",
+    "cropped": true
+  },
+  "700509": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Varga%2CZoltan_2001_Dortmund.jpg",
+    "cropped": true
+  },
+  "700843": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:PeterHorvath14.jpg",
+    "cropped": true
+  },
+  "702218": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ZoltanGyimesi.jpg",
+    "cropped": true
+  },
+  "702234": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:GyulaIzsak13.jpg",
+    "cropped": true
+  },
+  "704431": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Maria_Grosch_1982_Dortmund.jpg",
+    "cropped": true
+  },
+  "705136": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:NMedvegy09.jpg",
+    "cropped": true
+  },
+  "707244": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Galyas%2CMiklos_2013_Baden-Baden.jpg",
+    "cropped": true
+  },
+  "800040": {
+    "credit": "Unknown author Unknown author, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:BelottiBruno.jpg",
+    "cropped": true
+  },
+  "806625": {
+    "credit": "Oldshepherd75, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kasparov_Mione.jpg",
+    "cropped": true
+  },
+  "811408": {
+    "credit": "Stefan64, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:FernandoBraga17.jpg",
+    "cropped": true
+  },
+  "812633": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:LucaShytaj11.jpg",
+    "cropped": true
+  },
+  "833924": {
+    "credit": "ChessPlayerIT, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Altini_Campione_Rapid_2025.jpg",
+    "cropped": true
+  },
+  "903108": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/903108",
+    "cropped": true
+  },
+  "910805": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Henrijeta_Konarkowska_Sokolov.jpg",
+    "cropped": true
+  },
+  "926078": {
+    "credit": "EU2017EE Estonian Presidency, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Informal_meeting_of_ministers_for_foreign_affairs_(Gymnich)._Arrivals_Srdjan_Darmanovic_(36928369122)_(cropped).jpg",
     "cropped": true
   },
   "1000012": {
@@ -27,11 +503,417 @@
     "source": "https://commons.wikimedia.org/wiki/File:Van_der_Wiel_John.jpg",
     "cropped": true
   },
+  "1000055": {
+    "credit": "Ard van Beek, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Jerovdk.jpg",
+    "cropped": true
+  },
+  "1000071": {
+    "credit": "The original uploader was Jaapvanderkooij at Dutch Wikipedia . ( Original text: nl:Dimitri Reinderman ), CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Vandersterren.jpg",
+    "cropped": true
+  },
+  "1000080": {
+    "credit": "nl:Dimitri Reinderman, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Bosboom.jpg",
+    "cropped": true
+  },
+  "1000101": {
+    "credit": "Evers, Joost / Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Coen_Zuidema_1965.jpg",
+    "cropped": true
+  },
+  "1000144": {
+    "credit": "Rob Bogaerts / Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Nederlandse_kampioenschappen_schaken_Leeuwarden_Van_Wijgerden_aan_zet%2C_Bestanddeelnr_928-5324.jpg",
+    "cropped": true
+  },
+  "1000160": {
+    "credit": "The original uploader was Jaapvanderkooij at Dutch Wikipedia . ( Original text: nl:Dimitri Reinderman ), CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Langeweg.jpg",
+    "cropped": true
+  },
+  "1000179": {
+    "credit": "Rob Bogaerts for Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:IBM-schaaktoernooi_in_Amsterdam%2C_Ligterink_in_aktie%2C_Bestanddeelnr_928-6831.jpg",
+    "cropped": true
+  },
+  "1000187": {
+    "credit": "Jaapvanderkooij at Dutch Wikipedia ( Original text: nl:Dimitri Reinderman ), CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Bouwmeester.jpg",
+    "cropped": true
+  },
+  "1000195": {
+    "credit": "Rob Croes for Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:NK_schaken_Rudy_Douven_%2C_close%2C_Bestanddeelnr_934-2710.jpg",
+    "cropped": true
+  },
+  "1000225": {
+    "credit": "Dimitri Reinderman, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Frans_Borm.jpg",
+    "cropped": true
+  },
+  "1000233": {
+    "credit": "Dimitri Reinderman ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Gjdeboer.jpg",
+    "cropped": true
+  },
+  "1000306": {
+    "credit": "Dimitri Reinderman, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Bohm.jpg",
+    "cropped": true
+  },
+  "1000314": {
+    "credit": "Dimitri Reinderman ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Carlier.jpg",
+    "cropped": true
+  },
+  "1000330": {
+    "credit": "Vysotsky, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:HermanGrooten2017.jpg",
+    "cropped": true
+  },
+  "1000365": {
+    "credit": "Frans Peeters from Roosendaal, The Netherlands, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:HelmutCardon2023.jpg",
+    "cropped": true
+  },
+  "1000411": {
+    "credit": "Dimitri Reinderman ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Boersma.jpg",
+    "cropped": true
+  },
+  "1000438": {
+    "credit": "Jaapvanderkooij at Dutch Wikipedia ( Original text: nl:Dimitri Reinderman ), CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Jeroenk.jpg",
+    "cropped": true
+  },
+  "1000446": {
+    "credit": "Dimitri Reinderman ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Wellingjk.jpg",
+    "cropped": true
+  },
+  "1000470": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:MarkvdWerf13.jpg",
+    "cropped": true
+  },
+  "1000500": {
+    "credit": "Dimitri Reinderman ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Hklarenbeek.jpg",
+    "cropped": true
+  },
+  "1000578": {
+    "credit": "The original uploader was Jaapvanderkooij at Dutch Wikipedia . ( Original text: Dimitri Reinderman ), CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Visser.jpg",
+    "cropped": true
+  },
+  "1000713": {
+    "credit": "nl:Dimitri Reinderman, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Hendriks.jpg",
+    "cropped": true
+  },
+  "1000756": {
+    "credit": "Frans Peeters from Roosendaal, The Netherlands, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:MennoOkkesTata2025.jpg",
+    "cropped": true
+  },
+  "1001108": {
+    "credit": "Marcel Antonisse / Anefo, CC BY-SA 3.0 nl, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 nl",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/nl/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Nico_Schouten_(1984).jpg",
+    "cropped": true
+  },
+  "1001302": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:DimitriReinderman12.jpg",
+    "cropped": true
+  },
+  "1001663": {
+    "credit": "Jaapvanderkooij at Dutch Wikipedia ( Original text: nl:Dimitri Reinderman ), CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Vanparreren.jpg",
+    "cropped": true
+  },
+  "1001736": {
+    "credit": "Rob Croes for Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Nationaal_kampioenschap_schaken_dames_in_Mijdrecht_Nederlands_kampioene_Erika_B%2C_Bestanddeelnr_931-5014.jpg",
+    "cropped": true
+  },
+  "1002457": {
+    "credit": "The original uploader was Jaapvanderkooij at Dutch Wikipedia ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Sziva.jpg",
+    "cropped": true
+  },
+  "1002759": {
+    "credit": "Dimitri Reinderman ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Oscar_Lemmers.jpg",
+    "cropped": true
+  },
+  "1002864": {
+    "credit": "Dimitri Reinderman ., CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Eelke_Wiersma.jpg",
+    "cropped": true
+  },
+  "1003143": {
+    "credit": "The original uploader was Jaapvanderkooij at Dutch Wikipedia . ( Original text: nl:Dimitri Reinderman ), CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Vanderweide.jpg",
+    "cropped": true
+  },
   "1003720": {
     "credit": "Winicjusz Drozdowski, Poland, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Van_den_Doel_Erik.jpg",
+    "cropped": true
+  },
+  "1003909": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:DennisdeVreugt.jpg",
+    "cropped": true
+  },
+  "1004026": {
+    "credit": "Dimitri Reinderman, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Japtjoensan.jpg",
+    "cropped": true
+  },
+  "1004689": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:SipkeErnst12.jpg",
+    "cropped": true
+  },
+  "1004948": {
+    "credit": "Dimitri Reinderman, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Deblecourt.jpg",
+    "cropped": true
+  },
+  "1005324": {
+    "credit": "Dimitri Reinderman, CC BY-SA 2.5, via Wikimedia Commons",
+    "license": "CC BY-SA 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Demie.jpg",
+    "cropped": true
+  },
+  "1006088": {
+    "credit": "Brittle heaven, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Werle_rd7_4thEUIO.JPG",
+    "cropped": true
+  },
+  "1007238": {
+    "credit": "Frans Peeters from Roosendaal, The Netherlands, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ThomasWillemze2023.jpg",
+    "cropped": true
+  },
+  "1008013": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Tiviakov%2CSergei_2011_Bad_W%C3%B6rishofen.jpg",
+    "cropped": true
+  },
+  "1100050": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:AleksanderSznapik.jpg",
+    "cropped": true
+  },
+  "1100068": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Pawel-Stempin.JPG",
+    "cropped": true
+  },
+  "1100092": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Adam_Kuligowski.jpg",
+    "cropped": true
+  },
+  "1100114": {
+    "credit": "Tomasz Tokarski junior, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Dobosz_Henryk.jpg",
+    "cropped": true
+  },
+  "1100130": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2019-Dominik-Pedzich.JPG",
+    "cropped": true
+  },
+  "1100203": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Marek_Hawelko_1988b.jpg",
+    "cropped": true
+  },
+  "1100327": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Wladyslaw_Schinzel.jpg",
+    "cropped": true
+  },
+  "1100386": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Jan_Pisuli%C5%84ski_2010.jpg",
+    "cropped": true
+  },
+  "1100459": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-Aleksander-Czerwonski.JPG",
+    "cropped": true
+  },
+  "1100475": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Andrzej_Sydor.jpg",
+    "cropped": true
+  },
+  "1100505": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Grzegorz_Masternak_2013.jpg",
+    "cropped": true
+  },
+  "1100521": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Sygulski_Artur.jpg",
+    "cropped": true
+  },
+  "1100530": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Bielczyk_Jacek.jpg",
+    "cropped": true
+  },
+  "1100572": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Leszek_Ostrowski_2013(1).jpg",
+    "cropped": true
+  },
+  "1100599": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Janusz-Siekanski.JPG",
+    "cropped": true
+  },
+  "1100858": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Stanis%C5%82aw_Kostyra_2013.jpg",
+    "cropped": true
+  },
+  "1100866": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Grzegorz_%C5%81ukasiewicz_2013.jpg",
+    "cropped": true
+  },
+  "1100912": {
+    "credit": "Aleksander Żebrowski – Fundacja na rzecz Polskiej Młodzieży im. Ludwika Rajchmana, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Przemek_Gda%C5%84ski.jpg",
+    "cropped": true
+  },
+  "1101048": {
+    "credit": "Ulrich Jahr, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Tadeusz_%C5%BB%C3%B3%C5%82tek_2014.jpg",
     "cropped": true
   },
   "1101170": {
@@ -41,11 +923,81 @@
     "source": "https://commons.wikimedia.org/wiki/File:Kiedrowicz_Jan.jpg",
     "cropped": true
   },
+  "1101188": {
+    "credit": "IAMP, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jerzy_Kostro_2008.JPG",
+    "cropped": true
+  },
   "1101579": {
     "credit": "GM Alexander Sulypa, Ukraine, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Jaworski_Miroslaw.jpg",
+    "cropped": true
+  },
+  "1102214": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-Ryszard-Grossmann.JPG",
+    "cropped": true
+  },
+  "1103032": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2020-Lech-Sopur.JPG",
+    "cropped": true
+  },
+  "1103261": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Artur-Jakubiec.JPG",
+    "cropped": true
+  },
+  "1104144": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-Bogusz-Piliczewski.JPG",
+    "cropped": true
+  },
+  "1104195": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Leszek-Bakalarz.JPG",
+    "cropped": true
+  },
+  "1104241": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Kaczorowska_Barbara.jpg",
+    "cropped": true
+  },
+  "1104292": {
+    "credit": "unknown, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Anna_Lissowska_1991.jpg",
+    "cropped": true
+  },
+  "1104454": {
+    "credit": "Krzysztof Jarosz, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Krystyna_Dabrowska_1993.jpg",
+    "cropped": true
+  },
+  "1104489": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Malgorzata-Bednarska-Bzdega.JPG",
     "cropped": true
   },
   "1104497": {
@@ -55,11 +1007,88 @@
     "source": "https://commons.wikimedia.org/wiki/File:Jalowiec_Halina.jpg",
     "cropped": true
   },
+  "1104551": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Liliana_Leszner_2011.jpg",
+    "cropped": true
+  },
+  "1105388": {
+    "credit": "Hanna Podlaska, CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Hanna_Garbowska_2024.jpg",
+    "cropped": true
+  },
+  "1105663": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Robert-Kempinski.JPG",
+    "cropped": true
+  },
+  "1105680": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Tomasz-Markowski.JPG",
+    "cropped": true
+  },
+  "1105787": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Bart%C5%82omiej_Siwiec_2013(2).jpg",
+    "cropped": true
+  },
+  "1106210": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Micha%C5%82_Rudolf_2013.jpg",
+    "cropped": true
+  },
   "1106465": {
     "credit": "Przemysław Jahr, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Dubiel_Jacek.jpg",
+    "cropped": true
+  },
+  "1106686": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Marta_Michna_2013.jpg",
+    "cropped": true
+  },
+  "1106880": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Piotr-Bobras.JPG",
+    "cropped": true
+  },
+  "1107046": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-Maciej_Nurkiewicz.JPG",
+    "cropped": true
+  },
+  "1108573": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-Lukasz-Bardeli.JPG",
+    "cropped": true
+  },
+  "1108670": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Kludacz_Magdalena.jpg",
     "cropped": true
   },
   "1111078": {
@@ -69,11 +1098,2118 @@
     "source": "https://commons.wikimedia.org/wiki/File:Antoniewski_Rafal.jpg",
     "cropped": true
   },
+  "1112236": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2019-Marcin-Steczek.JPG",
+    "cropped": true
+  },
+  "1112791": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Dariusz-Mikrut.JPG",
+    "cropped": true
+  },
+  "1113380": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Miroslaw-Lewicki.JPG",
+    "cropped": true
+  },
+  "1114158": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Edyta-Jakubiec.JPG",
+    "cropped": true
+  },
+  "1114310": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Owczarzak_Jerzy.jpg",
+    "cropped": true
+  },
+  "1115065": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Orzech_Dominik.jpg",
+    "cropped": true
+  },
+  "1116070": {
+    "credit": "Piotr Kowalak, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Barglowski_Filip.jpg",
+    "cropped": true
+  },
+  "1116207": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Grzegorz-Gajewski.JPG",
+    "cropped": true
+  },
+  "1116657": {
+    "credit": "Ulrich Jahr, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Jacek_Stacha%C5%84czyk_2014.jpg",
+    "cropped": true
+  },
+  "1116916": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Szoen_Dariusz.jpg",
+    "cropped": true
+  },
+  "1117599": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Wojciech-Przybylski.JPG",
+    "cropped": true
+  },
+  "1119095": {
+    "credit": "Winicjusz Drozdowski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Maciej_Marszalek.jpg",
+    "cropped": true
+  },
+  "1119907": {
+    "credit": "Gish, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:KatarzynaToma.jpg",
+    "cropped": true
+  },
+  "1120964": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:El%C5%BCbieta_Kowalska_2013.jpg",
+    "cropped": true
+  },
+  "1121405": {
+    "credit": "Tomasz Tokarski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Slaby_Jerzy.jpg",
+    "cropped": true
+  },
+  "1121472": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-Maciej-Sroczynski.JPG",
+    "cropped": true
+  },
+  "1122401": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Wojciech-Moranda.JPG",
+    "cropped": true
+  },
+  "1123009": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Marta-Bartel.JPG",
+    "cropped": true
+  },
+  "1123203": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Kamil-Szadkowski.JPG",
+    "cropped": true
+  },
+  "1124226": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Arkadiusz-Leniart.JPG",
+    "cropped": true
+  },
+  "1124480": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Piotr-Brodowski.JPG",
+    "cropped": true
+  },
+  "1124552": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Tomasz-Warakomski.JPG",
+    "cropped": true
+  },
+  "1126822": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Marcel-Kanarek.JPG",
+    "cropped": true
+  },
+  "1127284": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Anna-Andrzejewska.JPG",
+    "cropped": true
+  },
+  "1127985": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2020-Jakub-Maciejczak.JPG",
+    "cropped": true
+  },
+  "1127993": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Piotr-Nguyen.JPG",
+    "cropped": true
+  },
+  "1129708": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Mateusz-Ko%C5%82osowski.jpg",
+    "cropped": true
+  },
+  "1129775": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Micha%C5%82_Matuszewski_2013.jpg",
+    "cropped": true
+  },
+  "1130170": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Marcin-Sieciechowicz.JPG",
+    "cropped": true
+  },
+  "1131168": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2019-Tomasz-Gluszko.JPG",
+    "cropped": true
+  },
+  "1131710": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Radoslaw-Barski.JPG",
+    "cropped": true
+  },
+  "1132253": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Daniel-Sadzikowski.JPG",
+    "cropped": true
+  },
+  "1132679": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Arkadiusz-Bebel.JPG",
+    "cropped": true
+  },
+  "1132717": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Maciej-Klekowski-2.JPG",
+    "cropped": true
+  },
+  "1133950": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Oskar-Wieczorek.JPG",
+    "cropped": true
+  },
+  "1134043": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Katarzyna_Adamowicz_POLch_2014.jpg",
+    "cropped": true
+  },
+  "1134167": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2019-Kamil-Dragun.JPG",
+    "cropped": true
+  },
+  "1134957": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Maria-Leks.JPG",
+    "cropped": true
+  },
+  "1136194": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Piotr-Piesik.JPG",
+    "cropped": true
+  },
+  "1137158": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Kacper-Polok.JPG",
+    "cropped": true
+  },
+  "1137565": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Piotr-Sabuk.JPG",
+    "cropped": true
+  },
+  "1139703": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Pawe%C5%82_Weichhold_POLch_2014.jpg",
+    "cropped": true
+  },
+  "1141830": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Kamil-Plichta.JPG",
+    "cropped": true
+  },
+  "1154141": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Kacper-Grela.JPG",
+    "cropped": true
+  },
+  "1159569": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Julia-Antolak.JPG",
+    "cropped": true
+  },
+  "1159755": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Karol-Kucza.JPG",
+    "cropped": true
+  },
+  "1160451": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Dawid-Niekras.JPG",
+    "cropped": true
+  },
+  "1163868": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Honorata-Kucharska.JPG",
+    "cropped": true
+  },
+  "1170694": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Marek-Zakrzewski.JPG",
+    "cropped": true
+  },
+  "1172883": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Michalina-Rudzinska.JPG",
+    "cropped": true
+  },
+  "1174460": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Jan-Kokoszczynski.JPG",
+    "cropped": true
+  },
+  "1179250": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Lukasz-Licznerski.JPG",
+    "cropped": true
+  },
+  "1179683": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2019-Pawel-Musialkiewicz.JPG",
+    "cropped": true
+  },
+  "1180967": {
+    "credit": "Andreas Kontokanis, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Aleksandra_Tarnowska_at_the_FIDE_World_Amateur_Chess_Championship_2022_(1).jpg",
+    "cropped": true
+  },
+  "1193473": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Marika-Kostecka.JPG",
+    "cropped": true
+  },
+  "1210319": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:DorianRogozenco09.jpg",
+    "cropped": true
+  },
+  "1227190": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:DavidGavrilescu24.jpg",
+    "cropped": true
+  },
+  "1300059": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Wirthensohn%2CHeinz_2014_Basel.jpg",
+    "cropped": true
+  },
+  "1300083": {
+    "credit": "LaMèreVeille, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fernand_Gobet.jpg",
+    "cropped": true
+  },
+  "1300300": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:R%C3%BCfenacht%2CMatthias_2013_Breisach.jpg",
+    "cropped": true
+  },
+  "1301764": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Richard_Forster_2013(2).jpg",
+    "cropped": true
+  },
+  "1303759": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lampert%2CJonas_2016_Dresden.jpeg",
+    "cropped": true
+  },
+  "1400088": {
+    "credit": "Horsens Skakforening, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Karsten_Rasmussen_2008.jpg",
+    "cropped": true
+  },
+  "1400720": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Nina_Hoiberg_1988_Thessaloniki.jpg",
+    "cropped": false
+  },
+  "1403613": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:SimonBekkerJensen13.jpg",
+    "cropped": true
+  },
+  "1500031": {
+    "credit": "Egil Arne, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Einar_Gausel_NM_Hamar_2007.jpg",
+    "cropped": true
+  },
+  "1500082": {
+    "credit": "Egil Arne, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Rune_Djurhuus_NM_Hamar_2007.jpg",
+    "cropped": true
+  },
+  "1500112": {
+    "credit": "Egil Arne, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bj%C3%B8rn_Tiller_-_Troms%C3%B8_2008_-_4.JPG",
+    "cropped": true
+  },
+  "1500201": {
+    "credit": "Shry97, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Espen_agdestein.jpg",
+    "cropped": true
+  },
+  "1500945": {
+    "credit": "Egil Arne, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Eirik_Gullaksen_NM_Bergen_2009_nr_3.jpg",
+    "cropped": true
+  },
+  "1500961": {
+    "credit": "Egil Arne, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Atle_Gr%C3%B8nn_NM_Hamar_2007_nr_3.jpg",
+    "cropped": true
+  },
+  "1501062": {
+    "credit": "Egil Arne, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Roy_Fyllingen_NM_Hamar_2007.jpg",
+    "cropped": true
+  },
+  "1501348": {
+    "credit": "Fredrik Arff/Cappelen Damm., CC BY 3.0 no, via Wikimedia Commons",
+    "license": "CC BY 3.0 no",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0/no/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Hans_Olav_Lahlum_(2011%2C_cropped).jpg",
+    "cropped": true
+  },
+  "1502611": {
+    "credit": "Egil Arne, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Espen_Lie_NM_Hamar_2007_nr_2.jpg",
+    "cropped": true
+  },
+  "1506536": {
+    "credit": "Marius Fiskum, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Notkevich%2C_Benjamin_Arvola_(24105309571).jpg",
+    "cropped": true
+  },
+  "1509500": {
+    "credit": "GibChess, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Johan_Salomon_(cropped).jpg",
+    "cropped": true
+  },
+  "1600168": {
+    "credit": "Wim van Rossem for Anefo, CC BY-SA 3.0 nl, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 nl",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/nl/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Andreas_D%C3%BCckstein_1960.jpg",
+    "cropped": true
+  },
+  "1600176": {
+    "credit": "SK Baden/Martin Herndlbauer upload by Steindy ( talk ) 20:13, 18 January 2013 (UTC), CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Reinhard_Lendwai_2012.jpg",
+    "cropped": true
+  },
+  "1700073": {
+    "credit": "Anefo / Croes, R.C., CC BY-SA 3.0 nl, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 nl",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/nl/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Tom_Wedberg_1984.jpg",
+    "cropped": true
+  },
+  "1700162": {
+    "credit": "Paweł Grochowalski, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Dan_Cramling_Rilton_Cup_2009.jpg",
+    "cropped": true
+  },
+  "1701657": {
+    "credit": "Gerhard Hund, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Borislava_Borisova-Ornstein_1982.jpg",
+    "cropped": true
+  },
+  "1701754": {
+    "credit": "Kungsgambit, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jonathan_Westerberg-2016.jpg",
+    "cropped": true
+  },
+  "1705032": {
+    "credit": "Frank Hoppe, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Agrest_swetlana_20081120_olympiade_dresden.jpg",
+    "cropped": true
+  },
+  "1705814": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Pontus_Carlsson_2013.jpg",
+    "cropped": true
+  },
+  "1706993": {
+    "credit": "Wind87, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Daniel_Semcesen_2013.JPG",
+    "cropped": true
+  },
+  "1707930": {
+    "credit": "Kungsgambit, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Axel_Smith.jpg",
+    "cropped": true
+  },
+  "1709437": {
+    "credit": "Wolfgang Jekel, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:London_Chess_Classic_2016_Day5-22_(31755503041).jpg",
+    "cropped": true
+  },
+  "1900056": {
+    "credit": "Franky Wan, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:OluoyYY_94875.jpg",
+    "cropped": true
+  },
+  "2000059": {
+    "credit": "© James F. Perry, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Christiansen0201_075.jpg",
+    "cropped": true
+  },
+  "2000075": {
+    "credit": "Rodrigo Fernández, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Dlugy%2C_Maxim.JPG",
+    "cropped": true
+  },
+  "2000083": {
+    "credit": "© James F. Perry, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fedorowicz0201_062.jpg",
+    "cropped": true
+  },
+  "2000105": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Nick_de_Firmian_1986_Dubai.jpg",
+    "cropped": true
+  },
+  "2000156": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lev_Alburt_1980_Malta.jpg",
+    "cropped": true
+  },
+  "2000202": {
+    "credit": "Steve Stepak, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Grand_Master_Alexander_Ivanov.jpg",
+    "cropped": true
+  },
+  "2000326": {
+    "credit": "Rob Croes for Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:IBM-schaaktoernooi_in_RAI_Keplan_in_actie_(USA)%2C_Bestanddeelnr_927-3289.jpg",
+    "cropped": true
+  },
+  "2000407": {
+    "credit": "johnnyscars, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Dmitry_Gurevich.jpg",
+    "cropped": true
+  },
+  "2000431": {
+    "credit": "Koen Suyk / Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Hoogovenschaaktoernooi%2C_1e_ronde_%2C_Bestanddeelnr_930-6227.jpg",
+    "cropped": true
+  },
+  "2000644": {
+    "credit": "Vlopresto, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jay_Bonin_2011.jpg",
+    "cropped": true
+  },
+  "2000733": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Kamran_Shirazi_2012.jpg",
+    "cropped": true
+  },
+  "2000903": {
+    "credit": "© James F. Perry, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:TonySaidy0201_049.jpg",
+    "cropped": true
+  },
+  "2005158": {
+    "credit": "johnnyscars, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Joshua_Waitzkin.jpg",
+    "cropped": true
+  },
+  "2005492": {
+    "credit": "GMBartek, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Yermolinsky_Alexander.jpg",
+    "cropped": true
+  },
+  "2005506": {
+    "credit": "© James F. Perry, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Epstein0301_044.jpg",
+    "cropped": true
+  },
+  "2005956": {
+    "credit": "Shireen Mohandes, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Irina_Levitina_cropped.jpg",
+    "cropped": true
+  },
+  "2007770": {
+    "credit": "The original uploader was Probuddha at English Wikipedia ., CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Boris_Kreiman.jpg",
+    "cropped": true
+  },
+  "2015390": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/2015390",
+    "cropped": true
+  },
+  "2017199": {
+    "credit": "GMBartek, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Friedel_Joshua_(cropped).jpg",
+    "cropped": true
+  },
+  "2017245": {
+    "credit": "Vetter, Ivonne, CC BY-SA 2.0 de, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0 de",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/de/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:PixtonAaron_MFO17461.jpg",
+    "cropped": true
+  },
+  "2023997": {
+    "credit": "Beto-betun, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ICCF_Grandmaster_Cesar_Augusto_Blanco_Gramajo.JPG",
+    "cropped": true
+  },
+  "2029618": {
+    "credit": "Honeybread, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Megan_Lee_(chessplayer).jpg",
+    "cropped": true
+  },
+  "2034301": {
+    "credit": "Derek Bridges, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jude_Acers_at_World_Chess_Table_2.jpg",
+    "cropped": true
+  },
+  "2100010": {
+    "credit": "Suyk, Koen / Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Henrique_Mecking_1978.jpg",
+    "cropped": true
+  },
+  "2100029": {
+    "credit": "xadrezpedia, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Gilberto_Milos.jpg",
+    "cropped": true
+  },
+  "2100096": {
+    "credit": "Igor Freiberger, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Trois.jpg",
+    "cropped": true
+  },
+  "2100169": {
+    "credit": "akira.watanabe, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Everaldo_Matsuura_2008.jpg",
+    "cropped": true
+  },
+  "2109220": {
+    "credit": "Federació d'Escacs Valls d'Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Juliana_Terao_at_2018_Andorra_open_(cropped).jpg",
+    "cropped": true
+  },
+  "2200031": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:JBellonLopez10.jpg",
+    "cropped": true
+  },
+  "2200104": {
+    "credit": "Rob Croes for Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:%C3%81ngel_Mart%C3%ADn_Gonz%C3%A1lez%2C_Campeonato_de_Europa_de_ajedrez_juvenil%2C_Groningen%2C_1972.jpg",
+    "cropped": true
+  },
+  "2200228": {
+    "credit": "Picapedres, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Victor-Manuel-Vehi-Bach-Olot-2016.jpg",
+    "cropped": true
+  },
+  "2200325": {
+    "credit": "Federació d'Escacs Valls d'Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lluis_Comas_Fabrego.jpg",
+    "cropped": true
+  },
+  "2203138": {
+    "credit": "Federació d'Escacs Valls d'Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Gabriel_del_Rio.jpg",
+    "cropped": true
+  },
+  "2260409": {
+    "credit": "Picapedres, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Robert_Aloma_Sants_2015.jpg",
+    "cropped": true
+  },
+  "2261090": {
+    "credit": "Federació d'Escacs Valls d'Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Xavier_Vila_at_the_2012_Andorra_Open.jpg",
+    "cropped": true
+  },
+  "2278995": {
+    "credit": "Picapedres, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:V%C3%ADctor_Lillo_(Figueres%2C_2016).jpg",
+    "cropped": true
+  },
+  "2400120": {
+    "credit": "Curtasun, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:David_Neil_Laurence_Levy.JPG",
+    "cropped": true
+  },
+  "2403757": {
+    "credit": "Martin Blom, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Murad_Abdulla_Amsterdam_Chess_Open_2023_(crop).jpg",
+    "cropped": true
+  },
+  "2600013": {
+    "credit": "Federació d'Escacs Valls d'Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kevin_Spraggett_2010.jpg",
+    "cropped": true
+  },
+  "2600048": {
+    "credit": "MBIHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jean_Hebert_1980_Malta.JPG",
+    "cropped": true
+  },
+  "2604213": {
+    "credit": "Aniaj, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jeff_Sarwer_cropped.JPG",
+    "cropped": true
+  },
+  "2604493": {
+    "credit": "Chief J10, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Raja_Panjwani_2012.jpg",
+    "cropped": true
+  },
+  "2800063": {
+    "credit": "Vered Peer, CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ronen_Lev%2C_1992_Dan_Hadani_Archive.jpg",
+    "cropped": true
+  },
+  "2800080": {
+    "credit": "ProfYona, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ProfessorKosashvili.jpg",
+    "cropped": true
+  },
+  "2800128": {
+    "credit": "Val Val Val, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Tseitlin_65_2.jpg",
+    "cropped": true
+  },
+  "2800209": {
+    "credit": "Yoav Dothan, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:NetaniachessDSCN5566.JPG",
+    "cropped": true
+  },
+  "2800284": {
+    "credit": "MBIHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kagan%2CShimon_1979_Rio.JPG",
+    "cropped": true
+  },
+  "2800462": {
+    "credit": "Frans Peeters from Roosendaal, The Netherlands, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:YochananAfekTata2025.jpg",
+    "cropped": true
+  },
+  "2800500": {
+    "credit": "Michael Pasman מיכאל פסמן, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Michael_Pasman.png",
+    "cropped": true
+  },
+  "2801892": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Maryasin%2CBoris_2016_Marienbad.jpeg",
+    "cropped": true
+  },
+  "2801906": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Alterman%2CBoris_1998_Recklinghausen.jpeg",
+    "cropped": true
+  },
+  "2803895": {
+    "credit": "Paweł Grochowalski, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:London_Chess_Classic_2010_Avrukh_02.jpg",
+    "cropped": true
+  },
+  "2804158": {
+    "credit": "Renatokeshet, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Michael_Roiz_Dec_2008.jpg",
+    "cropped": true
+  },
+  "2804336": {
+    "credit": "Omerr1, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Omer_Reshef.jpg",
+    "cropped": true
+  },
+  "2805642": {
+    "credit": "Luciana Morales from Texas, United States, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Sergey_Erenburg_2009_(cropped).jpg",
+    "cropped": true
+  },
+  "2806452": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Angela_Borsuk_2013.jpg",
+    "cropped": true
+  },
+  "2809060": {
+    "credit": "De Pion, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Gil_Popilski_2012.jpg",
+    "cropped": true
+  },
+  "2809958": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Tal_Baron_2013.jpg",
+    "cropped": true
+  },
+  "2810913": {
+    "credit": "Federació d'Escacs Valls d'Andorra from Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ido_Ben_Artzi_(ISR)_(35454570093).jpg",
+    "cropped": true
+  },
+  "2811154": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Danny_Raznikov_2013.jpg",
+    "cropped": true
+  },
+  "2900106": {
+    "credit": "Ivanov id, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Evgenij_Ermenkov.jpg",
+    "cropped": true
+  },
+  "2900114": {
+    "credit": "Federació d'Escacs Valls d'Andorra from Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Silvio_Danailov_2012.jpg",
+    "cropped": true
+  },
+  "2900165": {
+    "credit": "Winicjusz Drozdowski, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Milko_Popchev_2009.jpg",
+    "cropped": true
+  },
+  "2900173": {
+    "credit": "Fotograaf Onbekend / Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Popov_(meestergroep)%2C_Bestanddeelnr_926-9654.jpg",
+    "cropped": true
+  },
+  "2900300": {
+    "credit": "Rob Croes / Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:IBM-schaaktoernooi%2C_afgebroken_partij_Spasski_(links)_tegen_Radulov%2C_Bestanddeelnr_926-5732.jpg",
+    "cropped": true
+  },
   "2900360": {
     "credit": "Wind87, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Evgeni_Janev_2010.JPG",
+    "cropped": true
+  },
+  "2905906": {
+    "credit": "Uvigi1, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Tervel_Serafimov_2013.jpg",
+    "cropped": true
+  },
+  "2906660": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Elitsa_Raeva_2013.jpg",
+    "cropped": true
+  },
+  "3200345": {
+    "credit": "Gaurav10feb, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Aleksandar_Wohl.jpg",
+    "cropped": true
+  },
+  "3201775": {
+    "credit": "Frank Hoppe, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Aladjowa_katrin_20081120_olympiade_dresden1.jpg",
+    "cropped": true
+  },
+  "3201791": {
+    "credit": "Helen Miligan, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vladimir_Feldman%2C_Rotorua%2C_Jan_2011.jpg",
+    "cropped": true
+  },
+  "3202151": {
+    "credit": "Charles Zworestine, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ngan_Phan-Koshnitsky_2007.jpg",
+    "cropped": true
+  },
+  "3203794": {
+    "credit": "Hookhills, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:NancyLaneChess.jpg",
+    "cropped": true
+  },
+  "3206513": {
+    "credit": "Andreas Kontokanis from Piraeus, Greece, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Brown_Andrew_2012.jpg",
+    "cropped": true
+  },
+  "3600033": {
+    "credit": "Ferchito40, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Dr_Olavo_Yepez.jpg",
+    "cropped": true
+  },
+  "3800954": {
+    "credit": "Vysotsky, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:GCastaneda2015.jpg",
+    "cropped": true
+  },
+  "3801969": {
+    "credit": "Picapedres, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Cristhian-Cruz-Sanchez-Olot-2016.jpg",
+    "cropped": true
+  },
+  "4000013": {
+    "credit": "Brittle heaven, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:David_rd6_4thEUIO.JPG",
+    "cropped": true
+  },
+  "4100972": {
+    "credit": "De Pion, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vyacheslav_Ikonnikov_2012.jpg",
+    "cropped": true
+  },
+  "4102258": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Shestoperov_1996_Bad_Liebenzell.jpg",
+    "cropped": true
+  },
+  "4102541": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Meister%2CJakob_2012-03-06.JPG",
+    "cropped": true
+  },
+  "4103360": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vlassov%2CNikolai_Rapid-SWM-2016_Marienbad.jpeg",
+    "cropped": true
+  },
+  "4104358": {
+    "credit": "Paweł Grochowalski, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Alexei_Gavrilov_Rilton_Cup_2009.jpg",
+    "cropped": true
+  },
+  "4105567": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Zhelnin%2CVladimir_2016_Marienbad_b.jpeg",
+    "cropped": true
+  },
+  "4105818": {
+    "credit": "Vladimir Barskij, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vladimir_Barskij.jpg",
+    "cropped": true
+  },
+  "4106792": {
+    "credit": "Gerhard Hund, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jelena_Abramowna_Fatalibekowa_1982.jpg",
+    "cropped": true
+  },
+  "4107950": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4107950",
+    "cropped": true
+  },
+  "4112423": {
+    "credit": "Fotoburo De Boer, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:KalininCorusNL2000.jpg",
+    "cropped": true
+  },
+  "4115333": {
+    "credit": "Winicjusz Drozdowski, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Viacheslav_Zakhartsov_2009.jpg",
+    "cropped": true
+  },
+  "4116275": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4116275",
+    "cropped": true
+  },
+  "4117174": {
+    "credit": "duma.gov.ru, CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Andrey_Makarov_(2021-10-18).jpg",
+    "cropped": true
+  },
+  "4117328": {
+    "credit": "Wind87, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Konstantin_Chernyshov_2010.JPG",
+    "cropped": true
+  },
+  "4119002": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:AlexanderRustemov.jpg",
+    "cropped": true
+  },
+  "4119410": {
+    "credit": "Paweł Grochowalski, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Valerij_Popov_Rilton_Cup_2009.jpg",
+    "cropped": true
+  },
+  "4119932": {
+    "credit": "Federació d'Escacs Valls d'Andorra, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Andrey_Rychagov_at_the_Andorra_Open_2019.jpg",
+    "cropped": true
+  },
+  "4120086": {
+    "credit": "De Pion, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Maxim_Turov_2012.jpg",
+    "cropped": true
+  },
+  "4121040": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4121040",
+    "cropped": true
+  },
+  "4125282": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Orlov%2CAndrey_2012_Dortmund_(cropped).jpg",
+    "cropped": true
+  },
+  "4126696": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4126696",
+    "cropped": true
+  },
+  "4127560": {
+    "credit": "Gereon K., CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Michail_Zaitsev_4.jpg",
+    "cropped": true
+  },
+  "4128524": {
+    "credit": "Бруев Алексей, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:%D0%95%D0%B2%D0%B3%D0%B5%D0%BD%D0%B8%D1%8F_%D0%A7%D0%B0%D1%81%D0%BE%D0%B2%D0%BD%D0%B8%D0%BA%D0%BE%D0%B2%D0%B0.JPG",
+    "cropped": true
+  },
+  "4128788": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4128788",
+    "cropped": true
+  },
+  "4129709": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Maria_Kursova_2013.jpg",
+    "cropped": true
+  },
+  "4130111": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4130111",
+    "cropped": true
+  },
+  "4131967": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4131967",
+    "cropped": true
+  },
+  "4133340": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4133340",
+    "cropped": true
+  },
+  "4135008": {
+    "credit": "Axladdu, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Elena_Polovina.jpg",
+    "cropped": true
+  },
+  "4135504": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Zakurdjaeva%2CIrina_2012_Karlsruhe.JPG",
+    "cropped": true
+  },
+  "4151348": {
+    "credit": "De Pion, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ildar_Khairullin_2009.jpg",
+    "cropped": true
+  },
+  "4153278": {
+    "credit": "Vysotsky, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kryakvin2017.jpg",
+    "cropped": true
+  },
+  "4155181": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4155181",
+    "cropped": true
+  },
+  "4163451": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4163451",
+    "cropped": true
+  },
+  "4163591": {
+    "credit": "Stefan64, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:VeraNebolsina19.jpg",
+    "cropped": true
+  },
+  "4171357": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/4171357",
+    "cropped": true
+  },
+  "4172051": {
+    "credit": "Kinopsis, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Alena_Nikulina_chess.jpg",
+    "cropped": true
+  },
+  "4173031": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Loxine_jakow_20081025_berlin_bundesliga.jpg",
+    "cropped": true
+  },
+  "4194985": {
+    "credit": "GibChess, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:David_Paravyan.png",
+    "cropped": true
+  },
+  "4200020": {
+    "credit": "karpidis from Piraeus, Greece, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Spyridon_Skembris.jpg",
+    "cropped": true
+  },
+  "4202139": {
+    "credit": "karpidis from Piraeus, Greece, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ioannis_Nikolaidis2.jpg",
+    "cropped": true
+  },
+  "4212312": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Pavlidis%2CAntonios_2016_Karlsruhe.jpeg",
+    "cropped": true
+  },
+  "4300017": {
+    "credit": "Alastair Thompson, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vernon_Small_2007.jpg",
+    "cropped": true
+  },
+  "4300084": {
+    "credit": "Helen Milligan, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Anthony_Ker%2C_Auckland%2C_Jan_2010.jpg",
+    "cropped": true
+  },
+  "4300122": {
+    "credit": "Heather Baker, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Paul_Garbett_2012.jpg",
+    "cropped": true
+  },
+  "4300157": {
+    "credit": "Martin Dreyer, CC BY-SA 1.0, via Wikimedia Commons",
+    "license": "CC BY-SA 1.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/1.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Martin_Dreyer_2013.jpg",
+    "cropped": true
+  },
+  "4300513": {
+    "credit": "Joanne Spiller, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Scott_Wastney_2013.jpg",
+    "cropped": true
+  },
+  "4300599": {
+    "credit": "Alexander Todorenko, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Aleksei_Kulashko_2002.jpg",
+    "cropped": true
+  },
+  "4500059": {
+    "credit": "Kroon, Ron for Anefo, CC BY-SA 3.0 nl, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 nl",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/nl/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Iivo_Nei_1966.jpg",
+    "cropped": true
+  },
+  "4600037": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:EricLobron13.jpg",
+    "cropped": true
+  },
+  "4600045": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:KlausBischoff09.jpg",
+    "cropped": true
+  },
+  "4600070": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Matthias_Wahls_1992_Manila.jpg",
+    "cropped": false
+  },
+  "4600096": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:EckhardSchmittdiel11a.jpg",
+    "cropped": true
+  },
+  "4600118": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:J%C3%B6rg_Hickl_2005_Porz.JPG",
+    "cropped": true
+  },
+  "4600134": {
+    "credit": "MBIHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lau%2CRalf_1979_Bensheim.JPG",
+    "cropped": true
+  },
+  "4600142": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:OliverReeh.jpg",
+    "cropped": true
+  },
+  "4600150": {
+    "credit": "Harry Pot for Anefo ]], CC BY-SA 3.0 nl, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 nl",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/nl/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Klaus_Darga_1963.jpg",
+    "cropped": true
+  },
+  "4600169": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:PSchlosser.jpg",
+    "cropped": true
+  },
+  "4600177": {
+    "credit": "Winicjusz Drozdowski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Gutman_Lev.jpg",
+    "cropped": true
+  },
+  "4600185": {
+    "credit": "Peter Bolt, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Dueball%2CJ%C3%BCrgen_B.jpg",
+    "cropped": true
+  },
+  "4600193": {
+    "credit": "Adam Raoof from London, UK, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lutz_Christopher.jpg",
+    "cropped": true
+  },
+  "4600215": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Podzielny_karl-heinz5_20081019_fredersdorf_dsem.jpg",
+    "cropped": true
+  },
+  "4600258": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:RomualdMainka.jpg",
+    "cropped": true
+  },
+  "4600266": {
+    "credit": "Ponziani, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bernd_Schneider_2015-a.JPG",
+    "cropped": true
+  },
+  "4600320": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Hajo_Hecht.jpg",
+    "cropped": true
+  },
+  "4600339": {
+    "credit": "Samson1964, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Mohrlok_dieter_20080904_berlin_dsenmmdlv.jpg",
+    "cropped": true
+  },
+  "4600347": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Mueller_karsten_20081025_berlin_bundesliga.jpg",
+    "cropped": true
+  },
+  "4600355": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Peter_Ostermeyer_1974_Menden.jpg",
+    "cropped": true
+  },
+  "4600436": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Klaus_Klundt.jpg",
+    "cropped": true
+  },
+  "4600495": {
+    "credit": "Krtschil, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Horst_Vonthron_(Badischer_Schachkongress_Kirchheim_1982).jpg",
+    "cropped": true
+  },
+  "4600525": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:UlrichSchulze.jpg",
+    "cropped": true
+  },
+  "4600533": {
+    "credit": "Euku, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Thomas_Koch%2C_2016.jpg",
+    "cropped": true
+  },
+  "4600703": {
+    "credit": "Peter Bolt, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Sch%C3%B6n%2CWolfram_(Porz).jpeg",
+    "cropped": true
+  },
+  "4600720": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:MatthiasThesing.jpg",
+    "cropped": true
+  },
+  "4600754": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ArnoZude13.jpg",
+    "cropped": true
+  },
+  "4600762": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Borik_2007_Dortmund.jpg",
+    "cropped": true
+  },
+  "4600789": {
+    "credit": "Hans-Dieter Post, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Maeder%2CKarl-Heinz_2010.jpg",
+    "cropped": true
+  },
+  "4600924": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:RalfAppel10.jpg",
+    "cropped": true
+  },
+  "4600940": {
+    "credit": "Peter Bolt, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Borng%C3%A4sser%2CRen%C3%A9_PB.jpeg",
+    "cropped": true
+  },
+  "4600967": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ChristianGabriel13.jpg",
+    "cropped": true
+  },
+  "4601009": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Reich%2CThomas_2011_Deizisau.JPG",
+    "cropped": true
+  },
+  "4601025": {
+    "credit": "Euku, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Hans-Hubert_Sonntag%2C_2016.jpg",
+    "cropped": true
+  },
+  "4601084": {
+    "credit": "Gereon K., CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Norbert_L%C3%BCcke2_2010-10-10.jpg",
+    "cropped": true
+  },
+  "4601122": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Gerusel%2CMathias_1963.jpg",
+    "cropped": true
+  },
+  "4601157": {
+    "credit": "Ailura, CC BY-SA 3.0 at, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 at",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/at/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:20130824_Vienna_Chess_Open_IM_Dieter_Pirrot_4355.jpg",
+    "cropped": true
+  },
+  "4601408": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:WernerBeckemeyer.jpg",
+    "cropped": true
+  },
+  "4601467": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Konikowski%2CJerzy_2012_Dortmund_b.jpg",
+    "cropped": true
+  },
+  "4601475": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:RRabiega10.jpg",
+    "cropped": true
+  },
+  "4601556": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ThiesHeinemann.jpg",
+    "cropped": true
+  },
+  "4602056": {
+    "credit": "Vladimir-Budde_28Okt07-1.jpg : Tomello derivative work: GFHund ( talk ), CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Budde%2CVladimir_28Okt07-1.jpg",
+    "cropped": true
+  },
+  "4602439": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vatter%2CHans-Joachim_2016_Freudenstadt.jpeg",
+    "cropped": true
+  },
+  "4602773": {
+    "credit": "MBIHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kunsztowicz%2CUwe_1980_Malta.JPG",
+    "cropped": true
+  },
+  "4603400": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Egon_Ditt_2001.jpg",
+    "cropped": true
+  },
+  "4603966": {
+    "credit": "MBIHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fischdick_1979_Rio.JPG",
+    "cropped": true
+  },
+  "4604300": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Arnold%2CLothar_2016_Freiburg.jpeg",
+    "cropped": true
+  },
+  "4604466": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Martin_Kreuzer_(2010%2C_Bad_Nenndorf).jpg",
+    "cropped": true
+  },
+  "4604814": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lieb_1995_Bad_Liebenzell.jpg",
+    "cropped": true
+  },
+  "4605390": {
+    "credit": "Gereon K., CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Norbert_Gallinnis2.jpg",
+    "cropped": true
+  },
+  "4605551": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:MarkusSchaefer13.jpg",
+    "cropped": true
+  },
+  "4606744": {
+    "credit": "Krtschil, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Tillmann_Vogler_(Bundesliga_Schott_Mainz_1981).jpg",
+    "cropped": true
+  },
+  "4607759": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:LarsThiede13.jpg",
+    "cropped": true
+  },
+  "4608020": {
+    "credit": "Rubi64, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:BSG_SawadkuhiBEM2002.jpg",
+    "cropped": true
+  },
+  "4608500": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:UlfvHerman13.jpg",
+    "cropped": true
+  },
+  "4608658": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Laakmann%2CAnni_1978.jpg",
+    "cropped": true
+  },
+  "4608666": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Malachowski%2CMargrit_2016_Freiburg_b.jpeg",
+    "cropped": true
+  },
+  "4608674": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Nagrocka%2CEwa_1988_Hamburg.jpeg",
+    "cropped": true
+  },
+  "4611330": {
+    "credit": "Hans Peters for Anefo, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:IBM_schaaktoernooi_in_Amsterdam%2C_%2C_Bestanddeelnr_924-7611.jpg",
+    "cropped": true
+  },
+  "4611365": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Gauglitz_gernot_20081025_berlin_bundesliga.jpg",
+    "cropped": true
+  },
+  "4611390": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Womacka_mathias_20081019_fredersdorf_dsem.jpg",
+    "cropped": true
+  },
+  "4611446": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Schulz_karsten2_20081019_fredersdorf_dsem.jpg",
+    "cropped": true
+  },
+  "4611470": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Poldauf%2CDirk_1998_Dortmund.JPG",
+    "cropped": true
+  },
+  "4611500": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:HenrikTeske11.jpg",
+    "cropped": true
+  },
+  "4611535": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Schoene_ralf_20081019_fredersdorf_dsem.jpg",
+    "cropped": true
+  },
+  "4611616": {
+    "credit": "Georgios1972, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bernd_Voekler.jpg",
+    "cropped": true
+  },
+  "4611799": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ReneStern13.jpg",
+    "cropped": true
+  },
+  "4611845": {
+    "credit": "GFHund, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Sch%C3%B6neberg%2CManfred_2012-04-13.jpg",
+    "cropped": true
+  },
+  "4612213": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Burchardt%2CBrigitte_2012-04-21.jpg",
+    "cropped": true
+  },
+  "4612450": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Jahn%2CConstanze_2012-04-21_Gladenbach.jpg",
+    "cropped": true
+  },
+  "4612469": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:G%C3%B6hler%2CAntje_2012-04-21_Gladenbach.jpg",
+    "cropped": true
+  },
+  "4612698": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Skibbe%2CDiana_2018_Braunfels.JPG",
+    "cropped": true
+  },
+  "4613112": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Thinius%2CMarco_2011_Deizisau.JPG",
+    "cropped": true
+  },
+  "4613562": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:VolkmarDinstuhl11.jpg",
+    "cropped": true
+  },
+  "4613856": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Telljohann%2CSven_Ehrung_2016_Halle.jpeg",
+    "cropped": true
+  },
+  "4614054": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:RolandSchmaltz12.jpg",
+    "cropped": true
+  },
+  "4614763": {
+    "credit": "Archiv des Liberalismus, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ulrich_Sieg.jpg",
+    "cropped": true
+  },
+  "4615468": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:StephanBerndt11.jpg",
+    "cropped": true
+  },
+  "4616049": {
+    "credit": "Paul Meyer-Dunker, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Alexander_Lagunow_at_the_Berlin_Chess_Championship_2023.jpg",
+    "cropped": true
+  },
+  "4616090": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Wichmann%2CCliff_2012-03-06.JPG",
+    "cropped": true
+  },
+  "4616227": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kiefhaber%2CVeronika_2012_Karlsruhe.JPG",
+    "cropped": true
+  },
+  "4617592": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:DrazenMuse13.jpg",
+    "cropped": true
+  },
+  "4617908": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Spiel%2CMarianne_2016_Baden-Baden_b.jpeg",
+    "cropped": true
+  },
+  "4618920": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:MichaelRichter13.jpg",
+    "cropped": true
+  },
+  "4622650": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:R%C3%B6%C3%9Fler%2CUlrike_2010_Braunfels.JPG",
+    "cropped": true
+  },
+  "4623169": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:AlexanderNaumann11.jpg",
+    "cropped": true
+  },
+  "4624220": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Machelett%2CHeiko_2016_Baden-Baden.jpeg",
+    "cropped": true
+  },
+  "4626150": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:TJugelt10.jpg",
     "cropped": true
   },
   "4626664": {
@@ -83,11 +3219,389 @@
     "source": "https://commons.wikimedia.org/wiki/File:Olaf_Heinzel_2009.jpg",
     "cropped": true
   },
+  "4627105": {
+    "credit": "Elke Wetzig ( Elya ), CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Helmut_krausser_2009.jpg",
+    "cropped": true
+  },
+  "4627253": {
+    "credit": "rorkhete, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Doettling.jpg",
+    "cropped": true
+  },
+  "4627334": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Martin_Senff.jpg",
+    "cropped": true
+  },
+  "4627393": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Mai%2CIris_2012-04-21_Gladenbach.jpg",
+    "cropped": true
+  },
+  "4628756": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Just_Anita_20081109_berlin_frauen-bundesliga.jpg",
+    "cropped": true
+  },
+  "4630610": {
+    "credit": "Jaroslav Srokovski, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Borulya%2CKatja_Dresden_2009.JPG",
+    "cropped": true
+  },
+  "4630629": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:GennadiGinsburg.jpg",
+    "cropped": true
+  },
+  "4630637": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:AlexanderKabatianksi.jpg",
+    "cropped": true
+  },
+  "4632630": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Lauber_arnd_20081025_berlin_bundesliga.jpg",
+    "cropped": true
+  },
   "4634284": {
     "credit": "rorkhete, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Dimitri_Bunzmann-2007.jpg",
+    "cropped": true
+  },
+  "4634527": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:FHandke10.jpg",
+    "cropped": true
+  },
+  "4635248": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:StefanBromberger11.jpg",
+    "cropped": true
+  },
+  "4637321": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Kalinitschew_sergej_20081025_berlin_bundesliga.jpg",
+    "cropped": true
+  },
+  "4638654": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ChristianRichter10.jpg",
+    "cropped": true
+  },
+  "4639057": {
+    "credit": "Euku, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Olaf_Wegener%2C_2016.jpg",
+    "cropped": true
+  },
+  "4643992": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Yuri_Boidman.jpg",
+    "cropped": true
+  },
+  "4645367": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Roos_michael_20081025_berlin_bundesliga.jpg",
+    "cropped": true
+  },
+  "4645626": {
+    "credit": "joergens.mi, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Matthias_Deutschmann_ZMF_2015_jm41940.jpg",
+    "cropped": true
+  },
+  "4645715": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:FlorianGrafl12.jpg",
+    "cropped": true
+  },
+  "4645871": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Wippermann_till3_20081019_fredersdorf_dsem.jpg",
+    "cropped": true
+  },
+  "4646410": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Markgraf_alexander_20081019_fredersdorf_dsem.jpg",
+    "cropped": true
+  },
+  "4650905": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Felix_Levin.jpg",
+    "cropped": true
+  },
+  "4651693": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Pitl%2CGregory_2010_Augsburg.jpg",
+    "cropped": true
+  },
+  "4653530": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Kritz_leonid_20070616_juedischesmuseum.jpg",
+    "cropped": true
+  },
+  "4657594": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:HannesRau11.jpg",
+    "cropped": true
+  },
+  "4662997": {
+    "credit": "Gereon K., CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Arkadi_Rotstein2_2010-10-10.jpg",
+    "cropped": true
+  },
+  "4663306": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ilja_Schneider.jpg",
+    "cropped": true
+  },
+  "4663349": {
+    "credit": "Hephaistos-N, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Joaqu%C3%ADn_D%C3%ADaz_(September_2015).jpg",
+    "cropped": true
+  },
+  "4663527": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ArikBraun11.jpg",
+    "cropped": true
+  },
+  "4668766": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:MaximilianMeinhardt14.jpg",
+    "cropped": true
+  },
+  "4676386": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Stark%2CLars_2011_Deizisau-a.JPG",
+    "cropped": true
+  },
+  "4680812": {
+    "credit": "Galina Goldberg, CC0, via Wikimedia Commons",
+    "license": "CC0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Miha.jpg",
+    "cropped": true
+  },
+  "4681428": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Heymann-Lobzhanidze_2010_Braunfels.jpg",
+    "cropped": true
+  },
+  "4681932": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:AljoschaFeuerstack12.jpg",
+    "cropped": true
+  },
+  "4682920": {
+    "credit": "Ingram Braun, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Tamara_klink.jpg",
+    "cropped": true
+  },
+  "4684915": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Braun%2CVitali_2012_Halle.jpg",
+    "cropped": true
+  },
+  "4692829": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:M%C3%BCller_2010_Bad_Nenndorf.jpg",
+    "cropped": true
+  },
+  "5000076": {
+    "credit": "Akazaa, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Raja_Ravi_Sekhar.jpg",
+    "cropped": true
+  },
+  "5001056": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Reddy_Saritha_1992_Manila.jpg",
+    "cropped": true
+  },
+  "5006040": {
+    "credit": "Madhuramohole, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Prathamesh_Mokal_2.jpg",
+    "cropped": true
+  },
+  "5007429": {
+    "credit": "Bill Goichberg?, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Magesh.jpg",
+    "cropped": true
+  },
+  "5008980": {
+    "credit": "Shrutarshi, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Saptarshi_roy.jpg",
+    "cropped": true
+  },
+  "5016690": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ParimarjanNegi13.jpg",
+    "cropped": true
+  },
+  "5024366": {
+    "credit": "Vysotsky, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:MhamalAnurag2017.jpg",
+    "cropped": true
+  },
+  "5029104": {
+    "credit": "Bharathsharman007, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Stanyga.jpg",
+    "cropped": true
+  },
+  "5602947": {
+    "credit": "NBC Malta, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Conrad_Thake_Premju_Nazzjonali_tal-Ktieb_2022.jpg",
+    "cropped": true
+  },
+  "6200010": {
+    "credit": "B20180, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Suchart_Chaivichit_2.JPG",
+    "cropped": true
+  },
+  "6302114": {
+    "credit": "De Pion, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Baris_Esen_2012.jpg",
+    "cropped": true
+  },
+  "6305881": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Firat%2CBurak_2018_Karlsruhe.jpg",
+    "cropped": true
+  },
+  "6349250": {
+    "credit": "Chessrobott, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Serkan_Soysal.jpg",
+    "cropped": true
+  },
+  "6380166": {
+    "credit": "Lars OA Hedlund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kaan_Uppsala.jpg",
+    "cropped": true
+  },
+  "7000227": {
+    "credit": "akira.watanabe, CC BY 2.0, via Wikimedia Commons",
+    "license": "CC BY 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Akira_Watanabe_2008.jpg",
+    "cropped": true
+  },
+  "7000537": {
+    "credit": "Shogiplayersru, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Habu_at_ISF_2011_03.JPG",
+    "cropped": true
+  },
+  "7101066": {
+    "credit": "Frank Hoppe, CC BY 2.5, via Wikimedia Commons",
+    "license": "CC BY 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Kadek_iin_dwijayanti_20081120_olympiade_dresden.jpg",
+    "cropped": true
+  },
+  "8600562": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/8600562",
     "cropped": true
   },
   "8600678": {
@@ -104,11 +3618,291 @@
     "source": "https://commons.wikimedia.org/wiki/File:Zhang_Pengxiang.jpg",
     "cropped": true
   },
+  "8601089": {
+    "credit": "Frans Peeters, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Xu_Yuanyuan.jpg",
+    "cropped": true
+  },
+  "8603693": {
+    "credit": "Kgolp76, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Xiu_Deshun.jpg",
+    "cropped": true
+  },
   "8610835": {
     "credit": "Brittle heaven, CC0, via Wikimedia Commons",
     "license": "CC0",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/deed.en",
     "source": "https://commons.wikimedia.org/wiki/File:LanYao_rd8_2024BCC.jpg",
+    "cropped": true
+  },
+  "9900993": {
+    "credit": "Ranindu, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Isuru_Alahakoon_-_Sri_Lanka_National_Champion_2012-14.jpg",
+    "cropped": true
+  },
+  "10100903": {
+    "credit": "João Pedro Frei Cristóvão, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:IM_Esperan%C3%A7a_Caxita.png",
+    "cropped": true
+  },
+  "12902373": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fiona_Sieber%2C_2024.jpg",
+    "cropped": true
+  },
+  "12908150": {
+    "credit": "Paul Meyer-Dunker, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Emil_Schmidek_at_the_Berlin_Chess_Championship_2023.jpg",
+    "cropped": true
+  },
+  "12923338": {
+    "credit": "MBIHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Hund%2CSarah_2019_Radenci.jpg",
+    "cropped": true
+  },
+  "13300857": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ManuelPetrosyan23.jpg",
+    "cropped": true
+  },
+  "13301071": {
+    "credit": "Nk29, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:NSeferjan.jpg",
+    "cropped": true
+  },
+  "13301250": {
+    "credit": "Vardan Danielyan Photography, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Tigran_Kotanjian_Yerevan_ARM_Ch_2013.jpg",
+    "cropped": true
+  },
+  "13301993": {
+    "credit": "Vardan Danielyan Photography, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Levon_Babujian_3_Yerevan_2013.jpg",
+    "cropped": true
+  },
+  "13302000": {
+    "credit": "Vardan Danielyan Photography, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Zaven_Andriasian_3_Yerevan_2013.jpg",
+    "cropped": true
+  },
+  "13302639": {
+    "credit": "Vardan Danielyan Photography, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Ovik_Hayrapetian_Yerevan_2013.jpg",
+    "cropped": true
+  },
+  "13303139": {
+    "credit": "Vardan Danielyan Photography, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vahe_Baghdasaryan_Yerevan_2013.jpg",
+    "cropped": true
+  },
+  "13303627": {
+    "credit": "Dav Sargsyan, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Susanna_Gaboyan.jpg",
+    "cropped": true
+  },
+  "13400053": {
+    "credit": "Vladimir Barsky, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Raouf_Gadjily_(2023).jpg",
+    "cropped": true
+  },
+  "13400150": {
+    "credit": "Vladimir Barsky, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fikret_Sideifzade.jpg",
+    "cropped": true
+  },
+  "13400495": {
+    "credit": "Presidential Press and Information Office, CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Rasul_Ibrahimov.jpg",
+    "cropped": true
+  },
+  "13500325": {
+    "credit": "chessfootball, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Tihonov_J..JPG",
+    "cropped": true
+  },
+  "13500414": {
+    "credit": "Alex89xander, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Elmira_Horovets.jpg",
+    "cropped": true
+  },
+  "13500481": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:SergejKasparov.jpg",
+    "cropped": true
+  },
+  "13501453": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kasparov%2CTatiana_Bad_W%C3%B6rishofen_2011.jpeg",
+    "cropped": true
+  },
+  "13600044": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Giorgi_Giorgadze_2013.jpg",
+    "cropped": true
+  },
+  "13600222": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "source": "https://commons.wikimedia.org/wiki/File:Nino_Gurieli_2013(2).jpg",
+    "cropped": true
+  },
+  "13601784": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Shanava%2CKonstantine_2012_Deizisau.jpg",
+    "cropped": true
+  },
+  "13602250": {
+    "credit": "23artashes, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:GM_Giga_Quparadze_%D4%B1%D4%B9_01.jpg",
+    "cropped": true
+  },
+  "13602608": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Sanikidze%2CTornike.jpg",
+    "cropped": true
+  },
+  "13702424": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/13702424",
+    "cropped": true
+  },
+  "13900820": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Zilberman_2010_Braunfels.jpg",
+    "cropped": true
+  },
+  "13904680": {
+    "credit": "Deadpool6900, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:PortraitAndreiMacovei2022.jpg",
+    "cropped": true
+  },
+  "14000652": {
+    "credit": "5minandigo, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Mesgen.jpg",
+    "cropped": true
+  },
+  "14100134": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-Artur-Frolov.JPG",
+    "cropped": true
+  },
+  "14100150": {
+    "credit": "Петрокрс, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Neverov_Valeriy_Ukr_ch_(december_2015).jpg",
+    "cropped": true
+  },
+  "14100207": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:VGurevich09.jpg",
+    "cropped": true
+  },
+  "14100380": {
+    "credit": "Gerhard Hund, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Marta_Litinskaja_1982.jpg",
+    "cropped": true
+  },
+  "14100479": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Srokovski%2CJaroslav_2003.jpeg",
+    "cropped": true
+  },
+  "14101270": {
+    "credit": "Giuseppe Gabelli, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Komarov_Dimitri_TDC_46.jpg",
+    "cropped": true
+  },
+  "14101289": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Okhotnik%2CVladimir_2016_Marienbad.jpeg",
+    "cropped": true
+  },
+  "14101440": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Alexander_Berelovich.jpg",
+    "cropped": true
+  },
+  "14102110": {
+    "credit": "Winicjusz Drozdowski, Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Anna_Zozulia_2009.jpg",
     "cropped": true
   },
   "14102188": {
@@ -118,11 +3912,81 @@
     "source": "https://commons.wikimedia.org/wiki/File:Gritsak_Orest.jpg",
     "cropped": true
   },
+  "14102234": {
+    "credit": "Wind87, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vitali_Koziak_2013.JPG",
+    "cropped": true
+  },
+  "14102471": {
+    "credit": "Gereon K., CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Olena_Hess_2023.jpg",
+    "cropped": true
+  },
+  "14102536": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:SFedorchuk.jpg",
+    "cropped": true
+  },
+  "14102757": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Straub%2CNatalia_2016_Dresden.jpeg",
+    "cropped": true
+  },
+  "14102803": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:GennadiFish.jpg",
+    "cropped": true
+  },
+  "14102811": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:VladislavBorovikov.jpg",
+    "cropped": true
+  },
+  "14103133": {
+    "credit": "Ulrich Jahr , Poland, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Sharapov_Evgeny_2010.jpg",
+    "cropped": true
+  },
   "14103516": {
     "credit": "Wind87, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Spartak_Vysochin_2010.JPG",
+    "cropped": true
+  },
+  "14103680": {
+    "credit": "Gereon K., CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vitaly_Malykin.jpg",
+    "cropped": true
+  },
+  "14105080": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Kopylov_michael_20081019_fredersdorf_dsem.jpg",
+    "cropped": true
+  },
+  "14106485": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ViacheslavSavchenko11.jpg",
     "cropped": true
   },
   "14107180": {
@@ -132,11 +3996,312 @@
     "source": "https://commons.wikimedia.org/wiki/File:Drozdovskij_Yuri.jpg",
     "cropped": true
   },
+  "14108801": {
+    "credit": "Vysotsky, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kislinsky2017.jpg",
+    "cropped": true
+  },
+  "14109409": {
+    "credit": "Петрокрс, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Alexander_Zubov_2014.jpg",
+    "cropped": true
+  },
+  "14109743": {
+    "credit": "Chessfootball, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Aveskulov.JPG",
+    "cropped": true
+  },
+  "14110962": {
+    "credit": "Photo: FIDE",
+    "license": "FIDE permission",
+    "licenseUrl": "",
+    "source": "https://ratings.fide.com/profile/14110962",
+    "cropped": true
+  },
+  "14112930": {
+    "credit": "FFriedel ( talk ) ( Uploads ), Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Boytsun01.jpg",
+    "cropped": true
+  },
+  "14113929": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:OlegBoguslavskyy14.jpg",
+    "cropped": true
+  },
+  "14114224": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Petro-Golubka.JPG",
+    "cropped": true
+  },
+  "14116693": {
+    "credit": "Петрокрс, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vira_Tarleva_11-2014_Lviv.jpg",
+    "cropped": true
+  },
+  "14117479": {
+    "credit": "Петрокрс, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Rakhmangulova_Anastasiya_Ukr_Ch_2015.jpg",
+    "cropped": true
+  },
+  "14201232": {
+    "credit": "Husniddin Ato, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Nodira_Nadirjanova_(cropped).jpg",
+    "cropped": true
+  },
+  "14204487": {
+    "credit": "MiroJP, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Nilufar_Yakubbaeva.jpg",
+    "cropped": true
+  },
+  "14210703": {
+    "credit": "TheBoburshokh, CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Mukhiddin_Madaminov_at_the_46th_FIDE_chess_olympiad_(cropped_v2).jpg",
+    "cropped": true
+  },
+  "14212463": {
+    "credit": "MiroJP, CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Marjona_Malikova.jpg",
+    "cropped": true
+  },
+  "14400367": {
+    "credit": "Ailura, CC BY-SA 3.0 at, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 at",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/at/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:20130824_Vienna_Chess_Open_IM_Aco_Alvir_4433.jpg",
+    "cropped": true
+  },
+  "14400375": {
+    "credit": "organisation of chess tournament LGA 2011 Nürnberg, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Edin_Pezerovic_-_LGA_2011_N%C3%BCrnberg.jpg",
+    "cropped": true
+  },
+  "14403803": {
+    "credit": "Barnos, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Denis_Kadri%C4%87_2023.jpg",
+    "cropped": true
+  },
+  "14500140": {
+    "credit": "Pereira, Fernando / Anefo, CC BY-SA 3.0 nl, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0 nl",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/nl/deed.en",
+    "source": "https://commons.wikimedia.org/wiki/File:Juraj_Nikolac_1979.jpg",
+    "cropped": true
+  },
+  "14500299": {
+    "credit": "Paweł Grochowalski, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fercec_Nenad.jpg",
+    "cropped": true
+  },
+  "14502712": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Kovacevic%2CBlazimir_2011_Bad_W%C3%B6rishofen.jpeg",
+    "cropped": true
+  },
+  "14502941": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bukal%2CVladimir_2011_Bad_W%C3%B6rishofen.jpeg",
+    "cropped": true
+  },
+  "14507927": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bosiocic%2CMarin_2016_Karlsruhe.jpeg",
+    "cropped": true
+  },
+  "14531534": {
+    "credit": "Stefan64, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:LeonLivaic23.jpg",
+    "cropped": true
+  },
+  "14600021": {
+    "credit": "This photo was taken by Przemysław Jahr Autorem zdjęcia jest Przemysław Jahr Wykorzystując zdjęcie proszę podać jako autora: Przemysław Jahr / Wikimedia Commons, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Janez_Barle_2014.jpg",
+    "cropped": true
+  },
+  "14600226": {
+    "credit": "Danilo Škofič, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Ljubo_%C4%8Crepin%C5%A1ek_(1967).jpg",
+    "cropped": true
+  },
+  "14600706": {
+    "credit": "Popski, CC BY 2.5, via Wikimedia Commons",
+    "license": "CC BY 2.5",
+    "licenseUrl": "https://creativecommons.org/licenses/by/2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Bruno_Parma.jpg",
+    "cropped": true
+  },
+  "14605511": {
+    "credit": "Luka Rifelj ( https://www.facebook.com/luka567/?locale=sl_SI ), CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Teja_Vidic_2024_09_45_Chess_Olympiad_Budapest_photo_by_Luka_Rifelj_(120_of_316).jpg",
+    "cropped": true
+  },
+  "14608391": {
+    "credit": "Luka Rifelj ( https://www.facebook.com/luka567/?locale=sl_SI ), CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lara_Jan%C5%BEelj_2024_09_45_Chess_Olympiad_Budapest_photo_by_Luka_Rifelj_(112_of_316).jpg",
+    "cropped": true
+  },
+  "14611481": {
+    "credit": "Luka Rifelj ( https://www.facebook.com/luka567/?locale=sl_SI ), CC BY 4.0, via Wikimedia Commons",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Zala_Urh_2024_09_45_Chess_Olympiad_Budapest_photo_by_Luka_Rifelj_(111_of_316).jpg",
+    "cropped": true
+  },
   "14900025": {
     "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
     "license": "Public domain",
     "licenseUrl": "",
     "source": "https://commons.wikimedia.org/wiki/File:Stohl_igor_20061119_berlin_bundesliga.jpg",
+    "cropped": true
+  },
+  "14900092": {
+    "credit": "Martinmrva, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Martin_Mrva.jpg",
+    "cropped": true
+  },
+  "14901080": {
+    "credit": "Frank Hoppe, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Vavrak_peter_20081120_olympiade_dresden.jpg",
+    "cropped": true
+  },
+  "14907526": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Peter-Michalik.JPG",
+    "cropped": true
+  },
+  "14915650": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-Juraj-Druska.JPG",
+    "cropped": true
+  },
+  "14926970": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Jergus-Pechac.JPG",
+    "cropped": true
+  },
+  "21816140": {
+    "credit": "This photo was taken by Krzysztof Szeląg Autorem zdjęcia jest Krzysztof Szeląg Wykorzystując zdjęcie proszę podać jako autora: Krzysztof Szeląg / Wikimedia Commons, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2022-Mateusz-Brozyna.JPG",
+    "cropped": true
+  },
+  "24600881": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:TobiasHirneise11.jpg",
+    "cropped": true
+  },
+  "24605417": {
+    "credit": "Frank Hoppe, Public domain, via Wikimedia Commons",
+    "license": "Public domain",
+    "licenseUrl": "",
+    "source": "https://commons.wikimedia.org/wiki/File:Abel_dennes_20081025_berlin_bundesliga.jpg",
+    "cropped": true
+  },
+  "24606073": {
+    "credit": "GFHund, CC BY 3.0, via Wikimedia Commons",
+    "license": "CC BY 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Strunski%2CAndreas_2011.jpg",
+    "cropped": true
+  },
+  "24614386": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:JonathanCarlstedt13.jpg",
+    "cropped": true
+  },
+  "24624632": {
+    "credit": "Andreas Kontokanis from Piraeus, Greece, CC BY-SA 2.0, via Wikimedia Commons",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Andreas_Heimann_2012.jpg",
+    "cropped": true
+  },
+  "24652644": {
+    "credit": "MBIHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Lagunow%2CRaphael_2019_Radenci.jpg",
+    "cropped": true
+  },
+  "24670499": {
+    "credit": "Stefan64, CC BY-SA 3.0, via Wikimedia Commons",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:JensKotainy13.jpg",
+    "cropped": true
+  },
+  "24692085": {
+    "credit": "GFHund, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Neef%2CMaximilian_2016_Dresden.jpeg",
+    "cropped": true
+  },
+  "32011601": {
+    "credit": "Joanmasachs, CC BY-SA 4.0, via Wikimedia Commons",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:PereGarrigaCazorla.jpg",
     "cropped": true
   }
 }
