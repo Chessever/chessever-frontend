@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:chessever2/utils/app_typography.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -64,7 +65,10 @@ class PlayerPhotoCredit extends StatelessWidget {
         final licenseUrl = row['licenseUrl'] as String;
         final source = row['source'] as String;
         final text = credit.startsWith('Photo:') ? credit : 'Photo: $credit';
-        final style = TextStyle(fontSize: 12, height: 1.45, color: color);
+        final style = AppTypography.textXsRegular.copyWith(
+          height: 1.45,
+          color: color,
+        );
         Widget link(String label, String href) {
           final uri = Uri.tryParse(href);
           if (uri == null ||

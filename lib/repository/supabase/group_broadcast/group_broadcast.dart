@@ -11,6 +11,10 @@ class GroupBroadcast {
   final DateTime? dateEnd;
   final String? timeControl;
   final String broadcastWriter;
+
+  /// Whether this row said who writes the event. The list views leave the
+  /// column out, and their silence is not "Lichess".
+  final bool writerKnown;
   final DateTime? pinnedAt;
 
   GroupBroadcast({
@@ -23,8 +27,10 @@ class GroupBroadcast {
     this.dateEnd,
     this.timeControl,
     String? broadcastWriter,
+    bool? writerKnown,
     this.pinnedAt,
-  }) : broadcastWriter = normalizeBroadcastWriter(broadcastWriter);
+  }) : broadcastWriter = normalizeBroadcastWriter(broadcastWriter),
+       writerKnown = writerKnown ?? broadcastWriter != null;
 
   factory GroupBroadcast.fromJson(Map<String, dynamic> json) => GroupBroadcast(
     id: json['id'] as String,
@@ -42,6 +48,7 @@ class GroupBroadcast {
             : DateTime.parse(json['date_end'] as String),
     timeControl: json['time_control'] as String?,
     broadcastWriter: json['broadcast_writer']?.toString(),
+    writerKnown: json.containsKey('broadcast_writer'),
     pinnedAt: DateTime.tryParse(json['pinned_at']?.toString() ?? ''),
   );
 
@@ -64,7 +71,7 @@ class GroupBroadcast {
     'date_start': dateStart?.toIso8601String(),
     'date_end': dateEnd?.toIso8601String(),
     'time_control': timeControl,
-    'broadcast_writer': broadcastWriter,
+    if (writerKnown) 'broadcast_writer': broadcastWriter,
     'pinned_at': pinnedAt?.toUtc().toIso8601String(),
   };
 

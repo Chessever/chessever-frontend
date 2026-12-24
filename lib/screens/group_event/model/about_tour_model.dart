@@ -16,6 +16,18 @@ class AboutTourModel extends Equatable {
   final String tourUrl;
   final String? groupBroadcastId;
 
+  /// `tours.info.source`: set when ChessEver brings the games in itself.
+  final String? dataSource;
+
+  /// The section's own row says its games do not come from Lichess, whoever
+  /// the event's row names.
+  bool get isNotFromLichess {
+    final source = dataSource?.trim().toLowerCase() ?? '';
+    if (source.isNotEmpty) return !source.contains('lichess');
+    final host = Uri.tryParse(tourUrl.trim())?.host ?? '';
+    return host.isNotEmpty && host != 'lichess.org';
+  }
+
   const AboutTourModel({
     required this.id,
     required this.slug,
@@ -30,6 +42,7 @@ class AboutTourModel extends Equatable {
     required this.standingsUrl,
     required this.tourUrl,
     this.groupBroadcastId,
+    this.dataSource,
   });
 
   factory AboutTourModel.fromTour(Tour tour) {
@@ -48,6 +61,7 @@ class AboutTourModel extends Equatable {
       standingsUrl: tour.info.standings ?? '',
       tourUrl: tour.url,
       groupBroadcastId: tour.groupBroadcastId,
+      dataSource: tour.info.source,
     );
   }
   factory AboutTourModel.empty() {

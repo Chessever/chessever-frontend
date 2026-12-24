@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:chessever2/repository/local_storage/tournament/tour_local_storage.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
-import 'package:chessever2/repository/supabase/round/round_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart'
     show visibleEventCategories;
@@ -249,12 +248,8 @@ class _TourDetailScreenNotifier
             return TourModel(tour: tour, roundStatus: newRoundStatus);
           }).toList();
 
-      // Statuses just moved, so re-order: a stage that has now started belongs
-      // above the ones still waiting for their first game.
-      final updatedTourModels = sortTourCategoriesForDisplay(
-        restatusedTourModels,
-        now: now,
-      );
+      // Already in display order, which no longer depends on the clock.
+      final updatedTourModels = restatusedTourModels;
 
       final currentSelectedTourId = currentState.aboutTourModel.id;
       final updatedSelectedTourModel = findTourModel(
@@ -283,12 +278,6 @@ class _TourDetailScreenNotifier
     if (_loadingTours || !mounted) return;
     _loadingTours = true;
     try {
-      final liveTourIdAsync = ref.read(liveTourIdProvider);
-      final liveTourIds = _normalizeLiveTourIds(
-        liveTourIdAsync.valueOrNull ?? <String>[],
-      );
-      _currentLiveTourIds = liveTourIds;
-
       final tours =
           isVirtualGamebaseId(groupBroadcast.id)
               ? await _loadVirtualTours(groupBroadcast.id)
@@ -306,6 +295,22 @@ class _TourDetailScreenNotifier
         );
         return;
       }
+
+      var knownLiveTourIds = ref.read(liveTourIdProvider).valueOrNull;
+      if (knownLiveTourIds == null && tours.length > 1) {
+        // Which section is live decides which one opens; the first answer is
+        // usually a moment away.
+        try {
+          knownLiveTourIds = await ref
+              .read(liveTourIdProvider.future)
+              .timeout(const Duration(milliseconds: 1500));
+        } catch (_) {}
+        if (!mounted) return;
+      }
+      final liveTourIds = _normalizeLiveTourIds(
+        knownLiveTourIds ?? _currentLiveTourIds,
+      );
+      _currentLiveTourIds = liveTourIds;
 
       final tourModels = await processTours(tours, liveTourIds);
       final relevantLiveTourIds = _liveTourIdsForTours(liveTourIds, tourModels);
@@ -470,10 +475,7 @@ class _TourDetailScreenNotifier
     // chronology (Playoffs landing under its group stage). The dropdown reads
     // this list top to bottom, so settle the display order here — it covers the
     // Supabase, SQLite-cache and virtual-gamebase paths alike.
-    return sortTourCategoriesForDisplay(
-      visibleEventCategories(tourModels),
-      now: now,
-    );
+    return sortTourCategoriesForDisplay(visibleEventCategories(tourModels));
   }
 
   @override
@@ -541,23 +543,18 @@ class _TourDetailScreenNotifier
       savedTourId = null;
     }
 
+    // Only sections without dates need to be asked about.
     String? activityTourId;
-    try {
-      activityTourId = await ref
-          .read(gameRepositoryProvider)
-          .getMostRelevantTourId(
-            tourIds: tourModels.map((m) => m.tour.id).toList(),
-          );
-    } catch (_) {}
-
-    Map<String, DateTime> latestPlayedRoundAtByTourId = const {};
-    try {
-      latestPlayedRoundAtByTourId = await ref
-          .read(roundRepositoryProvider)
-          .getLatestPlayedRoundTimesByTourIds(
-            tourModels.map((model) => model.tour.id).toList(),
-          );
-    } catch (_) {}
+    if (tourModels.length > 1 &&
+        tourModels.every((model) => model.tour.dates.isEmpty)) {
+      try {
+        activityTourId = await ref
+            .read(gameRepositoryProvider)
+            .getMostRelevantTourId(
+              tourIds: tourModels.map((m) => m.tour.id).toList(),
+            );
+      } catch (_) {}
+    }
 
     return selectDefaultTour(
       tourModels: tourModels,
@@ -565,26 +562,16 @@ class _TourDetailScreenNotifier
       currentSelectedId: currentSelectedId,
       savedTourId: savedTourId,
       activityTourId: activityTourId,
-      latestPlayedRoundAtByTourId: latestPlayedRoundAtByTourId,
     );
   }
 
   @override
   TourModel findBestTour(List<TourModel> tourModels, List<String> liveTourIds) {
-    final liveTour =
-        tourModels
-            .where((model) => liveTourIds.contains(model.tour.id))
-            .firstOrNull;
-    final ongoingTour =
-        tourModels
-            .where((model) => model.roundStatus == RoundStatus.ongoing)
-            .firstOrNull;
-    final upcomingTour =
-        tourModels
-            .where((model) => model.roundStatus == RoundStatus.upcoming)
-            .firstOrNull;
-
-    return liveTour ?? ongoingTour ?? upcomingTour ?? tourModels.first;
+    final best = selectDefaultTour(
+      tourModels: tourModels,
+      liveTourIds: liveTourIds,
+    );
+    return tourModels.firstWhere((model) => model.tour.id == best.id);
   }
 
   @override

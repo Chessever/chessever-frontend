@@ -1,51 +1,26 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_sections.dart';
 
-/// Display order for the category half of the tournament-detail dropdown.
+/// Display order for the category half of the tournament-detail dropdown: by
+/// the day a section starts ([compareSections], the website's rule), so Rapid
+/// is above Blitz and a group stage above its playoffs, before, during and
+/// after the event alike.
 ///
-/// Categories are the stages and sections of one event, and the popup reads
-/// newest-first: whatever is being played now sits on top and the earliest
-/// stage at the bottom. A Playoffs stage therefore heads the list it grew out
-/// of instead of trailing its own group stage.
-///
-/// The rounds nested under each category already order this way (see
-/// `sortRoundsForDisplay`), so both halves of the same popup now agree on what
-/// "latest" means:
-///
-/// 1. Started categories first — live, ongoing, completed, or a start time
-///    already past — newest start first.
-/// 2. Upcoming categories after them, soonest first, so a stage with no games
-///    yet never pushes stages that do have games down the list.
-///
-/// Ties on the start time are the common case rather than an edge case: most
-/// multi-tour events are parallel sections that all begin together
-/// (Masters/Challengers/Amateur, U18…U8, Boards 1-10/11-20). Those fall back to
-/// the stronger section first, which is the order players expect, and then to
-/// the label read naturally, so `Group A` precedes `Group B` instead of landing
-/// wherever average rating happened to put it.
-List<TourModel> sortTourCategoriesForDisplay(
-  List<TourModel> models, {
-  DateTime? now,
-}) {
-  if (models.length <= 1) {
-    return List<TourModel>.from(models);
-  }
-
-  final effectiveNow = now ?? DateTime.now();
-  final started = <TourModel>[];
-  final upcoming = <TourModel>[];
-  for (final model in models) {
-    if (_hasStarted(model, effectiveNow)) {
-      started.add(model);
-    } else {
-      upcoming.add(model);
-    }
-  }
-
-  started.sort((a, b) => _compareCategories(a, b, ascending: false));
-  upcoming.sort((a, b) => _compareCategories(a, b, ascending: true));
-
-  final ordered = <TourModel>[...started, ...upcoming];
+/// Sections of one day fall back to the stronger one first, which is the
+/// order players expect, and a lettered or numbered series among them reads
+/// in its own order, so `Group A` precedes `Group B`.
+List<TourModel> sortTourCategoriesForDisplay(List<TourModel> models) {
+  final ordered = List<TourModel>.from(models)
+    ..sort(
+      (a, b) => compareSections(
+        a.tour,
+        b.tour,
+        byLabel: (a, b) => compareLabelsNaturally(
+          tourCategoryLabel(a.name),
+          tourCategoryLabel(b.name),
+        ),
+      ),
+    );
   _readSeriesInOrder(ordered);
   return ordered;
 }
@@ -86,12 +61,13 @@ void _readSeriesInSegment(List<TourModel> ordered, int start, int end) {
 
   for (final slots in slotsByStem.values) {
     if (slots.length < 2) continue;
-    final members = [for (final slot in slots) ordered[slot]]..sort(
-      (a, b) => compareLabelsNaturally(
-        tourCategoryLabel(a.tour.name),
-        tourCategoryLabel(b.tour.name),
-      ),
-    );
+    final members = [for (final slot in slots) ordered[slot]]
+      ..sort(
+        (a, b) => compareLabelsNaturally(
+          tourCategoryLabel(a.tour.name),
+          tourCategoryLabel(b.tour.name),
+        ),
+      );
     // The series keeps the slots it already holds, so it is re-read in order
     // without displacing anything ranked around it.
     for (var i = 0; i < slots.length; i++) {
@@ -101,7 +77,8 @@ void _readSeriesInSegment(List<TourModel> ordered, int start, int end) {
 }
 
 bool _sameSchedule(TourModel a, TourModel b) =>
-    _startOf(a) == _startOf(b) && _endOf(a) == _endOf(b);
+    a.tour.isMirror == b.tour.isMirror &&
+    sectionStartDay(a.tour) == sectionStartDay(b.tour);
 
 /// A series label is a stem plus a trailing enumerator — `Group A`, `GM-A`,
 /// `Round 2`. Deliberately narrow: anything longer than a letter or a short
@@ -237,52 +214,6 @@ int compareLabelsNaturally(String a, String b) {
   }
   // Identical apart from case — fall back so the sort stays deterministic.
   return a.compareTo(b);
-}
-
-bool _hasStarted(TourModel model, DateTime now) {
-  // Tours with no dates at all (TCEC/CCC style imports) are classified live or
-  // completed upstream, never upcoming, so they land in the started group.
-  if (model.roundStatus != RoundStatus.upcoming) {
-    return true;
-  }
-  final start = _startOf(model);
-  return start != null && !start.isAfter(now);
-}
-
-DateTime? _startOf(TourModel model) =>
-    model.tour.dates.isEmpty ? null : model.tour.dates.first;
-
-DateTime? _endOf(TourModel model) =>
-    model.tour.dates.isEmpty ? null : model.tour.dates.last;
-
-int _compareCategories(TourModel a, TourModel b, {required bool ascending}) {
-  final byStart = _compareDates(_startOf(a), _startOf(b), ascending);
-  if (byStart != 0) return byStart;
-
-  // Same start: a stage that ran longer is the later one of the pair.
-  final byEnd = _compareDates(_endOf(a), _endOf(b), ascending);
-  if (byEnd != 0) return byEnd;
-
-  final byStrength = (b.tour.avgElo ?? 0).compareTo(a.tour.avgElo ?? 0);
-  if (byStrength != 0) return byStrength;
-
-  final byLabel = compareLabelsNaturally(
-    tourCategoryLabel(a.tour.name),
-    tourCategoryLabel(b.tour.name),
-  );
-  if (byLabel != 0) return byLabel;
-
-  return a.tour.id.compareTo(b.tour.id);
-}
-
-/// Dateless tours sink to the bottom of their group whichever direction the
-/// dates are being read in, so they never head the list on missing data.
-int _compareDates(DateTime? a, DateTime? b, bool ascending) {
-  if (a == null && b == null) return 0;
-  if (a == null) return 1;
-  if (b == null) return -1;
-  final compare = a.compareTo(b);
-  return ascending ? compare : -compare;
 }
 
 bool _isDigit(int codeUnit) => codeUnit >= 0x30 && codeUnit <= 0x39;

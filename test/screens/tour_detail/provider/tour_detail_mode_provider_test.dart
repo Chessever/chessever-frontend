@@ -31,17 +31,19 @@ void main() {
       await container.read(canonicalSelectedBroadcastProvider.future);
 
       expect(
-        container.read(selectedBroadcastWriterAttributionProvider),
-        'Powered by ChessEver',
+        container.read(selectedBroadcastWriterBrandProvider),
+        'ChessEver',
       );
     },
   );
 
-  test('selected row remains the safe label while canonical row loads', () {
+  test('nobody is named while only a list row without a writer is known', () {
     final container = ProviderContainer(
       overrides: [
         selectedBroadcastModelProvider.overrideWith(
-          (ref) => _broadcast(GroupBroadcast.lichessDataHubWriter),
+          (ref) => GroupBroadcast.fromJson(
+            _broadcast('').toJson()..remove('broadcast_writer'),
+          ),
         ),
         canonicalSelectedBroadcastProvider.overrideWith(
           (ref) => Completer<GroupBroadcast?>().future,
@@ -50,9 +52,6 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    expect(
-      container.read(selectedBroadcastWriterAttributionProvider),
-      'Powered by Lichess',
-    );
+    expect(container.read(selectedBroadcastWriterBrandProvider), isNull);
   });
 }

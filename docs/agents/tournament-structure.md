@@ -6,6 +6,15 @@ chessever.com (one codebase, `chessever_frontend_desktop`),
 data and pages not yet migrated) and notifications. Change one, change all,
 each with its tests.
 
+## Which section opens
+
+An event with several sections opens the strongest live one; otherwise the one
+played next; when all are over, the one played last. Ties: average Elo, then
+Open before Women, then id. A section the reader picked or followed a link to
+always wins. The menu orders by the UTC day a section starts, mirrors last.
+The rule lives in `lib/screens/tour_detail/provider/event_sections.dart` and in
+the website's `src/lib/event-sections.ts`: change both, with their tests.
+
 ## Games tab round order
 
 `sortRoundsForDisplay` (`round_ordering.dart`) feeds the Games tab, round

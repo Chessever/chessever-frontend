@@ -53,10 +53,13 @@ Future<void> openFriendPage(
   if (context.mounted) ref.invalidate(friendDashboardProvider(owner));
 }
 
-/// The reader's points on the Profile pages. The referral link and its
-/// details are in Settings, on the page behind Username.
+/// The reader's points on the Profile pages, in the [row] that page's own
+/// rows are drawn with. The referral link and its details are in Settings, on
+/// the page behind Username.
 class FriendRewards extends HookConsumerWidget {
-  const FriendRewards({super.key});
+  const FriendRewards({super.key, required this.row});
+
+  final Widget Function(String title, String points, VoidCallback onTap) row;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -68,12 +71,10 @@ class FriendRewards extends HookConsumerWidget {
     }
     final data = watchFriendDashboard(ref, user.id);
     if (data == null) return const SizedBox.shrink();
-    return ListTile(
-      leading: const Icon(Icons.emoji_events_outlined),
-      title: const Text('Gamification points'),
-      subtitle: Text("${data['balance']} points"),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => openFriendPage(context, ref, user.id, 'points'),
+    return row(
+      'Gamification points',
+      "${data['balance']} points",
+      () => openFriendPage(context, ref, user.id, 'points'),
     );
   }
 }

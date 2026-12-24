@@ -215,7 +215,18 @@ class ProfileHubScreen extends HookConsumerWidget {
                     const _ReaderHeader(),
                     SizedBox(height: 20.h),
                     const _PlanSlab(),
-                    const FriendRewards(),
+                    FriendRewards(
+                      row: (title, points, onTap) => Padding(
+                        // As the rows of one run ([_Run]).
+                        padding: const EdgeInsets.only(top: 2),
+                        child: _HubRow(
+                          title: title,
+                          subtitle: points,
+                          mark: _iconMark(context, Icons.emoji_events_outlined),
+                          onTap: onTap,
+                        ),
+                      ),
+                    ),
                     SizedBox(height: 28.h),
                     _Run(children: places),
                     SizedBox(height: 28.h),

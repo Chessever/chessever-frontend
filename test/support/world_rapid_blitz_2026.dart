@@ -93,7 +93,7 @@ List<TourModel> worldRapidBlitzCategories({Duration shift = Duration.zero}) {
       model(key, name, tc, starts.first, starts.last),
     for (final MapEntry(:key, value: (name, semis, last)) in _finals.entries)
       model(key, name, _blitz, semis, last),
-  ], now: _utc(1, 0, 0).add(shift));
+  ]);
 }
 
 Map<String, List<Round>> worldRapidBlitzRounds({

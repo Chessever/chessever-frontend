@@ -21,10 +21,18 @@ import 'package:heroine/heroine.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
-String _writerAttributionBrand(WidgetRef ref) {
-  const prefix = 'Powered by ';
-  final label = ref.watch(selectedBroadcastWriterAttributionProvider);
-  return label.startsWith(prefix) ? label.substring(prefix.length) : 'Lichess';
+/// Who brings this event's games in and the page that says so, or null while
+/// it is not known. "Lichess" is only said of an event that comes from there.
+({String brand, String url})? _poweredBy(WidgetRef ref, AboutTourModel about) {
+  final url = about.tourUrl.trim();
+  if (url.isEmpty) return null;
+  final writer = ref.watch(selectedBroadcastWriterBrandProvider);
+  final brand = about.isNotFromLichess ? 'ChessEver' : writer;
+  if (brand == null) return null;
+  // An event ChessEver took over can still carry its old Lichess address.
+  final elsewhere =
+      brand == 'ChessEver' && Uri.tryParse(url)?.host == 'lichess.org';
+  return (brand: brand, url: elsewhere ? 'https://chessever.com' : url);
 }
 
 class AboutTourScreen extends ConsumerStatefulWidget {
@@ -282,16 +290,25 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
                         if (aboutModel.tourUrl.trim().isNotEmpty ||
                             isSkeleton) ...[
                           SizedBox(height: 12.h),
-                          _InlineLinkRow(
-                            prefix: 'Powered by:',
-                            linkLabel: _writerAttributionBrand(ref),
-                            onTap: isSkeleton
-                                ? null
-                                : () => ref
-                                      .read(urlLauncherProvider)
-                                      .launchCustomUrl(
-                                        aboutModel.tourUrl.trim(),
-                                      ),
+                          Builder(
+                            builder: (context) {
+                              final by = isSkeleton
+                                  ? null
+                                  : _poweredBy(ref, aboutModel);
+                              // Its place is kept until the answer is here.
+                              return Visibility.maintain(
+                                visible: isSkeleton || by != null,
+                                child: _InlineLinkRow(
+                                  prefix: 'Powered by:',
+                                  linkLabel: by?.brand ?? 'ChessEver',
+                                  onTap: by == null
+                                      ? null
+                                      : () => ref
+                                            .read(urlLauncherProvider)
+                                            .launchCustomUrl(by.url),
+                                ),
+                              );
+                            },
                           ),
                         ],
                         SizedBox(
