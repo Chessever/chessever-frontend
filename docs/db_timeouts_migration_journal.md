@@ -119,7 +119,10 @@ is left behind it runs once a year.
 select cron.schedule('vacuum-chess-players-proof', '25 6 23 12 *', $$vacuum (analyze, truncate false) public.chess_players$$);
 -- After it: expect `succeeded`, well under 60 s.
 select d.status, d.return_message, d.end_time - d.start_time as took
-from cron.job_run_details d join cron.job j using (jobid) where j.jobname = 'vacuum-chess-players-proof';
+from cron.job_run_details d join cron.job j using (jobid)
+where d.runid > (select max(runid) - 2000 from cron.job_run_details) and j.jobname = 'vacuum-chess-players-proof';
+-- Keep the runid bound: the log is over 1 GB and has no index on jobid. About
+-- 30 rows a minute are added, so widen it to look further back.
 select cron.unschedule('vacuum-chess-players-proof');
 ```
 
