@@ -21,6 +21,24 @@ class PlayerPhotoCredit extends StatelessWidget {
   final Color linkColor;
   final ValueChanged<Uri> onOpen;
 
+  // The avatar is a 300px transform. Open the actual square JPEG on demand.
+  static String fullSizeUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        !RegExp(
+          r'^/storage/v1/render/image/public/player-photos/fide/[0-9]+\.jpg$',
+        ).hasMatch(uri.path)) {
+      return url;
+    }
+    return uri
+        .replace(path: uri.path.replaceFirst('/render/image/', '/object/'))
+        .removeFragment()
+        .toString()
+        .split('?')
+        .first;
+  }
+
   static final _catalog = rootBundle
       .loadString('assets/data/player-photo-credits.json')
       .then((text) => jsonDecode(text) as Map<String, dynamic>);
