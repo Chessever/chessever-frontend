@@ -197,3 +197,17 @@ Each can also change the running count on that player's later games.
   to 69e8171a. "ma mo" at 12 is now 87 to 118 ms, the largest slowdown is 88 ms
   ("anton" at 40) and no search takes over 0.17 s. Not applied; waiting for the
   owner's yes.
+- **2026-12-24 00:05Z**: #476 applied (search md5 b1ecbdc1...) and merged. 129
+  real searches until 05:55Z, no failure, slowest 0.98 s.
+- **2026-12-24 05:57Z to 06:55Z**: rows 2-9, in order. Home and the live list
+  stayed normal between all rows, and no one waited on our locks.
+  - Rows 2-4: 45 s, 31 s and 16 s; 45 MB, 4.9 MB and 3.7 MB; all valid.
+  - Row 5: 26 s, 100% all-visible. The world counts went from 0.7-2.3 s to
+    0.2-0.5 s; 108 searches returned the same as before it.
+  - Row 6: 5.1 s for a full run. Row 7 applied at 06:23Z. The Worker's run at
+    06:37Z completed in 3.7 s, the first since 2026-10-03: slot 13, 111 rows
+    updated, 91 moved to a surviving copy, 97 withdrawn, synced in 3 pages.
+  - Row 8, in part: only idx_chess_players_country_rating was dropped. Its
+    condition no longer held for chess_players_country_idx, which had 10 reads,
+    so that one stays.
+  - Row 9: scheduled, first own run on 26 December at 05:25Z.

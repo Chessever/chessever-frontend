@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs the owner's yes before it runs on production.
+-- Applied to production on 2026-12-24.
 --
 -- Run by hand with psql over a direct or session connection (NOT inside a
 -- transaction, NOT via `supabase db push`, which wraps files in a transaction

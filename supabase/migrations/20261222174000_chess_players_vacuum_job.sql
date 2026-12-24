@@ -1,4 +1,4 @@
--- NOT APPLIED. Approved by the owner on 2026-12-22; run it last.
+-- Applied to production on 2026-12-24.
 --
 -- The monthly FIDE import rewrites too few rows of chess_players to start
 -- autovacuum, and the website's ranking counts are only fast on pages VACUUM

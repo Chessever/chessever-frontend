@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs the owner's yes before it runs on production.
+-- Applied to production on 2026-12-24.
 --
 -- streaks_reconcile_recent() re-read the whole streak ledger (209k rows, each
 -- joined to games) twice per run. It passed PostgREST's 8 s limit on
