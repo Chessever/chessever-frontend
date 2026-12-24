@@ -38,6 +38,9 @@ import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/fullscreen_image_viewer.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
+import 'package:chessever2/widgets/player_photo_credit.dart';
+import 'package:chessever2/widgets/app_snack.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:heroine/heroine.dart';
@@ -1313,6 +1316,17 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
           ],
         ),
 
+        if (!isMemorial && !widget.accountOnly && (widget.fideId ?? 0) > 0)
+          FutureBuilder<String?>(
+            future: _photoFuture,
+            builder: (context, photo) => PlayerPhotoCredit(
+              fideId: widget.fideId!,
+              photoUrl: photo.data,
+              color: context.colors.textSecondary,
+              linkColor: context.colors.accentText,
+              onOpen: _openPhotoLink,
+            ),
+          ),
         if (!widget.accountOnly) SizedBox(height: 16.h),
 
         if (widget.combinedSources && !widget.accountOnly)
@@ -1328,6 +1342,21 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
           ),
       ],
     );
+  }
+
+  Future<void> _openPhotoLink(Uri link) async {
+    try {
+      if (await launchUrl(link, mode: LaunchMode.externalApplication)) return;
+    } on Exception {
+      // A missing link handler and a declined launch have the same fallback.
+    }
+    if (mounted) {
+      showAppSnack(
+        context,
+        'Could not open the photo link.',
+        tone: AppSnackTone.danger,
+      );
+    }
   }
 
   Widget _buildAvatar(String initials, String effectiveTitle) {
