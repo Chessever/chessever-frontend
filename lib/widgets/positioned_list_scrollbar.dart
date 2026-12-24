@@ -213,20 +213,13 @@ class _PositionedListScrollbarState extends State<PositionedListScrollbar> {
                         // light draws it in accent-text teal.
                         thumbColor:
                             widget.thumbColor ??
-                            // At rest it only says where the reader is, so it
-                            // stays out of the games' way; held, it lights up.
-                            (!_isDragging
-                                ? context.colors.textPrimary.withValues(
-                                    alpha: 0.3,
-                                  )
-                                : context.isLightTheme
-                                ? context.colors.accentText
-                                : kPrimaryColor),
+                            (context.isLightTheme
+                                    ? context.colors.accentText
+                                    : kPrimaryColor)
+                                .withValues(alpha: 0.7),
                         trackColor:
                             widget.trackColor ??
-                            context.colors.surfaceRecessed.withValues(
-                              alpha: _isDragging ? 0.3 : 0,
-                            ),
+                            context.colors.surfaceRecessed.withValues(alpha: 0.3),
                         trackBorderRadius: widget.trackBorderRadius ?? 8.0,
                         isDragging: _isDragging,
                       ),

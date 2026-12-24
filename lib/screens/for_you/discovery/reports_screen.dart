@@ -24,7 +24,6 @@ import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -271,7 +270,7 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
       switch (row) {
         _ReportDay(:final day, :final firstGameId) => Padding(
           key: ValueKey('reports_day_$firstGameId'),
-          padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
+          padding: EdgeInsets.only(bottom: 12.h),
           child: ReportsDateShareHeader(
             query: ref.read(reportsQueryProvider),
             date: day?.toIso8601String().split('T').first,

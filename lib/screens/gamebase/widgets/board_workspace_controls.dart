@@ -48,7 +48,7 @@ class ExplorerBoardEditorIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Material glyphs (bookmark_add_outlined, more_vert at 22.ic) keep ~2-3px of
+    // Material glyphs (save_outlined, more_vert at 22.ic) keep ~2-3px of
     // built-in padding inside their viewbox, so their drawn content reads at
     // ~18pt. The checkerboard paints full-bleed; matching the drawn area to
     // the neighbours' optical size keeps the three header icons even.

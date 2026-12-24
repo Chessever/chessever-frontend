@@ -128,44 +128,17 @@ class _PremiumCollectionCard extends ConsumerWidget {
     final artwork = type == PremiumGamesType.favorites
         ? const _FavoritePlayersGridBackground()
         : _FlagFullBackground(ref: ref);
-    final caption = _caption(ref);
     if (context.isLightTheme) {
       return HubTileFace(
         title: title,
-        caption: caption,
         ramp: true,
         artwork: artwork,
         lightGround: _lightGround(context),
       );
     }
     return MediaTheme(
-      child: HubTileFace(
-        title: title,
-        caption: caption,
-        ramp: true,
-        artwork: artwork,
-      ),
+      child: HubTileFace(title: title, ramp: true, artwork: artwork),
     );
-  }
-
-  /// What is behind the tile: how many players the reader follows, or the
-  /// country it shows. "Tap to view" until either is read.
-  String _caption(WidgetRef ref) {
-    if (type == PremiumGamesType.countrymen) {
-      return ref.watch(
-            countryDropdownProvider.select((c) => c.valueOrNull?.name),
-          ) ??
-          kHubTileCaption;
-    }
-    final count = ref.watch(
-      favoritePlayersProviderNew.select((f) => f.valueOrNull?.length),
-    );
-    return switch (count) {
-      null => kHubTileCaption,
-      0 => 'Follow players',
-      1 => '1 player',
-      _ => '$count players',
-    };
   }
 
   void _handleTap(BuildContext context, WidgetRef ref) {

@@ -288,9 +288,9 @@ class NotationMoveChip extends StatelessWidget {
     // The current move sits on its own plate. On paper that plate is a hair
     // darker than the page, so coloured SAN is re-inked against it.
     final isLight = context.isLightTheme;
-    final currentPlate = context.colors.accentText.withValues(
-      alpha: isLight ? 0.12 : 0.24,
-    );
+    final currentPlate = isLight
+        ? context.colors.textPrimary.withValues(alpha: 0.08)
+        : context.colors.textPrimaryMuted.withValues(alpha: 0.25);
     final plateSolid = Color.alphaBlend(
       currentPlate,
       context.colors.background,
@@ -458,11 +458,10 @@ class NotationMoveChip extends StatelessWidget {
               color: isCurrent ? currentPlate : Colors.transparent,
               borderRadius: BorderRadius.circular(4.sp),
               border: Border.all(
-                // The brand's "now", as on the running clock.
                 color: isCurrent
-                    ? context.colors.accentText
+                    ? context.colors.textPrimary
                     : Colors.transparent,
-                width: 1,
+                width: 0.7,
               ),
             ),
             child: Row(

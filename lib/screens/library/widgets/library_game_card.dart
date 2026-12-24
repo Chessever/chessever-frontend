@@ -147,30 +147,24 @@ class LibraryGameCard extends HookConsumerWidget {
           ),
           child: Column(
             children: [
-              // Top section: the players. In dark it is the event game
-              // card's surface, with a line over the footer.
+              // Top section - light background with player info
               Container(
                 padding: EdgeInsets.fromLTRB(14.w, 10.h, 14.w, 10.h),
                 decoration: BoxDecoration(
                   color: context.isLightTheme
                       ? context.colors.surfaceRecessed
-                      : context.colors.surface,
+                      : null,
+                  gradient: context.isLightTheme
+                      ? null
+                      : const LinearGradient(
+                          begin: Alignment(-1.0, 0.26),
+                          end: Alignment(1.0, -0.26),
+                          colors: [Color(0xFFDDDDE0), Color(0xFFADAEB3)],
+                        ),
                   borderRadius: BorderRadius.vertical(
                     top: Radius.circular(12.br),
                   ),
                 ),
-                // Painted over, so the card keeps its height.
-                foregroundDecoration: context.isLightTheme
-                    ? null
-                    : BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: context.colors.divider.withValues(
-                              alpha: 0.6,
-                            ),
-                          ),
-                        ),
-                      ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -696,9 +690,7 @@ class _PlayerInfo extends StatelessWidget {
               child: Text(
                 name,
                 style: AppTypography.textSmMedium.copyWith(
-                  color: context.isLightTheme
-                      ? const Color(0xFF0E1A1C)
-                      : context.colors.textPrimary,
+                  color: const Color(0xFF0E1A1C),
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -718,9 +710,7 @@ class _PlayerInfo extends StatelessWidget {
         Text(
           rank,
           style: AppTypography.textXsRegular.copyWith(
-            color: context.isLightTheme
-                ? const Color(0xFF4A5259)
-                : context.colors.textPrimaryMuted,
+            color: const Color(0xFF4A5259),
             fontSize: 12.sp,
           ),
           maxLines: 1,
@@ -751,16 +741,12 @@ class _GameResultScore extends StatelessWidget {
       _ => ('*', '*'),
     };
 
-    final ink = context.isLightTheme
-        ? const Color(0xFF000000)
-        : context.colors.textPrimary;
-
     final scoreStyle = TextStyle(
       fontFamily: 'Inter',
       fontSize: 12.sp,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.005 * 12,
-      color: ink,
+      color: const Color(0xFF000000),
     );
 
     final dashStyle = TextStyle(
@@ -769,7 +755,7 @@ class _GameResultScore extends StatelessWidget {
       fontWeight: FontWeight.w600,
       height: 26 / 18,
       letterSpacing: 0.001 * 18,
-      color: ink,
+      color: const Color(0xFF000000),
     );
 
     return Row(

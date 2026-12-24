@@ -333,7 +333,6 @@ class GroupEventMatchCard extends ConsumerWidget {
     Map<String, LiveGamesBatchKey> liveBatchKeyByGameId,
   ) {
     final gameIndexMap = gamesData.gameIndexById;
-    final gutter = 9.w;
 
     return ListView.builder(
       padding: EdgeInsets.zero,
@@ -346,12 +345,10 @@ class GroupEventMatchCard extends ConsumerWidget {
             (index * 2 + 1) < games.length ? games[index * 2 + 1] : null;
 
         return Padding(
-          // Each board's score hangs into the gutter on its left.
-          padding: EdgeInsets.only(right: gutter, bottom: 12.sp),
+          padding: EdgeInsets.only(bottom: 12.sp),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              SizedBox(width: gutter),
               Expanded(
                 child: _buildGridChessBoard(
                   context,
@@ -361,7 +358,6 @@ class GroupEventMatchCard extends ConsumerWidget {
                   liveBatchKeyByGameId,
                 ),
               ),
-              SizedBox(width: gutter),
               if (game2 != null)
                 Expanded(
                   child: _buildGridChessBoard(

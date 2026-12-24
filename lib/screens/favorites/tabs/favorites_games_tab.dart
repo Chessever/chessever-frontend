@@ -48,7 +48,6 @@ import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1305,9 +1304,9 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
   }) {
     if (entry is _FavoritesDateHeaderEntry) {
       return Padding(
-        padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
-        child: GamesSectionHeader(
-          title: TimeUtils.gameDayOfKey(entry.dateKey),
+        padding: EdgeInsets.only(bottom: 12.h),
+        child: _DateHeader(
+          dateLabel: TimeUtils.gameDayOfKey(entry.dateKey),
           gameCount: entry.gameCount,
           isExpanded: entry.isExpanded,
           onToggle: () => _toggleDateSection(entry.dateKey),
@@ -1727,6 +1726,84 @@ class _FavoritesFooterEntry extends _FavoritesGamesListEntry {
   static double get height => 72.h;
 
   final _FavoritesFooterType type;
+}
+
+/// Date section header - similar to RoundHeader
+class _DateHeader extends StatelessWidget {
+  final String dateLabel;
+  final int gameCount;
+  final bool isExpanded;
+  final VoidCallback? onToggle;
+
+  const _DateHeader({
+    required this.dateLabel,
+    required this.gameCount,
+    required this.isExpanded,
+    this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onToggle,
+      borderRadius: BorderRadius.circular(12.br),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 16.sp, vertical: 14.sp),
+        decoration: BoxDecoration(
+          color: context.colors.surfaceRecessed,
+          borderRadius: BorderRadius.circular(12.br),
+          border: Border.all(
+            color: context.colors.textPrimary.withValues(alpha: 0.1),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: context.isLightTheme
+                  ? context.colors.shadow
+                  : Colors.black.withValues(alpha: 0.1),
+              blurRadius: 4,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 4.w,
+              height: 20.h,
+              decoration: BoxDecoration(
+                color: context.colors.accentText,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Text(
+                '$dateLabel • $gameCount ${gameCount == 1 ? 'game' : 'games'}',
+                style: TextStyle(
+                  color: context.colors.textPrimary,
+                  fontSize: 16.sp,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (onToggle != null) ...[
+              SizedBox(width: 12.w),
+              Icon(
+                isExpanded
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                color: context.textInk(0.5),
+                size: 20.sp,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Checks event access for navigation while allowing offscreen live streams to

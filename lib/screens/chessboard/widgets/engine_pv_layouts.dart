@@ -295,19 +295,9 @@ class _PvRowState extends State<_PvRow> {
         onTap: item.onTap,
         onLongPress: item.onLongPress,
         child: Padding(
-          padding: EdgeInsets.only(left: 3.sp, right: 4.sp),
+          padding: EdgeInsets.only(left: 10.sp, right: 4.sp),
           child: Row(
             children: [
-              // The color of this line's arrow on the board.
-              Container(
-                width: 4.sp,
-                height: 16.sp,
-                decoration: BoxDecoration(
-                  color: item.accentColor.withValues(alpha: 1),
-                  borderRadius: BorderRadius.circular(2.sp),
-                ),
-              ),
-              SizedBox(width: 7.sp),
               _EvalBadge(
                 text: item.evalText,
                 background: evalBgColor,
@@ -346,7 +336,7 @@ class _PvRowPlaceholder extends StatelessWidget {
   Widget build(BuildContext context) {
     final badgeText = isEvaluating ? '···' : '–';
     return Padding(
-      padding: EdgeInsets.only(left: 14.sp, right: 4.sp),
+      padding: EdgeInsets.only(left: 10.sp, right: 4.sp),
       child: Row(
         children: [
           _EvalBadge(

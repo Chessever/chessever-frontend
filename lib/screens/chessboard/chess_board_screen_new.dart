@@ -6532,7 +6532,6 @@ class _GameSelectionDropdown extends ConsumerWidget {
       final notice = switcher?._roundNotice;
       return BoardGameTitleChipButton(
         label: displayText,
-        place: boardGameTitlePlace(currentGame),
         roundLabel: notice?.gameId == currentGame.gameId ? notice?.label : null,
         isOpen: isOpen,
         isLoading: isLoading,

@@ -1,10 +1,10 @@
+import 'package:chessever2/widgets/game_date_header.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_mode_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -64,9 +64,7 @@ Future<void> showMiniaturesShareMenu(
   }
 }
 
-/// The date heading keeps its collapse tap and exposes sharing on hold. It
-/// says no count: the loaded pages are only part of a day under active
-/// filters, so a number would mislead.
+/// The date heading keeps its collapse tap and exposes sharing on hold.
 class MiniaturesDateShareHeader extends StatelessWidget {
   const MiniaturesDateShareHeader({
     super.key,
@@ -81,8 +79,8 @@ class MiniaturesDateShareHeader extends StatelessWidget {
   final VoidCallback? onToggle;
 
   @override
-  Widget build(BuildContext context) => GamesSectionHeader(
-    title: dateLabel,
+  Widget build(BuildContext context) => GameDateHeader(
+    dateLabel: dateLabel,
     isExpanded: isExpanded,
     onToggle: onToggle,
     onLongPress: date == null

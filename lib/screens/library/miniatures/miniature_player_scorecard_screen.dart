@@ -15,6 +15,7 @@ import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/utils/player_menu_actions.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -29,7 +30,6 @@ import 'package:chessever2/widgets/search/search_cancel_button.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode_filter_button.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
-import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:heroine/heroine.dart';
@@ -682,9 +682,11 @@ class _MiniaturePlayerScorecardScreenState
   }) {
     if (entry is _ScorecardDateHeaderEntry) {
       return Padding(
-        padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
-        child: GamesSectionHeader(
-          title: TimeUtils.gameDayOfKey(entry.dateKey),
+        padding: EdgeInsets.only(bottom: 12.h),
+        child: _ScorecardDateHeader(
+          dateLabel: miniatureDateHeaderLabel(
+            TimeUtils.gameDayOfKey(entry.dateKey),
+          ),
           isExpanded: entry.isExpanded,
           onToggle: () => _toggleDateSection(entry.dateKey),
         ),
@@ -1136,6 +1138,67 @@ class _ScorecardFooterEntry extends _ScorecardListEntry {
 }
 
 // ---- Widgets ----
+
+class _ScorecardDateHeader extends StatelessWidget {
+  const _ScorecardDateHeader({
+    required this.dateLabel,
+    required this.isExpanded,
+    this.onToggle,
+  });
+
+  final String dateLabel;
+  final bool isExpanded;
+  final VoidCallback? onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onToggle,
+      borderRadius: BorderRadius.circular(12.br),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+        decoration: BoxDecoration(
+          color: context.colors.surfaceRecessed,
+          borderRadius: BorderRadius.circular(12.br),
+          border: Border.all(
+            color: context.colors.textPrimary.withValues(alpha: 0.1),
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 4.w,
+              height: 20.h,
+              decoration: BoxDecoration(
+                color: kPrimaryColor,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Text(
+                // Date only — never an in-memory page-subset game count.
+                dateLabel,
+                style: AppTypography.textSmMedium.copyWith(
+                  color: context.colors.textPrimary,
+                  fontSize: 16.sp,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(
+              isExpanded
+                  ? Icons.keyboard_arrow_up_rounded
+                  : Icons.keyboard_arrow_down_rounded,
+              size: 20.sp,
+              color: context.textInk(0.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _ScorecardMessage extends StatelessWidget {
   const _ScorecardMessage({
