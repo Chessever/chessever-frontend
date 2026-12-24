@@ -206,13 +206,12 @@ class SmartEventCard extends StatelessWidget {
   /// hair of air: where a title ending in the star stops.
   static double get _glyphReach => _target / 2 + 10.w + 4.w;
 
-  /// The paper card's hairline; dark stands on its tone.
-  static Border? _border(BuildContext context) => context.isLightTheme
-      ? Border.all(color: context.colors.divider.withValues(alpha: 0.4))
-      : null;
+  /// The event card's hairline.
+  static Border _border(BuildContext context) =>
+      Border.all(color: context.colors.eventCardEdge);
 
   static double _borderWidth(BuildContext context) =>
-      (_border(context)?.dimensions.horizontal ?? 0) / 2;
+      _border(context).dimensions.horizontal / 2;
 
   /// The plate width of a [fillPlate] half card [cardWidth] wide.
   static double _filledPlateWidth(BuildContext context, double cardWidth) =>
@@ -384,10 +383,10 @@ class SmartEventCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: colors.surface,
+        color: colors.eventCard,
         borderRadius: BorderRadius.circular(8.br),
-        // The event card's own treatment: paper lifts with a hairline and
-        // a tight shadow, dark stands on its tone.
+        // The event card's own treatment: a hairline, and on paper a tight
+        // shadow.
         border: _border(context),
         boxShadow: light
             ? [

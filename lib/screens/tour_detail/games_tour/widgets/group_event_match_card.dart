@@ -74,19 +74,23 @@ class GroupEventMatchCard extends ConsumerWidget {
 
     // Decisive match → winner score in primary (brand), loser in red, mirroring
     // the per-game result coloring in the board player rows. Draw stays neutral.
+    final lost = context.accentInk(
+      context.colors.danger,
+      on: context.colors.eventCard,
+    );
     final isMatchDraw = matchScore.first == matchScore.last;
     final team1ScoreColor =
         isMatchDraw
             ? context.colors.textPrimary
             : matchScore.first > matchScore.last
             ? context.colors.accentText
-            : context.colors.danger;
+            : lost;
     final team2ScoreColor =
         isMatchDraw
             ? context.colors.textPrimary
             : matchScore.last > matchScore.first
             ? context.colors.accentText
-            : context.colors.danger;
+            : lost;
 
     // Use match key from roundTitle (Team1 vs Team2)
     final matchKey = roundTitle;
@@ -110,8 +114,9 @@ class GroupEventMatchCard extends ConsumerWidget {
           height: context.textExtent(60.h),
           padding: EdgeInsets.only(left: 12.sp, right: 12.sp),
           decoration: BoxDecoration(
-            color: context.colors.surface,
+            color: context.colors.eventCard,
             borderRadius: radius,
+            border: Border.all(color: context.colors.eventCardEdge),
           ),
           child: Row(
             children: [
@@ -153,7 +158,7 @@ class GroupEventMatchCard extends ConsumerWidget {
               ),
 
               SizedBox(
-                width: 36.w,
+                width: 26.w,
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: Text(
@@ -181,7 +186,7 @@ class GroupEventMatchCard extends ConsumerWidget {
               ),
 
               SizedBox(
-                width: 36.w,
+                width: 26.w,
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -245,7 +250,9 @@ class GroupEventMatchCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.surface,
+        color: isExpanded
+            ? context.colors.background
+            : context.colors.eventCard,
         borderRadius: cardBorderRadius,
       ),
       clipBehavior: Clip.antiAlias,

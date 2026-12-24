@@ -65,8 +65,9 @@ class MatchHeader extends ConsumerWidget {
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 16.sp, vertical: 14.sp),
           decoration: BoxDecoration(
-            color: context.colors.surface,
+            color: context.colors.eventCard,
             borderRadius: BorderRadius.circular(12.br),
+            border: Border.all(color: context.colors.eventCardEdge),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,

@@ -1,6 +1,7 @@
 import 'package:chessever2/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever2/repository/supabase/tour/info64_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/utils/tour_names.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:intl/intl.dart';
@@ -763,6 +764,8 @@ class Tour {
       avgElo: _parseInt(json['avg_elo']),
       isMirror: json['is_mirror'] == true,
     );
+    // Lets a surface that only holds one of its games print the event's name.
+    TourNames.record(tour.id, tour.name);
     // Lets any surface holding one of this tour's games find a side's pair.
     // A tour without pairs records nothing (or drops pairs it used to have).
     ConsultationPairRegistry.instance.record(

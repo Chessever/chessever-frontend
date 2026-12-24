@@ -5,6 +5,8 @@ import 'package:chessever2/screens/chessboard/models/like_tag.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart'
+    show GameCardFrame;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
@@ -93,7 +95,7 @@ class LibraryGameCard extends HookConsumerWidget {
           cleanedName.toLowerCase() == 'gamebase' ||
           cleanedName.toLowerCase() == 'search' ||
           cleanedName.toLowerCase() == 'library';
-      return isGeneric ? 'Library' : StringUtils.slugToTitle(rawName);
+      return isGeneric ? 'Library' : StringUtils.titleFromSlugOrName(rawName);
     }, [rawName]);
 
     final timeControlIcon = _getTimeControlIcon(game, displayEventName);
@@ -122,7 +124,17 @@ class LibraryGameCard extends HookConsumerWidget {
       return result;
     }, [tags, tagCounts]);
 
-    final footerPadding = EdgeInsets.symmetric(horizontal: 6.w, vertical: 3.h);
+    // The event game card's own inks and strips, so a game looks like a game
+    // on every screen.
+    final inks = context.colors.gameCard;
+    // The winner's name leads a decided game, unless the event hides results.
+    final status = game.effectiveGameStatus;
+    final whiteWon =
+        (status == GameStatus.whiteWins || status == GameStatus.blackWins) &&
+            !_hidesSpoilers(ref, game)
+        ? status == GameStatus.whiteWins
+        : null;
+    final footerPadding = EdgeInsets.symmetric(horizontal: 14.w, vertical: 3.h);
 
     return TappableScale(
       onTap: () {
@@ -138,39 +150,23 @@ class LibraryGameCard extends HookConsumerWidget {
                   onLongPress!();
                 }
                 : null,
-        child: Container(
-          decoration: BoxDecoration(
-            color: context.isLightTheme
-                ? context.colors.surface
-                : context.colors.surfaceRecessed,
-            borderRadius: BorderRadius.circular(12.br),
-          ),
+        child: GameCardFrame.lift(
+          context,
           child: Column(
             children: [
-              // Top section: the players. In dark it is the event game
-              // card's surface, with a line over the footer.
+              // Top section: the players.
               Container(
                 padding: EdgeInsets.fromLTRB(14.w, 10.h, 14.w, 10.h),
                 decoration: BoxDecoration(
-                  color: context.isLightTheme
-                      ? context.colors.surfaceRecessed
-                      : context.colors.surface,
+                  color: inks.players,
                   borderRadius: BorderRadius.vertical(
                     top: Radius.circular(12.br),
                   ),
                 ),
                 // Painted over, so the card keeps its height.
-                foregroundDecoration: context.isLightTheme
-                    ? null
-                    : BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: context.colors.divider.withValues(
-                              alpha: 0.6,
-                            ),
-                          ),
-                        ),
-                      ),
+                foregroundDecoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: inks.divider)),
+                ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -187,10 +183,11 @@ class LibraryGameCard extends HookConsumerWidget {
                         federation: game.whitePlayer.countryCode,
                         fideId: game.whitePlayer.fideId,
                         alignment: CrossAxisAlignment.start,
+                        won: whiteWon,
                       ),
                     ),
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 10.w),
+                      padding: EdgeInsets.symmetric(horizontal: 8.w),
                       child: _ResultOrEvalBar(game: game, ref: ref),
                     ),
                     Expanded(
@@ -206,16 +203,17 @@ class LibraryGameCard extends HookConsumerWidget {
                         federation: game.blackPlayer.countryCode,
                         fideId: game.blackPlayer.fideId,
                         alignment: CrossAxisAlignment.end,
+                        won: whiteWon == null ? null : !whiteWon,
                       ),
                     ),
                   ],
                 ),
               ),
-              // Bottom section - dark background with event info
+              // Bottom section: the event, the opening code and the date.
               Container(
                 padding: footerPadding,
                 decoration: BoxDecoration(
-                  color: context.colors.surface,
+                  color: inks.footer,
                   borderRadius: BorderRadius.vertical(
                     bottom: Radius.circular(12.br),
                   ),
@@ -243,7 +241,7 @@ class LibraryGameCard extends HookConsumerWidget {
                             child: Text(
                               footerTitle ?? displayEventName,
                               style: AppTypography.textXsRegular.copyWith(
-                                color: context.colors.textPrimary,
+                                color: inks.footerInk,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -256,7 +254,7 @@ class LibraryGameCard extends HookConsumerWidget {
                               child: Text(
                                 note,
                                 style: AppTypography.textXsRegular.copyWith(
-                                  color: context.colors.textSecondary,
+                                  color: inks.footerDetail,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -271,7 +269,7 @@ class LibraryGameCard extends HookConsumerWidget {
                             Text(
                               displayEco,
                               style: AppTypography.textXsRegular.copyWith(
-                                color: context.colors.textPrimary,
+                                color: inks.footerInk,
                               ),
                             ),
                           ],
@@ -283,7 +281,7 @@ class LibraryGameCard extends HookConsumerWidget {
                             Text(
                               displayDate,
                               style: AppTypography.textXsRegular.copyWith(
-                                color: context.colors.textPrimary,
+                                color: inks.footerInk,
                               ),
                             ),
                           ],
@@ -651,6 +649,7 @@ class _PlayerInfo extends StatelessWidget {
     required this.alignment,
     required this.federation,
     required this.fideId,
+    this.won,
   });
 
   final String name;
@@ -659,6 +658,9 @@ class _PlayerInfo extends StatelessWidget {
   final CrossAxisAlignment alignment;
   final String federation;
   final int? fideId;
+
+  /// Whether this side won; null while undecided, drawn or hidden.
+  final bool? won;
 
   @override
   Widget build(BuildContext context) {
@@ -696,12 +698,17 @@ class _PlayerInfo extends StatelessWidget {
               child: Text(
                 name,
                 style: AppTypography.textSmMedium.copyWith(
-                  color: context.isLightTheme
-                      ? const Color(0xFF0E1A1C)
-                      : context.colors.textPrimary,
+                  color: won == false
+                      ? context.colors.gameCard.inkQuiet
+                      : context.colors.gameCard.ink,
+                  fontSize: 13.f,
+                  letterSpacing: 0,
+                  fontWeight: won == true ? FontWeight.w700 : null,
                 ),
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                // Fixed size; a name still too wide fades at its end.
+                overflow: TextOverflow.fade,
                 textAlign:
                     alignment == CrossAxisAlignment.end
                         ? TextAlign.right
@@ -718,9 +725,7 @@ class _PlayerInfo extends StatelessWidget {
         Text(
           rank,
           style: AppTypography.textXsRegular.copyWith(
-            color: context.isLightTheme
-                ? const Color(0xFF4A5259)
-                : context.colors.textPrimaryMuted,
+            color: context.colors.gameCard.inkDetail,
             fontSize: 12.sp,
           ),
           maxLines: 1,
@@ -751,9 +756,7 @@ class _GameResultScore extends StatelessWidget {
       _ => ('*', '*'),
     };
 
-    final ink = context.isLightTheme
-        ? const Color(0xFF000000)
-        : context.colors.textPrimary;
+    final ink = context.colors.gameCard.ink;
 
     final scoreStyle = TextStyle(
       fontFamily: 'Inter',
@@ -787,6 +790,15 @@ class _GameResultScore extends StatelessWidget {
   }
 }
 
+/// Whether this game's event hides its results (No Spoilers).
+bool _hidesSpoilers(WidgetRef ref, GamesTourModel game) =>
+    game.source == GameSource.supabase &&
+    ref.watch(
+      eventNoSpoilersProvider(
+        game.tourId,
+      ).select((state) => state.isLoading || state.enabled),
+    );
+
 /// Shows either eval bar for ongoing games or result text for finished games.
 /// Mirrors the behavior of _CenterContent in game_card.dart.
 class _ResultOrEvalBar extends StatelessWidget {
@@ -805,13 +817,7 @@ class _ResultOrEvalBar extends StatelessWidget {
     // (game_card.dart). Only broadcast games carry the tour id the setting is
     // stored under, and a game stays hidden while that value is still being
     // read, so a result never flashes in first.
-    final hideSpoilers =
-        game.source == GameSource.supabase &&
-        ref.watch(
-          eventNoSpoilersProvider(
-            game.tourId,
-          ).select((state) => state.isLoading || state.enabled),
-        );
+    final hideSpoilers = _hidesSpoilers(ref, game);
 
     // If game is not ongoing, show result score
     if (effectiveStatus != GameStatus.ongoing) {
@@ -834,8 +840,9 @@ class _ResultOrEvalBar extends StatelessWidget {
       return Text(
         'LIVE',
         style: AppTypography.textSmMedium.copyWith(
-          color: context.colors.accentText,
+          color: context.colors.gameCard.live,
           fontSize: 12.sp,
+          fontWeight: FontWeight.w700,
         ),
       );
     }

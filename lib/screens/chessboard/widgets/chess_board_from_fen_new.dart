@@ -19,7 +19,6 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart' show movesOnlyPgn;
@@ -1229,13 +1228,10 @@ class GameCardChessboard extends ConsumerWidget {
         height: boardSize,
         width: boardSize,
         decoration: BoxDecoration(
-          // Light theme: layered drop shadow grounds the board on the
-          // light-grey scaffold (Principle 3 — shadows over borders). Dark
-          // theme keeps the original soft kBoardLightGrey shadow.
+          // Light theme: a layered drop shadow grounds the board on the paper
+          // page. On the black page a pale one is a glow, so dark has none.
           boxShadow:
-              !grounded
-                  ? null
-                  : context.isLightTheme
+              grounded && context.isLightTheme
                   ? [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.06),
@@ -1248,13 +1244,7 @@ class GameCardChessboard extends ConsumerWidget {
                       offset: const Offset(0, 6),
                     ),
                   ]
-                  : [
-                    BoxShadow(
-                      color: kBoardLightGrey.withValues(alpha: 0.5),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+                  : null,
         ),
         child: AbsorbPointer(
           child: StaticChessboard(
