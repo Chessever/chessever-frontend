@@ -1,4 +1,4 @@
--- NOT APPLIED. Needs the owner's yes before it runs on production.
+-- Applied to production on 2026-12-24.
 --
 -- Player search timed out for visitors although every name is indexed. The
 -- table has row-level security, so PostgreSQL may not use its statistics for
