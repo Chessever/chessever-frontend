@@ -1116,16 +1116,19 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
       playerName: widget.playerName,
       sourceIdentity: widget.memorialSourceIdentity,
     );
-    if (widget.memorialSourceIdentity?.trim().isNotEmpty == true) {
-      _photoFuture = Future<String?>.value(memorialUrl);
-      return;
-    }
     final fideId = widget.fideId;
-    _photoFuture = fideId == null
-        ? Future<String?>.value(memorialUrl)
-        : (() async =>
-              await FidePhotoService.getPhotoUrlOrNull(fideId.toString()) ??
-              memorialUrl)();
+    final identity = widget.memorialSourceIdentity?.trim();
+    _photoFuture = () async {
+      if (fideId == null || fideId <= 0) return memorialUrl;
+      // Memorial identities can be synthetic or belong to a reused FIDE ID.
+      // Keep their existing image unless the reviewed portrait is for them.
+      if (identity != null && identity.isNotEmpty &&
+          (identity != '$fideId' ||
+              !await PlayerPhotoCredit.hasReviewedPortrait(fideId))) {
+        return memorialUrl;
+      }
+      return await FidePhotoService.getPhotoUrlOrNull('$fideId') ?? memorialUrl;
+    }();
   }
 
   @override
@@ -1316,7 +1319,7 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
           ],
         ),
 
-        if (!isMemorial && !widget.accountOnly && (widget.fideId ?? 0) > 0)
+        if (!widget.accountOnly && (widget.fideId ?? 0) > 0)
           FutureBuilder<String?>(
             future: _photoFuture,
             builder: (context, photo) => PlayerPhotoCredit(

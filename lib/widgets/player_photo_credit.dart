@@ -25,6 +25,9 @@ class PlayerPhotoCredit extends StatelessWidget {
       .loadString('assets/data/player-photo-credits.json')
       .then((text) => jsonDecode(text) as Map<String, dynamic>);
 
+  static Future<bool> hasReviewedPortrait(int id) async =>
+      (await _catalog).containsKey('$id');
+
   @override
   Widget build(BuildContext context) {
     final photo = Uri.tryParse(photoUrl ?? '');
