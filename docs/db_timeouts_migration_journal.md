@@ -1,8 +1,8 @@
 # Database timeout fixes: run order and journal
 
 Files: PR #472. The owner approved every step on 2026-12-22, for a quiet hour
-after Titled Tuesday. Planned start: 2026-12-23 05:15Z. Nothing is applied until
-the log at the bottom says so.
+after Titled Tuesday. Applied on 2026-12-24;
+the log at the bottom has the results.
 
 ## Setup
 
@@ -213,4 +213,7 @@ Each can also change the running count on that player's later games.
   - Row 8, in part: only idx_chess_players_country_rating was dropped. Its
     condition no longer held for chess_players_country_idx, which had 10 reads,
     so that one stays.
-  - Row 9: scheduled, first own run on 26 December at 05:25Z.
+  - Row 9: scheduled. The one-off proof ran at 06:55Z in 3.6 s and was removed.
+    The job's first own run is on 26 December at 05:25Z.
+  - 05:57Z to 06:57Z: no ranking count timed out (6 and 5 in the same hour of the
+    two days before); Home, live list and search had no errors.
