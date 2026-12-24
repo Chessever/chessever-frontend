@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/providers/event_favorite_players_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
@@ -29,6 +28,7 @@ import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/gestures.dart' show LongPressDownDetails;
+import 'package:chessever2/widgets/event_card/event_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever2/widgets/card_plate_layout.dart';
 import 'package:heroine/heroine.dart';
@@ -793,15 +793,12 @@ class _EventImage extends ConsumerWidget {
         child: imageAsync.when(
           data: (imageData) {
             if (imageData.hasImage) {
-              return CachedNetworkImage(
+              return EventNetworkImage(
                 imageUrl: imageData.imageUrl!,
-                fit: BoxFit.cover,
                 memCacheWidth: cacheWidth,
-                fadeInDuration: const Duration(milliseconds: 300),
-                fadeOutDuration: const Duration(milliseconds: 200),
                 // The shimmer repaints every frame while the thumbnail loads;
                 // its own layer keeps that from re-recording the whole card.
-                placeholder: (context, url) => RepaintBoundary(
+                placeholder: (context) => RepaintBoundary(
                   child: Skeletonizer(
                     enabled: true,
                     effect: ShimmerEffect(
@@ -812,7 +809,7 @@ class _EventImage extends ConsumerWidget {
                     child: Container(color: context.colors.surfaceRecessed),
                   ),
                 ),
-                errorWidget: (context, url, error) =>
+                errorWidget: (context) =>
                     _buildFallbackFlag(context, imageData.fallbackCountryCode),
               );
             }
@@ -922,14 +919,12 @@ class _FlagEventImage extends StatelessWidget {
             ),
             if (countryCode == null) EventFallbackArtwork(title: fallbackTitle),
             if (cover != null)
-              CachedNetworkImage(
+              EventNetworkImage(
                 imageUrl: cover,
-                fit: BoxFit.cover,
                 memCacheWidth:
                     (imageWidth * MediaQuery.devicePixelRatioOf(context))
                         .toInt(),
-                fadeInDuration: const Duration(milliseconds: 300),
-                errorWidget: (context, url, error) => const SizedBox.shrink(),
+                errorWidget: (context) => const SizedBox.shrink(),
               ),
           ],
         ),
@@ -1061,11 +1056,9 @@ class _TabletEventBackground extends ConsumerWidget {
         fit: StackFit.expand,
         children: [
           flag,
-          CachedNetworkImage(
+          EventNetworkImage(
             imageUrl: cover,
-            fit: BoxFit.cover,
-            fadeInDuration: const Duration(milliseconds: 300),
-            errorWidget: (context, url, error) => const SizedBox.shrink(),
+            errorWidget: (context) => const SizedBox.shrink(),
           ),
         ],
       );
@@ -1080,14 +1073,11 @@ class _TabletEventBackground extends ConsumerWidget {
               (MediaQuery.sizeOf(context).width *
                       MediaQuery.devicePixelRatioOf(context))
                   .toInt();
-          return CachedNetworkImage(
+          return EventNetworkImage(
             imageUrl: imageData.imageUrl!,
-            fit: BoxFit.cover,
             memCacheWidth: cacheWidth,
-            fadeInDuration: const Duration(milliseconds: 300),
-            fadeOutDuration: const Duration(milliseconds: 200),
-            placeholder: (context, url) => _buildLoadingBackground(context),
-            errorWidget: (context, url, error) => _buildFlagBackground(
+            placeholder: (context) => _buildLoadingBackground(context),
+            errorWidget: (context) => _buildFlagBackground(
               imageData.fallbackCountryCode,
               fallbackTitle: event.title,
             ),

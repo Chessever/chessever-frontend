@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart';
 import 'package:chessever2/screens/chessboard/widgets/player_first_row_detail_widget.dart'
     show PlayerView;
@@ -41,6 +40,7 @@ import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:chessever2/widgets/event_card/event_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -1071,15 +1071,12 @@ class _EventImage extends ConsumerWidget {
     if (image.hasImage) {
       final cacheWidth =
           (SpaceMetrics.wide * MediaQuery.devicePixelRatioOf(context)).round();
-      return CachedNetworkImage(
+      return EventNetworkImage(
         imageUrl: image.imageUrl!,
-        fit: BoxFit.cover,
         memCacheWidth: cacheWidth,
         fadeInDuration: const Duration(milliseconds: 180),
-        placeholder: (_, __) =>
-            ColoredBox(color: context.colors.surfaceRecessed),
-        errorWidget: (_, __, ___) =>
-            _flagOrPlain(context, image.fallbackCountryCode),
+        placeholder: (_) => ColoredBox(color: context.colors.surfaceRecessed),
+        errorWidget: (_) => _flagOrPlain(context, image.fallbackCountryCode),
       );
     }
     return _flagOrPlain(context, image.fallbackCountryCode);

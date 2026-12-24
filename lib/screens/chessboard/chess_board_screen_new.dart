@@ -148,6 +148,7 @@ import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/foundation.dart';
+import 'package:chessever2/widgets/event_card/event_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -166,7 +167,6 @@ import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show PageBackButton, SearchHeaderMetrics;
 // import 'package:chessever2/widgets/smooth_dialog.dart'; // UNUSED: Removed with old dialog
 import 'package:smooth_sheets/smooth_sheets.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:country_flags/country_flags.dart' hide Shape, Circle;
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
@@ -17305,15 +17305,14 @@ class _EventInfoSheet extends ConsumerWidget {
             child: SizedBox(
               height: 140.h,
               width: double.infinity,
-              child: CachedNetworkImage(
+              child: EventNetworkImage(
                 imageUrl: aboutModel.imageUrl,
-                fit: BoxFit.cover,
                 memCacheWidth:
                     (MediaQuery.sizeOf(context).width *
                             MediaQuery.devicePixelRatioOf(context))
                         .toInt(),
                 alignment: Alignment.topCenter,
-                placeholder: (_, __) => Container(
+                placeholder: (_) => Container(
                   color: context.colors.surface,
                   child: Center(
                     child: Icon(
@@ -17323,7 +17322,7 @@ class _EventInfoSheet extends ConsumerWidget {
                     ),
                   ),
                 ),
-                errorWidget: (_, __, ___) => const LogoPatternFallback(),
+                errorWidget: (_) => const LogoPatternFallback(),
               ),
             ),
           ),

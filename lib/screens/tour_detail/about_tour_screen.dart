@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/collections/collection_bindings.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
@@ -16,6 +15,7 @@ import 'package:chessever2/widgets/logo_pattern_fallback.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:country_flags/country_flags.dart';
+import 'package:chessever2/widgets/event_card/event_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:heroine/heroine.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -315,18 +315,15 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
     bool isSkeleton,
   ) {
     if (!isSkeleton && aboutModel.imageUrl.isNotEmpty) {
-      return CachedNetworkImage(
+      return EventNetworkImage(
         imageUrl: aboutModel.imageUrl,
-        fit: BoxFit.cover,
         memCacheWidth:
             (MediaQuery.sizeOf(context).width *
                     MediaQuery.devicePixelRatioOf(context))
                 .toInt(),
-        fadeInDuration: const Duration(milliseconds: 300),
-        fadeOutDuration: const Duration(milliseconds: 200),
         alignment: Alignment.topCenter,
-        placeholder: (context, url) => _buildHeroPlaceholder(),
-        errorWidget: (context, url, error) => _buildHeroError(),
+        placeholder: (_) => _buildHeroPlaceholder(),
+        errorWidget: (_) => _buildHeroError(),
       );
     }
 
