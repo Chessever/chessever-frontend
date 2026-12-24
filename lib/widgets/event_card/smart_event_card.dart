@@ -206,9 +206,17 @@ class SmartEventCard extends StatelessWidget {
   /// hair of air: where a title ending in the star stops.
   static double get _glyphReach => _target / 2 + 10.w + 4.w;
 
+  /// The paper card's hairline; dark stands on its tone.
+  static Border? _border(BuildContext context) => context.isLightTheme
+      ? Border.all(color: context.colors.divider.withValues(alpha: 0.4))
+      : null;
+
+  static double _borderWidth(BuildContext context) =>
+      (_border(context)?.dimensions.horizontal ?? 0) / 2;
+
   /// The plate width of a [fillPlate] half card [cardWidth] wide.
   static double _filledPlateWidth(BuildContext context, double cardWidth) =>
-      math.max(0.0, cardWidth - 2 * _padding);
+      math.max(0.0, cardWidth - 2 * _padding - 2 * _borderWidth(context));
 
   /// My Space's Edit, where a tap selects the card: the star keeps its place
   /// (the card never reflows) but fades out and takes no taps
@@ -378,8 +386,9 @@ class SmartEventCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.eventCard,
         borderRadius: BorderRadius.circular(8.br),
-        // The event card's own treatment: its fill, and on paper a tight
-        // shadow.
+        // The event card's own treatment: paper lifts with a hairline and
+        // a tight shadow, dark stands on its tone.
+        border: _border(context),
         boxShadow: light
             ? [
                 BoxShadow(
@@ -499,9 +508,10 @@ class SmartEventCard extends StatelessWidget {
     double plateW,
     double plateH,
   ) {
+    final border = _borderWidth(context);
     // From the plate's edge to where the second column's words start: the
-    // grid's gap, the two cards' padding, the words' inset.
-    final toWords = lead.gap + 2 * _padding + _wordsInset;
+    // grid's gap, the two cards' padding and hairlines, the words' inset.
+    final toWords = lead.gap + 2 * _padding + 2 * border + _wordsInset;
     final line = _titleLine(context);
     final trailing = _titleEnd(context);
     // Room above and below the words for the star's target, centred on

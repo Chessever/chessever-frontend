@@ -74,23 +74,19 @@ class GroupEventMatchCard extends ConsumerWidget {
 
     // Decisive match → winner score in primary (brand), loser in red, mirroring
     // the per-game result coloring in the board player rows. Draw stays neutral.
-    final lost = context.accentInk(
-      context.colors.danger,
-      on: context.colors.eventCard,
-    );
     final isMatchDraw = matchScore.first == matchScore.last;
     final team1ScoreColor =
         isMatchDraw
             ? context.colors.textPrimary
             : matchScore.first > matchScore.last
             ? context.colors.accentText
-            : lost;
+            : context.colors.danger;
     final team2ScoreColor =
         isMatchDraw
             ? context.colors.textPrimary
             : matchScore.last > matchScore.first
             ? context.colors.accentText
-            : lost;
+            : context.colors.danger;
 
     // Use match key from roundTitle (Team1 vs Team2)
     final matchKey = roundTitle;
@@ -114,7 +110,7 @@ class GroupEventMatchCard extends ConsumerWidget {
           height: context.textExtent(60.h),
           padding: EdgeInsets.only(left: 12.sp, right: 12.sp),
           decoration: BoxDecoration(
-            color: context.colors.eventCard,
+            color: context.colors.surface,
             borderRadius: radius,
           ),
           child: Row(
@@ -157,7 +153,7 @@ class GroupEventMatchCard extends ConsumerWidget {
               ),
 
               SizedBox(
-                width: 26.w,
+                width: 36.w,
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: Text(
@@ -185,7 +181,7 @@ class GroupEventMatchCard extends ConsumerWidget {
               ),
 
               SizedBox(
-                width: 26.w,
+                width: 36.w,
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -249,9 +245,7 @@ class GroupEventMatchCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: isExpanded
-            ? context.colors.background
-            : context.colors.eventCard,
+        color: context.colors.surface,
         borderRadius: cardBorderRadius,
       ),
       clipBehavior: Clip.antiAlias,

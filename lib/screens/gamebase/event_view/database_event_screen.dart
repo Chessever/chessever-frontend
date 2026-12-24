@@ -631,7 +631,7 @@ class _MatchHeader extends StatelessWidget {
       margin: EdgeInsets.only(top: 6.h, bottom: 6.h),
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
       decoration: BoxDecoration(
-        color: context.colors.eventCard,
+        color: context.colors.surface,
         borderRadius: BorderRadius.circular(10.br),
       ),
       child: Row(

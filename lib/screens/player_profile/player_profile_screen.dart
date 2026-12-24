@@ -74,8 +74,7 @@ import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/page_back_float.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
-import 'package:chessever2/screens/for_you/for_you_screen.dart'
-    show ForYouPageTabs;
+import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_explorer_state.dart';
@@ -1226,17 +1225,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         if (mounted) unawaited(openTree());
       });
     }
-    // The whole list's first answer: the loading cards already say so, and
-    // the line over them stood there as a lone dash.
-    final firstGamesLoad =
-        gamesState != null &&
-        gamesState.isLoading &&
-        gamesState.allGames.isEmpty &&
-        !gamesState.hasActiveFilters;
     final isTwicLoading =
         !_accountOnly &&
         pool == null &&
-        !firstGamesLoad &&
         (gamesState?.isLoading == true || isTwicStatsLoading);
     final streakFideId = _streakFideId;
 
@@ -1862,20 +1853,18 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         })
         .toList(growable: false);
 
-    // The event page's tabs, which are Home's.
-    return Column(
-      children: [
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: ForYouPageTabs(
-            dotScope: 'player.tab',
-            pageController: _pageController,
-            selectedIndex: _tabIndex(selectedTab),
-            labels: tabOptions,
-            onSelected: _handleTabSelection,
-          ),
-        ),
-      ],
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      child: SegmentedSwitcher(
+        dotScope: 'player.tab',
+        backgroundColor: context.colors.popup,
+        selectedBackgroundColor: context.colors.popup,
+        options: tabOptions,
+        initialSelection: _tabIndex(selectedTab),
+        currentSelection: _tabIndex(selectedTab),
+        onSelectionChanged: _handleTabSelection,
+        notifyOnReselect: true,
+      ),
     );
   }
 

@@ -5,7 +5,6 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/utils/tour_names.dart';
 import 'package:flutter/material.dart';
 
 /// A player's surname as the board's title chip shows it: the part before
@@ -73,9 +72,7 @@ String boardGameTitleLabel(GamesTourModel game) {
       StringUtils.formatRoundLabel(slug),
       if (board != null && board > 0) 'Board $board',
     ].join(' · '),
-    event:
-        TourNames.eventOf(game.tourId) ??
-        StringUtils.titleFromSlugOrName(TourNames.timeControlFirst(event)),
+    event: event.isEmpty ? '' : StringUtils.titleFromSlugOrName(event),
   );
 }
 
@@ -174,8 +171,8 @@ class BoardGameTitleChipButton extends StatelessWidget {
               ),
               SizedBox(width: 6.sp),
             ],
-            // One fixed size; players too wide for the chip fade at their end,
-            // an event's name ends in an ellipsis.
+            // One fixed size; words too wide for the chip fade at their end,
+            // never an ellipsis.
             Flexible(
               child: AnimatedSwitcher(
                 duration: MediaQuery.disableAnimationsOf(context)
@@ -207,16 +204,12 @@ class BoardGameTitleChipButton extends StatelessWidget {
 
   Widget _words(BuildContext context) {
     final ink = isOpen ? context.colors.accentText : context.colors.textPrimary;
-    Widget line(
-      String text,
-      TextStyle style, {
-      TextOverflow overflow = TextOverflow.fade,
-    }) => Text(
+    Widget line(String text, TextStyle style) => Text(
       text,
       style: style,
       maxLines: 1,
       softWrap: false,
-      overflow: overflow,
+      overflow: TextOverflow.fade,
       textAlign: TextAlign.center,
     );
     final spot = roundLabel == null ? place : null;
@@ -262,7 +255,6 @@ class BoardGameTitleChipButton extends StatelessWidget {
                 height: 1.25,
                 letterSpacing: 0,
               ),
-              overflow: TextOverflow.ellipsis,
             ),
         ],
       ),

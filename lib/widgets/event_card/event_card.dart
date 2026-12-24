@@ -26,7 +26,6 @@ import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:chessever2/widgets/heroine/no_padding_fade_shuttle_builder.dart';
 import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
-import 'package:chessever2/widgets/whole_narrow_picture.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/gestures.dart' show LongPressDownDetails;
@@ -178,6 +177,14 @@ class EventCard extends ConsumerWidget {
         color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(12.br),
       ),
+      foregroundDecoration: context.isLightTheme
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(12.br),
+              border: Border.all(
+                color: context.colors.divider.withValues(alpha: 0.4),
+              ),
+            )
+          : null,
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -256,7 +263,12 @@ class EventCard extends ConsumerWidget {
       decoration: BoxDecoration(
         color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(8.br),
-        // Its fill parts it from the page, on paper with a soft shadow.
+        // Light theme adds a faint border + subtle drop shadow so the white
+        // card pops off the light-grey scaffold (matches the settings-page
+        // _SettingCard look). Dark theme is unchanged.
+        border: context.isLightTheme
+            ? Border.all(color: context.colors.divider.withValues(alpha: 0.4))
+            : null,
         boxShadow: context.isLightTheme
             ? [
                 BoxShadow(
@@ -277,9 +289,9 @@ class EventCard extends ConsumerWidget {
             heroTagSuffix: heroTagSuffix,
           ),
 
-          // Content in the middle: the title, the meta line, then the
-          // countdown or LIVE. A long name takes a third line; half cards
-          // keep two, so neighbours line up.
+          // Content in the middle — hard-capped at 4 lines total:
+          // title (2) + meta (1) + countdown/LIVE (1). Longer values
+          // ellipsize so card height stays uniform across the list.
           details: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -288,7 +300,7 @@ class EventCard extends ConsumerWidget {
                 stacked: stacked,
                 child: Text(
                   tourEventCardModel.title,
-                  maxLines: stacked ? 2 : 3,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.textSmMedium.copyWith(
                     color: context.colors.textPrimary,
@@ -573,8 +585,10 @@ class _MetaLine extends StatelessWidget {
       if (dates.isNotEmpty) {
         prefix.add(TextSpan(text: dates));
       }
-      // Dots and glyph are boxes centred on the row, not paragraphs of their
-      // own: each paragraph set its dot at a height of its own.
+      // Layout is the shipped one, deliberately: dot, glyph and the
+      // dot + Elo tail are separate paragraphs. Merging them into one line
+      // box moved the title, glyph, dots and the LIVE/next-round line by
+      // ~1px, which the no-layout-shift rule forbids.
       final row = Row(
         children: [
           Flexible(
@@ -590,10 +604,17 @@ class _MetaLine extends StatelessWidget {
             ),
           ),
           if (dates.isNotEmpty)
-            _dot(baseColor),
+            Text.rich(TextSpan(style: style, children: [_dotSpan(baseColor)])),
           Text.rich(TextSpan(style: style, children: [timeControlSpan])),
-          _dot(baseColor),
-          Text('Ø $elo', style: style, maxLines: 1),
+          Text.rich(
+            TextSpan(
+              style: style,
+              children: [
+                _dotSpan(baseColor),
+                TextSpan(text: 'Ø $elo'),
+              ],
+            ),
+          ),
         ],
       );
       if (MediaQuery.textScalerOf(context).scale(12) <= 12) return row;
@@ -658,18 +679,18 @@ class _MetaLine extends StatelessWidget {
     );
   }
 
-  Widget _dot(Color color) => Container(
-    // Narrow, so a phone shows both dates whole.
-    margin: EdgeInsets.symmetric(horizontal: 4.w),
-    height: 3.sp,
-    width: 3.sp,
-    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-  );
-
-  InlineSpan _dotSpan(Color color) => WidgetSpan(
-    alignment: PlaceholderAlignment.middle,
-    child: _dot(color),
-  );
+  InlineSpan _dotSpan(Color color) {
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Container(
+        // Narrow, so a phone shows both dates whole.
+        margin: EdgeInsets.symmetric(horizontal: 4.w),
+        height: 3.sp,
+        width: 3.sp,
+        decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+      ),
+    );
+  }
 }
 
 // Event Image Widget with cached network image or country flag for community events
@@ -686,9 +707,6 @@ class _EventImage extends ConsumerWidget {
     if (MediaQuery.sizeOf(context).width < 360) {
       baseWidth = baseWidth.clamp(84.0, 108.0);
     }
-    // A tablet sets this card in half its width: the words keep the larger
-    // share.
-    if (ResponsiveHelper.isTablet) baseWidth = 88.w;
     return baseWidth;
   }
 
@@ -753,7 +771,6 @@ class _EventImage extends ConsumerWidget {
               return RetryingNetworkImage(
                 imageUrl: imageData.imageUrl!,
                 memCacheWidth: cacheWidth,
-                imageBuilder: _wholePicture(cacheWidth),
                 // The shimmer repaints every frame while the thumbnail loads;
                 // its own layer keeps that from re-recording the whole card.
                 placeholder: (context) => RepaintBoundary(
@@ -850,8 +867,6 @@ class _FlagEventImage extends StatelessWidget {
     final imageWidth = _EventImage.phoneImageWidth(context);
     final imageHeight = _EventImage.phoneImageHeight(context);
     final cover = coverUrl;
-    final coverWidth = (imageWidth * MediaQuery.devicePixelRatioOf(context))
-        .toInt();
 
     return SizedBox(
       width: imageWidth,
@@ -881,8 +896,9 @@ class _FlagEventImage extends StatelessWidget {
             if (cover != null)
               RetryingNetworkImage(
                 imageUrl: cover,
-                memCacheWidth: coverWidth,
-                imageBuilder: _wholePicture(coverWidth),
+                memCacheWidth:
+                    (imageWidth * MediaQuery.devicePixelRatioOf(context))
+                        .toInt(),
                 errorWidget: (context) => const SizedBox.shrink(),
               ),
           ],
@@ -891,16 +907,6 @@ class _FlagEventImage extends StatelessWidget {
     );
   }
 }
-
-/// A square logo or tall poster whole in the 2:1 box, a wide cover filling it.
-/// [cacheWidth] is the size the loader decoded: asking for the same one shares
-/// it instead of decoding the full picture again.
-Widget Function(BuildContext, ImageProvider) _wholePicture([
-  int? cacheWidth,
-]) =>
-    (context, image) => WholeNarrowPicture(
-      image: ResizeImage.resizeIfNeeded(cacheWidth, null, image),
-    );
 
 /// Dark ground under a flag (phone thumbnail and tablet background): the
 /// shipped dark-mode colours, unchanged.
@@ -1027,7 +1033,6 @@ class _TabletEventBackground extends ConsumerWidget {
           flag,
           RetryingNetworkImage(
             imageUrl: cover,
-            imageBuilder: _wholePicture(),
             errorWidget: (context) => const SizedBox.shrink(),
           ),
         ],
@@ -1046,7 +1051,6 @@ class _TabletEventBackground extends ConsumerWidget {
           return RetryingNetworkImage(
             imageUrl: imageData.imageUrl!,
             memCacheWidth: cacheWidth,
-            imageBuilder: _wholePicture(cacheWidth),
             placeholder: (context) => _buildLoadingBackground(context),
             errorWidget: (context) => _buildFlagBackground(
               imageData.fallbackCountryCode,
@@ -1374,25 +1378,40 @@ class _NextRoundLine extends ConsumerWidget {
 
     return Padding(
       padding: EdgeInsets.only(top: 3.h),
-      // One line of words: the round, then when it is played.
-      child: Text.rich(
-        TextSpan(
-          style: textStyle,
-          children: [
-            if (showName) ...[
-              TextSpan(
-                text: roundName,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const TextSpan(text: '  ·  '),
-            ],
-            TextSpan(text: label),
-          ],
-        ),
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.ellipsis,
-      ),
+      child: showName
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(
+                    roundName,
+                    style: textStyle.copyWith(fontWeight: FontWeight.w600),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text('  ·  ', style: textStyle),
+                // Gives way too on a narrow card (a trailing save toggle),
+                // instead of pushing past the card's edge.
+                Flexible(
+                  child: Text(
+                    label,
+                    style: textStyle,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            )
+          : Text(
+              label,
+              style: textStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
     );
   }
 
@@ -1401,8 +1420,7 @@ class _NextRoundLine extends ConsumerWidget {
       final remaining = startsAt.difference(DateTime.now());
       return 'starts in ${_formatCountdown(remaining)}';
     }
-    // A day and a time after a round's name need no "starts".
-    return _formatAbsolute(startsAt);
+    return 'starts ${_formatAbsolute(startsAt)}';
   }
 
   /// Countdown formatter. Shows at most two units so the line stays scannable:

@@ -309,7 +309,7 @@ class FigmaPlayerCard extends ConsumerWidget {
                       ? Text(
                           rank.toString(),
                           style: AppTypography.textSmMedium.copyWith(
-                            color: context.colors.textSecondary,
+                            color: context.colors.textTertiary,
                           ),
                           textAlign: TextAlign.center,
                         )
@@ -397,13 +397,13 @@ class FigmaPlayerCard extends ConsumerWidget {
                             Text(
                               player.score.toString(),
                               style: AppTypography.textSmRegular.copyWith(
-                                color: context.colors.textPrimaryMuted,
+                                color: context.colors.textSecondary,
                               ),
                             ),
-                          // Rating change (if any). The tokens are kGreenColor /
+                          // Rating change (if any), set flush against the rating
+                          // exactly as shipped. The tokens are kGreenColor /
                           // kRedColor in dark and the deeper paper inks in light.
-                          if (player.scoreChange != 0) ...[
-                            SizedBox(width: 5.w),
+                          if (player.scoreChange != 0)
                             Text(
                               player.scoreChange > 0
                                   ? '+${player.scoreChange}'
@@ -414,7 +414,6 @@ class FigmaPlayerCard extends ConsumerWidget {
                                     : context.colors.danger,
                               ),
                             ),
-                          ],
                         ],
                       ),
                     ),

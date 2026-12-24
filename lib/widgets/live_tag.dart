@@ -13,8 +13,7 @@ class LiveTag extends StatelessWidget {
     final ink = context.colors.accentText;
     return DecoratedBox(
       decoration: BoxDecoration(
-        // Fainter on paper, where the tint eats into the word's own contrast.
-        color: ink.withValues(alpha: context.isLightTheme ? 0.08 : 0.14),
+        color: ink.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(5.br),
       ),
       child: Padding(

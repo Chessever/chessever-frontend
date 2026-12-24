@@ -474,29 +474,14 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
         ? 16.w
         : 16.w;
 
-    // A clock that is running stands on a solid plate, as on a game card. A
-    // big board and a replay also frame the side to move of a game that is
-    // over; a small board in a list then marks nobody.
-    final clockRuns =
-        visibleIsCurrentPlayer &&
-        !isReplay &&
-        !effectiveGameModel.effectiveGameStatus.isFinished;
-    final clockFramed =
-        visibleIsCurrentPlayer &&
-        !clockRuns &&
-        (isReplay || playerView == PlayerView.boardView);
-    final clockInk = clockRuns
-        ? context.colors.gameCard.clock
-        : clockFramed
-        ? context.colors.textPrimary
-        : context.colors.textPrimaryMuted;
-
     final timeStyleBase = playerView == PlayerView.listView
         ? TextStyle(
             fontFamily: AppTypography.fontFamily,
             fontSize: 8.5.f,
             fontWeight: FontWeight.w500,
-            color: clockInk,
+            color: visibleIsCurrentPlayer
+                ? context.colors.textPrimary
+                : context.colors.textPrimaryMuted,
             height: 1.15,
             letterSpacing: 0,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -506,13 +491,17 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
             fontFamily: AppTypography.fontFamily,
             fontSize: 8.f,
             fontWeight: FontWeight.w600,
-            color: clockInk,
+            color: visibleIsCurrentPlayer
+                ? context.colors.textPrimary
+                : context.colors.textPrimaryMuted,
             height: 1.15,
             letterSpacing: -0.2,
             fontFeatures: const [FontFeature.tabularFigures()],
           )
         : AppTypography.textXsMedium.copyWith(
-            color: clockInk,
+            color: visibleIsCurrentPlayer
+                ? context.colors.textPrimary
+                : context.colors.textPrimaryMuted,
             fontSize: 14.f,
             fontWeight: FontWeight.w500,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -1180,12 +1169,11 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                 horizontal: clockPadding,
                 vertical: 1.sp,
               ),
-              // Raw cyan at 0.4 all but vanishes on paper, so light frames
-              // it in the accent ink instead.
+              // The clock of the side to move is framed. Raw cyan at 0.4
+              // all but vanishes on paper, so light frames it in the
+              // accent ink instead.
               decoration: BoxDecoration(
-                color: clockRuns
-                    ? context.colors.gameCard.clockPlate
-                    : clockFramed
+                color: visibleIsCurrentPlayer
                     ? (context.isLightTheme
                           ? context.colors.accentText.withValues(alpha: 0.1)
                           : kPrimaryColor.withValues(alpha: 0.12))
@@ -1197,7 +1185,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                 // the row's height never changes as the active player flips
                 // during move navigation — otherwise the board shifts.
                 border: Border.all(
-                  color: clockFramed
+                  color: visibleIsCurrentPlayer
                       ? (context.isLightTheme
                             ? context.colors.accentText.withValues(alpha: 0.75)
                             : kPrimaryColor.withValues(alpha: 0.4))
