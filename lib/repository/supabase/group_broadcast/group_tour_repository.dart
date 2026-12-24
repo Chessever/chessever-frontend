@@ -485,6 +485,13 @@ class GroupBroadcastRepository extends BaseRepository {
     });
   }
 
+  /// What a search reads of an event. The inner join leaves out events without
+  /// a section: a renamed event can leave an empty row under its old name,
+  /// which opened to nothing.
+  static const String _searchColumns =
+      'id, created_at, name, search, max_avg_elo, date_start, date_end, '
+      'time_control, tours!inner(id)';
+
   Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
     String query,
   ) async {
@@ -505,12 +512,11 @@ class GroupBroadcastRepository extends BaseRepository {
       Future<void> runFts(String ftsQuery) async {
         final res = await supabase
             .from('group_broadcasts')
-            .select(
-              'id, created_at, name, search, max_avg_elo, date_start, date_end, time_control',
-            )
+            .select(_searchColumns)
             .textSearch('search_fts', ftsQuery)
             .order('date_start', ascending: false, nullsFirst: false)
-            .limit(80);
+            .limit(80)
+            .limit(1, referencedTable: 'tours');
 
         final resList = res as List?;
         debugPrint('[Search] FTS "$ftsQuery" results: ${resList?.length ?? 0}');
@@ -544,12 +550,11 @@ class GroupBroadcastRepository extends BaseRepository {
         for (final nameQuery in nameVariants) {
           final trigramRes = await supabase
               .from('group_broadcasts')
-              .select(
-                'id, created_at, name, search, max_avg_elo, date_start, date_end, time_control',
-              )
+              .select(_searchColumns)
               .ilike('name', '%$nameQuery%')
               .order('date_start', ascending: false, nullsFirst: false)
-              .limit(40);
+              .limit(40)
+              .limit(1, referencedTable: 'tours');
 
           final trigramList = trigramRes as List?;
           if (trigramList != null) {

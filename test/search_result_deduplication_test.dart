@@ -1,5 +1,6 @@
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/supabase_combined_search_provider.dart';
+import 'package:chessever2/widgets/search/enhanced_group_broadcast_local_storage.dart';
 import 'package:chessever2/widgets/search/search_result_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -192,6 +193,55 @@ void main() {
         'weekly_event_1',
         'weekly_event_2',
       ]);
+    });
+  });
+
+  group('sortTournamentSearchResults', () {
+    List<String> search(String query, Map<String, String> events) {
+      final results = [
+        for (final MapEntry(key: title, value: date) in events.entries)
+          _eventResult(
+            id: title,
+            title: title,
+            start: DateTime.parse(date),
+            maxAvgElo: 0,
+            score: bestFlexibleEventSearchMatch(
+              query: query,
+              name: title,
+            ).score,
+          ),
+      ];
+      sortTournamentSearchResults(results, query);
+      return [for (final result in results) result.tournament.title];
+    }
+
+    test('the World Championship leads a search for it', () {
+      const events = {
+        'FIDE World Rapid & Blitz Championships 2026': '2026-12-26',
+        'FIDE World Rapid and Blitz U7-U17 Chess Championships 2026':
+            '2026-12-09',
+        'FIDE World Chess Championship 2026': '2026-11-24',
+        'FIDE Freestyle Chess World Championship 2026': '2026-02-13',
+        'FIDE World Championship 2024': '2024-11-25',
+      };
+      expect(
+        search('world championship 2026', events).first,
+        'FIDE World Chess Championship 2026',
+      );
+      expect(search('World Championship', events).take(2), [
+        'FIDE World Chess Championship 2026',
+        'FIDE World Championship 2024',
+      ]);
+    });
+
+    test('a partial title still lists the newest event first', () {
+      expect(
+        search('european', const {
+          'European Chess Club Cup 2024': '2024-10-19',
+          '41st European Chess Club Cup 2026': '2026-10-10',
+        }).first,
+        '41st European Chess Club Cup 2026',
+      );
     });
   });
 }

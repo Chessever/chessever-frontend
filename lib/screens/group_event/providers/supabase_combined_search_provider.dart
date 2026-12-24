@@ -124,6 +124,53 @@ int _tournamentMatchTier(double score) {
   return score.floor();
 }
 
+/// "chess" and "FIDE" as whole words, but not the brand "Chess.com".
+final _fillerEventWord = RegExp(r'\bfide\b|\bchess\b(?![.\s]?com\b)');
+final _trailingYear = RegExp(r'\s(?:19|20)\d\d$');
+
+/// Whether [query] is [title] apart from words most chess events share, and
+/// from the title's year when the query has none: "world championship" is the
+/// "FIDE World Chess Championship 2026".
+bool _namesTheEvent(String query, String title) {
+  String key(String value) => value
+      .toLowerCase()
+      .replaceAll(_fillerEventWord, ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final wanted = key(query);
+  if (wanted.isEmpty) return false;
+  final name = key(title);
+  return name == wanted || name.replaceFirst(_trailingYear, '') == wanted;
+}
+
+/// Orders event results for [query]: the event it names, then other title
+/// matches, then weaker ones, each newest first.
+@visibleForTesting
+void sortTournamentSearchResults(List<SearchResult> results, String query) {
+  int tier(SearchResult result) =>
+      _namesTheEvent(query, result.tournament.title)
+      ? 1000
+      : _tournamentMatchTier(result.score);
+
+  results.sort((a, b) {
+    final tierCompare = tier(b).compareTo(tier(a));
+    if (tierCompare != 0) return tierCompare;
+
+    final aDate = a.tournament.startDate;
+    final bDate = b.tournament.startDate;
+    if (aDate != null && bDate != null) {
+      final dateCompare = bDate.compareTo(aDate);
+      if (dateCompare != 0) return dateCompare;
+    } else if (aDate != null) {
+      return -1;
+    } else if (bDate != null) {
+      return 1;
+    }
+
+    return a.tournament.title.compareTo(b.tournament.title);
+  });
+}
+
 int _tournamentPreferenceScore(SearchResult result) {
   const noStageBonus = 40000;
   const matchingYearBonus = 20000;
@@ -582,25 +629,7 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
   final dedupedTournamentResults = dedupeTournamentSearchResultsByLogicalEvent(
     tournamentResults,
   );
-  dedupedTournamentResults.sort((a, b) {
-    final tierCompare = _tournamentMatchTier(
-      b.score,
-    ).compareTo(_tournamentMatchTier(a.score));
-    if (tierCompare != 0) return tierCompare;
-
-    final aDate = a.tournament.startDate;
-    final bDate = b.tournament.startDate;
-    if (aDate != null && bDate != null) {
-      final dateCompare = bDate.compareTo(aDate);
-      if (dateCompare != 0) return dateCompare;
-    } else if (aDate != null) {
-      return -1;
-    } else if (bDate != null) {
-      return 1;
-    }
-
-    return a.tournament.title.compareTo(b.tournament.title);
-  });
+  sortTournamentSearchResults(dedupedTournamentResults, trimmedQuery);
   final searchResult = EnhancedSearchResult(
     tournamentResults: dedupedTournamentResults,
     playerResults: playerResults,
