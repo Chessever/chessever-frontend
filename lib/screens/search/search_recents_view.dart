@@ -37,7 +37,7 @@ import 'package:chessever2/widgets/event_card/smart_event_request_card.dart'
 import 'package:chessever2/widgets/search/recent_searches_provider.dart'
     show resolveRecentSearchPlayer;
 import 'package:country_flags/country_flags.dart';
-import 'package:chessever2/widgets/event_card/event_network_image.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -517,7 +517,7 @@ class _EventPicture extends ConsumerWidget {
     if (image == null) return fallback;
     final url = image.imageUrl;
     if (url != null && url.isNotEmpty) {
-      return EventNetworkImage(
+      return RetryingNetworkImage(
         imageUrl: url,
         memCacheWidth:
             (SearchRecentTile.plateWidth *

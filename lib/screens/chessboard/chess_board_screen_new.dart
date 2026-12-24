@@ -148,7 +148,7 @@ import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:fast_immutable_collections/fast_immutable_collections.dart';
 import 'package:flutter/foundation.dart';
-import 'package:chessever2/widgets/event_card/event_network_image.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
@@ -10118,6 +10118,8 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
     final badgeTop = badgeTopRaw.clamp(0.0, widget.size - badgeSize);
 
     return Positioned(
+      // Kept through the game-ending effect, which slides layers in under it.
+      key: const ValueKey('board_move_symbol'),
       left: badgeLeft,
       top: badgeTop,
       child: IgnorePointer(
@@ -11637,7 +11639,6 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
               children: [
                 chessboard,
                 classificationLanding,
-                if (boardAnnotationBadge != null) boardAnnotationBadge,
                 // Animated falling king overlay using motor springs
                 BoardFallenKingOverlay(
                   left: effectiveFile * squareSize,
@@ -11646,6 +11647,9 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
                   pieceImage: pieceImage!,
                   squareColor: compositeColor,
                 ),
+                // Last: a move's symbol reaches into the squares around it,
+                // and no square's colour may cover it (Trello #1574).
+                ?boardAnnotationBadge,
               ],
             ),
           ),
@@ -11700,7 +11704,6 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
                 children: [
                   chessboard,
                   classificationLanding,
-                  if (boardAnnotationBadge != null) boardAnnotationBadge,
                   // Mint tint behind each king (re-draws the king on top)
                   if (pieceAssets[PieceKind.whiteKing] != null)
                     drawKingTint(whiteKingSquare, PieceKind.whiteKing),
@@ -11720,6 +11723,7 @@ class _AnalysisBoardState extends ConsumerState<_AnalysisBoard>
                     isFlipped: widget.isFlipped,
                     delayMs: 100,
                   ),
+                  ?boardAnnotationBadge,
                 ],
               ),
             ),
@@ -17306,7 +17310,7 @@ class _EventInfoSheet extends ConsumerWidget {
             child: SizedBox(
               height: 140.h,
               width: double.infinity,
-              child: EventNetworkImage(
+              child: RetryingNetworkImage(
                 imageUrl: aboutModel.imageUrl,
                 memCacheWidth:
                     (MediaQuery.sizeOf(context).width *
