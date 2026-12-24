@@ -91,7 +91,7 @@ class MyProfileScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _IdentityBlock(identity: identity),
-                    const FriendRewards(profile: true),
+                    const FriendRewards(),
                         if (showPhotoAction)
                           Align(
                             alignment: Alignment.centerLeft,

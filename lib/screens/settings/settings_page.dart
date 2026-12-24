@@ -1,5 +1,4 @@
 import 'package:chessever2/screens/settings/chess_username.dart';
-import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'dart:async';
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
@@ -184,8 +183,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 bottom: 16.sp + bottomPadding,
               ),
               children: [
-                const FriendRewards(),
-                const ChessUsernameSettings(),
+                const ChessUsernameRow(),
                 _CollapsibleSection(
                   title: 'Customization',
                   leading: Icon(

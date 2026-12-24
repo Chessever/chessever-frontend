@@ -53,6 +53,127 @@ class SettingCard extends StatelessWidget {
   }
 }
 
+/// A settings card that is one row: an icon on its tile, a title with an
+/// optional line under it, and a chevron when it [opens] a page. The same
+/// card and height as the closed sections of the Settings page.
+class SettingsNavRow extends StatelessWidget {
+  const SettingsNavRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+    this.opens = true,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final bool opens;
+
+  /// Null while there is nothing to act on; the row dims and keeps its place.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = BorderRadius.circular(20.br);
+    final subtitle = this.subtitle;
+    final ink = onTap == null ? context.textInk(0.4) : colors.textPrimary;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: onTap != null,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: context.isLightTheme
+                ? [
+                    BoxShadow(
+                      color: colors.shadow,
+                      blurRadius: 8,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Material(
+            color: colors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: radius,
+              side: BorderSide(color: colors.divider.withValues(alpha: 0.4)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                // Plus the border, which here takes no room of its own.
+                padding: EdgeInsets.symmetric(
+                  horizontal: 16.sp + 1,
+                  vertical: 14.sp + 1,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40.w,
+                      height: 40.h,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceRecessed,
+                        borderRadius: BorderRadius.circular(12.br),
+                      ),
+                      child: Icon(
+                        icon,
+                        color: onTap == null ? ink : colors.iconPrimary,
+                        size: 22.ic,
+                      ),
+                    ),
+                    SizedBox(width: 14.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            title,
+                            style: AppTypography.textMdMedium.copyWith(
+                              color: ink,
+                              fontSize: 14.f,
+                              fontWeight: FontWeight.w600,
+                              height: subtitle == null ? null : 18 / 14,
+                            ),
+                          ),
+                          if (subtitle != null)
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.textXsRegular.copyWith(
+                                color: colors.textSecondary,
+                                height: 16 / 12,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (opens) ...[
+                      SizedBox(width: 8.w),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: colors.textTertiary,
+                        size: 24.ic,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Thumb for every settings switch (board, engine). Dark mode keeps the
 /// historic cyan thumb (accentText is kPrimaryColor there). On paper a cyan
 /// thumb over a faint cyan track reads ~2.3:1 / ~1.35:1, so light mode puts a

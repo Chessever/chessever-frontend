@@ -215,7 +215,7 @@ class ProfileHubScreen extends HookConsumerWidget {
                     const _ReaderHeader(),
                     SizedBox(height: 20.h),
                     const _PlanSlab(),
-                    const FriendRewards(profile: true),
+                    const FriendRewards(),
                     SizedBox(height: 28.h),
                     _Run(children: places),
                     SizedBox(height: 28.h),
