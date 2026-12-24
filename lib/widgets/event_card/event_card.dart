@@ -178,10 +178,6 @@ class EventCard extends ConsumerWidget {
         color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(12.br),
       ),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12.br),
-        border: Border.all(color: context.colors.eventCardEdge),
-      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -260,9 +256,7 @@ class EventCard extends ConsumerWidget {
       decoration: BoxDecoration(
         color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(8.br),
-        // The edge parts the card from the page in both themes; on paper a
-        // soft shadow helps it.
-        border: Border.all(color: context.colors.eventCardEdge),
+        // Its fill parts it from the page, on paper with a soft shadow.
         boxShadow: context.isLightTheme
             ? [
                 BoxShadow(

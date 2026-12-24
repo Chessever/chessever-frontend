@@ -57,7 +57,6 @@ class DiscoveryEventCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: colors.eventCard,
               borderRadius: BorderRadius.circular(8.br),
-              border: Border.all(color: colors.eventCardEdge),
             ),
             padding: EdgeInsets.all(6.sp),
             child: ConstrainedBox(

@@ -224,7 +224,7 @@ class GameCardFrame extends StatelessWidget {
       math.max(footerHeight, _lineHeight(context, footerStyle(context)) + 4.sp);
 
   /// The row's player strip around [child]: its height, inset, surface,
-  /// top corners and the divider under it. [GameCard] draws its
+  /// and top corners. [GameCard] draws its
   /// players in this very strip.
   static Widget playerStrip(BuildContext context, {required Widget child}) {
     return Container(
@@ -236,12 +236,6 @@ class GameCardFrame extends StatelessWidget {
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(12.br),
           topRight: Radius.circular(12.br),
-        ),
-        border: Border(
-          bottom: BorderSide(
-            color: context.colors.gameCard.divider,
-            width: 1,
-          ),
         ),
       ),
       child: child,
@@ -265,29 +259,24 @@ class GameCardFrame extends StatelessWidget {
     );
   }
 
-  /// The row's outline: the card's edge over its rounded surface, and on
-  /// paper a tight shadow under it.
+  /// The row's lift: on paper a soft shadow under the rounded card; dark
+  /// stands on its fill. Never an outline.
   static Widget lift(BuildContext context, {required Widget child}) {
-    final radius = BorderRadius.circular(12.br);
+    if (!context.isLightTheme) return child;
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: radius,
+        borderRadius: BorderRadius.circular(12.br),
         boxShadow: [
-          if (context.isLightTheme)
-            BoxShadow(
-              color: context.colors.shadow,
-              blurRadius: 10,
-              offset: const Offset(0, 1),
-            ),
+          BoxShadow(
+            color: context.colors.shadow,
+            blurRadius: 10,
+            offset: const Offset(0, 1),
+          ),
         ],
       ),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: context.colors.gameCard.edge),
-        ),
-        child: ClipRRect(borderRadius: radius, child: child),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12.br),
+        child: child,
       ),
     );
   }
@@ -456,7 +445,6 @@ class _TopSection extends ConsumerWidget {
     final whiteWon = decisive && !_hidesSpoilers(ref, matchComparison.game)
         ? status == GameStatus.whiteWins
         : null;
-    // The strip is a surface in both themes, with a divider over the clocks.
     return GameCardFrame.playerStrip(
       context,
       child: Row(

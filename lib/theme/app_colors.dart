@@ -4,14 +4,13 @@ import 'app_theme.dart';
 
 /// The game card's own colours. It is the third layer (page, event card, game
 /// card), so it never borrows the event card's surface or the page's inks:
-/// each ink here is chosen against the card's two strips.
+/// each ink here is chosen against the card's two strips. Fill alone tells the
+/// layers apart: no card has an outline.
 @immutable
 class GameCardColors {
   const GameCardColors({
     required this.players,
     required this.footer,
-    required this.edge,
-    required this.divider,
     required this.ink,
     required this.inkQuiet,
     required this.inkDetail,
@@ -26,10 +25,6 @@ class GameCardColors {
   /// The strip the players stand on, and the one with the clocks under it.
   final Color players;
   final Color footer;
-
-  /// The hairline around the card, and the one between its strips.
-  final Color edge;
-  final Color divider;
 
   /// Names and results; a beaten player's name; title and rating.
   final Color ink;
@@ -54,8 +49,6 @@ class GameCardColors {
     return GameCardColors(
       players: mix((c) => c.players),
       footer: mix((c) => c.footer),
-      edge: mix((c) => c.edge),
-      divider: mix((c) => c.divider),
       ink: mix((c) => c.ink),
       inkQuiet: mix((c) => c.inkQuiet),
       inkDetail: mix((c) => c.inkDetail),
@@ -108,7 +101,6 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.evalBlack,
     required this.accentText,
     required this.eventCard,
-    required this.eventCardEdge,
     required this.gameCard,
   });
 
@@ -163,9 +155,8 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Fills, rings and indicators keep using [brand].
   final Color accentText;
 
-  /// The event card's surface and the hairline that parts it from the page.
+  /// The event card's surface.
   final Color eventCard;
-  final Color eventCardEdge;
 
   /// The game card's colours.
   final GameCardColors gameCard;
@@ -203,20 +194,16 @@ class AppColors extends ThemeExtension<AppColors> {
     evalWhite: kWhiteColor,
     evalBlack: kPopUpColor,
     accentText: kPrimaryColor,
-    // Three steps up from the page: the event card a hair above it with a
-    // quiet edge, the game card a calm mid grey with its clocks on a darker
-    // strip.
+    // Steps up from the page by fill alone: the event card a hair above it,
+    // the game card a calm mid grey with its clocks on a darker strip.
     eventCard: kBlack2Color,
-    eventCardEdge: Color(0xFF2A2A2D),
     gameCard: GameCardColors(
-      players: Color(0xFF45454B),
-      footer: Color(0xFF252529),
-      edge: Color(0xFF45454B),
-      divider: Color(0x00000000),
+      players: Color(0xFF4B4B51),
+      footer: Color(0xFF28282C),
       ink: kWhiteColor,
-      inkQuiet: Color(0xFFDEDEE2),
-      inkDetail: Color(0xFFC6C6CC),
-      live: Color(0xFF5ACFF3),
+      inkQuiet: Color(0xFFE8E8EB),
+      inkDetail: Color(0xFFCCCCD2),
+      live: Color(0xFF66D4F6),
       livePlate: Color(0x00000000),
       footerInk: kWhiteColor,
       footerDetail: Color(0xFFB0B0B6),
@@ -277,14 +264,11 @@ class AppColors extends ThemeExtension<AppColors> {
     evalBlack: Color(0xFF5E7174),
     accentText: Color(0xFF005F7D),
     // On paper the event card steps back into the page and the game card is
-    // the white sheet with the strong edge.
+    // a white sheet over a tinted clock strip.
     eventCard: Color(0xFFD0DEDD),
-    eventCardEdge: Color(0xFF9DB1B0),
     gameCard: GameCardColors(
       players: Color(0xFFFFFFFF),
-      footer: Color(0xFFEFF5F5),
-      edge: Color(0xFF6F8789),
-      divider: Color(0xFFB7C9C8),
+      footer: Color(0xFFD5E1E1),
       ink: Color(0xFF0A1315),
       inkQuiet: Color(0xFF33454A),
       inkDetail: Color(0xFF4D5E61),
@@ -332,7 +316,6 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? evalBlack,
     Color? accentText,
     Color? eventCard,
-    Color? eventCardEdge,
     GameCardColors? gameCard,
   }) {
     return AppColors(
@@ -369,7 +352,6 @@ class AppColors extends ThemeExtension<AppColors> {
       evalBlack: evalBlack ?? this.evalBlack,
       accentText: accentText ?? this.accentText,
       eventCard: eventCard ?? this.eventCard,
-      eventCardEdge: eventCardEdge ?? this.eventCardEdge,
       gameCard: gameCard ?? this.gameCard,
     );
   }
@@ -412,7 +394,6 @@ class AppColors extends ThemeExtension<AppColors> {
       evalBlack: Color.lerp(evalBlack, other.evalBlack, t)!,
       accentText: Color.lerp(accentText, other.accentText, t)!,
       eventCard: Color.lerp(eventCard, other.eventCard, t)!,
-      eventCardEdge: Color.lerp(eventCardEdge, other.eventCardEdge, t)!,
       gameCard: GameCardColors.lerp(gameCard, other.gameCard, t),
     );
   }

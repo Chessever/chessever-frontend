@@ -163,10 +163,6 @@ class LibraryGameCard extends HookConsumerWidget {
                     top: Radius.circular(12.br),
                   ),
                 ),
-                // Painted over, so the card keeps its height.
-                foregroundDecoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: inks.divider)),
-                ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [

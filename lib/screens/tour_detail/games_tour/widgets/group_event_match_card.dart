@@ -116,7 +116,6 @@ class GroupEventMatchCard extends ConsumerWidget {
           decoration: BoxDecoration(
             color: context.colors.eventCard,
             borderRadius: radius,
-            border: Border.all(color: context.colors.eventCardEdge),
           ),
           child: Row(
             children: [

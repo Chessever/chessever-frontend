@@ -206,16 +206,9 @@ class SmartEventCard extends StatelessWidget {
   /// hair of air: where a title ending in the star stops.
   static double get _glyphReach => _target / 2 + 10.w + 4.w;
 
-  /// The event card's hairline.
-  static Border _border(BuildContext context) =>
-      Border.all(color: context.colors.eventCardEdge);
-
-  static double _borderWidth(BuildContext context) =>
-      _border(context).dimensions.horizontal / 2;
-
   /// The plate width of a [fillPlate] half card [cardWidth] wide.
   static double _filledPlateWidth(BuildContext context, double cardWidth) =>
-      math.max(0.0, cardWidth - 2 * _padding - 2 * _borderWidth(context));
+      math.max(0.0, cardWidth - 2 * _padding);
 
   /// My Space's Edit, where a tap selects the card: the star keeps its place
   /// (the card never reflows) but fades out and takes no taps
@@ -385,9 +378,8 @@ class SmartEventCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.eventCard,
         borderRadius: BorderRadius.circular(8.br),
-        // The event card's own treatment: a hairline, and on paper a tight
+        // The event card's own treatment: its fill, and on paper a tight
         // shadow.
-        border: _border(context),
         boxShadow: light
             ? [
                 BoxShadow(
@@ -507,10 +499,9 @@ class SmartEventCard extends StatelessWidget {
     double plateW,
     double plateH,
   ) {
-    final border = _borderWidth(context);
     // From the plate's edge to where the second column's words start: the
-    // grid's gap, the two cards' padding and hairlines, the words' inset.
-    final toWords = lead.gap + 2 * _padding + 2 * border + _wordsInset;
+    // grid's gap, the two cards' padding, the words' inset.
+    final toWords = lead.gap + 2 * _padding + _wordsInset;
     final line = _titleLine(context);
     final trailing = _titleEnd(context);
     // Room above and below the words for the star's target, centred on
