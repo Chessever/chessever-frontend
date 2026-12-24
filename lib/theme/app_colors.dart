@@ -273,17 +273,19 @@ class AppColors extends ThemeExtension<AppColors> {
     // share melts into the page and the other one carries the bar.
     evalBlack: Color(0xFF5E7174),
     accentText: Color(0xFF005F7D),
-    eventCard: Color(0xFFFFFFFF),
+    // On paper the event card steps back into the page and the game card is
+    // the white sheet with the strong edge.
+    eventCard: Color(0xFFD0DEDD),
     eventCardEdge: Color(0xFF9DB1B0),
     gameCard: GameCardColors(
-      players: Color(0xFFB3C6C8),
-      footer: Color(0xFFF4FAF9),
-      edge: Color(0xFF849C9E),
-      divider: Color(0x00000000),
+      players: Color(0xFFFFFFFF),
+      footer: Color(0xFFEFF5F5),
+      edge: Color(0xFF6F8789),
+      divider: Color(0xFFB7C9C8),
       ink: Color(0xFF0A1315),
-      inkQuiet: Color(0xFF15262A),
-      inkDetail: Color(0xFF263A3E),
-      live: Color(0xFF00415A),
+      inkQuiet: Color(0xFF33454A),
+      inkDetail: Color(0xFF4D5E61),
+      live: Color(0xFF005F7D),
       livePlate: Color(0x00000000),
       footerInk: Color(0xFF0E1A1C),
       footerDetail: Color(0xFF4D5E61),
