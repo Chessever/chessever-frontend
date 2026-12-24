@@ -562,7 +562,7 @@ class ForYouPageTabs extends StatelessWidget {
     // label at a large text scale never breaks the row. The selected label
     // is a root title ([HomeTopBarTitle]); the others step back in weight
     // only, all in the same bright ink.
-    final style = HomeTopBarTitle.style(context);
+    final fullStyle = HomeTopBarTitle.style(context);
     final height = HomeTopBarMetrics.rowExtent(context);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: HomeTopBarMetrics.maxTextScale,
@@ -576,16 +576,28 @@ class ForYouPageTabs extends StatelessWidget {
                 TextPainter(
                   text: TextSpan(
                     text: label,
-                    style: style.copyWith(fontWeight: FontWeight.w700),
+                    style: fullStyle.copyWith(fontWeight: FontWeight.w700),
                   ),
                   textDirection: Directionality.of(context),
                   textScaler: MediaQuery.textScalerOf(context),
                   maxLines: 1,
                 )..layout(),
             ];
+            // One size for the whole row: when the longest label needs to
+            // shrink to its slot, every label shrinks with it.
+            var widest = 0.0;
+            for (final painter in painters) {
+              widest = math.max(widest, painter.width);
+            }
+            final shrink = widest > 0 && slot > 8
+                ? math.min(1.0, (slot - 8) / widest)
+                : 1.0;
+            final style = shrink < 1
+                ? fullStyle.copyWith(fontSize: fullStyle.fontSize! * shrink)
+                : fullStyle;
             final widths = [
               for (final painter in painters)
-                math.min(painter.width, slot - 16) + 8,
+                math.min(painter.width * shrink, slot - 16) + 8,
             ];
             for (final painter in painters) {
               painter.dispose();

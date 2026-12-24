@@ -8,98 +8,14 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
+import 'package:chessever2/widgets/live_tag.dart';
+import 'package:chessever2/widgets/event_card/event_card.dart'
+    show EventMenuTrigger;
+import 'package:chessever2/utils/count_label.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-
-/// The chevron that folds a section of a player's games away.
-class PlayerGamesCollapseToggle extends StatelessWidget {
-  const PlayerGamesCollapseToggle({
-    super.key,
-    required this.isCollapsed,
-    required this.onTap,
-    this.label = 'event games',
-  });
-
-  final bool isCollapsed;
-  final VoidCallback onTap;
-
-  /// What the section holds, for the screen reader (`Collapse event games`).
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: isCollapsed ? 'Expand $label' : 'Collapse $label',
-      child: InkWell(
-        // Generous, square hit target so taps near the chevron toggle the
-        // event instead of falling through to the card's open-event tap.
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          width: 44.w,
-          height: 44.h,
-          child: Center(
-            child: Icon(
-              isCollapsed
-                  ? Icons.keyboard_arrow_down_rounded
-                  : Icons.keyboard_arrow_up_rounded,
-              size: 20.sp,
-              color: context.colors.textPrimary.withValues(alpha: 0.65),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// How many games a section holds and what the player scored in them.
-class PlayerGamesSectionStats extends StatelessWidget {
-  const PlayerGamesSectionStats({
-    super.key,
-    required this.gameCount,
-    required this.playerScore,
-    this.selectionAction,
-  });
-
-  final int gameCount;
-  final double playerScore;
-  final Widget? selectionAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final score = PlayerGamesScorePill(
-      gameCount: gameCount,
-      playerScore: playerScore,
-    );
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Row(
-          children: [
-            Icon(
-              Icons.sports_esports_outlined,
-              size: 14.sp,
-              color: context.textInk(0.5),
-            ),
-            SizedBox(width: 4.w),
-            Text(
-              '$gameCount ${gameCount == 1 ? 'game' : 'games'}',
-              style: AppTypography.textXsRegular.copyWith(
-                color: context.textInk(0.5),
-              ),
-            ),
-          ],
-        ),
-        if (gameCount > 0)
-          selectionAction == null
-              ? score
-              : Row(children: [selectionAction!, score]),
-      ],
-    );
-  }
-}
 
 /// The player's points out of the games played, tinted by how they went.
 class PlayerGamesScorePill extends StatelessWidget {
@@ -145,7 +61,9 @@ class PlayerGamesScorePill extends StatelessWidget {
   }
 }
 
-/// Event section header: EventCard (or fallback) + player stats row
+/// An event over the player's games in it, as every heading over games. A tap
+/// on its words opens the event and holding it opens the event's own menu, as
+/// its card does elsewhere; the chevron folds the games.
 class PlayerGamesEventSection extends ConsumerWidget {
   const PlayerGamesEventSection({
     super.key,
@@ -182,20 +100,64 @@ class PlayerGamesEventSection extends ConsumerWidget {
       broadcastSlug: eventData?.broadcastSlug,
       site: eventData?.site ?? site,
     );
+    final gamebaseKey = eventData?.canonicalKey ?? tourSlug ?? tourId;
     final fallbackCard = _buildSyncCommunityCard();
+    final resolvedCard = ref.watch(
+      playerEventCardProvider(request).select((value) => value.valueOrNull),
+    );
+    final card = resolvedCard ?? fallbackCard;
+    void open() {
+      HapticFeedbackService.cardTap();
+      _navigateToEvent(context, ref, card);
+    }
 
-    return PlayerProfileResolvedEventCard(
-      request: request,
-      fallbackCard: fallbackCard,
-      gamebaseKey: eventData?.canonicalKey ?? tourSlug ?? tourId,
-      heroTagSuffix: '_player_games_$tourId',
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      onTap: (displayCard) => _navigateToEvent(context, ref, displayCard),
-      trailingWidget: PlayerGamesCollapseToggle(
-        isCollapsed: isCollapsed,
-        onTap: onToggleCollapsed,
+    return EventMenuTrigger(
+      model: card,
+      // A fallback can still be saved, with a target that reopens the event
+      // before a broadcast resolves.
+      spaceDraft: resolvedCard == null
+          ? playerProfileFallbackEventSpaceDraft(
+              request: request,
+              card: fallbackCard,
+              gamebaseKey: gamebaseKey,
+            )
+          : null,
+      onOpen: open,
+      // The lifted copy: no gestures, on a surface of its own.
+      previewBuilder: (size) => SizedBox.fromSize(
+        size: size,
+        child: Material(
+          color: context.colors.surface,
+          borderRadius: BorderRadius.circular(12.br),
+          child: IgnorePointer(child: _heading(card, onOpen: open)),
+        ),
       ),
-      statsRow: _buildStatsRow(context),
+      child: _heading(card, onOpen: open),
+    );
+  }
+
+  Widget _heading(GroupEventCardModel card, {required VoidCallback onOpen}) {
+    final dates = card.startDate != null || card.endDate != null
+        ? TimeUtils.shortDateRange(card.startDate, card.endDate)
+        : TimeUtils.shortDates(card.dates);
+    return GamesSectionHeader(
+      title: card.title,
+      titleMaxLines: 2,
+      subtitle: [
+        countLabel(gameCount, 'game'),
+        if (dates.isNotEmpty) dates,
+      ].join(' · '),
+      trailing: [
+        if (card.tourEventCategory == TourEventCategory.live) const LiveTag(),
+        if (gameCount > 0) ...[
+          ?selectionAction,
+          PlayerGamesScorePill(gameCount: gameCount, playerScore: playerScore),
+        ],
+      ],
+      isExpanded: !isCollapsed,
+      onTap: onOpen,
+      onToggle: onToggleCollapsed,
+      toggleLabel: 'event games',
     );
   }
 
@@ -254,25 +216,6 @@ class PlayerGamesEventSection extends ConsumerWidget {
       location: site ?? eventData?.site,
       searchTerms: [title],
       eventSource: EventSource.communityEvent,
-    );
-  }
-
-  Widget _buildStatsRow(BuildContext context) {
-    return Container(
-      margin: EdgeInsets.only(top: 1.h),
-      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
-      decoration: BoxDecoration(
-        color: context.colors.surface,
-        borderRadius: BorderRadius.only(
-          bottomLeft: Radius.circular(8.br),
-          bottomRight: Radius.circular(8.br),
-        ),
-      ),
-      child: PlayerGamesSectionStats(
-        gameCount: gameCount,
-        playerScore: playerScore,
-        selectionAction: selectionAction,
-      ),
     );
   }
 }

@@ -5,7 +5,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
-/// The board app bar's save slot: the save state ([status]: disk, spinner,
+/// The board app bar's save slot: the save state ([status]: bookmark, spinner,
 /// check) with the small red heart badge when the game is [liked], drawn
 /// as the like flight leaves it ([phase]: hidden while the heart flies,
 /// there at once when it lands, with a one-shot pulse of the slot).
@@ -29,7 +29,7 @@ class BoardSaveActionIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Inner save-state icon: idle disk / saving spinner / saved check.
+    // Inner save-state icon: idle bookmark / saving spinner / saved check.
     // Each variant carries a stable ValueKey so AnimatedSwitcher knows
     // they're distinct children and crossfades+scales between them
     // instead of hard-swapping. Removes the flicker that used to make
@@ -51,7 +51,7 @@ class BoardSaveActionIcon extends StatelessWidget {
         break;
       case AutoSaveStatus.saved:
         innerIcon = Icon(
-          Icons.check_circle_outline_rounded,
+          Icons.bookmark_added_rounded,
           key: const ValueKey('save-check'),
           color: context.colors.accentText,
           size: 20.sp,
@@ -59,10 +59,10 @@ class BoardSaveActionIcon extends StatelessWidget {
         break;
       case AutoSaveStatus.idle:
         innerIcon = Icon(
-          Icons.save_outlined,
+          Icons.bookmark_add_outlined,
           key: const ValueKey('save-disk'),
           color: context.colors.textPrimary,
-          size: 20.sp,
+          size: 22.sp,
         );
         break;
     }

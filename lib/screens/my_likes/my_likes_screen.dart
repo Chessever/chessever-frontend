@@ -10,8 +10,6 @@ import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dar
 import 'package:chessever2/widgets/list_search_scroll_memory.dart';
 import 'package:chessever2/screens/my_likes/provider/my_likes_provider.dart';
 import 'package:chessever2/screens/my_likes/my_likes_hub_screen.dart';
-import 'package:chessever2/screens/my_likes/widgets/date_section_header.dart'
-    show DateSectionHeader;
 import 'package:chessever2/screens/my_likes/widgets/my_likes_game_card.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
@@ -40,6 +38,7 @@ import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack, SearchInkFab;
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -663,11 +662,15 @@ class _MyLikesGamesPageState extends ConsumerState<MyLikesGamesPage>
       final isSortedBucket = dateKey.startsWith('__');
       if (!isSortedBucket) {
         items.add(
-          () => DateSectionHeader(
-            dateLabel: TimeUtils.gameDayOfKey(dateKey),
-            gameCount: list.length,
-            isExpanded: !isCollapsed,
-            onToggle: () => _toggleDateSection(dateKey),
+          () => Padding(
+            // Every row brings 12 under it.
+            padding: EdgeInsets.only(bottom: 4.sp),
+            child: GamesSectionHeader(
+              title: TimeUtils.gameDayOfKey(dateKey),
+              gameCount: list.length,
+              isExpanded: !isCollapsed,
+              onToggle: () => _toggleDateSection(dateKey),
+            ),
           ),
         );
       }
@@ -722,11 +725,15 @@ class _MyLikesGamesPageState extends ConsumerState<MyLikesGamesPage>
       final collapsed = _folds.contains(dateKey);
       if (!sorted) {
         items.add(
-          () => DateSectionHeader(
-            dateLabel: TimeUtils.gameDayOfKey(dateKey),
-            gameCount: section.value.length,
-            isExpanded: !collapsed,
-            onToggle: () => _toggleDateSection(dateKey),
+          () => Padding(
+            // Every row brings 12 under it.
+            padding: EdgeInsets.only(bottom: 4.sp),
+            child: GamesSectionHeader(
+              title: TimeUtils.gameDayOfKey(dateKey),
+              gameCount: section.value.length,
+              isExpanded: !collapsed,
+              onToggle: () => _toggleDateSection(dateKey),
+            ),
           ),
         );
       }

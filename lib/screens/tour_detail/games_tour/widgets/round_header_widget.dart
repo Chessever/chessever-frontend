@@ -6,10 +6,11 @@ import 'package:chessever2/screens/tour_detail/games_tour/utils/round_space_shor
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
+import 'package:chessever2/utils/time_utils.dart';
+import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -82,9 +83,12 @@ class RoundHeader extends ConsumerWidget {
   }
 
   Widget _buildHeader(BuildContext context, String displayName) =>
-      TournamentRoundHeader(
+      GamesSectionHeader(
         title: displayName,
-        subtitle: round.formattedRoundDateTime,
+        detail: TimeUtils.roundStart(round.startsAt),
+        trailing: [
+          if (round.roundStatus == RoundStatus.live) const LiveTag(),
+        ],
         isExpanded: isExpanded,
         onToggle: onToggle,
       );
@@ -121,143 +125,5 @@ class RoundHeader extends ConsumerWidget {
 
     // Default: return the original name
     return name;
-  }
-}
-
-/// Shared round surface. Collection chapters use the same visual component
-/// without subscribing to a live event or offering an unrelated round pin.
-class TournamentRoundHeader extends StatelessWidget {
-  const TournamentRoundHeader({
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.detail,
-    this.isExpanded = true,
-    this.onToggle,
-    this.multiline = false,
-    this.dense = false,
-    this.titleMaxLines = 2,
-    this.contentInset = 0,
-  });
-  final String title;
-  final String? subtitle;
-
-  /// Quieter text set after the title on the same line ("Round 4 · 12 Nov
-  /// 17:30"). Single-line headers only.
-  final String? detail;
-  final bool isExpanded;
-  final VoidCallback? onToggle;
-  final bool multiline;
-
-  /// A slimmer header for lists that repeat it often: the Combined list has
-  /// one per category round, so it must not cost more than a line.
-  final bool dense;
-  final int titleMaxLines;
-  final double contentInset;
-
-  @override
-  Widget build(BuildContext context) {
-    final titleStyle = TextStyle(
-      color: context.colors.textPrimary,
-      fontSize: dense ? 14.sp : 16.sp,
-      fontWeight: FontWeight.w600,
-    );
-    final hasDetail = detail?.isNotEmpty == true;
-    return InkWell(
-      onTap: onToggle,
-      borderRadius: BorderRadius.circular(12.br),
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: dense ? 12.sp : 16.sp,
-          vertical: dense ? 8.sp : 14.sp,
-        ),
-        decoration: BoxDecoration(
-          color: context.colors.surfaceRecessed,
-          borderRadius: BorderRadius.circular(12.br),
-          border: Border.all(
-            color: context.colors.textPrimary.withValues(alpha: 0.1),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: context.isLightTheme
-                  ? context.colors.shadow
-                  : Colors.black.withValues(alpha: 0.1),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (contentInset > 0) SizedBox(width: contentInset),
-            Container(
-              width: 4.w,
-              height: dense ? 16.h : 20.h,
-              decoration: BoxDecoration(
-                color: context.colors.accentText,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            SizedBox(width: dense ? 10.w : 12.w),
-            Expanded(
-              child: !multiline
-                  ? Text.rich(
-                      TextSpan(
-                        text: subtitle == null ? title : '$title · $subtitle',
-                        children: [
-                          if (hasDetail)
-                            TextSpan(
-                              text: '  $detail',
-                              style: TextStyle(
-                                color: context.colors.textSecondary,
-                                fontSize: dense ? 12.sp : 13.sp,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                        ],
-                      ),
-                      style: titleStyle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: titleStyle,
-                          maxLines: titleMaxLines,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (subtitle?.isNotEmpty == true) ...[
-                          SizedBox(height: 4.sp),
-                          Text(
-                            subtitle!,
-                            style: TextStyle(
-                              color: context.colors.textSecondary,
-                              fontSize: 12.sp,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
-                    ),
-            ),
-            if (onToggle != null) ...[
-              SizedBox(width: dense ? 8.w : 12.w),
-              Icon(
-                isExpanded
-                    ? Icons.keyboard_arrow_up_rounded
-                    : Icons.keyboard_arrow_down_rounded,
-                color: context.textInk(0.5),
-                size: dense ? 18.sp : 20.sp,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
   }
 }
