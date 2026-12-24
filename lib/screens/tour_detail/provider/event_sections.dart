@@ -24,12 +24,13 @@ int compareSectionStrength(Tour a, Tour b) {
 }
 
 /// A section's place in the menu, before strength: `mirror`, then `group`
-/// (0 live or still to come, 1 finished, 2 undated), then `day`.
-typedef SectionSlot = ({int mirror, int group, int day});
+/// (0 live or still to come, 1 finished, 2 undated), then `time`.
+typedef SectionSlot = ({int mirror, int group, int time});
 
 /// Sections that are live or still to come go first, by the UTC day they
-/// start; finished ones below them, the one played last first; those that
-/// only mirror other sections last.
+/// start; finished ones below them, the one whose last round started latest
+/// first, so a finished event's menu begins with the section it opens on;
+/// those that only mirror other sections last.
 SectionSlot sectionSlot(
   Tour tour, {
   required DateTime now,
@@ -40,14 +41,16 @@ SectionSlot sectionSlot(
   final mirror = tour.isMirror ? 1 : 0;
   final live = liveTourIds.contains(tour.id);
   if (tour.dates.isEmpty) {
-    return (mirror: mirror, group: live ? 0 : 2, day: 1 << 40);
+    return (mirror: mirror, group: live ? 0 : 2, time: 1 << 40);
   }
   // The last date is the start of the last round, which can still be live.
   final open = live || !tour.dates.last.isBefore(now);
   return (
     mirror: mirror,
     group: open ? 0 : 1,
-    day: open ? day(tour.dates.first) : -day(tour.dates.last),
+    time: open
+        ? day(tour.dates.first)
+        : -tour.dates.last.millisecondsSinceEpoch,
   );
 }
 
@@ -67,7 +70,7 @@ int compareSections(
   for (final order in [
     slotA.mirror.compareTo(slotB.mirror),
     slotA.group.compareTo(slotB.group),
-    slotA.day.compareTo(slotB.day),
+    slotA.time.compareTo(slotB.time),
     _byStrength(a, b),
     byLabel?.call(a, b) ?? 0,
   ]) {

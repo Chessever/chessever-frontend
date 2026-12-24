@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_sections.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_category_ordering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -315,6 +316,27 @@ void main() {
           reason: now,
         );
       }
+    });
+
+    test('a finished event lists the section it opens on first', () {
+      // Sunway Sitges: the play-off ended on the day Group A did, but later.
+      final models = [
+        _tour(
+          'Sitges | Group A',
+          dates: [DateTime.utc(2026, 8, 1, 14), DateTime.utc(2026, 8, 10, 8)],
+          avgElo: 2481,
+        ),
+        _tour(
+          'Sitges | Play-off',
+          dates: [DateTime.utc(2026, 8, 10, 13), DateTime.utc(2026, 8, 10, 15)],
+          avgElo: 2400,
+        ),
+      ];
+      expect(_labels(_sort(models)), ['Play-off', 'Group A']);
+      expect(
+        defaultSection(models.map((model) => model.tour), _now)?.name,
+        'Sitges | Play-off',
+      );
     });
 
     test('Open is above Women, and a mirror of both is last', () {
