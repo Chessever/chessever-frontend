@@ -210,7 +210,9 @@ void main() {
 
       expect(histories['count'], catalogRoutes.length);
       expect(historyRoutes, catalogRoutes);
-      expect(catalogRoutes.length, 956);
+      expect(catalogRoutes.length, 957);
+      expect(catalogRoutes, contains('704660-reused'));
+      expect(catalogRoutes, isNot(contains('704660')));
     });
 
     test('loads authored biography for a no-FIDE identity', () async {

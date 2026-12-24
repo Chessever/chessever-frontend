@@ -745,6 +745,8 @@ void main() {
         ),
         ['5000017-63']: ('5000017', null),
         ['old-name', '900826-reused']: ('900826-reused', null),
+        ['eva-karakas', '704660']: ('704660-reused', null),
+        ['marcell-hajdu', '704660']: ('704660', null),
         ['games']: null,
         ['magnus-carlsen']: null,
       };

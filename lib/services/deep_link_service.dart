@@ -293,7 +293,11 @@ PlayerProfileLinkTarget? playerProfileLinkTarget(Iterable<String> segments) {
   final parts = [for (final s in segments) s.trim()];
   final index = parts.indexWhere(_playerIdentitySegment.hasMatch);
   if (index < 0) return null;
-  final segment = parts[index];
+  // A later player owns 704660. Keep the original memorial link working.
+  final segment =
+      parts[index] == '704660' && index > 0 && parts[index - 1] == 'eva-karakas'
+          ? '704660-reused'
+          : parts[index];
   final routeId = segment.startsWith('memorial-') || segment.endsWith('-reused')
       ? segment
       : RegExp(r'^(\d+)').firstMatch(segment)!.group(1)!;

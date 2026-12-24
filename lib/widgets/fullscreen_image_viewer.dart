@@ -187,7 +187,7 @@ class _FullscreenPlayerAvatar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (id != null)
+                      if (id != null || path.startsWith('/images/memorial/players/'))
                         Padding(
                           padding: const EdgeInsets.only(top: 10),
                           child: PlayerPhotoCredit(

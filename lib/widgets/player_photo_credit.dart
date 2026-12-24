@@ -4,7 +4,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-/// Only the reviewed square in the FIDE folder carries this attribution.
+/// Attribute a reviewed photo by its storage identity or memorial path.
 /// Keep the catalog in sync with the other app when importing or removing files.
 class PlayerPhotoCredit extends StatelessWidget {
   const PlayerPhotoCredit({
@@ -16,7 +16,7 @@ class PlayerPhotoCredit extends StatelessWidget {
     required this.onOpen,
   });
 
-  final int fideId;
+  final int? fideId;
   final String? photoUrl;
   final Color color;
   final Color linkColor;
@@ -50,15 +50,23 @@ class PlayerPhotoCredit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final photo = Uri.tryParse(photoUrl ?? '');
-    if (photo == null ||
-        photo.scheme != 'https' ||
-        !photo.path.endsWith('/player-photos/fide/$fideId.jpg')) {
+    if (photo == null || photo.scheme != 'https') {
+      return const SizedBox.shrink();
+    }
+    final String key;
+    if (photo.host == 'chessever.com' &&
+        photo.path.startsWith('/images/memorial/players/')) {
+      key = photo.path;
+    } else if (fideId != null &&
+        photo.path.endsWith('/player-photos/fide/$fideId.jpg')) {
+      key = '$fideId';
+    } else {
       return const SizedBox.shrink();
     }
     return FutureBuilder<Map<String, dynamic>>(
       future: _catalog,
       builder: (context, snapshot) {
-        final row = snapshot.data?['$fideId'];
+        final row = snapshot.data?[key];
         if (row is! Map<String, dynamic>) return const SizedBox.shrink();
         final credit = row['credit'] as String;
         final license = row['license'] as String;

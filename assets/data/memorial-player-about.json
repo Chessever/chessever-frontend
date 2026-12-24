@@ -29540,5 +29540,42 @@
         }
       ]
     }
+  },
+  {
+    "routeId": "704660-reused",
+    "about": {
+      "summary": [
+        "Éva Karakas was a Hungarian Woman Grandmaster and seven-time Hungarian women’s champion. She competed in the Women’s World Championship Candidates tournaments in 1959, 1961 and 1964.",
+        "She represented Hungary in the first three Women’s Chess Olympiads and won the Women’s World Senior Championship three times."
+      ],
+      "achievements": [
+        {
+          "year": "1982",
+          "label": "Awarded the Woman Grandmaster title."
+        },
+        {
+          "year": "1991, 1992 and 1994",
+          "label": "Won the Women’s World Senior Chess Championship."
+        }
+      ],
+      "sources": [
+        {
+          "label": "Wikipedia biography",
+          "url": "https://en.wikipedia.org/wiki/%C3%89va_Karakas"
+        },
+        {
+          "label": "Perpetual Check biographical and rating record",
+          "url": "https://www.perpetualcheck.com/show/player.php?id=100722&lan=us"
+        },
+        {
+          "label": "OlimpBase historical FIDE rating lists (1)",
+          "url": "https://www.olimpbase.org/Elo/player/K/Karakas,%20Eva.html"
+        },
+        {
+          "label": "OlimpBase historical FIDE rating lists (2)",
+          "url": "https://www.olimpbase.org/Elo/player/K/Karakas-Kertesz,%20Eva.html"
+        }
+      ]
+    }
   }
 ]
