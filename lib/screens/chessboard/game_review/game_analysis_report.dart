@@ -262,6 +262,22 @@ typedef GameReportRemoteRunner =
       required bool Function() isCancelled,
     });
 
+/// Where the time of the last [GameAnalysisReportController.analyze] went, for
+/// telemetry. Durations and codes only.
+class GameReportRunTimings {
+  /// Which engine produced (or last tried to produce) the report.
+  String engine = 'server';
+
+  /// From sending the game until the server had finished, or had failed.
+  int? serverMs;
+
+  /// From there until the server's report was on screen.
+  int? loadMs;
+
+  /// Why the server did not deliver, when it did not.
+  String? serverError;
+}
+
 class GameAnalysisReportController extends ChangeNotifier {
   GameAnalysisReportController({
     StockfishSingleton? stockfish,
@@ -271,6 +287,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     GameReportBookLookup? bookLookup,
     GameReportRemoteRunner? remoteRunner,
     this.remoteOnly = false,
+    this.finishFill = const Duration(milliseconds: 250),
   }) : _stockfish = stockfish ?? StockfishSingleton(),
        _evaluator = evaluator,
        // Keep the public injectable seam name consistent with evaluator.
@@ -279,6 +296,10 @@ class GameAnalysisReportController extends ChangeNotifier {
        _store = store,
        _bookLookup = bookLookup,
        _remoteRunner = remoteRunner;
+
+  /// How long the bar takes to fill once the server's report is here, so an
+  /// early report does not make it jump.
+  final Duration finishFill;
 
   static const int reportDepth = 12;
   static const int reportMultiPv = 3;
@@ -343,6 +364,19 @@ class GameAnalysisReportController extends ChangeNotifier {
   /// The server's own reason for the last failed remote run, shown by a
   /// [remoteOnly] review instead of the generic "could not be reached".
   String? _remoteFailureMessage;
+
+  /// Where the bar stood when the server failed and this device took over. The
+  /// engine passes fill what is left of it, so it never jumps back.
+  double _takeoverProgress = 0;
+
+  /// The generation of the newest server run, equal to [_generation] while
+  /// that run is the current one.
+  int _remoteGeneration = -1;
+
+  /// Null until a report was analysed; one that was only loaded has none.
+  GameReportRunTimings? get lastRunTimings => _lastRunTimings;
+  GameReportRunTimings? _lastRunTimings;
+
   bool _disposed = false;
   DateTime? _lastProgressNotification;
   Timer? _progressTicker;
@@ -476,6 +510,12 @@ class GameAnalysisReportController extends ChangeNotifier {
     // Only recover runs that actually saw background; plain setActive resume
     // must not tear down a healthy mid-report.
     if (!_suspendedWhileRunning) return;
+    if (_remoteGeneration == _generation) {
+      // The server worked on while the app was away, and the client repeats a
+      // status call the pause broke. Restarting would only ask it again.
+      _suspendedWhileRunning = false;
+      return;
+    }
 
     _recoveryInProgress = true;
     final softGeneration = _generation;
@@ -704,6 +744,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     int? blackRating,
   }) async {
     if (_state.isRunning || game.mainline.isEmpty) return;
+    _lastRunTimings = null;
     final fingerprint = gameReportFingerprint(game);
     // Reports may already exist on this device or in the game's saved PGN.
     final beforeLoad = _generation;
@@ -716,6 +757,8 @@ class GameAnalysisReportController extends ChangeNotifier {
       return;
     }
     if (_disposed || beforeLoad != _generation) return;
+    _takeoverProgress = 0;
+    final timings = _lastRunTimings = GameReportRunTimings();
 
     // Neither cache had it, so it has to be analysed. Prefer the server: it
     // runs this same classifier deeper than a phone can, without spending the
@@ -726,6 +769,7 @@ class GameAnalysisReportController extends ChangeNotifier {
         await _analyzeRemotely(
           remote,
           game,
+          timings: timings,
           whiteRating: whiteRating,
           blackRating: blackRating,
         )) {
@@ -735,6 +779,7 @@ class GameAnalysisReportController extends ChangeNotifier {
       _fail(_remoteFailureMessage ?? serverOnlyUnavailableMessage);
       return;
     }
+    timings.engine = 'phone';
 
     final generation = ++_generation;
     final fens = gameReportFens(game);
@@ -750,8 +795,11 @@ class GameAnalysisReportController extends ChangeNotifier {
     _setState(
       GameReportState(
         status: GameReportStatus.running,
+        progress: _takeoverProgress,
         totalPositions: totalWorkUnits,
-        message: 'Waiting for board analysis…',
+        message: _takeoverProgress > 0
+            ? 'Server unavailable. Analyzing on this device…'
+            : 'Waiting for board analysis…',
       ),
     );
 
@@ -1021,10 +1069,13 @@ class GameAnalysisReportController extends ChangeNotifier {
   Future<bool> _analyzeRemotely(
     GameReportRemoteRunner remote,
     ChessGame game, {
+    required GameReportRunTimings timings,
     int? whiteRating,
     int? blackRating,
   }) async {
     final generation = ++_generation;
+    _remoteGeneration = generation;
+    final clock = Stopwatch()..start();
     _remoteFailureMessage = null;
     final fingerprint = gameReportFingerprint(game);
     // The server reports one fraction for the whole job rather than a position
@@ -1040,7 +1091,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     _inFlightFingerprint = fingerprint;
     _suspendedWhileRunning = false;
     _markPending(fingerprint);
-    _beginProgressTicker();
+    _beginProgressTicker(game);
     _setState(
       GameReportState(
         status: GameReportStatus.running,
@@ -1056,6 +1107,9 @@ class GameAnalysisReportController extends ChangeNotifier {
         blackRating: blackRating,
         onProgress: (progress, message) {
           if (_disposed || generation != _generation) return;
+          if (progress >= kServerReportReadyProgress) {
+            timings.serverMs ??= clock.elapsedMilliseconds;
+          }
           _reportProgress(
             generation: generation,
             progress: progress,
@@ -1084,6 +1138,22 @@ class GameAnalysisReportController extends ChangeNotifier {
         _persistReport(report);
       }
       _clearInFlight();
+      if (finishFill > Duration.zero) {
+        // Saved above, so leaving during the fill loses nothing.
+        _setState(
+          GameReportState(
+            status: GameReportStatus.running,
+            progress: 1,
+            completedPositions: totalUnits,
+            totalPositions: totalUnits,
+            message: 'Report ready',
+          ),
+        );
+        await Future<void>.delayed(finishFill);
+        if (_disposed || generation != _generation) return true;
+      }
+      final serverMs = timings.serverMs ??= clock.elapsedMilliseconds;
+      timings.loadMs = clock.elapsedMilliseconds - serverMs;
       _setState(
         GameReportState(
           status: GameReportStatus.completed,
@@ -1100,11 +1170,18 @@ class GameAnalysisReportController extends ChangeNotifier {
       // passes below can analyse any game it declined — so every remaining
       // failure falls back rather than surfacing.
       if (_disposed || generation != _generation) return true;
+      _takeoverProgress = _state.progress;
+      timings
+        ..serverMs = clock.elapsedMilliseconds
+        ..serverError = error is ServerGameReportException
+            ? error.code ?? 'unknown'
+            : 'unknown';
       // Cleared so the local path re-establishes its own in-flight state from
       // scratch rather than inheriting a half-finished remote attempt.
       _clearInFlight();
-      _remoteFailureMessage =
-          error is ServerGameReportException ? error.message : null;
+      _remoteFailureMessage = error is ServerGameReportException
+          ? error.message
+          : null;
       debugPrint(
         '[GameReport] server analysis unavailable ($error); '
         '${remoteOnly ? 'server only, no local fallback' : 'analysing locally'}',
@@ -1265,7 +1342,7 @@ class GameAnalysisReportController extends ChangeNotifier {
         if (_disposed || generation != _generation) rethrow;
         _reportProgress(
           generation: generation,
-          progress: _state.progress,
+          progress: null,
           completedPositions: completedWorkUnits,
           totalPositions: totalWorkUnits,
           message: 'Waiting for live position analysis…',
@@ -1280,7 +1357,7 @@ class GameAnalysisReportController extends ChangeNotifier {
         }
         _reportProgress(
           generation: generation,
-          progress: _state.progress,
+          progress: null,
           completedPositions: completedWorkUnits,
           totalPositions: totalWorkUnits,
           message: '${_engineLabel()} is warming up…',
@@ -1376,16 +1453,25 @@ class GameAnalysisReportController extends ChangeNotifier {
     );
   }
 
+  /// A null [progress] changes the message and leaves the bar where it is.
   void _reportProgress({
     required int generation,
-    required double progress,
+    required double? progress,
     required int completedPositions,
     required int totalPositions,
     required String message,
     bool force = false,
   }) {
     if (_disposed || generation != _generation) return;
-    final simulatedProgress = _progressSimulator.observe(progress);
+    // Zero for a server run, so its fraction arrives as it is.
+    final base = _takeoverProgress;
+    final simulatedProgress = progress == null
+        ? _state.progress
+        : _progressSimulator.observe(
+            base == 0
+                ? progress
+                : base + (kReportedGameReportProgressLimit - base) * progress,
+          );
     final now = DateTime.now();
     final lastNotification = _lastProgressNotification;
     if (!force &&
@@ -1431,14 +1517,19 @@ class GameAnalysisReportController extends ChangeNotifier {
 
   /// Keeps the bar moving while the server works.
   ///
-  /// The Worker answers one poll every couple of seconds and holds a single
-  /// phase fraction for most of the job, so without this the bar would freeze
-  /// for tens of seconds at a time and read as a hang. The local passes do not
+  /// The Worker holds a single phase fraction for most of the job, so without
+  /// this the bar would freeze for seconds at a time and read as a hang. The
+  /// local passes do not
   /// arm it: they call back per analysed position, which is already an honest
   /// bar, and a synthetic curve there would only overstate real work.
-  void _beginProgressTicker() {
+  void _beginProgressTicker(ChessGame game) {
     _progressTicker?.cancel();
-    _progressSimulator.start();
+    _progressSimulator.start(
+      plies: game.mainline.length,
+      evaluatedPlies: game.mainline
+          .where((move) => move.eval?.isNotEmpty ?? false)
+          .length,
+    );
     _progressTicker = Timer.periodic(_progressTick, (_) {
       if (_disposed || !_state.isRunning) {
         _stopProgressTicker();
@@ -1462,7 +1553,7 @@ class GameAnalysisReportController extends ChangeNotifier {
     _progressTicker?.cancel();
     _progressTicker = null;
     // Disarm the curve too: a server attempt that failed hands over to the
-    // local passes, and those must report their own progress from zero.
+    // local passes, and those report real work from [_takeoverProgress] on.
     _progressSimulator.reset();
   }
 }

@@ -119,7 +119,7 @@ cohort definitions, limitations, changed legacy properties and verification.
 | `Engine Setting Changed` | `setting`, `value`, `method` (settings, board_sheet); sliders at most 1 per second | Any engine option | `engine_settings_body.dart` |
 | `Engine Line Tapped` | `line_rank`, `method` (tap, long_press, move_preview, swipe, live_prediction), `engine_source`; at most 1 per 2 s | An engine line or Toby prediction is used | engine line widgets, `engine_pv_layouts.dart`, `toby_live_prediction.dart` |
 | `Toby Prediction Viewed` | `is_live`; once per board visit | Toby's live prediction appears | `toby_live_prediction.dart` |
-| `Game Report Requested` / `Game Report Completed` / `Game Report Failed` | `game_id`, `trigger`, `cache_hit`, `duration_ms` | Game Report run | `game_review_provider.dart` |
+| `Game Report Requested` / `Game Report Completed` / `Game Report Failed` | `game_id`, `trigger`, `cache_hit`, `duration_ms` (request to report shown), `prepare_ms` (tap to request), `server_ms` (request until the server finished or failed), `load_ms` (download and show), `engine` (server, phone), `server_error` (why the phone took over) | Game Report run | `game_review_provider.dart` |
 | `Game Report Interacted` | `action` (classification_tapped, graph_scrubbed); once per report | First use inside a report | `game_review_sheet.dart` |
 | `Game Like Toggled` | `is_liked`, `game_id`, `game_kind`, `method` (double_tap, button, nudge, save_sheet), `source` | Like or unlike, only when the state changed | `liked_games_provider.dart` `toggle` |
 | `Like Prompt Shown` / `Like Prompt Answered` | `prompt` (nudge, tag_offer), `is_accepted`, `tags_count` | Like nudge and tag offer | board like nudge, `like_tag_chip.dart` |

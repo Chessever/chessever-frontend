@@ -317,6 +317,76 @@ void main() {
     });
   });
 
+  group('a report the server has accepted', () {
+    /// Answers the calls after the create call with [answers], in order, and
+    /// repeats the last one from then on.
+    ServerGameReportClient client(
+      List<http.Response Function()> answers,
+      List<String> calls,
+    ) => ServerGameReportClient(
+      baseUrl: 'https://analysis.test',
+      accessToken: () => 'token',
+      retryDelay: Duration.zero,
+      httpClient: MockClient((request) async {
+        calls.add(request.method);
+        if (request.method == 'POST') {
+          return http.Response('{"id":"job-1","status":"analyzing"}', 202);
+        }
+        final answer = answers.length > 1 ? answers.removeAt(0) : answers.first;
+        return answer();
+      }),
+    );
+
+    test('survives calls that fail on the way', () async {
+      final calls = <String>[];
+      final report = await client([
+        () => throw http.ClientException('connection closed'),
+        () => http.Response('busy', 503),
+        () => http.Response('{"id":"job-1","status":"succeeded"}', 200),
+        () => throw http.ClientException('connection closed'),
+        () => http.Response.bytes(utf8.encode(jsonEncode(payload)), 200),
+      ], calls).analyze(game);
+
+      expect(report.moves, hasLength(game.mainline.length));
+      expect(calls.where((call) => call == 'POST'), hasLength(1));
+    });
+
+    test(
+      'is given up when the server stays away, at once if refused',
+      () async {
+        Future<void> expectCode(
+          String code,
+          int statusCalls,
+          http.Response Function() answer,
+        ) async {
+          final calls = <String>[];
+          await expectLater(
+            client([answer], calls).analyze(game),
+            throwsA(
+              isA<ServerGameReportException>().having(
+                (e) => e.code,
+                'code',
+                code,
+              ),
+            ),
+          );
+          expect(calls, hasLength(1 + statusCalls));
+        }
+
+        await expectCode(
+          'network',
+          ServerGameReportClient.maxFailedCalls,
+          () => throw http.ClientException('connection closed'),
+        );
+        await expectCode(
+          'not_found',
+          1,
+          () => http.Response('{"error":"not_found"}', 404),
+        );
+      },
+    );
+  });
+
   group('the poll delay', () {
     test('is short while the job is young, then the usual two seconds', () {
       const fast = Duration(milliseconds: 750);
@@ -329,12 +399,12 @@ void main() {
       );
       expect(
         ServerGameReportClient.pollDelay(
-          const Duration(seconds: 19, milliseconds: 999),
+          const Duration(seconds: 39, milliseconds: 999),
         ),
         fast,
       );
       expect(
-        ServerGameReportClient.pollDelay(const Duration(seconds: 20)),
+        ServerGameReportClient.pollDelay(const Duration(seconds: 40)),
         slow,
       );
       expect(

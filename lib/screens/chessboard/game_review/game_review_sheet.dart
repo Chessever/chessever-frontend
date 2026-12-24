@@ -346,11 +346,13 @@ class GameAnalysisButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reportState = state.reportState;
-    final running = reportState.isRunning;
-    final completed = reportState.status == GameReportStatus.completed;
+    final running = reportState.isRunning || state.isPreparing;
+    final completed =
+        !running && reportState.status == GameReportStatus.completed;
     final retry =
-        reportState.status == GameReportStatus.failed ||
-        reportState.status == GameReportStatus.cancelled;
+        !running &&
+        (reportState.status == GameReportStatus.failed ||
+            reportState.status == GameReportStatus.cancelled);
     final percentage = (reportState.progress.clamp(0.0, 1.0) * 100).round();
     final enabled = state.isEligible || running || completed || retry;
     final unavailableMessage =
