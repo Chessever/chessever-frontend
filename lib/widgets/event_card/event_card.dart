@@ -686,6 +686,9 @@ class _EventImage extends ConsumerWidget {
     if (MediaQuery.sizeOf(context).width < 360) {
       baseWidth = baseWidth.clamp(84.0, 108.0);
     }
+    // A tablet sets this card in half its width: the words keep the larger
+    // share.
+    if (ResponsiveHelper.isTablet) baseWidth = 88.w;
     return baseWidth;
   }
 

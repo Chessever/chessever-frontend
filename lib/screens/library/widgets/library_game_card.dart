@@ -6,7 +6,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart'
-    show GameCardFrame;
+    show GameCardFrame, StatusText;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
@@ -722,7 +722,6 @@ class _PlayerInfo extends StatelessWidget {
           rank,
           style: AppTypography.textXsRegular.copyWith(
             color: context.colors.gameCard.inkDetail,
-            fontSize: 12.sp,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -736,8 +735,7 @@ class _PlayerInfo extends StatelessWidget {
   }
 }
 
-/// Result score display: "½ - ½", "1 - 0", "0 - 1"
-/// Uses larger dash (18sp semibold) with smaller scores (12sp medium) per CSS spec.
+/// The result as the event game card writes it: "1–0", "½–½".
 class _GameResultScore extends StatelessWidget {
   const _GameResultScore({required this.status});
 
@@ -752,36 +750,9 @@ class _GameResultScore extends StatelessWidget {
       _ => ('*', '*'),
     };
 
-    final ink = context.colors.gameCard.ink;
-
-    final scoreStyle = TextStyle(
-      fontFamily: 'Inter',
-      fontSize: 12.sp,
-      fontWeight: FontWeight.w500,
-      letterSpacing: 0.005 * 12,
-      color: ink,
-    );
-
-    final dashStyle = TextStyle(
-      fontFamily: 'Inter',
-      fontSize: 18.sp,
-      fontWeight: FontWeight.w600,
-      height: 26 / 18,
-      letterSpacing: 0.001 * 18,
-      color: ink,
-    );
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(left, style: scoreStyle),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 4.w),
-          child: Text('-', style: dashStyle),
-        ),
-        Text(right, style: scoreStyle),
-      ],
+    return StatusText(
+      status: '$left–$right',
+      color: context.colors.gameCard.ink,
     );
   }
 }
@@ -833,14 +804,7 @@ class _ResultOrEvalBar extends StatelessWidget {
     // If engine gauge is disabled, show "LIVE" indicator. No Spoilers hides
     // the evaluation of a game under way too; LIVE still says it is on.
     if (!showEngineGauge || (hideSpoilers && game.hasStarted)) {
-      return Text(
-        'LIVE',
-        style: AppTypography.textSmMedium.copyWith(
-          color: context.colors.gameCard.live,
-          fontSize: 12.sp,
-          fontWeight: FontWeight.w700,
-        ),
-      );
+      return StatusText(status: 'LIVE', color: context.colors.gameCard.live);
     }
 
     // Show the eval progress bar for ongoing games

@@ -23,6 +23,8 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_p
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/board_game_card_wrapper_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/grid_game_card_wrapper_widget.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart'
+    show GameCardFrame;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -1272,10 +1274,12 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
                       for (int i = 0; i < 4; i++) ...[
                         Container(
                           width: double.infinity,
-                          height: 96.h,
+                          height:
+                              GameCardFrame.stripHeight +
+                              GameCardFrame.footerHeight,
                           margin: EdgeInsets.only(bottom: i == 3 ? 0 : 12.h),
                           decoration: BoxDecoration(
-                            color: context.colors.surface,
+                            color: context.colors.gameCard.footer,
                             borderRadius: BorderRadius.circular(12.br),
                           ),
                         ),
