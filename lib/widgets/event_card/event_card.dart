@@ -174,17 +174,13 @@ class EventCard extends ConsumerWidget {
   Widget _buildTabletGridCard(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.surface,
+        color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(12.br),
       ),
-      foregroundDecoration: context.isLightTheme
-          ? BoxDecoration(
-              borderRadius: BorderRadius.circular(12.br),
-              border: Border.all(
-                color: context.colors.divider.withValues(alpha: 0.4),
-              ),
-            )
-          : null,
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12.br),
+        border: Border.all(color: context.colors.eventCardEdge),
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -261,14 +257,11 @@ class EventCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.surface,
+        color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(8.br),
-        // Light theme adds a faint border + subtle drop shadow so the white
-        // card pops off the light-grey scaffold (matches the settings-page
-        // _SettingCard look). Dark theme is unchanged.
-        border: context.isLightTheme
-            ? Border.all(color: context.colors.divider.withValues(alpha: 0.4))
-            : null,
+        // The edge parts the card from the page in both themes; on paper a
+        // soft shadow helps it.
+        border: Border.all(color: context.colors.eventCardEdge),
         boxShadow: context.isLightTheme
             ? [
                 BoxShadow(

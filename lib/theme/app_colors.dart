@@ -2,6 +2,73 @@ import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 
+/// The game card's own colours. It is the third layer (page, event card, game
+/// card), so it never borrows the event card's surface or the page's inks:
+/// each ink here is chosen against the card's two strips.
+@immutable
+class GameCardColors {
+  const GameCardColors({
+    required this.players,
+    required this.footer,
+    required this.edge,
+    required this.divider,
+    required this.ink,
+    required this.inkQuiet,
+    required this.inkDetail,
+    required this.live,
+    required this.livePlate,
+    required this.footerInk,
+    required this.footerDetail,
+    required this.clock,
+    required this.clockPlate,
+  });
+
+  /// The strip the players stand on, and the one with the clocks under it.
+  final Color players;
+  final Color footer;
+
+  /// The hairline around the card, and the one between its strips.
+  final Color edge;
+  final Color divider;
+
+  /// Names and results; a beaten player's name; title and rating.
+  final Color ink;
+  final Color inkQuiet;
+  final Color inkDetail;
+
+  /// LIVE, and the plate under it (transparent: none).
+  final Color live;
+  final Color livePlate;
+
+  /// The last move and stopped clocks; the clock that waits.
+  final Color footerInk;
+  final Color footerDetail;
+
+  /// The running clock and its plate.
+  final Color clock;
+  final Color clockPlate;
+
+  static GameCardColors lerp(GameCardColors a, GameCardColors b, double t) {
+    Color mix(Color Function(GameCardColors) of) =>
+        Color.lerp(of(a), of(b), t)!;
+    return GameCardColors(
+      players: mix((c) => c.players),
+      footer: mix((c) => c.footer),
+      edge: mix((c) => c.edge),
+      divider: mix((c) => c.divider),
+      ink: mix((c) => c.ink),
+      inkQuiet: mix((c) => c.inkQuiet),
+      inkDetail: mix((c) => c.inkDetail),
+      live: mix((c) => c.live),
+      livePlate: mix((c) => c.livePlate),
+      footerInk: mix((c) => c.footerInk),
+      footerDetail: mix((c) => c.footerDetail),
+      clock: mix((c) => c.clock),
+      clockPlate: mix((c) => c.clockPlate),
+    );
+  }
+}
+
 /// Semantic color tokens used across the app. The dark variant maps 1:1 to the
 /// historical `k*Color` constants in `app_theme.dart`; the light variant is the
 /// broadcast mint/teal palette from `ChessEver Light Theme.dc.html` §4a.
@@ -40,6 +107,9 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.evalWhite,
     required this.evalBlack,
     required this.accentText,
+    required this.eventCard,
+    required this.eventCardEdge,
+    required this.gameCard,
   });
 
   final Color brand;
@@ -93,6 +163,13 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Fills, rings and indicators keep using [brand].
   final Color accentText;
 
+  /// The event card's surface and the hairline that parts it from the page.
+  final Color eventCard;
+  final Color eventCardEdge;
+
+  /// The game card's colours.
+  final GameCardColors gameCard;
+
   static const AppColors dark = AppColors(
     brand: kPrimaryColor,
     brandMuted: Color(0xFF17AAD6),
@@ -126,6 +203,23 @@ class AppColors extends ThemeExtension<AppColors> {
     evalWhite: kWhiteColor,
     evalBlack: kPopUpColor,
     accentText: kPrimaryColor,
+    eventCard: kBlack2Color,
+    eventCardEdge: Color(0xFF3A3A3C),
+    gameCard: GameCardColors(
+      players: Color(0xFFB8B8BA),
+      footer: kBlack2Color,
+      edge: Color(0x00000000),
+      divider: Color(0x00000000),
+      ink: kBlackColor,
+      inkQuiet: Color(0xFF2A2A2C),
+      inkDetail: Color(0xFF38383A),
+      live: Color(0xFF00425A),
+      livePlate: Color(0x00000000),
+      footerInk: kWhiteColor,
+      footerDetail: Color(0xFFB3B3B5),
+      clock: Color(0xFF0A0A0A),
+      clockPlate: kPrimaryColor,
+    ),
   );
 
   /// Broadcast-ported mint/teal light palette. Values come from
@@ -179,6 +273,23 @@ class AppColors extends ThemeExtension<AppColors> {
     // share melts into the page and the other one carries the bar.
     evalBlack: Color(0xFF5E7174),
     accentText: Color(0xFF005F7D),
+    eventCard: Color(0xFFFFFFFF),
+    eventCardEdge: Color(0xFF9DB1B0),
+    gameCard: GameCardColors(
+      players: Color(0xFFB3C6C8),
+      footer: Color(0xFFF4FAF9),
+      edge: Color(0xFF849C9E),
+      divider: Color(0x00000000),
+      ink: Color(0xFF0A1315),
+      inkQuiet: Color(0xFF15262A),
+      inkDetail: Color(0xFF263A3E),
+      live: Color(0xFF00415A),
+      livePlate: Color(0x00000000),
+      footerInk: Color(0xFF0E1A1C),
+      footerDetail: Color(0xFF4D5E61),
+      clock: Color(0xFFFFFFFF),
+      clockPlate: Color(0xFF005F7D),
+    ),
   );
 
   @override
@@ -215,6 +326,9 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? evalWhite,
     Color? evalBlack,
     Color? accentText,
+    Color? eventCard,
+    Color? eventCardEdge,
+    GameCardColors? gameCard,
   }) {
     return AppColors(
       brand: brand ?? this.brand,
@@ -249,6 +363,9 @@ class AppColors extends ThemeExtension<AppColors> {
       evalWhite: evalWhite ?? this.evalWhite,
       evalBlack: evalBlack ?? this.evalBlack,
       accentText: accentText ?? this.accentText,
+      eventCard: eventCard ?? this.eventCard,
+      eventCardEdge: eventCardEdge ?? this.eventCardEdge,
+      gameCard: gameCard ?? this.gameCard,
     );
   }
 
@@ -289,6 +406,9 @@ class AppColors extends ThemeExtension<AppColors> {
       evalWhite: Color.lerp(evalWhite, other.evalWhite, t)!,
       evalBlack: Color.lerp(evalBlack, other.evalBlack, t)!,
       accentText: Color.lerp(accentText, other.accentText, t)!,
+      eventCard: Color.lerp(eventCard, other.eventCard, t)!,
+      eventCardEdge: Color.lerp(eventCardEdge, other.eventCardEdge, t)!,
+      gameCard: GameCardColors.lerp(gameCard, other.gameCard, t),
     );
   }
 }
