@@ -164,6 +164,25 @@ the release). A patch builds with the Xcode named in its release's tag when the
 runner still has it, and warns when Xcode or the build script changed since.
 Never pass `--allow-native-diffs`.
 
+#### Slow iOS patches
+
+On iOS only the code a patch shares with its release runs at full speed; the
+rest goes through an interpreter. Android has no such limit. Try every iOS patch
+from `staging` on a real iPhone, with Low Power Mode off, before the public gets
+it. A whole version shares less than a small fix: all of 40.12.9 on 40.10.0+4258
+shared 80.5%, the seven files of its section fix alone 90% or more.
+
+- The iOS job says the share in a **Shared code** step, also in a `dry_run`. It
+  stops below 90% and publishes nothing.
+- `allow_slow_ios` lets a lower share through, for a try on `staging`. It is not
+  a yes to publish.
+- 90% is no promise: what counts is which code is left out. Compare the start,
+  scrolling Home, stepping through a long game with the engine, and the opening
+  tree with the store build on the same phone. No emulator, simulator or
+  TestFlight build shows this.
+- To share more, patch less: `fix_commits`, or one commit made from the
+  release's tag with only the fix.
+
 **Patch silently (the default).** Land the fix on `stable` as usual (with its
 version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 
@@ -176,6 +195,7 @@ version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 | `rollout` | `100` | Share of phones that get it at first; raise it later with **Mobile update control** (`rollout`). It can only go up |
 | `allow_asset_changes` | off | Leave it off. Shorebird carries `pubspec.yaml` assets by itself; this only hides the warning about files it can not carry, which are then missing on the phone |
 | `allow_dependency_changes` | off | Accept `pubspec.lock` changes you checked are Dart-only |
+| `allow_slow_ios` | off | iOS: go on below 90% shared code ([why not](#slow-ios-patches)) |
 | `dry_run` | off | Build and verify the patch, publish nothing |
 
 **A whole version as a patch** (the routine above). Point the release's branch
@@ -441,7 +461,7 @@ are on R2.
   Whole runs are queued (`concurrency: desktop-release`) so two versions never
   prune each other.
 - **Runner sizes.** Free macOS runners have 3 vCPUs and 7 GB of memory, far
-  less than Codemagic's `mac_mini_m4`. Every platform job has a 30-minute hard limit; build steps stop after 20 minutes.
+  less than Codemagic's `mac_mini_m4`. Every platform job has a 30-minute hard limit, an iOS store review 100; build steps stop after 20 minutes.
 - **Linux.** `codemagic_publish_linux.sh` launches the built app with
   `--verify-release-env`, and the GTK runner opens a window first. Hosted
   Ubuntu has no display, so the publish step runs under `xvfb-run`.
@@ -738,12 +758,16 @@ Run on a Mac (the script uses `plutil` to check the plist).
   CI must never compile a bot token into a public app. Existing organization copies are not read by these workflows.
   Desktop build notifications still use CI-only release environment secrets.
 - Free hosted macOS runners have 3 vCPUs and 7 GB of memory, so the iOS
-  build is slower than on Codemagic's M2. The job has a 30-minute hard limit and a 20-minute build limit.
+  build is slower than on Codemagic's M2. The job has a 30-minute hard limit
+  (100 for a store review) and a 40-minute limit on the build step.
 - The Android job keeps Codemagic's `JAVA_TOOL_OPTIONS=-Xmx10g`, which applies
   to every JVM including the Kotlin daemon. The runner has 16 GB. If a build
   is killed for memory, drop that line first.
 
-Platform jobs stop after 30 minutes, including setup, packaging and upload.
+Platform jobs stop after 30 minutes, including setup, packaging and upload. The
+mobile iOS job has 100 for `store: review`, 45 of them for the submission, which
+waits for Apple to process the build. Cut off, it reads "cancelled" although
+Apple may have the version: look in App Store Connect before running it again.
 Build steps stop after 20 minutes; mobile and Mac App Store upload/review steps
 stop after 10 minutes. Apple processing is external: a timeout is a failed run,
 not proof of submission. An already uploaded build is reused on a submission retry.

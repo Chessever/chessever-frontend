@@ -22,6 +22,8 @@ phone with a few picked fixes is still offered the store's.
   native-date --release V                the date its native code carries
   patch-number --platform P --track T    newest live patch number, from
                                          `shorebird patches list --json` on stdin
+  shared-code --report F [--allow-slow]  how much of an iOS patch runs at full
+                                         speed; exit 5 when it is too little
 
 Called by .github/workflows/mobile-patch.yml; tests in
 test_shorebird_patch_source.py.
@@ -44,6 +46,10 @@ NATIVE_PATHS = ('android/', 'ios/', 'watchos/', 'macos/')
 VENDORED_NATIVE = re.compile(
     r'^(third_party|packages)/[^/]+/(android|ios|macos|darwin|watchos|src)/')
 LOCK_FILE = 'pubspec.lock'
+# iOS: the least share of code a patch may share with its release, in percent.
+# mobile_flutter_build.sh gives Shorebird the same number.
+MIN_SHARED_CODE = 90
+EXIT_SLOW_IOS = 5
 CODE_VERSION_FILE = 'lib/services/code_version.dart'
 CODE_VERSION = re.compile(r"(?m)^const codeVersion = '([^']+)';$")
 # What decides whether a patch is a whole version.
@@ -202,6 +208,36 @@ def prepare(release, commits, allow_dependency_changes=False):
     return changed
 
 
+def shared_code(report):
+    """How much of an iOS patch's code runs as fast as the store build's, in
+    percent, from Shorebird's link report (JSON lines); None when it has none.
+    The rest runs through an interpreter."""
+    for line in report.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get('type') == 'link_success':
+            return event.get('link_percentage')
+    return None
+
+
+def shared_code_message(share, allowed):
+    """The annotation for an iOS patch job, and whether its patch may go out."""
+    if share is None:
+        return ('::warning::Shorebird left no shared-code number. It stops below '
+                f'{MIN_SHARED_CODE}% by itself, unless allow_slow_ios is on.'), True
+    # Cut, not rounded: 89.97 must not read as 90.
+    shown = f'{int(share * 10) / 10:.1f}% of the code is shared with the release'
+    if share >= MIN_SHARED_CODE:
+        return f'::notice::iOS patch: {shown}.', True
+    slow = (f'iOS patch: only {shown} (at least {MIN_SHARED_CODE}% is wanted). '
+            'The rest runs through a slow interpreter')
+    if allowed:
+        return f'::warning::{slow}. allow_slow_ios is on: try it on a real iPhone first.', True
+    return f'::error::{slow}, so nothing was published. Patch less, or use a store release.', False
+
+
 def patch_number(listing, platform, track):
     data = json.loads(listing)
     if data.get('status') != 'success':
@@ -271,6 +307,9 @@ def main(argv=None):
     drifted = sub.add_parser('drift')
     drifted.add_argument('--release', required=True)
     drifted.add_argument('--xcode')
+    shared = sub.add_parser('shared-code')
+    shared.add_argument('--report', required=True)
+    shared.add_argument('--allow-slow', action='store_true')
     args = parser.parse_args(argv)
     try:
         if args.command == 'releases':
@@ -284,6 +323,17 @@ def main(argv=None):
         elif args.command == 'drift':
             for line in drift(args.release, args.xcode):
                 print(f'::warning::{line}')
+        elif args.command == 'shared-code':
+            report = ''
+            if os.path.exists(args.report):
+                with open(args.report) as handle:
+                    report = handle.read()
+            message, fine = shared_code_message(shared_code(report), args.allow_slow)
+            print(message)
+            if os.environ.get('GITHUB_STEP_SUMMARY'):
+                with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                    summary.write(message.split('::')[-1] + '\n')
+            return 0 if fine else EXIT_SLOW_IOS
         else:
             print(patch_number(sys.stdin.read(), args.platform, args.track))
     except PatchSourceError as error:
