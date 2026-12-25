@@ -174,6 +174,75 @@ class SettingsNavRow extends StatelessWidget {
   }
 }
 
+/// One of a [PlateButtonPair]'s buttons. [onTap] is handed the button's own
+/// context, which is where a share sheet points on a tablet. Null dims it.
+typedef PlateButton = ({
+  IconData icon,
+  String label,
+  void Function(BuildContext button)? onTap,
+});
+
+/// Two quiet buttons of equal width and height, side by side on a card.
+class PlateButtonPair extends StatelessWidget {
+  const PlateButtonPair({
+    super.key,
+    required this.first,
+    required this.second,
+    this.background,
+    this.ink,
+  });
+
+  final PlateButton first;
+  final PlateButton second;
+
+  /// The theme's recessed surface and text colour unless the card has its own.
+  final Color? background;
+  final Color? ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = this.background ?? context.colors.surfaceRecessed;
+    final ink = this.ink ?? context.colors.textPrimary;
+    Widget button(PlateButton button) => Expanded(
+      child: Builder(
+        builder: (context) => FilledButton(
+          onPressed: button.onTap == null ? null : () => button.onTap!(context),
+          style: FilledButton.styleFrom(
+            backgroundColor: background,
+            foregroundColor: ink,
+            disabledBackgroundColor: background.withValues(
+              alpha: background.a * 0.5,
+            ),
+            disabledForegroundColor: ink.withValues(alpha: 0.4),
+            minimumSize: const Size(64, 46),
+            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+            shape: const StadiumBorder(),
+            textStyle: AppTypography.textSmSemiBold.copyWith(height: 1.25),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(button.icon, size: 20.ic),
+              SizedBox(width: 8.w),
+              Flexible(child: Text(button.label)),
+            ],
+          ),
+        ),
+      ),
+    );
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          button(first),
+          SizedBox(width: 10.w),
+          button(second),
+        ],
+      ),
+    );
+  }
+}
+
 /// Thumb for every settings switch (board, engine). Dark mode keeps the
 /// historic cyan thumb (accentText is kPrimaryColor there). On paper a cyan
 /// thumb over a faint cyan track reads ~2.3:1 / ~1.35:1, so light mode puts a
