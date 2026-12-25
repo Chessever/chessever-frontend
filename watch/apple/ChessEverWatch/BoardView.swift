@@ -1,5 +1,4 @@
 import ChessEverCore
-import ImageIO
 import SwiftUI
 
 /// The board and pieces the reader chose on the phone.
@@ -10,15 +9,6 @@ struct BoardLook: Equatable {
 
 extension EnvironmentValues {
     @Entry var boardLook = BoardLook()
-}
-
-extension Color {
-    init(rgb: UInt32) {
-        self.init(red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
-    }
-    /// The phone's brand blue: whose clock runs, what can be acted on.
-    static let brand = Color(rgb: 0x0FB4E5)
-    static let rail = Color(rgb: 0x3A3A3C)
 }
 
 /// A board at any size, with every square on whole pixels. With the wrist
@@ -78,30 +68,5 @@ struct BoardView: View {
         .aspectRatio(1, contentMode: .fit)
         .accessibilityElement()
         .accessibilityLabel(Text(fen.contains(" w ") ? "Board, White to move" : "Board, Black to move"))
-    }
-}
-
-/// Pictures decoded once, at exactly the pixels they are shown in.
-@MainActor enum Pictures {
-    static var made = [String: CGImage]()
-
-    static func piece(_ set: String, _ piece: Piece, pixels: Int) -> CGImage? {
-        picture("piece_sets/\(set)/\(piece.fileName).png", pixels: pixels)
-    }
-
-    static func flag(_ federation: String) -> CGImage? { picture("flags/\(federation).png", pixels: 48) }
-
-    static func board(_ file: String, pixels: Int) -> CGImage? { picture("boards/\(file.prefix { $0 != "." }).jpg", pixels: pixels) }
-
-    private static func picture(_ path: String, pixels: Int) -> CGImage? {
-        let key = "\(path)@\(pixels)"
-        if let known = made[key] { return known }
-        guard let url = Bundle.main.resourceURL?.appending(path: path),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
-              ] as CFDictionary) else { return nil }
-        made[key] = picture
-        return picture
     }
 }

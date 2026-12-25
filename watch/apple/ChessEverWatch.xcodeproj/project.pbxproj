@@ -5,22 +5,24 @@
 	objectVersion = 77;
 	objects = {
 		CE5500000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700;}; buildConfigurationList = CE5500000000000000000040; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = CE5500000000000000000002; packageReferences = (CE5500000000000000000030); preferredProjectObjectVersion = 77; productRefGroup = CE5500000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (CE5500000000000000000010, CE5500000000000000000020, CE5500000000000000000060);};
-		CE5500000000000000000002 = {isa = PBXGroup; children = (CE5500000000000000000004, CE5500000000000000000005, CE5500000000000000000061, CE5500000000000000000006, CE5500000000000000000003); sourceTree = "<group>";};
+		CE5500000000000000000002 = {isa = PBXGroup; children = (CE5500000000000000000004, CE5500000000000000000007, CE5500000000000000000005, CE5500000000000000000061, CE5500000000000000000006, CE5500000000000000000003); sourceTree = "<group>";};
 		CE5500000000000000000003 = {isa = PBXGroup; children = (CE5500000000000000000011, CE5500000000000000000021, CE5500000000000000000062); name = Products; sourceTree = "<group>";};
 		CE5500000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatch; sourceTree = "<group>";};
+		CE5500000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatchShared; sourceTree = "<group>";};
 		CE5500000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatchWidgets; sourceTree = "<group>";};
 		CE5500000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Config/Widgets-Info.plist"; sourceTree = "<group>";};
-		CE5500000000000000000010 /* ChessEverWatch */ = {isa = PBXNativeTarget; buildConfigurationList = CE5500000000000000000041; buildPhases = (CE5500000000000000000012, CE5500000000000000000013, CE5500000000000000000014, CE5500000000000000000019, CE5500000000000000000015); buildRules = (); dependencies = (CE5500000000000000000016); fileSystemSynchronizedGroups = (CE5500000000000000000004); name = ChessEverWatch; packageProductDependencies = (CE5500000000000000000031); productName = ChessEverWatch; productReference = CE5500000000000000000011; productType = "com.apple.product-type.application";};
+		CE5500000000000000000010 /* ChessEverWatch */ = {isa = PBXNativeTarget; buildConfigurationList = CE5500000000000000000041; buildPhases = (CE5500000000000000000012, CE5500000000000000000013, CE5500000000000000000014, CE5500000000000000000019, CE5500000000000000000015); buildRules = (); dependencies = (CE5500000000000000000016); fileSystemSynchronizedGroups = (CE5500000000000000000004, CE5500000000000000000007); name = ChessEverWatch; packageProductDependencies = (CE5500000000000000000031); productName = ChessEverWatch; productReference = CE5500000000000000000011; productType = "com.apple.product-type.application";};
 		CE5500000000000000000011 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChessEverWatch.app; sourceTree = BUILT_PRODUCTS_DIR;};
 		CE5500000000000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CE5500000000000000000033); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000015 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (CE5500000000000000000018); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000019 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Copy the phone's boards and pieces"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\"$SRCROOT/../../scripts/watch_pictures.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" \"$DERIVED_FILE_DIR\"\n";};
+		CE5500000000000000000025 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Copy the phone's flags and font"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\"$SRCROOT/../../scripts/watch_pictures.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" \"$DERIVED_FILE_DIR\" face\n";};
 		CE5500000000000000000016 = {isa = PBXTargetDependency; target = CE5500000000000000000020; targetProxy = CE5500000000000000000017;};
 		CE5500000000000000000017 = {isa = PBXContainerItemProxy; containerPortal = CE5500000000000000000001; proxyType = 1; remoteGlobalIDString = CE5500000000000000000020; remoteInfo = ChessEverWatchWidgets;};
 		CE5500000000000000000018 = {isa = PBXBuildFile; fileRef = CE5500000000000000000021; settings = {ATTRIBUTES = (RemoveHeadersOnCopy);};};
-		CE5500000000000000000020 /* ChessEverWatchWidgets */ = {isa = PBXNativeTarget; buildConfigurationList = CE5500000000000000000042; buildPhases = (CE5500000000000000000022, CE5500000000000000000023, CE5500000000000000000024); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (CE5500000000000000000005); name = ChessEverWatchWidgets; packageProductDependencies = (CE5500000000000000000032); productName = ChessEverWatchWidgets; productReference = CE5500000000000000000021; productType = "com.apple.product-type.app-extension";};
+		CE5500000000000000000020 /* ChessEverWatchWidgets */ = {isa = PBXNativeTarget; buildConfigurationList = CE5500000000000000000042; buildPhases = (CE5500000000000000000022, CE5500000000000000000023, CE5500000000000000000024, CE5500000000000000000025); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (CE5500000000000000000005, CE5500000000000000000007); name = ChessEverWatchWidgets; packageProductDependencies = (CE5500000000000000000032); productName = ChessEverWatchWidgets; productReference = CE5500000000000000000021; productType = "com.apple.product-type.app-extension";};
 		CE5500000000000000000021 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ChessEverWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR;};
 		CE5500000000000000000022 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000023 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CE5500000000000000000034); runOnlyForDeploymentPostprocessing = 0;};
@@ -96,6 +98,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.chessever.app;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				CODE_SIGN_ENTITLEMENTS = Config/Watch.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp;
 				PRODUCT_NAME = ChessEverWatch;
 			};
@@ -109,6 +112,7 @@
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.chessever.app;
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				CODE_SIGN_ENTITLEMENTS = Config/Watch.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp;
 				PRODUCT_NAME = ChessEverWatch;
 			};
@@ -120,6 +124,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				CODE_SIGN_ENTITLEMENTS = Config/Watch.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp.widgets;
 				PRODUCT_NAME = ChessEverWatchWidgets;
 				SKIP_INSTALL = YES;
@@ -132,6 +137,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				CODE_SIGN_ENTITLEMENTS = Config/Watch.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp.widgets;
 				PRODUCT_NAME = ChessEverWatchWidgets;
 				SKIP_INSTALL = YES;

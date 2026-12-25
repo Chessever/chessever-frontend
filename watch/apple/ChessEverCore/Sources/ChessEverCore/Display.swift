@@ -45,16 +45,23 @@ public struct GameRow: Decodable, Identifiable, Sendable {
     public let id: String
     public let roundId: String?
     public let fen: String?
-    public let status: String?
+    public private(set) var status: String?
     public let players: [Player]?
     public let lastMove: String?
     public let lastMoveTime: String?
-    public let lastClockWhite: Double?
-    public let lastClockBlack: Double?
+    public private(set) var lastClockWhite: Double?
+    public private(set) var lastClockBlack: Double?
 
     init(id: String, fen: String?, lastMove: String?) {
         self.id = id; self.fen = fen; self.lastMove = lastMove
         (roundId, status, players, lastMoveTime, lastClockWhite, lastClockBlack) = (nil, "*", nil, nil, nil, nil)
+    }
+
+    /// A classical clock on a test game; screens only, never a real feed.
+    public func withTestClocks(_ white: Double, _ black: Double, status: String = "*") -> GameRow {
+        var copy = self
+        copy.lastClockWhite = white; copy.lastClockBlack = black; copy.status = status
+        return copy
     }
 
     enum CodingKeys: String, CodingKey {

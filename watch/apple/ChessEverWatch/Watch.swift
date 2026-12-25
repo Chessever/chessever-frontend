@@ -4,18 +4,19 @@ import Foundation
 import Observation
 import WatchConnectivity
 import WatchKit
+import WidgetKit
 
 /// The phone's snapshot, kept for the next start and for days without it.
 @MainActor @Observable
 final class Phone: NSObject {
     private(set) var account: Account?
-    private static let store = "account"
-
     override init() {
         super.init()
-        if let data = UserDefaults.standard.data(forKey: Self.store) {
-            account = try? JSONDecoder().decode(Account.self, from: data)
-        }
+        account = SharedStore.account
+        #if DEBUG
+        let arguments = UserDefaults.standard
+        SharedStore.test = arguments.string(forKey: "feed").map { ($0, arguments.string(forKey: "follow") ?? "") }
+        #endif
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
@@ -40,7 +41,8 @@ final class Phone: NSObject {
     private func take(_ new: Account?) {
         guard let new, new.isNewer(than: account) else { return }
         account = new
-        UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: Self.store)
+        SharedStore.account = new
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 
@@ -75,15 +77,10 @@ final class WatchModel {
     private(set) var nextRound: Feed.NextRound?
     private(set) var quiet: Feed.QuietPosition?
 
-    var feed: Feed { .make(phone.account) }
+    var feed: Feed { SharedStore.feed() }
     var games: [GameRow] { live?.games ?? [] }
     var look: BoardLook { BoardLook(theme: phone.account?.boardThemeIndex, pieces: phone.account?.pieceStyleIndex) }
-    var followed: [Int] {
-        #if DEBUG
-        if let test = UserDefaults.standard.string(forKey: "follow") { return test.split(separator: ",").compactMap { Int($0) } }
-        #endif
-        return phone.account?.followed ?? []
-    }
+    var followed: [Int] { SharedStore.test == nil ? phone.account?.followed ?? [] : SharedStore.followed }
 
     /// Runs while the screen is up and a view keeps the task alive.
     func listen() async {
@@ -96,6 +93,10 @@ final class WatchModel {
         }
         phone.askForNews()
         await live?.run(followed: followed)
+        // The wrist is going down: leave the face with what was just seen.
+        // Reloads asked for by the app in front do not count against its share.
+        if let game = games.first, !followed.isEmpty { SharedStore.lastGameId = game.id }
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// The last move as the game's own list names it, once that is known.
@@ -143,19 +144,6 @@ final class WatchModel {
         guard evaluations[key] == nil, let found = try? await feed.evaluation(of: fen) else { return }
         if evaluations.count > 400 { evaluations.removeAll() }
         evaluations[key] = found
-    }
-}
-
-extension Feed {
-    /// The key comes with the phone's snapshot or, before the first sync,
-    /// from the build. `-feed` and `-key` point a test at watch/tools/stub_server.py.
-    @MainActor static func make(_ account: Account?) -> Feed {
-        let defaults = UserDefaults.standard
-        if let test = defaults.string(forKey: "feed").flatMap(URL.init), test.host() == "127.0.0.1" {
-            return Feed(base: test, key: "stub")
-        }
-        let built = Bundle.main.object(forInfoDictionaryKey: "SupabaseKey") as? String ?? ""
-        return Feed(key: account?.publicApiKey ?? built)
     }
 }
 

@@ -211,3 +211,35 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     replay.go(to: 99)
     #expect(replay.shown?.san == "a6")
 }
+
+@Test func theFaceShowsTheGameThenItsResultThenTheNextRound() async throws {
+    let now = timestamp("2026-12-25T15:00:00Z")!, live = json([["live_round_ids": ["r1"]]])
+    let playing = game("a", at: "50:00"), over = game("a", at: "55:00", status: "1-0")
+    let round = json([["name": "Round 5", "starts_at": "2026-12-25T19:00:00+00:00", "tours": ["name": "Open"]]])
+    func load(_ answers: [(String, Data)], last: GameRow?) async throws -> FaceState {
+        try await FaceState.load(feed(Server(answers)), followed: [1], events: [], last: last, now: now)
+    }
+    let during = try await load([("settings", live), ("ov.", json([playing]))], last: nil)
+    guard case .game(let shown, _) = during.content else { Issue.record("no game"); return }
+    #expect(shown.id == "a" && during.refresh == now + 900)
+    let after = try await load([("settings", live), ("ov.", json([])), ("id=in", json([over]))], last: shown)
+    guard case .game(let ended, _) = after.content else { Issue.record("no result"); return }
+    #expect(ended.score(.white) == "1")
+    let later = try await load([("settings", live), ("ov.", json([])), ("rounds", round)], last: nil)
+    guard case .round(let next) = later.content else { Issue.record("no round"); return }
+    #expect(next.name == "Round 5" && later.refresh == now + 4 * 3600)
+}
+
+@Test func theFaceNeverPretendsToKnowAFastClock() {
+    func clocks(_ white: Int, _ black: Int) -> GameRow {
+        var g = game("a", at: "00:00")
+        g["last_clock_white"] = white
+        g["last_clock_black"] = black
+        return row(g)
+    }
+    #expect(FaceState.clock(clocks(4330, 900), .white) == "1h 12")
+    #expect(FaceState.clock(clocks(4330, 40), .black) == "<1 min")
+    #expect(FaceState.clock(clocks(170, 180), .white) == nil)
+    let moved = timestamp("2026-12-25T14:00:00Z")!
+    #expect(!FaceState.isStale(clocks(4330, 900), now: moved + 600) && FaceState.isStale(clocks(4330, 900), now: moved + 1500))
+}

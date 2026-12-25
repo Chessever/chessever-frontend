@@ -7,61 +7,8 @@ extension EnvironmentValues {
     @Entry var feedIsOffline = false
 }
 
-/// The phone's typeface at watch sizes, growing with the reader's text size.
-extension Font {
-    enum Weight3 { case regular, medium, bold }
-    static func inter(_ size: CGFloat, _ weight: Weight3 = .medium) -> Font {
-        let name = switch weight {
-        case .regular: "Inter-Regular"
-        case .medium: "Inter-Medium"
-        case .bold: "Inter-Bold"
-        }
-        return .custom(name, size: size, relativeTo: .body).monospacedDigit()
-    }
-}
-
 /// The middle of the line on which the system writes the time.
 @MainActor let timeLine = WKInterfaceDevice.current().screenBounds.height * 0.107
-
-/// One line that fades out at the end instead of breaking off with dots.
-struct FadingText: View {
-    let text: String
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            Text(text).lineLimit(1).fixedSize()
-            // Hidden, it gives the line its height and takes only the width there is.
-            Text(text).lineLimit(1).hidden().overlay(alignment: .leading) { Text(text).lineLimit(1).fixedSize() }
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
-                                     startPoint: .leading, endPoint: .trailing))
-        }
-        .accessibilityLabel(text)
-    }
-}
-
-struct Flag: View {
-    let federation: String?
-    var height: CGFloat = 9
-    @Environment(\.isLuminanceReduced) private var dimmed
-
-    var body: some View {
-        if let picture = federation.flatMap(Pictures.flag) {
-            Image(decorative: picture, scale: 1).resizable().interpolation(.high)
-                .frame(width: height * 4 / 3, height: height)
-                .clipShape(RoundedRectangle(cornerRadius: 1.5)).opacity(dimmed ? 0.7 : 1)
-        }
-    }
-}
-
-/// The colour a player has, as the phone marks it on game cards.
-struct ColorMark: View {
-    let side: Side
-    var body: some View {
-        RoundedRectangle(cornerRadius: 2).fill(side == .white ? .white : .black)
-            .strokeBorder(.white.opacity(0.55), lineWidth: 1).frame(width: 8, height: 8)
-            .accessibilityLabel(side == .white ? "White" : "Black")
-    }
-}
 
 /// Flag and surname; the player the reader follows, or who won, is bold.
 struct PlayerName: View {
