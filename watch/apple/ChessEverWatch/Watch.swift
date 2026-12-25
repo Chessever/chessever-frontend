@@ -61,6 +61,52 @@ extension Phone: WCSessionDelegate {
     }
 }
 
+/// Everything the screens share.
+@MainActor @Observable
+final class WatchModel {
+    let phone = Phone()
+    private(set) var live: LiveGames?
+    private var evaluations = [Substring: Evaluation]()
+    private var feedKey = ""
+
+    var feed: Feed { .make(phone.account) }
+    var games: [GameRow] { live?.games ?? [] }
+    var look: BoardLook { BoardLook(theme: phone.account?.boardThemeIndex, pieces: phone.account?.pieceStyleIndex) }
+    var followed: [Int] {
+        #if DEBUG
+        if let test = UserDefaults.standard.string(forKey: "follow") { return test.split(separator: ",").compactMap { Int($0) } }
+        #endif
+        return phone.account?.followed ?? []
+    }
+
+    /// Runs while the screen is up and a view keeps the task alive.
+    func listen() async {
+        let key = "\(phone.account?.publicApiKey ?? "") \(followed)"
+        if live == nil || key != feedKey {
+            feedKey = key
+            let games = LiveGames(feed: feed)
+            games.onSignal = { $0.play() }
+            live = games
+        }
+        phone.askForNews()
+        await live?.run(followed: followed)
+    }
+
+    private func position(_ fen: String) -> Substring {
+        fen.split(separator: " ", maxSplits: 4).prefix(4).last.map { fen[..<$0.endIndex] } ?? fen[...]
+    }
+
+    func evaluation(of fen: String) -> Evaluation? { evaluations[position(fen)] }
+
+    /// Asks once per position, for boards that are on screen.
+    func evaluate(_ fen: String) async {
+        let key = position(fen)
+        guard evaluations[key] == nil, let found = try? await feed.evaluation(of: fen) else { return }
+        if evaluations.count > 400 { evaluations.removeAll() }
+        evaluations[key] = found
+    }
+}
+
 extension Feed {
     /// The key comes with the phone's snapshot or, before the first sync,
     /// from the build. `-feed` and `-key` point a test at watch/tools/stub_server.py.

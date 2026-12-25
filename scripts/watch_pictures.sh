@@ -1,5 +1,5 @@
 #!/bin/sh
-# A build phase of watch/apple: the phone's boards and pieces for the watch.
+# A build phase of watch/apple: the phone's boards, pieces, flags and font.
 # watchOS cannot read WebP, and a square there is about 50 pixels, so they are
 # converted and made smaller once and kept until the originals change.
 #   watch_pictures.sh <app resources folder> <cache folder>
@@ -19,4 +19,5 @@ if [ "$(cat "$cache/stamp" 2>/dev/null)" != "$stamp" ]; then
   rm -f "$cache"/boards/horsey.*.* "$cache/boards/ncf-board.jpg"
   echo "$stamp" > "$cache/stamp"
 fi
-rsync -a --delete "$cache/piece_sets" "$cache/boards" "$out/"
+rsync -a --delete "$cache/piece_sets" "$cache/boards" "$from/../../../watch/flags" "$out/"
+rsync -a "$from/../../../assets/fonts/"Inter-*.otf "$out/"

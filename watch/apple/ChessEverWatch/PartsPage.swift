@@ -30,7 +30,7 @@ struct PartsPage: View {
             default: livePart
             }
         }
-        .transformEnvironment(\.isLuminanceReduced) { $0 = $0 || UserDefaults.standard.bool(forKey: "down") }
+        .testWristDown()
         .environment(\.boardLook, BoardLook(theme: phone.account?.boardThemeIndex, pieces: phone.account?.pieceStyleIndex))
     }
 

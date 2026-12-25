@@ -64,7 +64,7 @@ struct BoardView: View {
                 context.fill(Path(rect(s)), with: .color(Color(rgb: dimmed ? 0x4A5366 : lastMoveColor)))
             }
             let set = pieceSet(at: look.pieces)
-            for (s, piece) in Self.pieces(fen) {
+            for (s, piece) in pieces(in: fen) {
                 guard let picture = Pictures.piece(set, piece, pixels: Int(square * scale)) else { continue }
                 var layer = context
                 if dimmed, piece.side == .white { layer.opacity = 0.7 }
@@ -79,28 +79,17 @@ struct BoardView: View {
         .accessibilityElement()
         .accessibilityLabel(Text(fen.contains(" w ") ? "Board, White to move" : "Board, Black to move"))
     }
-
-    /// Only the pieces: a relay may publish a position our rules would refuse.
-    static func pieces(_ fen: String) -> [(Square, Piece)] {
-        var out = [(Square, Piece)](), rank = 7, file = 0
-        for c in fen.utf8 {
-            if c == 32 { break }
-            if c == 47 { rank -= 1; file = 0; continue }
-            if (49...56).contains(c) { file += Int(c) - 48; continue }
-            if let piece = Piece(letter: c), file < 8, rank >= 0 { out.append((Square(rank * 8 + file), piece)) }
-            file += 1
-        }
-        return out
-    }
 }
 
 /// Pictures decoded once, at exactly the pixels they are shown in.
-@MainActor private enum Pictures {
+@MainActor enum Pictures {
     static var made = [String: CGImage]()
 
     static func piece(_ set: String, _ piece: Piece, pixels: Int) -> CGImage? {
         picture("piece_sets/\(set)/\(piece.fileName).png", pixels: pixels)
     }
+
+    static func flag(_ federation: String) -> CGImage? { picture("flags/\(federation).png", pixels: 48) }
 
     static func board(_ file: String, pixels: Int) -> CGImage? { picture("boards/\(file.prefix { $0 != "." }).jpg", pixels: pixels) }
 

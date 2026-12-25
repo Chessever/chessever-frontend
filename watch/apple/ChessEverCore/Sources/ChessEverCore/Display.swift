@@ -32,7 +32,7 @@ public enum Evaluation: Hashable, Sendable {
 }
 
 /// The part of a `games` row the watch needs. Missing values stay missing.
-public struct GameRow: Decodable, Sendable {
+public struct GameRow: Decodable, Identifiable, Sendable {
     public struct Player: Decodable, Sendable {
         public let name: String?
         public let title: String?
@@ -51,6 +51,11 @@ public struct GameRow: Decodable, Sendable {
     public let lastMoveTime: String?
     public let lastClockWhite: Double?
     public let lastClockBlack: Double?
+
+    init(id: String, fen: String?, lastMove: String?) {
+        self.id = id; self.fen = fen; self.lastMove = lastMove
+        (roundId, status, players, lastMoveTime, lastClockWhite, lastClockBlack) = (nil, "*", nil, nil, nil, nil)
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, fen, status, players
@@ -112,4 +117,61 @@ public func clockText(_ seconds: Int) -> String {
 /// would be wrong there.
 public func calmClockText(_ seconds: Int) -> String {
     seconds < 60 ? "<1 min" : "\(seconds / 60) min"
+}
+
+/// The last move read from the position alone: `20… Qb6`. A list row has no
+/// earlier position, so captures and checks are not marked there.
+public func lastMoveText(fen: String, uci: String?) -> String? {
+    guard let uci, let move = Move(uci: uci) else { return nil }
+    let parts = fen.split(separator: " ")
+    guard parts.count > 1, let number = parts.count > 5 ? Int(parts[5]) : nil else { return nil }
+    let byWhite = parts[1] == "b"
+    let prefix = byWhite ? "\(number). " : "\(number - 1)… "
+    let men = pieces(in: fen), steps = move.to.file - move.from.file
+    // Castling is written to the rook's square, which is empty afterwards;
+    // any other move leaves its piece there.
+    if men[move.to] == nil || (men[move.to]?.role == .king && abs(steps) == 2) {
+        return prefix + (steps > 0 ? "O-O" : "O-O-O")
+    }
+    guard let piece = men[move.to] else { return nil }
+    if let promotion = move.promotion { return prefix + move.to.name + "=" + String(UnicodeScalar(promotion.rawValue - 32)) }
+    return prefix + (piece.role == .pawn ? "" : String(UnicodeScalar(piece.role.rawValue - 32))) + move.to.name
+}
+
+/// Only the pieces of a FEN: a relay may publish a position our rules would
+/// refuse.
+public func pieces(in fen: String) -> [Square: Piece] {
+    var out = [Square: Piece](), rank = 7, file = 0
+    for c in fen.utf8 {
+        if c == 32 { break }
+        if c == 47 { rank -= 1; file = 0; continue }
+        if (49...56).contains(c) { file += Int(c) - 48; continue }
+        if let piece = Piece(letter: c), file < 8, rank >= 0 { out[Square(rank * 8 + file)] = piece }
+        file += 1
+    }
+    return out
+}
+
+/// The surname, as a watch has room for: `Erdogmus, Yagiz Kaan` is
+/// `Erdogmus`. A name without a comma stays whole.
+public func surname(_ name: String) -> String {
+    let first = name.split(separator: ",").first.map(String.init) ?? name
+    return first.trimmingCharacters(in: .whitespaces)
+}
+
+extension GameRow {
+    /// `1`, `0` or `½` once the game is over.
+    public func score(_ side: Side) -> String? {
+        switch status?.trimmingCharacters(in: .whitespaces) {
+        case "1-0": side == .white ? "1" : "0"
+        case "0-1": side == .black ? "1" : "0"
+        case "1/2-1/2": "½"
+        default: nil
+        }
+    }
+
+    public func player(_ side: Side) -> Player? {
+        guard let players, players.count == 2 else { return nil }
+        return players[side == .white ? 0 : 1]
+    }
 }

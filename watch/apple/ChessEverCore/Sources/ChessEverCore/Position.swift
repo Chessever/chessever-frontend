@@ -47,6 +47,15 @@ public struct Move: Hashable, Sendable {
     public let from: Square
     public let to: Square
     public let promotion: Role?
+    init(from: Square, to: Square, promotion: Role?) {
+        self.from = from; self.to = to; self.promotion = promotion
+    }
+    public init?(uci: String) {
+        let c = Array(uci.utf8)
+        guard c.count == 4 || c.count == 5, let from = Square(String(uci.prefix(2))),
+              let to = Square(String(uci.dropFirst(2).prefix(2))) else { return nil }
+        self.init(from: from, to: to, promotion: c.count == 5 ? Role(rawValue: c[4] | 32) : nil)
+    }
     public var uci: String {
         from.name + to.name + (promotion.map { String(UnicodeScalar($0.rawValue)) } ?? "")
     }
@@ -323,6 +332,33 @@ public struct Position: Sendable {
         default: break
         }
     }
+
+    /// A legal move in standard notation, without `+` or `#`.
+    public func san(_ move: Move) -> String {
+        guard let piece = piece(at: move.from) else { return "" }
+        if let rook = castlingRook(move), canCastle(move.from, rook) {
+            return rook.index > move.from.index ? "O-O" : "O-O-O"
+        }
+        let takes = squares[move.to.index] != nil || (piece.role == .pawn && move.from.file != move.to.file)
+        if piece.role == .pawn {
+            let promotion = move.promotion.map { "=" + String(UnicodeScalar($0.rawValue - 32)) } ?? ""
+            return (takes ? move.from.name.prefix(1) + "x" : "") + move.to.name + promotion
+        }
+        let rivals = squares.indices.map(Square.init).filter {
+            $0 != move.from && self.piece(at: $0) == piece
+                && isLegal(Move(from: $0, to: move.to, promotion: nil))
+        }
+        var origin = ""
+        if !rivals.isEmpty {
+            let sameFile = rivals.contains { $0.file == move.from.file }
+            let sameRank = rivals.contains { $0.rank == move.from.rank }
+            origin = !sameFile ? String(move.from.name.prefix(1))
+                : !sameRank ? String(move.from.name.suffix(1)) : move.from.name
+        }
+        return String(UnicodeScalar(piece.role.rawValue - 32)) + origin + (takes ? "x" : "") + move.to.name
+    }
+
+    var isCheck: Bool { king(turn).map { isAttacked($0, by: turn.opposite) } ?? false }
 
     /// Reads a move in standard notation. Nil when it is illegal, ambiguous
     /// or not a move.

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Stands in for the live feed so the watch app runs without any key.
 
-Replays Erdogmus - Niemann from watch/fixtures/rules.json, one move every
-few seconds, through the same reads and held requests as production:
+Replays the first three games of watch/fixtures/rules.json, a move in each
+every few seconds, through the same reads and held requests as production:
 
   python3 -I watch/tools/stub_server.py [seconds per move] [first move]
-  simctl launch <watch> com.chessever.app.watchkitapp -part live -feed http://127.0.0.1:8099
+  simctl launch <watch> com.chessever.app.watchkitapp -follow 44599790 -feed http://127.0.0.1:8099
 """
 import json
+import re
 import sys
 import threading
 import time
@@ -17,38 +18,63 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 PACE = float(sys.argv[1]) if len(sys.argv) > 1 else 4
-FIRST = int(sys.argv[2]) if len(sys.argv) > 2 else 38
-GAME = json.loads((Path(__file__).parents[1] / "fixtures/rules.json").read_text())["games"][0]
-MOVES = GAME["positions"]
+FIRST = int(sys.argv[2]) if len(sys.argv) > 2 else 39
+FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/rules.json").read_text())
+FEDERATIONS = {"44599790": "TUR", "2093596": "USA", "13413937": "AZE", "13409301": "AZE", "12521213": "IRI", "35093487": "IND"}
 moved = threading.Condition()
-at, since = FIRST, datetime.now(timezone.utc)
+log = []  # which game moved, in order
 
 
 def iso(t):
     return t.isoformat()
 
 
-def row():
-    m, before = MOVES[at], MOVES[max(at - 1, 0)]
-    white = at % 2 == 1
-    over = at == len(MOVES) - 1
-    clocks = (m.get("clock"), before.get("clock")) if white else (before.get("clock"), m.get("clock"))
-    return {
-        "id": "stub", "round_id": "round", "fen": m["fen"], "last_move": m["uci"],
-        "status": "1-0" if over else "*", "last_move_time": iso(since),
-        "last_clock_white": clocks[0], "last_clock_black": clocks[1],
-        "players": [{"name": "Erdogmus, Yagiz Kaan", "title": "GM", "rating": 2579, "fideId": 44599790, "fed": "TUR"},
-                    {"name": "Niemann, Hans Moke", "title": "GM", "rating": 2712, "fideId": 2093596, "fed": "USA"}],
-    }
+class Game:
+    def __init__(self, number, pgn, moves):
+        self.id, self.pgn, self.moves = f"stub{number}", pgn, moves
+        self.at, self.since = min(FIRST + number * 2, len(moves) - 1), datetime.now(timezone.utc)
+        self.tags = dict(re.findall(r'\[(\w+) "([^"]*)"', pgn))
+
+    def player(self, side):
+        fide = self.tags[side + "FideId"]
+        return {"name": self.tags[side], "title": self.tags.get(side + "Title", ""), "rating": int(self.tags[side + "Elo"]),
+                "fideId": int(fide), "fed": FEDERATIONS.get(fide, "")}
+
+    def so_far(self):
+        """The PGN as the relay has it now, with clocks and evaluations."""
+        text = [re.split(r"\n\n", self.pgn)[0].replace(f'[Result "{self.tags["Result"]}"]', '[Result "*"]'), ""]
+        for m in self.moves[1:self.at + 1]:
+            eval_ = f"[%eval {m['cp'] / 100}]" if "cp" in m else f"[%eval #{m['mate']}]" if "mate" in m else ""
+            clock = f"[%clk {timedelta(seconds=int(m['clock']))}]" if "clock" in m else ""
+            text.append(m["label"].replace("\u2026", "...") + f" {{ {eval_} {clock} }}")
+        return "\n".join(text) + " *"
+
+    def row(self):
+        m, before = self.moves[self.at], self.moves[max(self.at - 1, 0)]
+        white = self.at % 2 == 1
+        clocks = (m.get("clock"), before.get("clock")) if white else (before.get("clock"), m.get("clock"))
+        return {
+            "id": self.id, "round_id": "round", "fen": m["fen"], "last_move": m["uci"],
+            "status": self.tags["Result"] if self.at == len(self.moves) - 1 else "*", "last_move_time": iso(self.since),
+            "last_clock_white": clocks[0], "last_clock_black": clocks[1],
+            "players": [self.player("White"), self.player("Black")],
+        }
+
+
+GAMES = [Game(i, g["pgn"], g["positions"]) for i, g in enumerate(FIXTURE["games"][:3])]
 
 
 def play():
-    global at, since
-    while at < len(MOVES) - 1:
-        time.sleep(PACE)
+    turn = 0
+    while any(g.at < len(g.moves) - 1 for g in GAMES):
+        time.sleep(PACE / len(GAMES))
+        turn += 1
+        game = GAMES[turn % len(GAMES)]
         with moved:
-            at, since = at + 1, datetime.now(timezone.utc)
-            moved.notify_all()
+            if game.at < len(game.moves) - 1:
+                game.at, game.since = game.at + 1, datetime.now(timezone.utc)
+                log.append(game)
+                moved.notify_all()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -86,14 +112,15 @@ class Handler(BaseHTTPRequestHandler):
         if table == "settings":
             return self.reply([{"live_round_ids": ["round"]}])
         if table == "games":
+            asked = [g for g in GAMES if g.id in query.get("id", g.id)]
             if query.get("select") == "pgn":
-                return self.reply([{"pgn": GAME["pgn"]}])
-            return self.reply([row()])
+                return self.reply([{"pgn": asked[0].so_far()}] if asked else [])
+            return self.reply([g.row() for g in asked])
         if table == "rounds":
             start = datetime.now(timezone.utc) + timedelta(hours=20, minutes=23)
             return self.reply([{"name": "Round 1", "starts_at": iso(start), "tours": {"name": "World Rapid", "avg_elo": 2650}}])
         if table == "eval":
-            for m in MOVES:
+            for m in (m for g in GAMES for m in g.moves):
                 if m["fen"].split()[:4] == query["fen"].split() and ("cp" in m or "mate" in m):
                     cp = m.get("cp")
                     second = None if cp is None else cp - 250
@@ -107,15 +134,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"status": 410, "token": token, "messages": []})
         seen = self.sessions[token]
         if seen is None:
-            self.sessions[token] = at
+            self.sessions[token] = len(log)
             messages = [{"event": "phx_reply", "payload": {"status": "ok"}}, {"event": "system", "payload": {"status": "ok"}}]
         else:
             with moved:
-                moved.wait_for(lambda: at != seen, timeout=10)
-            if at == seen:
+                moved.wait_for(lambda: len(log) > seen, timeout=10)
+                news = log[seen:]
+            if not news:
                 return self.reply({"status": 204, "token": token, "messages": []})
-            self.sessions[token] = at
-            messages = [{"event": "postgres_changes", "payload": {"data": {"table": "games", "record": row()}}}]
+            self.sessions[token] = seen + len(news)
+            messages = [{"event": "postgres_changes", "payload": {"data": {"table": "games", "record": g.row()}}} for g in news]
         self.reply({"status": 200, "token": token, "messages": [json.dumps(m) for m in messages]})
 
 

@@ -63,6 +63,22 @@ public struct Replay: Sendable {
         index = follow ? last : min(index, last)
     }
 
+    /// Adds the relay's newest move. False when it does not continue the
+    /// loaded moves, which then have to be read again.
+    public mutating func follow(_ game: GameRow) -> Bool {
+        guard isBehind(game.fen) else { return true }
+        guard let end = positions.last, let uci = game.lastMove, let move = Move(uci: uci),
+              var position = Position(fen: end.fen), position.isLegal(move) else { return false }
+        let number = "\(position.fullmoves)\(position.turn == .white ? "." : "…") "
+        var san = position.san(move)
+        position.play(move)
+        if position.isCheck { san += "+" }
+        let next = ReplayPosition(fen: position.fen, san: san, uci: uci, label: number + san, clock: nil, eval: nil)
+        guard next.fen.split(separator: " ").prefix(2) == game.fen?.split(separator: " ").prefix(2) else { return false }
+        update(positions + [next])
+        return true
+    }
+
     public mutating func go(to position: Int) { index = min(max(position, 0), last) }
 
     /// The relay's position when it is already past the loaded moves.

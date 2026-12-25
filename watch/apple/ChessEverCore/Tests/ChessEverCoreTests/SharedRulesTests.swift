@@ -81,3 +81,28 @@ private func evaluation(_ cp: Int?, _ mate: Int?) -> Evaluation? {
     #expect(moves[i].label == "20… Qb6")
     #expect(moves[i + 1].san == "Bxd7")
 }
+
+/// Going move by move, as a live game does, must name every move as the PGN
+/// does and end in the same positions.
+@Test func followingLiveNamesTheSameMoves() {
+    func bare(_ san: String) -> String { String(san.prefix { !"+#!?".contains($0) }) }
+    for game in Rules.shared.games.prefix(3) {
+        let all = replayPositions(pgn: game.pgn)
+        var replay = Replay()
+        replay.update(Array(all.prefix(1)))
+        for p in all.dropFirst() {
+            let known = replay.follow(GameRow(id: "a", fen: p.fen, lastMove: p.uci))
+            #expect(known)
+            #expect(bare(replay.shown!.san) == bare(p.san))
+            #expect(replay.shown!.san.contains("+") == (p.san.contains("+") || p.san.contains("#")))
+            #expect(replay.shown!.fen == p.fen)
+            // The list's short form agrees apart from captures and origins.
+            let short = lastMoveText(fen: p.fen, uci: p.uci)
+            #expect(short?.split(separator: " ").first == p.label.split(separator: " ").first)
+            #expect(p.san.hasPrefix("O") ? short!.hasSuffix(bare(p.san)) : bare(p.san).hasSuffix(short!.suffix(2)), "\(p.label) \(p.uci!) gave \(short!)")
+        }
+        #expect(replay.index == all.count - 1)
+        let stray = replay.follow(GameRow(id: "a", fen: "8/8/8/8/8/8/8/8 w - - 0 1", lastMove: "e2e4"))
+        #expect(!stray)
+    }
+}

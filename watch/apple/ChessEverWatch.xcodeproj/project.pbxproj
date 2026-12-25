@@ -4,9 +4,9 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		CE5500000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700;}; buildConfigurationList = CE5500000000000000000040; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = CE5500000000000000000002; packageReferences = (CE5500000000000000000030); preferredProjectObjectVersion = 77; productRefGroup = CE5500000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (CE5500000000000000000010, CE5500000000000000000020);};
-		CE5500000000000000000002 = {isa = PBXGroup; children = (CE5500000000000000000004, CE5500000000000000000005, CE5500000000000000000006, CE5500000000000000000003); sourceTree = "<group>";};
-		CE5500000000000000000003 = {isa = PBXGroup; children = (CE5500000000000000000011, CE5500000000000000000021); name = Products; sourceTree = "<group>";};
+		CE5500000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700;}; buildConfigurationList = CE5500000000000000000040; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = CE5500000000000000000002; packageReferences = (CE5500000000000000000030); preferredProjectObjectVersion = 77; productRefGroup = CE5500000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (CE5500000000000000000010, CE5500000000000000000020, CE5500000000000000000060);};
+		CE5500000000000000000002 = {isa = PBXGroup; children = (CE5500000000000000000004, CE5500000000000000000005, CE5500000000000000000061, CE5500000000000000000006, CE5500000000000000000003); sourceTree = "<group>";};
+		CE5500000000000000000003 = {isa = PBXGroup; children = (CE5500000000000000000011, CE5500000000000000000021, CE5500000000000000000062); name = Products; sourceTree = "<group>";};
 		CE5500000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatch; sourceTree = "<group>";};
 		CE5500000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatchWidgets; sourceTree = "<group>";};
 		CE5500000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Config/Widgets-Info.plist"; sourceTree = "<group>";};
@@ -25,6 +25,16 @@
 		CE5500000000000000000022 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000023 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CE5500000000000000000034); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000024 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		CE5500000000000000000060 /* ChessEverWatchChecks */ = {isa = PBXNativeTarget; buildConfigurationList = CE5500000000000000000067; buildPhases = (CE5500000000000000000063, CE5500000000000000000064); buildRules = (); dependencies = (CE5500000000000000000065); fileSystemSynchronizedGroups = (CE5500000000000000000061); name = ChessEverWatchChecks; productName = ChessEverWatchChecks; productReference = CE5500000000000000000062; productType = "com.apple.product-type.bundle.ui-testing";};
+		CE5500000000000000000061 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatchChecks; sourceTree = "<group>";};
+		CE5500000000000000000062 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ChessEverWatchChecks.xctest; sourceTree = BUILT_PRODUCTS_DIR;};
+		CE5500000000000000000063 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		CE5500000000000000000064 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+		CE5500000000000000000065 = {isa = PBXTargetDependency; target = CE5500000000000000000010; targetProxy = CE5500000000000000000066;};
+		CE5500000000000000000066 = {isa = PBXContainerItemProxy; containerPortal = CE5500000000000000000001; proxyType = 1; remoteGlobalIDString = CE5500000000000000000010; remoteInfo = ChessEverWatch;};
+		CE5500000000000000000067 = {isa = XCConfigurationList; buildConfigurations = (CE5500000000000000000068, CE5500000000000000000069); defaultConfigurationName = Debug;};
+		CE5500000000000000000068 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = ChessEverWatchChecks; PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp.checks; TEST_TARGET_NAME = ChessEverWatch;}; name = Debug;};
+		CE5500000000000000000069 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = ChessEverWatchChecks; PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp.checks; TEST_TARGET_NAME = ChessEverWatch;}; name = Release;};
 		CE5500000000000000000030 = {isa = XCLocalSwiftPackageReference; relativePath = ChessEverCore;};
 		CE5500000000000000000031 = {isa = XCSwiftPackageProductDependency; productName = ChessEverCore;};
 		CE5500000000000000000032 = {isa = XCSwiftPackageProductDependency; productName = ChessEverCore;};

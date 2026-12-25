@@ -1,5 +1,76 @@
 import ChessEverCore
 import SwiftUI
+import WatchKit
+
+/// The phone's typeface at watch sizes, growing with the reader's text size.
+extension Font {
+    enum Weight3 { case regular, medium, bold }
+    static func inter(_ size: CGFloat, _ weight: Weight3 = .medium) -> Font {
+        let name = switch weight {
+        case .regular: "Inter-Regular"
+        case .medium: "Inter-Medium"
+        case .bold: "Inter-Bold"
+        }
+        return .custom(name, size: size, relativeTo: .body).monospacedDigit()
+    }
+}
+
+/// The middle of the line on which the system writes the time.
+@MainActor let timeLine = WKInterfaceDevice.current().screenBounds.height * 0.107
+
+/// One line that fades out at the end instead of breaking off with dots.
+struct FadingText: View {
+    let text: String
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(text).lineLimit(1).fixedSize()
+            // Hidden, it gives the line its height and takes only the width there is.
+            Text(text).lineLimit(1).hidden().overlay(alignment: .leading) { Text(text).lineLimit(1).fixedSize() }
+                .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .clear, location: 1)],
+                                     startPoint: .leading, endPoint: .trailing))
+        }
+        .accessibilityLabel(text)
+    }
+}
+
+struct Flag: View {
+    let federation: String?
+    var height: CGFloat = 9
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    var body: some View {
+        if let picture = federation.flatMap(Pictures.flag) {
+            Image(decorative: picture, scale: 1).resizable().interpolation(.high)
+                .frame(width: height * 4 / 3, height: height)
+                .clipShape(RoundedRectangle(cornerRadius: 1.5)).opacity(dimmed ? 0.7 : 1)
+        }
+    }
+}
+
+/// Flag and surname; the player the reader follows, or who won, is bold.
+struct PlayerName: View {
+    let game: GameRow
+    let side: Side
+    let followed: Set<Int>
+    var size: CGFloat = 13
+    var showsFlag = true
+    @Environment(\.isLuminanceReduced) private var dimmed
+
+    private var stands: Bool {
+        if let score = game.score(side) { return score == "1" }
+        return game.player(side)?.fideId.map { followed.contains(Int($0)) } ?? false
+    }
+
+    var body: some View {
+        let player = game.player(side)
+        HStack(spacing: 4) {
+            if showsFlag { Flag(federation: player?.fed, height: size * 0.7) }
+            FadingText(text: surname(player?.name ?? "")).font(.inter(size, stands ? .bold : .medium))
+                .foregroundStyle(.white.opacity((stands ? 1 : 0.7) * (dimmed ? 0.8 : 1)))
+        }
+    }
+}
 
 /// Who stands better, as the phone's bar draws it: White's share grows from
 /// White's side. Unknown is an empty rail, never a guess.
@@ -73,10 +144,17 @@ struct PlayerClock: View {
     private var runs: Bool { game.isPlaying && game.sideToMove == side && game.lastMoveTime != nil }
 
     var body: some View {
+        if let score = game.score(side) {
+            Text(score).font(.inter(size, .bold)).foregroundStyle(.white.opacity(score == "0" ? 0.7 : 1))
+                .accessibilityLabel(side == .white ? "White's result" : "Black's result")
+        } else { ticking }
+    }
+
+    private var ticking: some View {
         TimelineView(.periodic(from: .now, by: !runs ? 3600 : dimmed ? 60 : 1)) { time in
             if let seconds = game.remainingSeconds(side, now: time.date) {
                 Text(dimmed ? calmClockText(seconds) : clockText(seconds))
-                    .font(.system(size: dimmed ? size * 0.85 : size, weight: .bold).monospacedDigit())
+                    .font(.inter(dimmed ? size * 0.85 : size, runs || dimmed ? .bold : .medium)).lineLimit(1).fixedSize()
                     .foregroundStyle(dimmed ? Color(white: 0.75) : runs ? .brand : .white.opacity(0.7))
                     .accessibilityLabel(side == .white ? "White's clock" : "Black's clock")
                     .accessibilityValue(seconds < 60 && dimmed ? "under 1 minute"
@@ -90,11 +168,16 @@ struct PlayerClock: View {
 /// game taps harder. VoiceOver steps with a swipe up or down.
 struct CrownReplay: ViewModifier {
     @Binding var replay: Replay
+    /// Only the game in front listens to the Crown.
+    var active = true
+    @FocusState private var focused: Bool
     @State private var crown = 0.0
 
     func body(content: Content) -> some View {
         content
-            .focusable()
+            .focusable(active)
+            .focused($focused)
+            .onChange(of: active, initial: true) { focused = active }
             .digitalCrownRotation($crown, from: 0, through: Double(max(1, replay.last)), by: 1,
                                   sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
             .onChange(of: crown) { replay.go(to: Int(crown.rounded())) }
