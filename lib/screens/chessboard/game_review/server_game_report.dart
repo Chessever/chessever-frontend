@@ -25,6 +25,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
@@ -129,12 +130,20 @@ String _normalizeBase(String value) {
 /// Always carries a message fit to show a user, because every one of these ends
 /// up either in the report panel or in a decision to fall back to the engine.
 class ServerGameReportException implements Exception {
-  const ServerGameReportException(this.message, {this.code});
+  const ServerGameReportException(
+    this.message, {
+    this.code,
+    this.isTransient = false,
+  });
 
   final String message;
 
   /// The Worker's machine-readable `error` / `errorCode`, when it sent one.
   final String? code;
+
+  /// The request failed on the way (no connection, no answer in time, a busy
+  /// or restarting server), which says nothing about the report itself.
+  final bool isTransient;
 
   @override
   String toString() => 'ServerGameReportException($code): $message';
@@ -145,20 +154,27 @@ class ServerGameReportException implements Exception {
 /// cannot be one is not sent in the first place.
 final RegExp _databaseGameIdPattern = RegExp(r'^[A-Za-z0-9_.:-]{1,64}$');
 
+/// The progress [ServerGameReportClient] reports once the server has finished
+/// and only the download of the report is left.
+const double kServerReportReadyProgress = 0.99;
+
 /// Runs a whole-game report on the server and reports progress as it goes.
 class ServerGameReportClient {
   /// [accessToken] replaces the Supabase session lookup. For tests only.
   ServerGameReportClient({
     http.Client? httpClient,
     String? baseUrl,
-    String? Function()? accessToken,
+    FutureOr<String?> Function()? accessToken,
+    @visibleForTesting Duration? retryDelay,
   }) : _http = httpClient ?? http.Client(),
        _baseUrl = _trimSlash(baseUrl ?? kAnalysisApiBase),
-       _readAccessToken = accessToken ?? _accessToken;
+       _readAccessToken = accessToken ?? _accessToken,
+       _retryDelay = retryDelay ?? const Duration(seconds: 1);
 
   final http.Client _http;
   final String _baseUrl;
-  final String? Function() _readAccessToken;
+  final FutureOr<String?> Function() _readAccessToken;
+  final Duration _retryDelay;
 
   /// How often a job is polled once it is older than [fastPollWindow].
   ///
@@ -169,12 +185,15 @@ class ServerGameReportClient {
 
   /// How often a job is polled while it is younger than [fastPollWindow].
   ///
-  /// Most reports finish in 5 to 15 seconds, where waiting out a 2 second poll
+  /// Most reports finish in 5 to 20 seconds, where waiting out a 2 second poll
   /// after the job is already done is a visible share of the whole wait.
   static const Duration fastPollInterval = Duration(milliseconds: 750);
 
   /// How long after the job was created [fastPollInterval] applies.
-  static const Duration fastPollWindow = Duration(seconds: 20);
+  ///
+  /// Past the usual 20 seconds, so a slow but normal report is not also shown
+  /// late.
+  static const Duration fastPollWindow = Duration(seconds: 40);
 
   /// The wait before the next poll of a job created [elapsed] ago.
   @visibleForTesting
@@ -184,16 +203,92 @@ class ServerGameReportClient {
   /// Ceiling on one report, matching the Workflow's own 30-minute step timeout.
   static const Duration overallTimeout = Duration(minutes: 30);
 
+  /// How long the create call may take. The Worker holds it for up to eight
+  /// seconds, to answer a short report in one go.
+  static const Duration createTimeout = Duration(seconds: 25);
+
+  /// How long one status call may take.
+  static const Duration pollTimeout = Duration(seconds: 10);
+
+  /// How long downloading the finished report may take.
+  static const Duration resultTimeout = Duration(seconds: 20);
+
+  /// How many status or download calls may fail in a row before the report is
+  /// given up. The job runs on without us, and one lost call (a phone that was
+  /// locked, a change of network) used to throw it away and start the phone's
+  /// own engine from the beginning.
+  static const int maxFailedCalls = 5;
+
   static String _trimSlash(String value) =>
       value.endsWith('/') ? value.substring(0, value.length - 1) : value;
 
-  static String? _accessToken() {
+  static Future<String?> _accessToken() async {
     try {
-      final token = Supabase.instance.client.auth.currentSession?.accessToken;
+      final auth = Supabase.instance.client.auth;
+      if (auth.currentSession?.isExpired ?? false) {
+        // The app was away long enough for the token to run out. The server
+        // would refuse it, so wait briefly for a new one.
+        try {
+          await auth.refreshSession().timeout(const Duration(seconds: 5));
+        } catch (_) {
+          // Offline or refused: the request below reports it.
+        }
+      }
+      final token = auth.currentSession?.accessToken;
       return (token == null || token.isEmpty) ? null : token;
     } catch (_) {
       // Supabase not initialised (tests, or a build without it).
       return null;
+    }
+  }
+
+  /// Runs one request with a time limit, and names a connection that failed.
+  Future<http.Response> _send(
+    Future<http.Response> request,
+    Duration timeout,
+  ) async {
+    try {
+      return await request.timeout(timeout);
+    } on TimeoutException {
+      throw const ServerGameReportException(
+        _unreachableMessage,
+        code: 'request_timeout',
+        isTransient: true,
+      );
+    } on http.ClientException {
+      throw const ServerGameReportException(
+        _unreachableMessage,
+        code: 'network',
+        isTransient: true,
+      );
+    } on IOException {
+      throw const ServerGameReportException(
+        _unreachableMessage,
+        code: 'network',
+        isTransient: true,
+      );
+    }
+  }
+
+  static const String _unreachableMessage =
+      'The analysis server could not be reached. Try again in a moment.';
+
+  /// Repeats a read of an accepted job while it fails on the way, up to
+  /// [maxFailedCalls] times in a row.
+  Future<T> _persistently<T>(
+    Future<T> Function(String token) read,
+    String token,
+    bool Function()? isCancelled,
+  ) async {
+    for (var failed = 1; ; failed++) {
+      try {
+        // Read again each time: a long wait can outlive the first token.
+        return await read(await _readAccessToken() ?? token);
+      } on ServerGameReportException catch (error) {
+        if (!error.isTransient || failed >= maxFailedCalls) rethrow;
+        if (isCancelled?.call() ?? false) rethrow;
+      }
+      await Future<void>.delayed(_retryDelay);
     }
   }
 
@@ -220,7 +315,7 @@ class ServerGameReportClient {
     void Function(double progress, String message)? onProgress,
     bool Function()? isCancelled,
   }) async {
-    final token = _readAccessToken();
+    final token = await _readAccessToken();
     if (token == null) {
       throw const ServerGameReportException(
         'Sign in to run Game Analysis on the server.',
@@ -267,7 +362,11 @@ class ServerGameReportClient {
       onProgress?.call(progress, message ?? _statusMessage(status));
       await Future<void>.delayed(pollDelay(jobAge.elapsed));
 
-      final polled = await _pollJob(token, job.id);
+      final polled = await _persistently(
+        (token) => _pollJob(token, job.id),
+        token,
+        isCancelled,
+      );
       status = polled.status;
       progress = polled.progress;
       message = polled.message;
@@ -279,8 +378,12 @@ class ServerGameReportClient {
       }
     }
 
-    onProgress?.call(0.99, 'Fetching report…');
-    final payload = await _fetchResult(token, job.id);
+    onProgress?.call(kServerReportReadyProgress, 'Fetching report…');
+    final payload = await _persistently(
+      (token) => _fetchResult(token, job.id),
+      token,
+      isCancelled,
+    );
     return gameAnalysisReportFromServerJson(
       payload,
       game: game,
@@ -296,24 +399,27 @@ class ServerGameReportClient {
     int? whiteRating,
     int? blackRating,
   }) async {
-    final response = await _http.post(
-      Uri.parse('$_baseUrl/v1/reports'),
-      headers: _headers(token),
-      body: jsonEncode({
-        // The report travels in the PGN in both directions, and this is the
-        // same writer Copy PGN uses, so the server parses exactly the game the
-        // user is looking at.
-        'pgn': exportGameToPgn(game),
-        // Names the stored game so the Worker can keep the finished report on
-        // it, and every other viewer opens the game already analysed. The
-        // Worker compares that game with this PGN itself and ignores an id
-        // that is unknown or names another game. Older Workers ignore the
-        // field.
-        if (gameId != null && _databaseGameIdPattern.hasMatch(gameId))
-          'gameId': gameId,
-        if (whiteRating != null) 'whiteRating': whiteRating,
-        if (blackRating != null) 'blackRating': blackRating,
-      }),
+    final response = await _send(
+      _http.post(
+        Uri.parse('$_baseUrl/v1/reports'),
+        headers: _headers(token),
+        body: jsonEncode({
+          // The report travels in the PGN in both directions, and this is the
+          // same writer Copy PGN uses, so the server parses exactly the game the
+          // user is looking at.
+          'pgn': exportGameToPgn(game),
+          // Names the stored game so the Worker can keep the finished report on
+          // it, and every other viewer opens the game already analysed. The
+          // Worker compares that game with this PGN itself and ignores an id
+          // that is unknown or names another game. Older Workers ignore the
+          // field.
+          if (gameId != null && _databaseGameIdPattern.hasMatch(gameId))
+            'gameId': gameId,
+          if (whiteRating != null) 'whiteRating': whiteRating,
+          if (blackRating != null) 'blackRating': blackRating,
+        }),
+      ),
+      createTimeout,
     );
 
     if (response.statusCode != 200 && response.statusCode != 202) {
@@ -323,18 +429,24 @@ class ServerGameReportClient {
   }
 
   Future<_ReportJob> _pollJob(String token, String id) async {
-    final response = await _http.get(
-      Uri.parse('$_baseUrl/v1/reports/$id'),
-      headers: _headers(token),
+    final response = await _send(
+      _http.get(
+        Uri.parse('$_baseUrl/v1/reports/$id'),
+        headers: _headers(token),
+      ),
+      pollTimeout,
     );
     if (response.statusCode != 200) throw _errorFor(response);
     return _ReportJob.fromJson(_decode(response));
   }
 
   Future<Map<String, dynamic>> _fetchResult(String token, String id) async {
-    final response = await _http.get(
-      Uri.parse('$_baseUrl/v1/reports/$id/result'),
-      headers: _headers(token),
+    final response = await _send(
+      _http.get(
+        Uri.parse('$_baseUrl/v1/reports/$id/result'),
+        headers: _headers(token),
+      ),
+      resultTimeout,
     );
     if (response.statusCode != 200) throw _errorFor(response);
     return _decode(response);
@@ -365,9 +477,11 @@ class ServerGameReportClient {
     } catch (_) {
       // A non-JSON body is still a failure; the status code carries it.
     }
+    final status = response.statusCode;
     return ServerGameReportException(
-      detail ?? _failureMessage(code ?? 'http_${response.statusCode}'),
-      code: code,
+      detail ?? _failureMessage(code ?? 'http_$status'),
+      code: code ?? 'http_$status',
+      isTransient: status == 408 || status == 429 || status >= 500,
     );
   }
 

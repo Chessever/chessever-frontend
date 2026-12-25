@@ -37,6 +37,7 @@ import 'package:chessever2/widgets/event_card/smart_event_request_card.dart'
 import 'package:chessever2/widgets/search/recent_searches_provider.dart'
     show resolveRecentSearchPlayer;
 import 'package:country_flags/country_flags.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -516,15 +517,14 @@ class _EventPicture extends ConsumerWidget {
     if (image == null) return fallback;
     final url = image.imageUrl;
     if (url != null && url.isNotEmpty) {
-      return CachedNetworkImage(
+      return RetryingNetworkImage(
         imageUrl: url,
-        fit: BoxFit.cover,
         memCacheWidth:
             (SearchRecentTile.plateWidth *
                     MediaQuery.devicePixelRatioOf(context))
                 .round(),
-        placeholder: (_, _) => const SizedBox.expand(),
-        errorWidget: (_, _, _) => fallback,
+        placeholder: (_) => const SizedBox.expand(),
+        errorWidget: (_) => fallback,
       );
     }
     final country = image.fallbackCountryCode;

@@ -24,6 +24,7 @@ class MobileGameReviewState {
     this.fingerprint,
     this.revealedFingerprint,
     this.isEligible = false,
+    this.isPreparing = false,
     this.unavailableMessage,
   });
 
@@ -31,6 +32,10 @@ class MobileGameReviewState {
   final String? fingerprint;
   final String? revealedFingerprint;
   final bool isEligible;
+
+  /// The reader asked for a report and it has not started yet: the claim is
+  /// still on its way. Shown like a running report, so the tap is answered.
+  final bool isPreparing;
   final String? unavailableMessage;
 
   /// Whether classifications have been revealed for this game (sheet open and/or
@@ -59,6 +64,7 @@ class MobileGameReviewState {
     String? fingerprint,
     String? revealedFingerprint,
     bool? isEligible,
+    bool? isPreparing,
     String? unavailableMessage,
     bool clearRevealed = false,
     bool clearUnavailableMessage = false,
@@ -70,6 +76,7 @@ class MobileGameReviewState {
           ? null
           : (revealedFingerprint ?? this.revealedFingerprint),
       isEligible: isEligible ?? this.isEligible,
+      isPreparing: isPreparing ?? this.isPreparing,
       unavailableMessage: clearUnavailableMessage
           ? null
           : (unavailableMessage ?? this.unavailableMessage),
@@ -85,6 +92,7 @@ class MobileGameReviewState {
         fingerprint == other.fingerprint &&
         revealedFingerprint == other.revealedFingerprint &&
         isEligible == other.isEligible &&
+        isPreparing == other.isPreparing &&
         unavailableMessage == other.unavailableMessage &&
         reportState.status == other.reportState.status &&
         reportState.progress == other.reportState.progress &&
@@ -100,6 +108,7 @@ class MobileGameReviewState {
     fingerprint,
     revealedFingerprint,
     isEligible,
+    isPreparing,
     unavailableMessage,
     reportState.status,
     reportState.progress,
@@ -382,9 +391,19 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
       return;
     }
     if (_reportController.state.isRunning) return;
+    if (state.isPreparing) {
+      // A second tap while the first is still on its way joins it instead of
+      // claiming and sending the game twice.
+      await stream.firstWhere(
+        (next) => !next.isPreparing,
+        orElse: () => const MobileGameReviewState(),
+      );
+      return;
+    }
     if (!state.isEligible) return;
     final game = _game;
     if (game == null) return;
+    final sinceTap = Stopwatch()..start();
     final fingerprint = gameReportFingerprint(game);
     // Capture navigator context before any await so lints stay clean.
     final hostContext = context;
@@ -405,27 +424,44 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
       return;
     }
 
-    final claim = await _claimWithUi(hostContext, fingerprint);
-    if (!mounted || !claim || state.fingerprint != fingerprint) return;
+    _emit(state.copyWith(isPreparing: true));
+    try {
+      final claim = await _claimWithUi(hostContext, fingerprint);
+      if (!mounted || !claim || state.fingerprint != fingerprint) return;
 
-    final clock = Stopwatch()..start();
-    await _reportController.analyze(
-      game,
-      whiteRating: _whiteRating,
-      blackRating: _blackRating,
-    );
-    final status = _reportController.state.status;
-    if (status == GameReportStatus.completed) {
-      Telemetry.log(TelemetryEvents.gameReportCompleted, {
-        'game_id': game.gameId,
-        'cache_hit': false,
-        'duration_ms': clock.elapsedMilliseconds,
-      });
-    } else if (status == GameReportStatus.failed) {
-      Telemetry.log(TelemetryEvents.gameReportFailed, {
-        'game_id': game.gameId,
-        'duration_ms': clock.elapsedMilliseconds,
-      });
+      final prepareMs = sinceTap.elapsedMilliseconds;
+      final clock = Stopwatch()..start();
+      await _reportController.analyze(
+        game,
+        whiteRating: _whiteRating,
+        blackRating: _blackRating,
+      );
+      final status = _reportController.state.status;
+      if (status != GameReportStatus.completed &&
+          status != GameReportStatus.failed) {
+        return;
+      }
+      final completed = status == GameReportStatus.completed;
+      final timings = _reportController.lastRunTimings;
+      Telemetry.log(
+        completed
+            ? TelemetryEvents.gameReportCompleted
+            : TelemetryEvents.gameReportFailed,
+        {
+          'game_id': game.gameId,
+          if (completed) 'cache_hit': false,
+          'duration_ms': clock.elapsedMilliseconds,
+          'prepare_ms': prepareMs,
+          'engine': ?timings?.engine,
+          'server_ms': ?timings?.serverMs,
+          'load_ms': ?timings?.loadMs,
+          'server_error': ?timings?.serverError,
+        },
+      );
+    } finally {
+      if (mounted && state.isPreparing && state.fingerprint == fingerprint) {
+        _emit(state.copyWith(isPreparing: false));
+      }
     }
   }
 
@@ -456,19 +492,26 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
     );
   }
 
+  /// The claim normally answers in a fraction of a second. Without a limit a
+  /// bad connection kept the tap waiting with nothing to see.
+  static const Duration _claimTimeout = Duration(seconds: 8);
+
+  Future<GameAnalysisClaimResult> _claim(String fingerprint) =>
+      _claimQuota(fingerprint).timeout(_claimTimeout);
+
   Future<bool> _claimWithUi(
     BuildContext hostContext,
     String fingerprint,
   ) async {
     try {
-      final result = await _claimQuota(fingerprint);
+      final result = await _claim(fingerprint);
       if (result.allowed) return true;
       if (!hostContext.mounted) return false;
 
       if (result.needsAuth) {
         final authenticated = await requireFullAuthGuard(hostContext);
         if (!authenticated || !hostContext.mounted) return false;
-        final retry = await _claimQuota(fingerprint);
+        final retry = await _claim(fingerprint);
         if (retry.allowed) return true;
         if (!hostContext.mounted) return false;
         if (retry.dailyLimitReached || retry.reason == 'premium_required') {
@@ -476,7 +519,7 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
             context: hostContext,
           );
           if (subscribed && hostContext.mounted) {
-            final afterPay = await _claimQuota(fingerprint);
+            final afterPay = await _claim(fingerprint);
             return afterPay.allowed;
           }
         }
@@ -486,7 +529,7 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
       if (result.dailyLimitReached || result.reason == 'premium_required') {
         final subscribed = await showPremiumPaywallSheet(context: hostContext);
         if (subscribed && hostContext.mounted) {
-          final afterPay = await _claimQuota(fingerprint);
+          final afterPay = await _claim(fingerprint);
           return afterPay.allowed;
         }
         return false;
@@ -496,13 +539,19 @@ class MobileGameReviewController extends StateNotifier<MobileGameReviewState> {
     } catch (e, st) {
       debugPrint('Game analysis quota claim failed: $e\n$st');
       if (!hostContext.mounted) return false;
+      // The claim got no answer, which is not a refusal. A reader whose access
+      // is already confirmed goes on; the phone can analyse offline.
+      if (_canAccess()) return true;
       return showPremiumPaywallSheet(context: hostContext);
     }
   }
 
   void _onReportChanged() {
     if (!mounted) return;
-    var next = state.copyWith(reportState: _reportController.state);
+    var next = state.copyWith(
+      reportState: _reportController.state,
+      isPreparing: _reportController.state.isRunning ? false : null,
+    );
     if (_reportController.state.status == GameReportStatus.completed &&
         next.fingerprint != null &&
         next.fingerprint != next.revealedFingerprint) {

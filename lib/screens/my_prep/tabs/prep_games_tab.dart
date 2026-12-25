@@ -59,7 +59,6 @@ import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show HitTestResult;
-import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
@@ -1733,19 +1732,50 @@ class _RunHeader extends StatelessWidget {
   final Widget? selectionAction;
 
   @override
-  Widget build(BuildContext context) => GamesSectionHeader(
-    title: section.sources,
-    gameCount: section.games.length,
-    trailing: [
-      ?selectionAction,
-      PlayerGamesScorePill(
-        gameCount: section.games.length,
-        playerScore: section.score,
+  Widget build(BuildContext context) {
+    final count = section.games.length;
+    return Container(
+      padding: EdgeInsets.only(left: 12.w),
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        borderRadius: BorderRadius.circular(8.br),
       ),
-    ],
-    isExpanded: !isCollapsed,
-    onToggle: onToggle,
-  );
+      child: Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: section.sources,
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: context.colors.textPrimary,
+                    ),
+                  ),
+                  TextSpan(
+                    text: '   $count ${count == 1 ? 'game' : 'games'}',
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.textInk(0.5),
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          SizedBox(width: 8.w),
+          if (selectionAction case final action?) action,
+          PlayerGamesScorePill(gameCount: count, playerScore: section.score),
+          PlayerGamesCollapseToggle(
+            isCollapsed: isCollapsed,
+            onTap: onToggle,
+            label: '${section.sources} games',
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Shared folder saving receives exactly the selected games and original PGNs.

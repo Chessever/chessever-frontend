@@ -7,6 +7,7 @@ import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.d
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
+import 'package:chessever2/screens/chessboard/game_review/server_game_report.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -156,6 +157,7 @@ void main() {
         final controller = GameAnalysisReportController(
           remoteRunner: remoteRunner,
           store: GameAnalysisReportStore.memory(),
+          finishFill: Duration.zero,
         );
         addTearDown(controller.dispose);
         addTearDown(GameAnalysisReportController.clearSessionCacheForTest);
@@ -181,6 +183,53 @@ void main() {
         );
       },
     );
+
+    test('a phone that takes over from the server keeps the bar', () async {
+      final controller = GameAnalysisReportController(
+        remoteRunner:
+            (
+              game, {
+              whiteRating,
+              blackRating,
+              required onProgress,
+              required isCancelled,
+            }) async {
+              for (var i = 0; i < 20; i++) {
+                onProgress(0.6, 'Analyzing on the server…');
+              }
+              throw const ServerGameReportException('gone', code: 'network');
+            },
+        evaluator:
+            (
+              fen, {
+              required depth,
+              required multiPv,
+              required ownerId,
+              onProgress,
+            }) async => EnhancedCloudEval(
+              fen: fen,
+              knodes: 100,
+              depth: depth,
+              pvs: [Pv(moves: 'a2a3', cp: 0)],
+              requestedMultiPv: multiPv,
+            ),
+      );
+      addTearDown(controller.dispose);
+      final progresses = <double>[];
+      controller.addListener(() => progresses.add(controller.state.progress));
+
+      await controller.analyze(
+        ChessGame.fromPgn('takeover', '1. e4 e5 2. Nf3 *'),
+      );
+
+      expect(controller.state.status, GameReportStatus.completed);
+      expect(progresses.any((p) => p > 0.55 && p < 0.65), isTrue);
+      for (var i = 1; i < progresses.length; i++) {
+        expect(progresses[i], greaterThanOrEqualTo(progresses[i - 1]));
+      }
+      expect(controller.lastRunTimings!.engine, 'phone');
+      expect(controller.lastRunTimings!.serverError, 'network');
+    });
 
     test('runs a primary pass before selective MultiPV refinement', () async {
       expect(

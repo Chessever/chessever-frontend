@@ -1,7 +1,12 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_sections.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_category_ordering.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// The app's order at the fixed clock below.
+List<TourModel> _sort(List<TourModel> models, {List<String> live = const []}) =>
+    sortTourCategoriesForDisplay(models, liveTourIds: live, now: _now);
 
 /// Fixed clock so "started" vs "upcoming" never depends on the wall clock.
 final _now = DateTime.utc(2026, 8, 14, 12);
@@ -40,9 +45,8 @@ List<String> _labels(List<TourModel> models) =>
 void main() {
   group('sortTourCategoriesForDisplay', () {
     test('puts the live playoff stage above the groups it grew out of', () {
-      // The reported bug: Playoffs is under way, yet it sat at the bottom of
-      // the popup because its average rating tie-broke against the groups.
-      final sorted = sortTourCategoriesForDisplay(
+      // Reported once: Playoffs was under way at the bottom of the menu.
+      final sorted = _sort(
         [
           _tour(
             'Event | 5th-6th',
@@ -76,10 +80,8 @@ void main() {
             status: RoundStatus.live,
           ),
         ],
-        now: _now,
       );
 
-      expect(_labels(sorted).first, 'Playoffs');
       expect(_labels(sorted), [
         'Playoffs',
         '5th-6th',
@@ -90,8 +92,8 @@ void main() {
       ]);
     });
 
-    test('reads a knockout event back to front (Freestyle Las Vegas)', () {
-      final sorted = sortTourCategoriesForDisplay(
+    test('reads a finished knockout event back to front', () {
+      final sorted = _sort(
         [
           _tour(
             'FCGS | Semi-Finals Lower Bracket',
@@ -127,7 +129,6 @@ void main() {
             avgElo: 2685,
           ),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), [
@@ -135,20 +136,19 @@ void main() {
         'Matches for 5th-6th and 7th-8th',
         'Semi-Finals Lower Bracket',
         'Intermediate Matches GREEN',
-        'Quarter-Finals Upper Bracket',
         'Round-Robin White',
+        'Quarter-Finals Upper Bracket',
       ]);
     });
 
-    test('orders a recurring series newest edition first', () {
-      final sorted = sortTourCategoriesForDisplay(
+    test('orders a finished series newest edition first', () {
+      final sorted = _sort(
         [
           _tour('Series | VIII', dates: [DateTime.utc(2025, 4, 5)], avgElo: 1909),
           _tour('Series | FINAL', dates: [DateTime.utc(2025, 6, 28)], avgElo: 1787),
           _tour('Series | XII', dates: [DateTime.utc(2025, 5, 3)], avgElo: 1935),
           _tour('Series | X', dates: [DateTime.utc(2025, 4, 19)], avgElo: 1845),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), ['FINAL', 'XII', 'X', 'VIII']);
@@ -158,13 +158,12 @@ void main() {
       // 58% of multi-tour events have every category on one date; there the
       // stronger section still belongs on top.
       final sameDay = [DateTime.utc(2025, 7, 15)];
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
           _tour('Congress | Minor', dates: sameDay, avgElo: 1519),
           _tour('Congress | Open', dates: sameDay, avgElo: 2180),
           _tour('Congress | Major', dates: sameDay, avgElo: 1776),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), ['Open', 'Major', 'Minor']);
@@ -172,13 +171,12 @@ void main() {
 
     test('falls back to a natural label order when strength ties', () {
       final sameDay = [DateTime.utc(2025, 7, 15)];
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
           _tour('Open | Boards 21+', dates: sameDay, avgElo: 0),
           _tour('Open | Boards 11-20', dates: sameDay, avgElo: 0),
           _tour('Open | Boards 2-10', dates: sameDay, avgElo: 0),
         ],
-        now: _now,
       );
 
       // Numeric-aware: "2-10" before "11-20", not lexicographically after it.
@@ -189,14 +187,13 @@ void main() {
       // The scramble from the report: four peer groups that drew different
       // fields, listed B/D/E/A because rating decided the order.
       final sameDay = [DateTime.utc(2025, 5, 2)];
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
           _tour('Radt | Group B', dates: sameDay, avgElo: 2204),
           _tour('Radt | Group D', dates: sameDay, avgElo: 1884),
           _tour('Radt | Group E', dates: sameDay, avgElo: 1684),
           _tour('Radt | Group A', dates: sameDay, avgElo: 1574),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), [
@@ -209,7 +206,7 @@ void main() {
 
     test('reads a norm-tournament series by letter (GM-A before GM-B)', () {
       final sameDay = [DateTime.utc(2025, 6, 1)];
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
           _tour('Budapest | GM B', dates: sameDay, avgElo: 2457),
           _tour('Budapest | GM A', dates: sameDay, avgElo: 2452),
@@ -217,7 +214,6 @@ void main() {
           _tour('Budapest | IM A', dates: sameDay, avgElo: 2323),
           _tour('Budapest | IM B', dates: sameDay, avgElo: 2308),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), ['GM A', 'GM B', 'IM A', 'IM B', 'IM C']);
@@ -226,60 +222,30 @@ void main() {
     test('leaves named sections on the strength ladder', () {
       // "Masters"/"Challengers" are names, not indices — no series reordering.
       final sameDay = [DateTime.utc(2025, 2, 3)];
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
           _tour('Al Beruniy | Futures', dates: sameDay, avgElo: 2527),
           _tour('Al Beruniy | Masters', dates: sameDay, avgElo: 2585),
           _tour('Al Beruniy | Challengers', dates: sameDay, avgElo: 2555),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), ['Masters', 'Challengers', 'Futures']);
     });
 
     test('never lets a series override the event chronology', () {
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
-          _tour('Event | Group A', dates: [DateTime.utc(2026, 8, 1)], avgElo: 2400),
-          _tour('Event | Group B', dates: [DateTime.utc(2026, 8, 3)], avgElo: 2400),
+          _tour('Event | Group A', dates: [DateTime.utc(2026, 8, 3)], avgElo: 2400),
+          _tour('Event | Group B', dates: [DateTime.utc(2026, 8, 1)], avgElo: 2400),
         ],
-        now: _now,
       );
 
-      // Different days, so the later group stays on top despite the letters.
-      expect(_labels(sorted), ['Group B', 'Group A']);
-    });
-
-    test('holds an unstarted stage below stages that already have games', () {
-      final sorted = sortTourCategoriesForDisplay(
-        [
-          _tour(
-            'Event | Playoffs',
-            dates: [DateTime.utc(2026, 8, 20)],
-            avgElo: 2744,
-            status: RoundStatus.upcoming,
-          ),
-          _tour(
-            'Event | Group Stage',
-            dates: [DateTime.utc(2026, 8, 12)],
-            avgElo: 2715,
-            status: RoundStatus.live,
-          ),
-          _tour(
-            'Event | Play-in',
-            dates: [DateTime.utc(2026, 8, 11)],
-            avgElo: 2678,
-          ),
-        ],
-        now: _now,
-      );
-
-      expect(_labels(sorted), ['Group Stage', 'Play-in', 'Playoffs']);
+      expect(_labels(sorted), ['Group A', 'Group B']);
     });
 
     test('lists an all-upcoming event soonest first', () {
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
           _tour(
             'Event | Final',
@@ -294,14 +260,13 @@ void main() {
             status: RoundStatus.upcoming,
           ),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), ['Round Robin', 'Final']);
     });
 
     test('sinks dateless tours instead of letting them head the list', () {
-      final sorted = sortTourCategoriesForDisplay(
+      final sorted = _sort(
         [
           _tour('Event | TCEC', dates: const [], avgElo: 3500),
           _tour(
@@ -310,10 +275,83 @@ void main() {
             avgElo: 2700,
           ),
         ],
-        now: _now,
       );
 
       expect(_labels(sorted), ['Main', 'TCEC']);
+    });
+
+    test('World Rapid & Blitz before, during and after Rapid', () {
+      // The website's test holds the same cases.
+      List<DateTime> days(String a, String b) =>
+          [DateTime.parse(a), DateTime.parse(b)];
+      final models = [
+        for (final (name, dates) in [
+          ('Blitz Women', days('2026-12-29T11:02:00Z', '2026-12-30T13:02:00Z')),
+          ('Blitz Open', days('2026-12-29T11:02:00Z', '2026-12-30T13:32:00Z')),
+          ('Rapid Women', days('2026-12-26T11:05:00Z', '2026-12-28T13:45:00Z')),
+          ('Rapid Open', days('2026-12-26T11:05:00Z', '2026-12-28T15:05:00Z')),
+        ])
+          _tour(name, dates: dates, avgElo: 0),
+      ];
+      const rapid = ['Rapid Open', 'Rapid Women'];
+      const blitz = ['Blitz Open', 'Blitz Women'];
+      for (final (now, live, expected) in [
+        ('2026-12-25T12:00:00Z', const <String>[], [...rapid, ...blitz]),
+        ('2026-12-27T20:00:00Z', const <String>[], [...rapid, ...blitz]),
+        // The last round is on: its section has no later date, but is live.
+        ('2026-12-28T15:30:00Z', const ['Rapid Open'],
+            ['Rapid Open', ...blitz, 'Rapid Women']),
+        ('2026-12-29T11:30:00Z', blitz, [...blitz, ...rapid]),
+        ('2026-12-31T12:00:00Z', const <String>[], [...blitz, ...rapid]),
+      ]) {
+        expect(
+          _labels(
+            sortTourCategoriesForDisplay(
+              models,
+              liveTourIds: live,
+              now: DateTime.parse(now),
+            ),
+          ),
+          expected,
+          reason: now,
+        );
+      }
+    });
+
+    test('a finished event lists the section it opens on first', () {
+      // Sunway Sitges: the play-off ended on the day Group A did, but later.
+      final models = [
+        _tour(
+          'Sitges | Group A',
+          dates: [DateTime.utc(2026, 8, 1, 14), DateTime.utc(2026, 8, 10, 8)],
+          avgElo: 2481,
+        ),
+        _tour(
+          'Sitges | Play-off',
+          dates: [DateTime.utc(2026, 8, 10, 13), DateTime.utc(2026, 8, 10, 15)],
+          avgElo: 2400,
+        ),
+      ];
+      expect(_labels(_sort(models)), ['Play-off', 'Group A']);
+      expect(
+        defaultSection(models.map((model) => model.tour), _now)?.name,
+        'Sitges | Play-off',
+      );
+    });
+
+    test('Open is above Women, and a mirror of both is last', () {
+      final day = [DateTime.utc(2026, 12, 26, 11, 5)];
+      Tour mirror() => Tour.fromJson(
+        _tour('Event | Combined', dates: day, avgElo: 2700).tour.toJson()
+          ..['is_mirror'] = true,
+      );
+      final sorted = _sort([
+        TourModel(tour: mirror(), roundStatus: RoundStatus.upcoming),
+        _tour('Event | Women', dates: day, avgElo: 0, id: 'a'),
+        _tour('Event | Open', dates: day, avgElo: 0, id: 'b'),
+      ]);
+
+      expect(_labels(sorted), ['Open', 'Women', 'Combined']);
     });
 
     test('is stable and total for identical inputs', () {
@@ -323,7 +361,7 @@ void main() {
         _tour('Event | Same', dates: sameDay, avgElo: 2000, id: 'a'),
       ];
 
-      final sorted = sortTourCategoriesForDisplay(models, now: _now);
+      final sorted = _sort(models);
 
       expect(sorted.map((model) => model.tour.id), ['a', 'b']);
       // The source list is never mutated in place.
@@ -334,8 +372,8 @@ void main() {
       final single = [
         _tour('Event | Only', dates: [DateTime.utc(2026, 8, 1)]),
       ];
-      expect(sortTourCategoriesForDisplay(single, now: _now), hasLength(1));
-      expect(sortTourCategoriesForDisplay(const [], now: _now), isEmpty);
+      expect(_sort(single), hasLength(1));
+      expect(_sort(const []), isEmpty);
     });
   });
 

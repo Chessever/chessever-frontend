@@ -17,7 +17,6 @@ import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:country_flags/country_flags.dart';
-import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -577,13 +576,7 @@ class _GamesTabState extends State<_GamesTab> {
 
           final row = rows[i];
           if (row.header != null) {
-            return Padding(
-              padding: EdgeInsets.only(
-                top: 4.sp,
-                bottom: GamesSectionHeader.gap / 2,
-              ),
-              child: GamesSectionHeader(title: row.header!),
-            );
+            return _RoundHeader(label: row.header!);
           }
           if (row.match != null) {
             return _MatchHeader(data: row.match!);
@@ -603,6 +596,25 @@ class _GamesTabState extends State<_GamesTab> {
             playerProfileDataSource: PlayerProfileDataSource.twic,
           );
         },
+      ),
+    );
+  }
+}
+
+class _RoundHeader extends StatelessWidget {
+  const _RoundHeader({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(top: 16.h, bottom: 8.h),
+      child: Text(
+        label,
+        style: AppTypography.textSmBold.copyWith(
+          color: context.colors.textPrimary.withValues(alpha: 0.8),
+        ),
       ),
     );
   }

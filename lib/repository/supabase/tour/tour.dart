@@ -489,6 +489,10 @@ class TourInfo {
   final String? format; // Tournament format (e.g., "9-round Swiss")
   final String? players; // Notable players (comma-separated string)
   final String? website; // Tournament website
+
+  /// Where ChessEver takes the games from when it writes the event itself
+  /// ("Chess.com live PGN"). Null for an event relayed from Lichess.
+  final String? source;
   final String? location; // Tournament location
   final String? timeZone; // Time zone
   final String? standings; // Standings URL
@@ -533,6 +537,7 @@ class TourInfo {
     this.format,
     this.players,
     this.website,
+    this.source,
     this.location,
     this.timeZone,
     this.standings,
@@ -560,6 +565,7 @@ class TourInfo {
       format: _asText(json['format']),
       players: _asText(json['players']),
       website: _asText(json['website']),
+      source: _asText(json['source']),
       location: _asText(json['location']),
       timeZone: _asText(json['timeZone']),
       standings: _asText(json['standings']),
@@ -615,6 +621,7 @@ class TourInfo {
       if (format != null) 'format': format,
       if (players != null) 'players': players,
       if (website != null) 'website': website,
+      if (source != null) 'source': source,
       if (location != null) 'location': location,
       if (timeZone != null) 'timeZone': timeZone,
       if (standings != null) 'standings': standings,
@@ -887,6 +894,9 @@ class Tour {
     if (startDate.year == endDate.year) {
       // Same month
       if (startDate.month == endDate.month) {
+        if (startDate.day == endDate.day) {
+          return DateFormat('MMM d, yyyy').format(startDate);
+        }
         final startDay = DateFormat('MMM d').format(startDate);
         final endDay = DateFormat('d').format(endDate);
         final year = DateFormat('yyyy').format(startDate);

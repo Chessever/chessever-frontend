@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// A beautiful player avatar widget that displays a player's photo or
@@ -203,16 +204,14 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
     final cacheSize = (widget.size * MediaQuery.devicePixelRatioOf(context))
         .toInt();
 
-    return CachedNetworkImage(
+    return RetryingNetworkImage(
       imageUrl: widget.imageUrl,
       width: widget.size,
       height: widget.size,
-      fit: BoxFit.cover,
       memCacheWidth: cacheSize,
       fadeInDuration: const Duration(milliseconds: 200),
-      fadeOutDuration: const Duration(milliseconds: 200),
-      placeholder: (context, url) => _placeholder(),
-      errorWidget: (context, url, error) => _placeholder(),
+      placeholder: (context) => _placeholder(),
+      errorWidget: (context) => _placeholder(),
       imageBuilder: (context, imageProvider) {
         // Validate the image once loaded
         if (!_imageValidated) {

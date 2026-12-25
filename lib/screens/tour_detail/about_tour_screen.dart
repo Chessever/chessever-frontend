@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/collections/collection_bindings.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
@@ -16,15 +15,24 @@ import 'package:chessever2/widgets/logo_pattern_fallback.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:country_flags/country_flags.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:heroine/heroine.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
-String _writerAttributionBrand(WidgetRef ref) {
-  const prefix = 'Powered by ';
-  final label = ref.watch(selectedBroadcastWriterAttributionProvider);
-  return label.startsWith(prefix) ? label.substring(prefix.length) : 'Lichess';
+/// Who brings this event's games in and the page that says so, or null while
+/// it is not known. "Lichess" is only said of an event that comes from there.
+({String brand, String url})? _poweredBy(WidgetRef ref, AboutTourModel about) {
+  final url = about.tourUrl.trim();
+  if (url.isEmpty) return null;
+  final writer = ref.watch(selectedBroadcastWriterBrandProvider);
+  final brand = about.isNotFromLichess ? 'ChessEver' : writer;
+  if (brand == null) return null;
+  // An event ChessEver took over can still carry its old Lichess address.
+  final elsewhere =
+      brand == 'ChessEver' && Uri.tryParse(url)?.host == 'lichess.org';
+  return (brand: brand, url: elsewhere ? 'https://chessever.com' : url);
 }
 
 class AboutTourScreen extends ConsumerStatefulWidget {
@@ -282,16 +290,25 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
                         if (aboutModel.tourUrl.trim().isNotEmpty ||
                             isSkeleton) ...[
                           SizedBox(height: 12.h),
-                          _InlineLinkRow(
-                            prefix: 'Powered by:',
-                            linkLabel: _writerAttributionBrand(ref),
-                            onTap: isSkeleton
-                                ? null
-                                : () => ref
-                                      .read(urlLauncherProvider)
-                                      .launchCustomUrl(
-                                        aboutModel.tourUrl.trim(),
-                                      ),
+                          Builder(
+                            builder: (context) {
+                              final by = isSkeleton
+                                  ? null
+                                  : _poweredBy(ref, aboutModel);
+                              // Its place is kept until the answer is here.
+                              return Visibility.maintain(
+                                visible: isSkeleton || by != null,
+                                child: _InlineLinkRow(
+                                  prefix: 'Powered by:',
+                                  linkLabel: by?.brand ?? 'ChessEver',
+                                  onTap: by == null
+                                      ? null
+                                      : () => ref
+                                            .read(urlLauncherProvider)
+                                            .launchCustomUrl(by.url),
+                                ),
+                              );
+                            },
                           ),
                         ],
                         SizedBox(
@@ -315,18 +332,15 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
     bool isSkeleton,
   ) {
     if (!isSkeleton && aboutModel.imageUrl.isNotEmpty) {
-      return CachedNetworkImage(
+      return RetryingNetworkImage(
         imageUrl: aboutModel.imageUrl,
-        fit: BoxFit.cover,
         memCacheWidth:
             (MediaQuery.sizeOf(context).width *
                     MediaQuery.devicePixelRatioOf(context))
                 .toInt(),
-        fadeInDuration: const Duration(milliseconds: 300),
-        fadeOutDuration: const Duration(milliseconds: 200),
         alignment: Alignment.topCenter,
-        placeholder: (context, url) => _buildHeroPlaceholder(),
-        errorWidget: (context, url, error) => _buildHeroError(),
+        placeholder: (_) => _buildHeroPlaceholder(),
+        errorWidget: (_) => _buildHeroError(),
       );
     }
 

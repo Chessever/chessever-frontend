@@ -1,4 +1,9 @@
 import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/player_photo_credit.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -57,11 +62,35 @@ class _FullscreenPlayerAvatar extends StatelessWidget {
   final String heroTag;
   final String? title;
 
+  Future<void> _openPhotoLink(BuildContext context, Uri link) async {
+    try {
+      if (await launchUrl(link, mode: LaunchMode.externalApplication)) return;
+    } on Exception {
+      // A missing link handler and a declined launch have the same fallback.
+    }
+    if (context.mounted) {
+      showAppSnack(
+        context,
+        'Could not open the photo link.',
+        tone: AppSnackTone.danger,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final hasPhoto = photoUrl != null && photoUrl!.isNotEmpty;
     final screenSize = MediaQuery.of(context).size;
-    final imageSize = screenSize.width * 0.85;
+    final safe = MediaQuery.paddingOf(context);
+    final imageSize = math.min(
+      screenSize.width * 0.85,
+      math.max(100.0, screenSize.height - safe.vertical - 100),
+    );
+    final path = Uri.tryParse(photoUrl ?? '')?.path ?? '';
+    final id = int.tryParse(
+      RegExp(r'/player-photos/fide/(\d+)\.jpg$').firstMatch(path)?.group(1) ??
+          '',
+    );
 
     return DragDismissable.custom(
       onDismiss: () => Navigator.of(context).pop(),
@@ -70,74 +99,107 @@ class _FullscreenPlayerAvatar extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: Center(
-            child: Heroine(
-              tag: heroTag,
-              motion: const CupertinoMotion.smooth(),
-              flightShuttleBuilder: const FadeShuttleBuilder(),
-              child: Container(
-                width: imageSize,
-                height: imageSize,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24.br),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      blurRadius: 30,
-                      spreadRadius: 5,
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(24.br),
-                  child: hasPhoto
-                      ? CachedNetworkImage(
-                          imageUrl: photoUrl!,
+          body: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                child: SizedBox(
+                  width: imageSize,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Heroine(
+                        tag: heroTag,
+                        motion: const CupertinoMotion.smooth(),
+                        flightShuttleBuilder: const FadeShuttleBuilder(),
+                        child: Container(
                           width: imageSize,
                           height: imageSize,
-                          fit: BoxFit.cover,
-                          memCacheWidth:
-                              (imageSize *
-                                      MediaQuery.devicePixelRatioOf(context))
-                                  .toInt(),
-                          memCacheHeight:
-                              (imageSize *
-                                      MediaQuery.devicePixelRatioOf(context))
-                                  .toInt(),
-                          placeholder: (context, url) => _InitialsDisplay(
-                            initials: initials,
-                            size: imageSize,
-                            title: title,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(24.br),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.5),
+                                blurRadius: 30,
+                                spreadRadius: 5,
+                              ),
+                            ],
                           ),
-                          errorWidget: (context, url, error) =>
-                              _InitialsDisplay(
-                                initials: initials,
-                                size: imageSize,
-                                title: title,
-                              ),
-                        )
-                      : photoFile != null
-                      ? Image.file(
-                          photoFile!,
-                          width: imageSize,
-                          height: imageSize,
-                          fit: BoxFit.cover,
-                          cacheWidth:
-                              (imageSize *
-                                      MediaQuery.devicePixelRatioOf(context))
-                                  .toInt(),
-                          errorBuilder: (context, error, stackTrace) =>
-                              _InitialsDisplay(
-                                initials: initials,
-                                size: imageSize,
-                                title: title,
-                              ),
-                        )
-                      : _InitialsDisplay(
-                          initials: initials,
-                          size: imageSize,
-                          title: title,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(24.br),
+                            child: hasPhoto
+                                ? CachedNetworkImage(
+                                    imageUrl: PlayerPhotoCredit.fullSizeUrl(
+                                      photoUrl!,
+                                    ),
+                                    width: imageSize,
+                                    height: imageSize,
+                                    fit: BoxFit.cover,
+                                    memCacheWidth:
+                                        (imageSize *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .toInt(),
+                                    memCacheHeight:
+                                        (imageSize *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .toInt(),
+                                    placeholder: (context, url) =>
+                                        _InitialsDisplay(
+                                          initials: initials,
+                                          size: imageSize,
+                                          title: title,
+                                        ),
+                                    errorWidget: (context, url, error) =>
+                                        _InitialsDisplay(
+                                          initials: initials,
+                                          size: imageSize,
+                                          title: title,
+                                        ),
+                                  )
+                                : photoFile != null
+                                ? Image.file(
+                                    photoFile!,
+                                    width: imageSize,
+                                    height: imageSize,
+                                    fit: BoxFit.cover,
+                                    cacheWidth:
+                                        (imageSize *
+                                                MediaQuery.devicePixelRatioOf(
+                                                  context,
+                                                ))
+                                            .toInt(),
+                                    errorBuilder:
+                                        (context, error, stackTrace) =>
+                                            _InitialsDisplay(
+                                              initials: initials,
+                                              size: imageSize,
+                                              title: title,
+                                            ),
+                                  )
+                                : _InitialsDisplay(
+                                    initials: initials,
+                                    size: imageSize,
+                                    title: title,
+                                  ),
+                          ),
                         ),
+                      ),
+                      if (id != null || path.startsWith('/images/memorial/players/'))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: PlayerPhotoCredit(
+                            fideId: id,
+                            photoUrl: photoUrl,
+                            color: Colors.white70,
+                            linkColor: const Color(0xFF6AD9FC),
+                            onOpen: (uri) => _openPhotoLink(context, uri),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

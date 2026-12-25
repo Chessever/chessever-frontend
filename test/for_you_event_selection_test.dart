@@ -3,6 +3,7 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_sections.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_selection_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -178,10 +179,6 @@ void main() {
         ],
         liveTourIds: const ['rapid-live'],
         savedTourId: 'classical-saved',
-        latestPlayedRoundAtByTourId: {
-          'rapid-live': now.subtract(const Duration(minutes: 20)),
-          'classical-saved': now.subtract(const Duration(days: 1)),
-        },
       );
 
       expect(selected.id, 'classical-saved');
@@ -217,10 +214,6 @@ void main() {
           ],
           liveTourIds: const ['lower-elo-later', 'higher-elo-earlier'],
           activityTourId: 'lower-elo-later',
-          latestPlayedRoundAtByTourId: {
-            'higher-elo-earlier': now.subtract(const Duration(minutes: 20)),
-            'lower-elo-later': now.subtract(const Duration(minutes: 2)),
-          },
         );
 
         expect(selected.id, 'higher-elo-earlier');
@@ -228,172 +221,142 @@ void main() {
     );
 
     test(
-      'chooses the category with the latest played round when nothing is saved',
+      'league divisions of one season open the strongest (Trello #1341)',
       () {
-        final now = DateTime.now();
-        final older = _makeTour(
-          id: 'older',
-          name: 'Older category',
-          dates: [now.subtract(const Duration(days: 3)), now],
-        );
-        final recent = _makeTour(
-          id: 'recent',
-          name: 'Recent category',
-          dates: [now.subtract(const Duration(days: 3)), now],
-        );
-
+        final now = DateTime.utc(2026, 5, 10);
+        final dates = [DateTime.utc(2026, 4), DateTime.utc(2026, 5, 20)];
         final selected = selectDefaultTour(
-          tourModels: [
-            TourModel(tour: older, roundStatus: RoundStatus.ongoing),
-            TourModel(tour: recent, roundStatus: RoundStatus.ongoing),
-          ],
+          now: now,
           liveTourIds: const [],
-          latestPlayedRoundAtByTourId: {
-            'older': now.subtract(const Duration(days: 1)),
-            'recent': now.subtract(const Duration(hours: 2)),
-          },
-        );
-
-        expect(selected.id, 'recent');
-      },
-    );
-
-    test('breaks equal latest-round category ties by average Elo', () {
-      final now = DateTime.now();
-      final lowerElo = _makeTour(
-        id: 'lower-elo',
-        name: 'Lower Elo',
-        dates: [now.subtract(const Duration(days: 1)), now],
-        avgElo: 2500,
-      );
-      final higherElo = _makeTour(
-        id: 'higher-elo',
-        name: 'Higher Elo',
-        dates: [now.subtract(const Duration(days: 1)), now],
-        avgElo: 2700,
-      );
-      final latestRound = now.subtract(const Duration(hours: 1));
-
-      final selected = selectDefaultTour(
-        tourModels: [
-          TourModel(tour: lowerElo, roundStatus: RoundStatus.ongoing),
-          TourModel(tour: higherElo, roundStatus: RoundStatus.ongoing),
-        ],
-        liveTourIds: const [],
-        latestPlayedRoundAtByTourId: {
-          'lower-elo': latestRound,
-          'higher-elo': latestRound,
-        },
-      );
-
-      expect(selected.id, 'higher-elo');
-    });
-
-    test(
-      'same-weekend league divisions open the strongest one (Trello #1341)',
-      () {
-        final now = DateTime.now();
-        final dates = [now.subtract(const Duration(days: 40)), now];
-        final division1 = _makeTour(
-          id: 'div-1',
-          name: 'CCL Division 1',
-          dates: dates,
-          avgElo: 2519,
-        );
-        final division27 = _makeTour(
-          id: 'div-27',
-          name: 'CCL Division 27',
-          dates: dates,
-          avgElo: 649,
-        );
-        final division7 = _makeTour(
-          id: 'div-7a',
-          name: 'CCL Division 7 Group A',
-          dates: dates,
-          avgElo: null,
-        );
-
-        final selected = selectDefaultTour(
           tourModels: [
-            TourModel(tour: division27, roundStatus: RoundStatus.ongoing),
-            TourModel(tour: division7, roundStatus: RoundStatus.ongoing),
-            TourModel(tour: division1, roundStatus: RoundStatus.ongoing),
+            for (final (id, elo) in [
+              ('div-27', 649),
+              ('div-7', null),
+              ('div-1', 2519),
+            ])
+              TourModel(
+                tour: _makeTour(id: id, name: id, dates: dates, avgElo: elo),
+                roundStatus: RoundStatus.ongoing,
+              ),
           ],
-          liveTourIds: const [],
-          latestPlayedRoundAtByTourId: {
-            // Ingest-stamped a day after Division 1's real round time.
-            'div-27': now.subtract(const Duration(hours: 10)),
-            'div-7a': now.subtract(const Duration(days: 23)),
-            'div-1': now.subtract(const Duration(hours: 39)),
-          },
         );
-
         expect(selected.id, 'div-1');
       },
     );
 
-    test('a newer round days later still beats a stronger stale category', () {
-      final now = DateTime.now();
-      final dates = [now.subtract(const Duration(days: 20)), now];
-      final regularSeason = _makeTour(
-        id: 'regular',
-        name: 'Regular Season',
-        dates: dates,
-        avgElo: 2519,
+    group('World Rapid & Blitz 2026 opens', () {
+      // The website's test (chessever-web-frontend,
+      // test/event-legacy-tour.test.ts) holds the same cases.
+      Tour section(String id, String name, String first, String last) =>
+          _makeTour(
+            id: id,
+            name: 'World Rapid & Blitz | $name',
+            avgElo: 0,
+            dates: [DateTime.parse(first), DateTime.parse(last)],
+          );
+      final rapid = section(
+        'wUgQa6Qd',
+        'Rapid | Open',
+        '2026-12-26T11:05:00Z',
+        '2026-12-28T15:05:00Z',
       );
-      final playoffs = _makeTour(
-        id: 'playoffs',
-        name: 'Playoffs',
-        dates: dates,
-        avgElo: null,
+      final rapidWomen = section(
+        'ZgU5O7qM',
+        'Rapid | Women',
+        '2026-12-26T11:05:00Z',
+        '2026-12-28T13:45:00Z',
       );
+      final blitz = section(
+        '6IfWO9Z4',
+        'Blitz | Open',
+        '2026-12-29T11:02:00Z',
+        '2026-12-30T13:32:00Z',
+      );
+      final blitzWomen = section(
+        'rsPSCskS',
+        'Blitz | Women',
+        '2026-12-29T11:02:00Z',
+        '2026-12-30T13:02:00Z',
+      );
+      final models = [
+        for (final tour in [blitzWomen, blitz, rapidWomen, rapid])
+          TourModel(tour: tour, roundStatus: RoundStatus.upcoming),
+      ];
+      String opens(String now, {List<String> live = const [], String? link}) =>
+          selectDefaultTour(
+            tourModels: models,
+            liveTourIds: live,
+            savedTourId: link,
+            now: DateTime.parse(now),
+          ).id;
 
-      final selected = selectDefaultTour(
-        tourModels: [
-          TourModel(tour: regularSeason, roundStatus: RoundStatus.ongoing),
-          TourModel(tour: playoffs, roundStatus: RoundStatus.ongoing),
-        ],
-        liveTourIds: const [],
-        latestPlayedRoundAtByTourId: {
-          'regular': now.subtract(const Duration(days: 6)),
-          'playoffs': now.subtract(const Duration(hours: 3)),
-        },
-      );
+      test('on the section played next, then on the one played last', () {
+        for (final (now, expected) in [
+          ('2026-12-24T18:00:00Z', rapid),
+          ('2026-12-27T08:00:00Z', rapid),
+          ('2026-12-28T14:30:00Z', rapid),
+          ('2026-12-28T20:00:00Z', blitz),
+          ('2026-12-30T08:00:00Z', blitz),
+          ('2026-12-31T08:00:00Z', blitz),
+        ]) {
+          expect(opens(now), expected.id, reason: now);
+        }
+      });
 
-      expect(selected.id, 'playoffs');
+      test('on the live one, also after its last round has started', () {
+        expect(opens('2026-12-28T15:30:00Z', live: [rapid.id]), rapid.id);
+        expect(
+          opens('2026-12-27T12:00:00Z', live: [rapidWomen.id]),
+          rapidWomen.id,
+        );
+      });
+
+      test('on the one a link names, whatever is live', () {
+        expect(
+          opens('2026-12-27T12:00:00Z', live: [rapid.id], link: blitz.id),
+          blitz.id,
+        );
+      });
     });
 
-    test('falls back to activity tour when other signals are absent', () {
-      final now = DateTime.now();
-      final tourA = _makeTour(
-        id: 'tour-a',
-        name: 'Older',
-        dates: [
-          now.subtract(const Duration(days: 4)),
-          now.subtract(const Duration(days: 3)),
-        ],
-        avgElo: null,
+    test('a mirror of the other sections never opens by itself', () {
+      final dates = [DateTime.utc(2026, 12, 26), DateTime.utc(2026, 12, 28)];
+      final json = _makeTour(
+        id: 'all',
+        name: 'All',
+        dates: dates,
+        avgElo: 2700,
+      ).toJson()..['is_mirror'] = true;
+      final own = _makeTour(id: 'own', name: 'Own', dates: dates, avgElo: 0);
+      expect(
+        defaultSection([
+          Tour.fromJson(json),
+          own,
+        ], DateTime.utc(2026, 12, 25))?.id,
+        'own',
       );
-      final tourB = _makeTour(
-        id: 'tour-b',
-        name: 'Recent Activity',
-        dates: [
-          now.subtract(const Duration(days: 4)),
-          now.subtract(const Duration(days: 3)),
-        ],
-        avgElo: null,
-      );
+    });
 
-      final selected = selectDefaultTour(
-        tourModels: [
-          TourModel(tour: tourA, roundStatus: RoundStatus.completed),
-          TourModel(tour: tourB, roundStatus: RoundStatus.completed),
-        ],
-        liveTourIds: const [],
-        activityTourId: 'tour-b',
+    test('sections without dates open the one played most recently', () {
+      final models = [
+        for (final id in ['tour-a', 'tour-b'])
+          TourModel(
+            tour: _makeTour(id: id, name: id, dates: const []),
+            roundStatus: RoundStatus.completed,
+          ),
+      ];
+      expect(
+        selectDefaultTour(
+          tourModels: models,
+          liveTourIds: const [],
+          activityTourId: 'tour-b',
+        ).id,
+        'tour-b',
       );
-
-      expect(selected.id, 'tour-b');
+      expect(
+        selectDefaultTour(tourModels: models, liveTourIds: const []).id,
+        'tour-a',
+      );
     });
   });
 

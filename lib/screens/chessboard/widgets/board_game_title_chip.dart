@@ -1,4 +1,3 @@
-import 'package:chessever2/utils/string_utils.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -59,23 +58,6 @@ String boardGameTitleLabel(GamesTourModel game) {
   return '${sideLabel(game.whitePlayer)} vs ${sideLabel(game.blackPlayer)}';
 }
 
-/// Where the game was played, for a chip under which the board already names
-/// both players: "Round 7 · Board 3" over the event. Null when the game knows
-/// neither its round nor its board; the chip then names the players.
-({String place, String event})? boardGameTitlePlace(GamesTourModel game) {
-  final slug = game.roundSlug?.trim() ?? '';
-  final board = game.boardNr;
-  if (slug.isEmpty || game.source != GameSource.supabase) return null;
-  final event = game.tourSlug?.trim() ?? '';
-  return (
-    place: [
-      StringUtils.formatRoundLabel(slug),
-      if (board != null && board > 0) 'Board $board',
-    ].join(' · '),
-    event: event.isEmpty ? '' : StringUtils.titleFromSlugOrName(event),
-  );
-}
-
 /// The board app bar's title chip for the game at [currentGameIndex] of
 /// [games], with no game switcher behind it: the board's own chip opens the
 /// switcher; this one (for a demo) only shows the label and, when there is
@@ -101,7 +83,6 @@ class BoardGameTitleChip extends StatelessWidget {
     final game = games[currentGameIndex.clamp(0, games.length - 1)];
     return BoardGameTitleChipButton(
       label: boardGameTitleLabel(game),
-      place: boardGameTitlePlace(game),
       isOpen: isOpen,
       isLoading: isLoading,
       showChevron: games.length > 1,
@@ -119,11 +100,7 @@ class BoardGameTitleChipButton extends StatelessWidget {
     this.onTap,
     this.isLoading = false,
     this.showChevron = true,
-    this.place,
   });
-
-  /// Shown instead of [label], which stays the chip's spoken name.
-  final ({String place, String event})? place;
 
   final String label;
   final String? roundLabel;
@@ -140,10 +117,7 @@ class BoardGameTitleChipButton extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
-        padding: EdgeInsets.symmetric(
-          horizontal: 12.sp,
-          vertical: place == null || roundLabel != null ? 6.sp : 3.5.sp,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: 10.sp, vertical: 6.sp),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(100.br),
           color: isOpen
@@ -171,14 +145,29 @@ class BoardGameTitleChipButton extends StatelessWidget {
               ),
               SizedBox(width: 6.sp),
             ],
-            // One fixed size; words too wide for the chip fade at their end,
-            // never an ellipsis.
+            // Game label ("Surname vs Surname"): one fixed size; a label too
+            // wide for the chip fades at its end, never an ellipsis.
             Flexible(
               child: AnimatedSwitcher(
                 duration: MediaQuery.disableAnimationsOf(context)
                     ? Duration.zero
                     : const Duration(milliseconds: 140),
-                child: _words(context),
+                child: Text(
+                  roundLabel ?? label,
+                  key: ValueKey(roundLabel),
+                  semanticsLabel: roundLabel == null
+                      ? null
+                      : '$label, $roundLabel',
+                  style: AppTypography.textXsMedium.copyWith(
+                    color: isOpen
+                        ? context.colors.accentText
+                        : context.colors.textPrimary,
+                  ),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
             if (showChevron) ...[
@@ -198,65 +187,6 @@ class BoardGameTitleChipButton extends StatelessWidget {
             ],
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _words(BuildContext context) {
-    final ink = isOpen ? context.colors.accentText : context.colors.textPrimary;
-    Widget line(String text, TextStyle style) => Text(
-      text,
-      style: style,
-      maxLines: 1,
-      softWrap: false,
-      overflow: TextOverflow.fade,
-      textAlign: TextAlign.center,
-    );
-    final spot = roundLabel == null ? place : null;
-    if (spot == null) {
-      return KeyedSubtree(
-        key: ValueKey(roundLabel),
-        child: Semantics(
-          label: roundLabel == null ? null : '$label, $roundLabel',
-          excludeSemantics: roundLabel != null,
-          child: line(
-            roundLabel ?? label,
-            AppTypography.textXsMedium.copyWith(color: ink),
-          ),
-        ),
-      );
-    }
-    return Semantics(
-      key: const ValueKey('place'),
-      label: '$label, ${spot.place}, ${spot.event}',
-      excludeSemantics: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // The board number closes this line, so a narrow chip draws the
-          // whole line smaller rather than losing its end.
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: line(
-              spot.place,
-              AppTypography.textXsBold.copyWith(
-                color: ink,
-                height: 1.2,
-                letterSpacing: 0,
-              ),
-            ),
-          ),
-          if (spot.event.isNotEmpty)
-            line(
-              spot.event,
-              AppTypography.textXxsMedium.copyWith(
-                color: context.colors.textPrimaryMuted,
-                fontSize: 10.f,
-                height: 1.25,
-                letterSpacing: 0,
-              ),
-            ),
-        ],
       ),
     );
   }

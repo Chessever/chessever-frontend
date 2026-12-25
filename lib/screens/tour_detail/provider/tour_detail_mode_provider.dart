@@ -28,11 +28,15 @@ final canonicalSelectedBroadcastProvider =
       }
     });
 
-final selectedBroadcastWriterAttributionProvider = Provider<String>((ref) {
+/// Who writes the open event (`Lichess`, `ChessEver`), or null while that is
+/// not known: it is never guessed.
+final selectedBroadcastWriterBrandProvider = Provider<String?>((ref) {
   final selected = ref.watch(selectedBroadcastModelProvider);
   final canonical = ref.watch(canonicalSelectedBroadcastProvider).valueOrNull;
-  return (canonical ?? selected)?.writerAttributionLabel ??
-      'Powered by Lichess';
+  final event = canonical ?? selected;
+  return event != null && event.writerKnown
+      ? event.writerAttributionBrand
+      : null;
 });
 
 final selectedTourModeProvider = StateProvider<TournamentDetailScreenMode>(

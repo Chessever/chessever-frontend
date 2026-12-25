@@ -866,7 +866,7 @@ class _GamebaseExplorerScreenState extends ConsumerState<GamebaseExplorerScreen>
         IconButton(
           key: e2eKey(E2eIds.openingExplorerSaveButton),
           icon: Icon(
-            Icons.bookmark_add_outlined,
+            Icons.save_outlined,
             size: 22.ic,
             semanticLabel: 'Save analysis',
           ),

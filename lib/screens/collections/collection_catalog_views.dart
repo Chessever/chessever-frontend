@@ -10,6 +10,7 @@ import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/round_header_widget.dart';
 import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -20,7 +21,6 @@ import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart'
     show EcoBrowseNode, buildEcoBrowseTree;
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
-import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -357,12 +357,17 @@ class _CollectionOpeningCatalogState
     int depth = 0,
   }) => Padding(
     padding: EdgeInsetsDirectional.only(start: depth * 6.w, bottom: 8.sp),
-    child: GamesSectionHeader(
-      key: ValueKey(key),
-      title: title,
-      subtitle: subtitle,
-      isExpanded: expanded,
-      onToggle: onToggle,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: 90.sp),
+      child: TournamentRoundHeader(
+        key: ValueKey(key),
+        title: title,
+        subtitle: subtitle,
+        multiline: true,
+        titleMaxLines: 1,
+        isExpanded: expanded,
+        onToggle: onToggle,
+      ),
     ),
   );
 

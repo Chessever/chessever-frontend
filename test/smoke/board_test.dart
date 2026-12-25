@@ -132,7 +132,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
     }
-    expect(find.textContaining('Board 1'), findsWidgets);
+    expect(find.textContaining('game-0'), findsWidgets);
     expectNoContrastMisses(
       auditTextContrast(tester, fallbackGround: AppColors.light.background),
       where: 'ChessBoardScreenNew',

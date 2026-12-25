@@ -147,7 +147,7 @@ void main() {
       );
       expect(container.read(currentlyVisiblePageIndexProvider), 4);
       expect(
-        find.textContaining('Board 5'),
+        find.textContaining('game-4'),
         findsWidgets,
         reason:
             'the picked game must actually be on screen — a blank page here is '

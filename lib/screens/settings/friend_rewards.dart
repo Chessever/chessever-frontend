@@ -1,9 +1,7 @@
 import 'dart:async';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -16,7 +14,7 @@ GoTrueClient? _availableAuth() {
   }
 }
 
-final _rewards = FutureProvider.autoDispose
+final friendDashboardProvider = FutureProvider.autoDispose
     .family<Map<String, dynamic>, String>((ref, id) async {
       final client = Supabase.instance.client;
       if (client.auth.currentUser?.id != id) {
@@ -27,12 +25,46 @@ final _rewards = FutureProvider.autoDispose
       return await client.rpc('friend_dashboard') as Map<String, dynamic>;
     });
 
-class FriendRewards extends HookConsumerWidget {
-  const FriendRewards({super.key, this.profile = false}) : _inline = false;
-  const FriendRewards.menu({super.key}) : profile = true, _inline = true;
+/// The referral pilot's numbers for [owner], or null for an account that is
+/// not in it.
+///
+/// A pilot: only an account the server says is in it sees anything, so not
+/// while that is unknown either. A failed read asks again within a minute,
+/// and what is on screen stays through a refresh.
+Map<String, dynamic>? watchFriendDashboard(WidgetRef ref, String owner) {
+  final data = ref.watch(friendDashboardProvider(owner)).valueOrNull;
+  return data == null || data['available'] == false ? null : data;
+}
 
-  final bool _inline;
-  final bool profile;
+/// Opens the website's [page] ('referrals', 'points') for [owner].
+Future<void> openFriendPage(
+  BuildContext context,
+  WidgetRef ref,
+  String owner,
+  String page,
+) async {
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => AppWebViewScreen(
+        url: Uri.https('chessever.com', '/app/$page', {'embedded': '1'}),
+        owner: owner,
+      ),
+    ),
+  );
+  if (context.mounted) ref.invalidate(friendDashboardProvider(owner));
+}
+
+/// The reader's points on the Profile pages, in the [row] that page's own
+/// rows are drawn with. The referral link and its details are in Settings, on
+/// the page behind Username.
+class FriendRewards extends HookConsumerWidget {
+  const FriendRewards({
+    super.key,
+    required Widget Function(String, String, VoidCallback) row,
+  }) : row = row;
+  const FriendRewards.menu({super.key}) : row = null;
+
+  final Widget Function(String title, String points, VoidCallback onTap)? row;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -42,36 +74,20 @@ class FriendRewards extends HookConsumerWidget {
     if (user == null || user.isAnonymous || user.emailConfirmedAt == null) {
       return const SizedBox.shrink();
     }
-    final query = _rewards(user.id);
-    Future<void> open(String page) async {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => AppWebViewScreen(
-            url: Uri.https('chessever.com', '/app/$page', {'embedded': '1'}),
-            owner: user.id,
-          ),
-        ),
-      );
-      if (context.mounted) ref.invalidate(query);
-    }
-
-    // A pilot: only an account the server says is in it sees anything, so not
-    // while that is unknown either. A failed read asks again within a minute,
-    // and what is on screen stays through a refresh.
-    final data = ref.watch(query).valueOrNull;
-    if (data == null || data['available'] == false) {
-      return const SizedBox.shrink();
-    }
-    if (_inline) {
+    final data = watchFriendDashboard(ref, user.id);
+    if (data == null) return const SizedBox.shrink();
+    void openPoints() => openFriendPage(context, ref, user.id, 'points');
+    final row = this.row;
+    if (row == null) {
       final balance = data['balance'];
       return Semantics(
         container: true,
         button: true,
         label: '$balance ChessEver points, view history',
         excludeSemantics: true,
-        onTap: () => open('points'),
+        onTap: openPoints,
         child: InkWell(
-          onTap: () => open('points'),
+          onTap: openPoints,
           borderRadius: BorderRadius.circular(16),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
@@ -104,40 +120,9 @@ class FriendRewards extends HookConsumerWidget {
         ),
       );
     }
-    final link = "https://chessever.com/r/${data['code']}";
-    return Column(
-      children: [
-        if (!profile) ...[
-          ListTile(
-            title: const Text('Referral'),
-            subtitle: Text(link),
-            trailing: IconButton(
-              tooltip: 'Copy link',
-              icon: const Icon(Icons.copy),
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: link));
-                if (context.mounted) {
-                  showAppSnack(context, 'Referral link copied');
-                }
-              },
-            ),
-          ),
-          ListTile(
-            title: const Text('View referral details'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => open('referrals'),
-          ),
-        ],
-        ListTile(
-          leading: const Icon(Icons.emoji_events_outlined),
-          title: const Text('ChessEver points'),
-          subtitle: Text("${data['balance']} points"),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => open('points'),
-        ),
-      ],
-    );
+    return row('ChessEver points', "${data['balance']} points", openPoints);
   }
 }
 
-void refreshFriendRewards(WidgetRef ref) => ref.invalidate(_rewards);
+void refreshFriendRewards(WidgetRef ref) =>
+    ref.invalidate(friendDashboardProvider);

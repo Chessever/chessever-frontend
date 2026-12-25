@@ -37,5 +37,14 @@ void main() {
         'chessever_direct',
       );
     });
+
+    test('a list row without the column does not claim a writer', () {
+      final json = fromWriter('chessever_direct').toJson()
+        ..remove('broadcast_writer');
+      final listed = GroupBroadcast.fromJson(json);
+      expect(listed.writerKnown, isFalse);
+      expect(listed.toJson(), isNot(contains('broadcast_writer')));
+      expect(fromWriter(null).writerKnown, isTrue);
+    });
   });
 }

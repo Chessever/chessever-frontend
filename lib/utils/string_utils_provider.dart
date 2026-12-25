@@ -13,19 +13,14 @@ class _StringUtilsController {
   /// A game card's player name: "Surname, Given" past 18 characters becomes
   /// "Surname, G.". Never cut with an ellipsis: a name still too wide for its
   /// card fades out at its end (the caller's [TextOverflow.fade]).
-  ///
-  /// [textScale] is the reader's text size: larger text has room for fewer
-  /// characters, so there the given name gives way first and its initial next.
-  String getTrimmedString(String name, {double textScale = 1}) {
-    final room = textScale > 1 ? 18 / textScale : 18;
-    if (name.length <= room) return name;
+  String getTrimmedString(String name) {
+    if (name.length <= 18) return name;
     final parts = name.split(',');
     if (parts.length != 2) return name;
     final lastName = parts[0].trim();
     final firstName = parts[1].trim();
     if (lastName.isEmpty || firstName.isEmpty) return name;
-    final short = '$lastName, ${firstName.characters.first.toUpperCase()}.';
-    return textScale > 1 && short.length > room ? lastName : short;
+    return '$lastName, ${firstName.characters.first.toUpperCase()}.';
   }
 
   String getTrimmedStringWithScore(String name, double score) {

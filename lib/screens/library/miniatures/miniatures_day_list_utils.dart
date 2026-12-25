@@ -12,3 +12,12 @@ bool miniaturesListNeedsMoreAfterLayout({
   if (maxScrollExtent <= 0) return true;
   return maxScrollExtent - pixels <= viewportDimension;
 }
+
+/// Date-section header label for Miniatures Games / scorecard.
+///
+/// Intentionally **date only** — never append an in-memory game count. Loaded
+/// pages are a partial subset of the day under active filters, so
+/// `dateGames.length` undercounts and misleads. A cheap isolative per-day
+/// total for arbitrary filters is not available on the gamebase miniatures
+/// path; omit the counter rather than show a wrong number.
+String miniatureDateHeaderLabel(String dateLabel) => dateLabel;

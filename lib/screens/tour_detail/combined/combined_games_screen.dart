@@ -16,6 +16,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_p
 import 'package:chessever2/screens/tour_detail/games_tour/views/games_tour_screen.dart'
     show NoGamesPlaceholder;
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_list_view.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/round_header_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -28,10 +29,6 @@ import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
-import 'package:chessever2/widgets/games_section_header.dart';
-import 'package:chessever2/widgets/live_tag.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart'
-    show RoundStatus;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -219,15 +216,14 @@ class _CombinedGamesScreenState extends ConsumerState<CombinedGamesScreen>
         // instead of reloading one category's games.
         navigationListPolicy: BoardNavigationListPolicy.preserve,
         roundHeaderBuilder: (context, entry, isExpanded, onToggle) {
-          // One heading per round; each category's label sits under it.
-          return GamesSectionHeader(
+          final when = TimeUtils.formatShortRoundDateTime(entry.round.startsAt);
+          // One card per round; each category's label sits under it.
+          return TournamentRoundHeader(
             title: presentation.cardTitles[entry.round.id] ?? entry.round.name,
-            detail: TimeUtils.roundStart(entry.round.startsAt),
-            trailing: [
-              if (entry.round.roundStatus == RoundStatus.live) const LiveTag(),
-            ],
+            detail: when.isEmpty ? null : when,
             isExpanded: isExpanded,
             onToggle: onToggle,
+            dense: true,
           );
         },
       ),

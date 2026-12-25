@@ -385,9 +385,6 @@ final _checkmateCacheProvider = Provider.autoDispose.family<bool?, String>((
 /// Evaluation widget used on game cards.
 /// Uses depth-aware local/Gamebase reuse first, then low-priority Stockfish.
 /// Auto-disposes when card scrolls out of view (only evaluates visible boards).
-/// The corners of a small board and its gauge, together one picture.
-const double kSmallBoardRadius = 5;
-
 class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
   final double width;
   final double height;
@@ -400,11 +397,6 @@ class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
   /// the bar shows it and asks neither the caches nor the engine.
   final CloudEval? recordedEval;
 
-  /// Lets a small board's number hang into the margin on its left. Only for a
-  /// host that leaves that margin free and paints the bar after the board;
-  /// anywhere else the number would lose its sign, so it stays in the bar.
-  final bool numberHangs;
-
   const EvaluationBarWidgetForGames({
     required this.width,
     required this.height,
@@ -413,7 +405,6 @@ class EvaluationBarWidgetForGames extends ConsumerStatefulWidget {
     this.isFlipped = false,
     this.allowStockfishFallback = true,
     this.recordedEval,
-    this.numberHangs = false,
     super.key,
   });
 
@@ -467,8 +458,9 @@ class _EvaluationBarWidgetForGamesState
     }
 
     if (widget.fen.isEmpty) {
-      return _EvalBarDisplay.neutral(hasEvaluationData: false)
-          .build(widget, whiteRatioTarget: _whiteRatioTarget);
+      return _EvalBarDisplay.neutral(
+        hasEvaluationData: false,
+      ).build(widget, whiteRatioTarget: _whiteRatioTarget);
     }
 
     // Uses depth-aware cache/server reuse first, then low-priority Stockfish.
@@ -597,7 +589,6 @@ class _EvalBarDisplay {
       hasEvaluationData: hasEvaluationData,
       playerView: widget.playerView,
       isFlipped: widget.isFlipped,
-      numberHangs: widget.numberHangs,
     );
   }
 }
@@ -615,7 +606,6 @@ class _Bars extends StatelessWidget {
   final int mate;
   final bool isCheckmate;
   final bool hasEvaluationData;
-  final bool numberHangs;
 
   const _Bars({
     required this.width,
@@ -629,21 +619,21 @@ class _Bars extends StatelessWidget {
     this.mate = 0,
     this.isCheckmate = false,
     this.hasEvaluationData = true,
-    this.numberHangs = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final small = playerView == PlayerView.gridView;
-    final hangs = small && numberHangs;
     final whitePieceColor = context.colors.evalWhite;
     final blackPieceColor = context.colors.evalBlack;
 
-    final labelInset = small ? 6.h : 10.h;
+    final labelInset = playerView == PlayerView.gridView ? 6.h : 10.h;
     // A bar shorter than its label (a card mid-collapse, a 0-height first
     // layout) would make the upper bound negative, and `clamp` throws when
     // upper < lower: once per animation frame (Sentry CHESSEVER-27D).
-    final labelClampMax = math.max(0.0, height - (small ? 12.h : 20.h));
+    final labelClampMax = math.max(
+      0.0,
+      height - (playerView == PlayerView.gridView ? 12.h : 20.h),
+    );
 
     final displayText = isEvaluating && !hasEvaluationData
         ? '...'
@@ -672,57 +662,33 @@ class _Bars extends StatelessWidget {
           width: width,
           height: height,
           child: Stack(
-            clipBehavior: Clip.none,
             children: [
-              Positioned.fill(
-                child: ClipRRect(
-                  borderRadius: small
-                      ? BorderRadius.horizontal(
-                          left: Radius.circular(kSmallBoardRadius.br),
-                        )
-                      : BorderRadius.zero,
-                  child: Stack(
-                    children: [
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: Container(
-                          width: width,
-                          height: topHeight,
-                          color: topColor,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Container(
-                          width: width,
-                          height: bottomHeight,
-                          color: bottomColor,
-                        ),
-                      ),
-                    ],
-                  ),
+              Align(
+                alignment: Alignment.topCenter,
+                child: Container(
+                  width: width,
+                  height: topHeight,
+                  color: topColor,
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  width: width,
+                  height: bottomHeight,
+                  color: bottomColor,
                 ),
               ),
               // Evaluation text positioned at the meeting point of black/white.
               // Skip the chip when there is nothing to say.
               if (displayText.isNotEmpty)
                 Positioned(
-                  // A small board's number hangs into the margin beside the
-                  // card, so it is readable and never covers a piece.
-                  // Never wider than the gaps between cards, which are in .sp.
-                  left: hangs ? -math.min(8.5.w, 8.5.sp) : 0,
-                  right: hangs ? -math.min(2.w, 2.sp) : 0,
+                  left: 0,
+                  right: 0,
                   top: (topHeight - labelInset).clamp(0.0, labelClampMax),
                   child: Container(
                     width: width,
-                    height: small ? 12.h : null,
-                    padding: hangs
-                        ? EdgeInsets.symmetric(horizontal: 1.5.w)
-                        : null,
-                    decoration: BoxDecoration(
-                      color: kPrimaryColor,
-                      borderRadius: hangs ? BorderRadius.circular(3.br) : null,
-                    ),
+                    color: kPrimaryColor,
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
@@ -735,9 +701,12 @@ class _Bars extends StatelessWidget {
                           color: context.isLightTheme
                               ? context.colors.inkOnAccent
                               : Colors.white,
-                          fontSize: small ? 9.f : 1.5.f,
-                          height: small ? 1.1 : null,
-                          fontWeight: small ? FontWeight.w700 : FontWeight.w600,
+                          fontSize: playerView == PlayerView.gridView
+                              ? 0.2.f
+                              : 1.5.f,
+                          fontWeight: playerView == PlayerView.gridView
+                              ? FontWeight.w300
+                              : FontWeight.w600,
                           letterSpacing: -0.5,
                         ),
                       ),

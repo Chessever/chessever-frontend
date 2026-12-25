@@ -91,7 +91,6 @@ class MyProfileScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _IdentityBlock(identity: identity),
-                    const FriendRewards(profile: true),
                         if (showPhotoAction)
                           Align(
                             alignment: Alignment.centerLeft,
@@ -102,6 +101,16 @@ class MyProfileScreen extends ConsumerWidget {
                           ),
                         SizedBox(height: 20.w),
                         const _PlanRow(),
+                        FriendRewards(
+                          row: (title, points, onTap) => Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: _ProfileRow(
+                              title: title,
+                              subtitle: points,
+                              onTap: onTap,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   ),

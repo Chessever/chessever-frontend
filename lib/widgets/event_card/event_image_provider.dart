@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever2/utils/event_location.dart';
@@ -20,6 +22,19 @@ class EventImageData {
       (fallbackCountryCode != null && fallbackCountryCode!.isNotEmpty);
 }
 
+/// A lookup that takes longer than this counts as lost.
+const Duration _lookupTimeout = Duration(seconds: 20);
+
+/// How long after a lost lookup the next one goes out, while a card still
+/// shows the event. Without it a card kept its first empty answer for as long
+/// as it stayed on screen.
+const Duration kEventImageRetryDelay = Duration(seconds: 20);
+
+void _lookUpAgainLater(Ref<Object?> ref) {
+  final retry = Timer(kEventImageRetryDelay, ref.invalidateSelf);
+  ref.onDispose(retry.cancel);
+}
+
 /// Fetches the image URL and fallback country for a group broadcast event
 /// Returns the first tour's image from the tours table, or a country code
 /// derived from location or dominant player federation if no image exists
@@ -27,7 +42,9 @@ final eventImageProvider = FutureProvider.autoDispose
     .family<EventImageData, String>((ref, groupBroadcastId) async {
       try {
         final tourRepo = ref.read(tourRepositoryProvider);
-        final tours = await tourRepo.getTourByGroupId(groupBroadcastId);
+        final tours = await tourRepo
+            .getTourByGroupId(groupBroadcastId)
+            .timeout(_lookupTimeout);
 
         if (tours.isEmpty) {
           return const EventImageData();
@@ -59,6 +76,7 @@ final eventImageProvider = FutureProvider.autoDispose
         debugPrint(
           '[EventImageProvider] Error fetching image for $groupBroadcastId: $e',
         );
+        _lookUpAgainLater(ref);
         return const EventImageData();
       }
     });
@@ -70,14 +88,16 @@ final eventImageProvider = FutureProvider.autoDispose
 final onlineEventCoverProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, tourSlug) async {
       try {
-        final tours = await ref.read(tourRepositoryProvider).getToursBySlugs([
-          tourSlug,
-        ]);
+        final tours = await ref
+            .read(tourRepositoryProvider)
+            .getToursBySlugs([tourSlug])
+            .timeout(_lookupTimeout);
         final image = _firstImageUrl(tours);
         if (image != null) ref.keepAlive();
         return image;
       } catch (e) {
         debugPrint('[EventImageProvider] No cover for $tourSlug: $e');
+        _lookUpAgainLater(ref);
         return null;
       }
     });

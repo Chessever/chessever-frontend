@@ -1,6 +1,7 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever2/widgets/event_card/event_image_provider.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,9 +13,13 @@ class _FakeTourRepository extends TourRepository {
   final List<Tour> tours;
   int calls = 0;
 
+  /// How many lookups are lost before one is answered.
+  int lost = 0;
+
   @override
   Future<List<Tour>> getTourByGroupId(String groupId) async {
     calls++;
+    if (calls <= lost) throw Exception('connection lost');
     return tours;
   }
 }
@@ -77,5 +82,30 @@ void main() {
     expect(first.imageUrl, 'https://example.com/titled-tuesday.png');
     expect(second.imageUrl, first.imageUrl);
     expect(repository.calls, 1);
+  });
+
+  test('a lost lookup is asked again while a card shows the event', () {
+    fakeAsync((async) {
+      final repository = _FakeTourRepository([
+        _tour(id: 'tour-1', image: 'https://example.com/thursday.png'),
+      ])..lost = 1;
+      final container = ProviderContainer(
+        overrides: [tourRepositoryProvider.overrideWithValue(repository)],
+      );
+      final provider = eventImageProvider('event-1');
+      container.listen(provider, (_, _) {});
+      async.flushMicrotasks();
+      expect(container.read(provider).valueOrNull?.imageUrl, isNull);
+
+      async.elapse(kEventImageRetryDelay + const Duration(seconds: 1));
+
+      expect(
+        container.read(provider).valueOrNull?.imageUrl,
+        'https://example.com/thursday.png',
+      );
+      async.elapse(const Duration(minutes: 5));
+      expect(repository.calls, 2);
+      container.dispose();
+    });
   });
 }

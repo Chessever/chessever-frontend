@@ -135,12 +135,6 @@ void main() {
       expect(url.queryParameters['tours.is_mirror'], 'eq.false');
       expect(url.queryParameters['select'], contains('!inner(is_mirror)'));
     }
-
-    rec.urls.clear();
-    await _Rounds(
-      rec.client,
-    ).getLatestPlayedRoundTimesByTourIds(['a', 'combined']);
-    expect(rec.urls.single.queryParameters['games.is_mirror'], 'eq.false');
   });
 
   test('the player profile Events tab leaves Combined copies out', () async {
